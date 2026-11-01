@@ -2758,6 +2758,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : {}),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(platform === "mac" ? [{ from: "apps/desktop/prod-resources/native", to: "native" }] : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
@@ -3743,6 +3744,19 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   );
 
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
+  if (options.platform === "mac") {
+    yield* runCommand(
+      ChildProcess.make(
+        process.execPath,
+        [
+          path.join(repoRoot, "agent-native/native/build.ts"),
+          path.join(stageResourcesDir, "native"),
+        ],
+        { cwd: repoRoot },
+      ),
+      { label: "build native helpers", verbose: options.verbose },
+    );
+  }
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 

@@ -5,7 +5,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./server": "./server.ts"
+    "./server": "./server.ts",
+    "./voice": "./dictation/flow.ts",
+    "./calendar": "./calendar/session.ts",
+    "./meetings": "./meetings/flow.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

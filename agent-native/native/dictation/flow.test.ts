@@ -1,0 +1,187 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mock = vi.hoisted(() => ({
+  mkdir: vi.fn().mockResolvedValue(undefined),
+  rm: vi.fn().mockResolvedValue(undefined),
+  readFile: vi.fn().mockResolvedValue(new Uint8Array(80)),
+  captureTarget: vi.fn().mockResolvedValue("target"),
+  paste: vi.fn().mockResolvedValue(undefined),
+  bind: vi.fn().mockResolvedValue(async () => {}),
+  captureRequest: vi.fn(),
+  captureStop: vi.fn().mockResolvedValue(undefined),
+  helperStop: vi.fn(),
+}));
+vi.mock("node:fs/promises", () => ({ mkdir: mock.mkdir, rm: mock.rm, readFile: mock.readFile }));
+vi.mock("./paste.ts", () => ({
+  capturePasteTarget: mock.captureTarget,
+  pasteTranscript: mock.paste,
+}));
+vi.mock("./shortcut.ts", () => ({ bindShortcut: mock.bind }));
+vi.mock("./helper-client.ts", () => ({
+  NativeExtensionHelper: class {
+    state = "ready";
+    start() {}
+    stop() {
+      mock.helperStop();
+    }
+  },
+}));
+vi.mock("../meetings/host.ts", () => ({
+  CaptureHelperHost: class {
+    request(...args: unknown[]) {
+      return mock.captureRequest(...args);
+    }
+    stop() {
+      return mock.captureStop();
+    }
+  },
+}));
+import { createVoiceFlow, type VoiceSession } from "./flow.ts";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+function fixture() {
+  const states: string[] = [];
+  const session: VoiceSession = {
+    fetch: vi.fn(async (url) =>
+      url.includes("auth/session")
+        ? Response.json({ email: "a@example.test", orgId: "one" })
+        : Response.json({ text: "hello" }),
+    ),
+  };
+  let current = session;
+  const flow = createVoiceFlow({
+    shortcutHelper: "helper",
+    captureHelper: "capture",
+    stateDir: "/test",
+    session: () => current,
+    origin: "https://example.test",
+    onState: (state) => states.push(state),
+  });
+  return {
+    flow,
+    session,
+    states,
+    setSession: (value: VoiceSession) => {
+      current = value;
+    },
+  };
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  mock.captureStop.mockReset().mockResolvedValue(undefined);
+  mock.captureRequest
+    .mockReset()
+    .mockImplementation(async (method: string) =>
+      method === "capture.audio.start"
+        ? undefined
+        : { handles: { microphone: `${mock.mkdir.mock.calls.at(-1)?.[0]}/audio.wav` } },
+    );
+});
+
+it("release during capture startup stops and transcribes once", async () => {
+  const start = deferred<void>();
+  const requested = deferred<void>();
+  mock.captureRequest.mockImplementationOnce(() => {
+    requested.resolve();
+    return start.promise;
+  });
+  const { flow } = fixture();
+  await flow.enable();
+  const down = flow.down();
+  await requested.promise;
+  const up = flow.up();
+  start.resolve();
+  await Promise.all([down, up]);
+  expect(
+    mock.captureRequest.mock.calls.filter(([method]) => method === "capture.audio.stop"),
+  ).toHaveLength(1);
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  expect(mock.rm).toHaveBeenCalledTimes(1);
+  await flow.dispose();
+});
+
+it("does not paste if the selected session changes while final identity check is in flight", async () => {
+  const pending = deferred<Response>();
+  const checking = deferred<void>();
+  let checks = 0;
+  const f = fixture();
+  vi.mocked(f.session.fetch).mockImplementation(async (url) => {
+    if (!url.includes("auth/session")) return Response.json({ text: "hello" });
+    checks++;
+    if (checks === 6) {
+      checking.resolve();
+      return pending.promise;
+    }
+    return Response.json({ email: "a@example.test", orgId: "one" });
+  });
+  await f.flow.enable();
+  await f.flow.down();
+  const up = f.flow.up();
+  await checking.promise;
+  f.setSession({ fetch: async () => Response.json({ email: "b@example.test", orgId: "two" }) });
+  pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
+  await up;
+  expect(mock.paste).not.toHaveBeenCalled();
+  await f.flow.dispose();
+});
+
+it("retains output and retries helper shutdown when cleanup fails", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.down();
+  mock.captureStop.mockRejectedValueOnce(new Error("stop failed"));
+  await f.flow.up();
+  expect(f.states).toContain("error");
+  expect(mock.rm).not.toHaveBeenCalled();
+  await f.flow.down();
+  expect(
+    mock.captureRequest.mock.calls.filter(([method]) => method === "capture.audio.start"),
+  ).toHaveLength(1);
+  await f.flow.cancel();
+  expect(mock.captureStop).toHaveBeenCalledTimes(2);
+  expect(mock.rm).toHaveBeenCalledTimes(1);
+  await f.flow.dispose();
+});
+
+it("does not transcribe or paste if the capture stop request fails", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.down();
+  mock.captureRequest.mockRejectedValueOnce(new Error("stop request failed"));
+  await f.flow.up();
+  expect(f.states).toContain("error");
+  expect(mock.paste).not.toHaveBeenCalled();
+  expect(
+    vi.mocked(f.session.fetch).mock.calls.filter(([url]) => url.includes("transcribe-voice")),
+  ).toHaveLength(0);
+  expect(mock.rm).toHaveBeenCalledTimes(1);
+  await f.flow.dispose();
+});
+
+it("cancelling transcription aborts the request and prevents insertion", async () => {
+  const f = fixture();
+  const requested = deferred<void>();
+  vi.mocked(f.session.fetch).mockImplementation(async (url, init) => {
+    if (url.includes("auth/session"))
+      return Response.json({ email: "a@example.test", orgId: "one" });
+    return new Promise<Response>((_resolve, reject) => {
+      requested.resolve();
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  });
+  await f.flow.enable();
+  await f.flow.down();
+  const up = f.flow.up();
+  await requested.promise;
+  await f.flow.cancel();
+  await up;
+  expect(mock.paste).not.toHaveBeenCalled();
+  expect(f.states).toContain("error");
+  await f.flow.dispose();
+});

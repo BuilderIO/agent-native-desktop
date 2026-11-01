@@ -1,0 +1,655 @@
+#[cfg(target_os = "macos")]
+mod accessibility;
+#[cfg(target_os = "macos")]
+mod adhoc_meetings_watcher;
+#[cfg(target_os = "macos")]
+mod audio;
+#[cfg(target_os = "macos")]
+mod call_activity;
+#[cfg(target_os = "macos")]
+mod capture_audio_bus;
+#[cfg(target_os = "macos")]
+mod capture_pcm;
+#[cfg(target_os = "macos")]
+mod capture_stop;
+#[cfg(target_os = "macos")]
+mod chunk_audio;
+#[cfg(target_os = "macos")]
+mod echo_guard;
+#[cfg(target_os = "macos")]
+mod eventkit;
+#[cfg(target_os = "macos")]
+mod meetings;
+#[cfg(target_os = "macos")]
+mod meetings_watcher;
+#[cfg(target_os = "macos")]
+mod system_audio;
+
+#[cfg(target_os = "macos")]
+mod logfile {
+    pub(crate) fn diagnostic(message: &str) {
+        eprintln!("{message}");
+    }
+}
+
+use serde_json::{json, Value};
+use std::env;
+use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(target_os = "macos")]
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+const MAX_MESSAGE_BYTES: u64 = 64 * 1024;
+type Client = Arc<Mutex<UnixStream>>;
+#[cfg(target_os = "macos")]
+struct Session {
+    owner: Arc<()>,
+    capture: Option<audio::Capture>,
+    stop_error: Option<String>,
+    _lease: Option<CaptureLease>,
+}
+#[cfg(target_os = "macos")]
+struct CaptureLease(PathBuf);
+#[cfg(target_os = "macos")]
+impl CaptureLease {
+    fn create(directory: &Path) -> io::Result<Self> {
+        let path = directory.join("capture-helper.pid");
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        if let Err(error) = writeln!(file, "{}", std::process::id()) {
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(Self(path))
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for CaptureLease {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_file(&self.0) {
+            if error.kind() != io::ErrorKind::NotFound {
+                eprintln!("capture lease cleanup failed: {error}");
+            }
+        }
+    }
+}
+#[cfg(target_os = "macos")]
+type State = Arc<Mutex<Option<Session>>>;
+#[cfg(not(target_os = "macos"))]
+type State = Arc<Mutex<()>>;
+
+fn send(client: &Client, message: Value) -> io::Result<()> {
+    let mut stream = client
+        .lock()
+        .map_err(|_| io::Error::other("client lock poisoned"))?;
+    serde_json::to_writer(&mut *stream, &message)?;
+    stream.write_all(b"\n")
+}
+
+fn handle(client: UnixStream, state: State, fake_capture: bool) -> io::Result<()> {
+    client.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
+    let owner = Arc::new(());
+    #[cfg(target_os = "macos")]
+    let _connection = Connection {
+        state: state.clone(),
+        owner: owner.clone(),
+    };
+    let mut reader = BufReader::new(client.try_clone()?);
+    let writer = Arc::new(Mutex::new(client));
+    let mut watcher = WatcherState::default();
+    loop {
+        let mut line = Vec::new();
+        let read = reader
+            .by_ref()
+            .take(MAX_MESSAGE_BYTES + 1)
+            .read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        if read as u64 > MAX_MESSAGE_BYTES || line.last() != Some(&b'\n') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "message too large",
+            ));
+        }
+        let request: Value = match serde_json::from_slice(&line) {
+            Ok(value) => value,
+            Err(_) => {
+                send(
+                    &writer,
+                    json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}),
+                )?;
+                continue;
+            }
+        };
+        let response = if let Value::Array(requests) = request {
+            if requests.is_empty() {
+                Some(invalid_request())
+            } else {
+                let mut responses = Vec::new();
+                for request in requests {
+                    if let Some(response) =
+                        dispatch(request, &state, &writer, &owner, &mut watcher, fake_capture)?
+                    {
+                        responses.push(response);
+                    }
+                }
+                (!responses.is_empty()).then_some(Value::Array(responses))
+            }
+        } else {
+            dispatch(request, &state, &writer, &owner, &mut watcher, fake_capture)?
+        };
+        if let Some(response) = response {
+            send(&writer, response)?;
+        }
+    }
+    Ok(())
+}
+
+fn invalid_request() -> Value {
+    json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}})
+}
+
+fn dispatch(
+    request: Value,
+    state: &State,
+    writer: &Client,
+    owner: &Arc<()>,
+    watcher: &mut WatcherState,
+    fake_capture: bool,
+) -> io::Result<Option<Value>> {
+    let id = request.get("id").cloned();
+    let token = std::env::var("CAPTURE_HELPER_TOKEN").unwrap_or_default();
+    if token.len() < 32 || request.get("token").and_then(Value::as_str) != Some(token.as_str()) {
+        return Ok(Some(
+            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"Unauthorized"}}),
+        ));
+    }
+    if request.get("jsonrpc") != Some(&json!("2.0"))
+        || !request.get("method").is_some_and(Value::is_string)
+        || id
+            .as_ref()
+            .is_some_and(|id| !(id.is_null() || id.is_string() || id.is_number()))
+        || request
+            .get("params")
+            .is_some_and(|params| !(params.is_array() || params.is_object()))
+    {
+        return Ok(Some(invalid_request()));
+    }
+    let result = match request["method"].as_str().unwrap() {
+        "health.ping" => Ok(json!({"ready":true})),
+        "capture.audio.start" => start_audio(state, writer, &request, owner, fake_capture),
+        "capture.audio.stop" => stop_audio(state, owner),
+        "meetings.detect.start" => start_meetings(watcher, writer),
+        "meetings.detect.updateCalendar" => update_meeting_calendar(watcher, &request),
+        "meetings.detect.removeCalendar" => remove_meeting_calendar(watcher, &request),
+        "meetings.detect.stop" => stop_meetings(watcher),
+        "calendar.read.status" => Ok(calendar_status()),
+        "calendar.read.list" => calendar_list(&request),
+        "calendar.read.requestAccess" => Ok(calendar_request_access()),
+        "events.test" => {
+            send(
+                writer,
+                json!({"jsonrpc":"2.0","method":"events.test","params":{"message":"ready"}}),
+            )?;
+            Ok(json!({"sent":true}))
+        }
+        _ => Err(json!({"code":-32601,"message":"Method not found"})),
+    };
+    Ok(id.map(|id| match result {
+        Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+        Err(error) => json!({"jsonrpc":"2.0","id":id,"error":error}),
+    }))
+}
+
+#[cfg(target_os = "macos")]
+type WatcherState = Option<meetings::Watcher>;
+#[cfg(not(target_os = "macos"))]
+type WatcherState = ();
+
+#[cfg(target_os = "macos")]
+fn start_meetings(watcher: &mut WatcherState, writer: &Client) -> Result<Value, Value> {
+    if watcher.is_some() {
+        return Err(json!({"code":-32000,"message":"meeting detection already active"}));
+    }
+    *watcher = Some(meetings::Watcher::start(writer.clone()));
+    Ok(json!({"started":true,"browserAvailable":accessibility::macos::is_trusted(false)}))
+}
+#[cfg(not(target_os = "macos"))]
+fn start_meetings(_: &mut WatcherState, _: &Client) -> Result<Value, Value> {
+    Ok(json!({"status":"unavailable","reason":"meeting detection requires macOS"}))
+}
+#[cfg(target_os = "macos")]
+fn stop_meetings(watcher: &mut WatcherState) -> Result<Value, Value> {
+    if watcher.take().is_none() {
+        return Err(json!({"code":-32000,"message":"meeting detection not active"}));
+    }
+    Ok(json!({"stopped":true}))
+}
+#[cfg(not(target_os = "macos"))]
+fn stop_meetings(_: &mut WatcherState) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"meeting detection requires macOS"}))
+}
+
+#[cfg(target_os = "macos")]
+fn meeting_owner(request: &Value) -> Result<&str, Value> {
+    request
+        .get("params")
+        .and_then(|params| params.get("owner"))
+        .and_then(Value::as_str)
+        .filter(|owner| !owner.is_empty() && owner.len() <= 256)
+        .ok_or_else(|| json!({"code":-32602,"message":"owner is required"}))
+}
+#[cfg(target_os = "macos")]
+fn update_meeting_calendar(watcher: &mut WatcherState, request: &Value) -> Result<Value, Value> {
+    let owner = meeting_owner(request)?;
+    let events = request
+        .get("params")
+        .and_then(|p| p.get("meetings"))
+        .and_then(Value::as_array)
+        .filter(|events| events.len() <= 200)
+        .ok_or_else(
+            || json!({"code":-32602,"message":"meetings must be an array of at most 200 items"}),
+        )?;
+    let meetings = serde_json::from_value(Value::Array(events.clone()))
+        .map_err(|_| json!({"code":-32602,"message":"invalid meetings"}))?;
+    let watcher = watcher
+        .as_ref()
+        .ok_or_else(|| json!({"code":-32000,"message":"meeting detection not active"}))?;
+    watcher
+        .update_calendar(owner.to_string(), meetings)
+        .map_err(|message| json!({"code":-32603,"message":message}))?;
+    Ok(json!({"updated":true}))
+}
+#[cfg(not(target_os = "macos"))]
+fn update_meeting_calendar(_: &mut WatcherState, _: &Value) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"meeting detection requires macOS"}))
+}
+#[cfg(target_os = "macos")]
+fn remove_meeting_calendar(watcher: &mut WatcherState, request: &Value) -> Result<Value, Value> {
+    let owner = meeting_owner(request)?;
+    let watcher = watcher
+        .as_ref()
+        .ok_or_else(|| json!({"code":-32000,"message":"meeting detection not active"}))?;
+    watcher
+        .remove_calendar(owner)
+        .map_err(|message| json!({"code":-32603,"message":message}))?;
+    Ok(json!({"removed":true}))
+}
+#[cfg(not(target_os = "macos"))]
+fn remove_meeting_calendar(_: &mut WatcherState, _: &Value) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"meeting detection requires macOS"}))
+}
+
+fn calendar_status() -> Value {
+    #[cfg(target_os = "macos")]
+    let result = eventkit::macos::has_full_access();
+    #[cfg(not(target_os = "macos"))]
+    let result: Result<bool, String> = Err("Calendar requires macOS".into());
+    match result {
+        Ok(granted) => json!({"status":"ok", "granted":granted}),
+        Err(reason) => json!({"status":"unavailable", "reason":reason}),
+    }
+}
+
+fn calendar_request_access() -> Value {
+    #[cfg(target_os = "macos")]
+    let result = eventkit::macos::request_access_impl();
+    #[cfg(not(target_os = "macos"))]
+    let result: Result<bool, String> = Err("Calendar requires macOS".into());
+    match result {
+        Ok(true) => json!({"status":"ok"}),
+        Ok(false) => {
+            json!({"status":"unavailable", "kind":"denied", "reason":"Calendar access denied"})
+        }
+        Err(reason) => json!({"status":"unavailable", "reason":reason}),
+    }
+}
+
+fn calendar_list(request: &Value) -> Result<Value, Value> {
+    let hours = request
+        .get("params")
+        .and_then(|p| p.get("withinHours"))
+        .and_then(Value::as_u64)
+        .filter(|hours| (1..=720).contains(hours))
+        .ok_or_else(|| json!({"code":-32602,"message":"withinHours must be between 1 and 720"}))?;
+    #[cfg(target_os = "macos")]
+    let result = eventkit::macos::list_events_impl(hours as u32);
+    #[cfg(not(target_os = "macos"))]
+    let result: Result<Vec<Value>, String> = {
+        let _ = hours;
+        Err("Calendar requires macOS".into())
+    };
+    Ok(calendar_result(result))
+}
+
+fn calendar_result<T: serde::Serialize>(result: Result<Vec<T>, String>) -> Value {
+    match result {
+        Ok(events) => json!({"status":"ok", "events":events}),
+        Err(reason) => json!({"status":"unavailable", "reason":reason}),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn start_audio(
+    state: &State,
+    writer: &Client,
+    request: &Value,
+    owner: &Arc<()>,
+    fake_capture: bool,
+) -> Result<Value, Value> {
+    let directory = request
+        .get("params")
+        .and_then(|p| p.get("outputDir"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| json!({"code":-32602,"message":"outputDir is required"}))?;
+    if !Path::new(directory).is_absolute() {
+        return Err(json!({"code":-32602,"message":"outputDir must be absolute"}));
+    }
+    let capture_system = match request.get("params").and_then(|p| p.get("captureSystem")) {
+        None => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(json!({"code":-32602,"message":"captureSystem must be a boolean"})),
+    };
+    let chunked = match request.get("params").and_then(|p| p.get("chunked")) {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(json!({"code":-32602,"message":"chunked must be a boolean"})),
+    };
+    let mut active = state
+        .lock()
+        .map_err(|_| json!({"code":-32603,"message":"capture state lock poisoned"}))?;
+    if active.is_some() {
+        return Err(json!({"code":-32000,"message":"capture already active"}));
+    }
+    let lease = Some(CaptureLease::create(Path::new(directory)).map_err(
+        |error| json!({"code":-32000,"message":format!("cannot create capture lease: {error}")}),
+    )?);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Value>(32);
+    let client = writer.clone();
+    thread::spawn(move || {
+        for event in rx {
+            if send(&client, event).is_err() {
+                break;
+            }
+        }
+    });
+    let event = Arc::new(move |message| {
+        let _ = tx.try_send(message);
+    });
+    #[cfg(feature = "fake-capture")]
+    let capture = if fake_capture {
+        audio::start_fake(Path::new(directory), capture_system, chunked)
+    } else {
+        audio::start(Path::new(directory), capture_system, chunked, event)
+    };
+    #[cfg(not(feature = "fake-capture"))]
+    let capture = {
+        let _ = fake_capture;
+        audio::start(Path::new(directory), capture_system, chunked, event)
+    };
+    let capture = capture.map_err(|message| json!({"code":-32000,"message":message}))?;
+    let handles = capture.handles();
+    *active = Some(Session {
+        owner: owner.clone(),
+        capture: Some(capture),
+        stop_error: None,
+        _lease: lease,
+    });
+    Ok(json!({"handles":handles}))
+}
+
+#[cfg(target_os = "macos")]
+fn stop_audio(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    let mut active = state
+        .lock()
+        .map_err(|_| json!({"code":-32603,"message":"capture state lock poisoned"}))?;
+    if active
+        .as_ref()
+        .is_some_and(|session| !Arc::ptr_eq(&session.owner, owner))
+    {
+        return Err(json!({"code":-32000,"message":"capture belongs to another connection"}));
+    }
+    let session = active
+        .as_mut()
+        .ok_or_else(|| json!({"code":-32000,"message":"no capture active"}))?;
+    if let Some(message) = &session.stop_error {
+        return Err(json!({"code":-32000,"message":message}));
+    }
+    let capture = session
+        .capture
+        .take()
+        .ok_or_else(|| json!({"code":-32000,"message":"capture stop state is unavailable"}))?;
+    match capture.stop() {
+        Ok(handles) => {
+            *active = None;
+            Ok(json!({"handles":handles}))
+        }
+        Err(message) => {
+            session.stop_error = Some(message.clone());
+            Err(json!({"code":-32000,"message":message}))
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_audio(
+    _state: &State,
+    _writer: &Client,
+    _request: &Value,
+    _owner: &Arc<()>,
+    _fake_capture: bool,
+) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"audio capture requires macOS"}))
+}
+#[cfg(not(target_os = "macos"))]
+fn stop_audio(_state: &State, _owner: &Arc<()>) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"audio capture requires macOS"}))
+}
+
+#[cfg(target_os = "macos")]
+struct Connection {
+    state: State,
+    owner: Arc<()>,
+}
+#[cfg(target_os = "macos")]
+impl Drop for Connection {
+    fn drop(&mut self) {
+        let Ok(mut state) = self.state.lock() else {
+            eprintln!("capture state lock poisoned during disconnect");
+            return;
+        };
+        if state
+            .as_ref()
+            .is_some_and(|session| Arc::ptr_eq(&session.owner, &self.owner))
+        {
+            if let Some(session) = state.take() {
+                if let Some(capture) = session.capture {
+                    if let Err(error) = capture.stop() {
+                        eprintln!("capture stop on disconnect failed: {error}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod detection_tests {
+    #[cfg(feature = "fake-capture")]
+    #[test]
+    fn failed_finalization_keeps_session_and_lease_until_disconnect() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!(
+            "capture-finalize-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let owner = Arc::new(());
+        let lease = CaptureLease::create(&dir).unwrap();
+        let capture = audio::start_fake(&dir, true, true).unwrap();
+        fs::remove_file(dir.join("microphone-2.part")).unwrap();
+        let state: State = Arc::new(Mutex::new(Some(Session {
+            owner: owner.clone(),
+            capture: Some(capture),
+            stop_error: None,
+            _lease: Some(lease),
+        })));
+        let first = stop_audio(&state, &owner).unwrap_err();
+        assert!(state.lock().unwrap().is_some());
+        assert!(dir.join("capture-helper.pid").exists());
+        assert_eq!(stop_audio(&state, &owner).unwrap_err(), first);
+        drop(state);
+        assert!(!dir.join("capture-helper.pid").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn scheduled_events_are_emitted_once_per_start_time() {
+        let now = chrono::Utc::now();
+        let state = crate::meetings_watcher::ScheduledWatcher::default();
+        let item = crate::meetings_watcher::MeetingItem {
+            id: "one".into(),
+            title: Some("Team".into()),
+            scheduled_start: Some((now + chrono::Duration::seconds(30)).to_rfc3339()),
+            scheduled_end: None,
+            join_url: None,
+            platform: None,
+            source: None,
+        };
+        state.update(vec![item.clone()]);
+        assert_eq!(state.due(now).len(), 1);
+        assert_eq!(state.due(now).len(), 0);
+        state.update(vec![]);
+        assert_eq!(state.due(now).len(), 0);
+        let mut rescheduled = item;
+        rescheduled.scheduled_start = Some((now + chrono::Duration::seconds(40)).to_rfc3339());
+        state.update(vec![rescheduled]);
+        assert_eq!(state.due(now).len(), 1);
+    }
+
+    #[test]
+    fn sustained_call_produces_one_detection() {
+        let now = std::time::Instant::now();
+        let mut detector = crate::adhoc_meetings_watcher::DetectionEngine::default();
+        assert!(detector
+            .observe_native(now, "zoom", Some(true), false)
+            .is_none());
+        assert!(detector
+            .observe_native(
+                now + std::time::Duration::from_secs(3),
+                "zoom",
+                Some(true),
+                false
+            )
+            .is_some());
+        assert!(detector
+            .observe_native(
+                now + std::time::Duration::from_secs(5),
+                "zoom",
+                Some(true),
+                false
+            )
+            .is_none());
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn helper_calendar_status_has_usage_descriptions() {
+        let status = calendar_status();
+        assert_eq!(status["status"], "ok");
+        assert!(status["granted"].is_boolean());
+    }
+
+    #[test]
+    fn calendar_missing_permission_is_unavailable_not_empty_success() {
+        let response = calendar_result::<Value>(Err("Calendar access denied".into()));
+        assert_eq!(
+            response,
+            json!({"status":"unavailable", "reason":"Calendar access denied"})
+        );
+        assert!(response.get("events").is_none());
+        assert_eq!(
+            calendar_result::<Value>(Ok(vec![])),
+            json!({"status":"ok", "events":[]})
+        );
+    }
+}
+
+struct SocketPath(PathBuf);
+impl Drop for SocketPath {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn serve(path: &Path, fake_capture: bool) -> io::Result<()> {
+    // Bind before spawning threads so the restrictive umask applies atomically.
+    // Never unlink an existing endpoint: it may belong to a running helper.
+    let previous_mask = unsafe { libc::umask(0o177) };
+    let listener = UnixListener::bind(path);
+    unsafe { libc::umask(previous_mask) };
+    let listener = listener?;
+    let _path = SocketPath(path.to_owned());
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    eprintln!("capture helper listening on {}", path.display());
+    let state = State::default();
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                let state = state.clone();
+                thread::spawn(move || {
+                    if let Err(error) = handle(stream, state, fake_capture) {
+                        eprintln!("client: {error}");
+                    }
+                });
+            }
+            Err(error) => eprintln!("accept: {error}"),
+        }
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
+    let (path, fake_capture) = match (args.next(), args.next(), args.next(), args.next()) {
+        (Some(flag), Some(path), None, None) if flag == "--socket" => (PathBuf::from(path), false),
+        #[cfg(feature = "fake-capture")]
+        (Some(flag), Some(path), Some(fake), None)
+            if flag == "--socket" && fake == "--fake-capture" =>
+        {
+            (PathBuf::from(path), true)
+        }
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "usage: agent-native-capture-helper --socket PATH",
+            ))
+        }
+    };
+    if env::var("CAPTURE_HELPER_TOKEN").map_or(true, |token| token.len() < 32) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "CAPTURE_HELPER_TOKEN is required",
+        ));
+    }
+    serve(&path, fake_capture)
+}

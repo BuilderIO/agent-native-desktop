@@ -226,6 +226,8 @@ private func handle(_ line: String) {
           let id = request["uuid"] as? String, let command = request["command"] as? String else { return }
     switch command {
     case "isReady": reply(id, true)
+    case "getInputMonitoringStatus": reply(id, CGPreflightListenEventAccess())
+    case "requestInputMonitoring": reply(id, CGRequestListenEventAccess())
     case "getScreenCaptureStatus": reply(id, CGPreflightScreenCaptureAccess())
     case "requestScreenCapture": reply(id, CGRequestScreenCaptureAccess())
     case "getAccessibilityStatus": reply(id, AXIsProcessTrusted())

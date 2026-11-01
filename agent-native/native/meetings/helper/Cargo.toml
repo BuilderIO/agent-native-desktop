@@ -1,0 +1,26 @@
+[package]
+name = "agent-native-capture-helper"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+tauri-host = []
+fake-capture = []
+
+[dependencies]
+serde_json = "1.0.154"
+serde = { version = "1", features = ["derive"] }
+hound = "3.5.1"
+libc = "0.2.191"
+url = "2"
+chrono = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-graphics = "0.25"
+objc2-core-audio = { version = "0.3.2", features = ["AudioHardware"] }
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3.2", features = ["NSProcessInfo", "NSBundle", "NSDictionary", "NSArray", "NSString"] }
+# The shared Clips modules use this API and its locked version.
+screencapturekit = { version = "=2.0.0", features = ["async", "macos_15_0"] }
