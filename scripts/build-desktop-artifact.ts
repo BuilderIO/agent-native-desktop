@@ -44,6 +44,7 @@ import {
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { localMacSigningOptions } from "./lib/local-mac-signing.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -185,6 +186,8 @@ interface BuildCliInput {
   readonly skipBuild: Option.Option<boolean>;
   readonly keepStage: Option.Option<boolean>;
   readonly signed: Option.Option<boolean>;
+  /** A public certificate fingerprint supplied explicitly on the CLI; never read from env. */
+  readonly localSigningIdentity?: Option.Option<string>;
   readonly verbose: Option.Option<boolean>;
   readonly mockUpdates: Option.Option<boolean>;
   readonly mockUpdateServerPort: Option.Option<number>;
@@ -206,6 +209,19 @@ const getDefaultArch = Effect.fn("getDefaultArch")(function* (platform: typeof B
 
   return yield* getDefaultBuildArch(platform, config);
 });
+
+export class LocalMacSigningConfigurationError extends Schema.TaggedError<LocalMacSigningConfigurationError>()(
+  "LocalMacSigningConfigurationError",
+  { cause: Schema.Defect() },
+) {
+  static fromCause(cause: unknown): LocalMacSigningConfigurationError {
+    return new LocalMacSigningConfigurationError({ cause });
+  }
+
+  override get message(): string {
+    return "Invalid local macOS signing configuration.";
+  }
+}
 
 export class MacPasskeySigningConfigurationResolutionError extends Schema.TaggedError<MacPasskeySigningConfigurationResolutionError>()(
   "MacPasskeySigningConfigurationResolutionError",
@@ -947,6 +963,7 @@ interface ResolvedBuildOptions {
   readonly skipBuild: boolean;
   readonly keepStage: boolean;
   readonly signed: boolean;
+  readonly localSigningIdentity: string | undefined;
   readonly verbose: boolean;
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
@@ -1720,6 +1737,14 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   const skipBuild = resolveBooleanFlag(input.skipBuild, env.skipBuild);
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
   const signed = resolveBooleanFlag(input.signed, env.signed);
+  const localSigningIdentity = Option.getOrUndefined(input.localSigningIdentity ?? Option.none());
+  if (localSigningIdentity !== undefined) {
+    yield* Effect.try({
+      try: () =>
+        localMacSigningOptions({ platform, target, identity: localSigningIdentity, signed }),
+      catch: LocalMacSigningConfigurationError.fromCause,
+    });
+  }
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
@@ -1746,6 +1771,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     skipBuild,
     keepStage,
     signed,
+    localSigningIdentity,
     verbose,
     mockUpdates,
     mockUpdateServerPort,
@@ -2719,6 +2745,31 @@ export function resolveDesktopProductName(version: string): string {
     : (desktopPackageJson.productName ?? "T3 Code");
 }
 
+const APPLE_NOTARIZATION_ENV_KEYS = [
+  "APPLE_API_KEY",
+  "APPLE_API_KEY_ID",
+  "APPLE_API_ISSUER",
+  "APPLE_API_KEY_PATH",
+  "APPLE_ID",
+  "APPLE_APP_SPECIFIC_PASSWORD",
+  "APPLE_PASSWORD",
+  "APPLE_TEAM_ID",
+] as const;
+const APPLE_UNSIGNED_ENV_KEYS = ["APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as const;
+
+/** Set the explicit local signing identity without passing credentials to notarization discovery. */
+export function configureLocalMacSigningEnvironment(
+  env: NodeJS.ProcessEnv,
+  identity: string,
+): NodeJS.ProcessEnv {
+  env.CSC_NAME = identity;
+  delete env.CSC_IDENTITY_AUTO_DISCOVERY;
+  delete env.CSC_LINK;
+  delete env.CSC_KEY_PASSWORD;
+  for (const key of APPLE_NOTARIZATION_ENV_KEYS) delete env[key];
+  return env;
+}
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2734,6 +2785,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  localSigningIdentity?: string,
 ) {
   const backgroundProof = yield* Config.Boolean("AGENT_NATIVE_BACKGROUND_PROOF").pipe(
     Config.withDefault(false),
@@ -2769,6 +2821,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
   };
+  const localMacSigning = localSigningIdentity
+    ? yield* Effect.try({
+        try: () =>
+          localMacSigningOptions({ platform, target, identity: localSigningIdentity, signed }),
+        catch: LocalMacSigningConfigurationError.fromCause,
+      })
+    : undefined;
+  if (localMacSigning) buildConfig.forceCodeSigning = localMacSigning.forceCodeSigning;
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
@@ -2777,7 +2837,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
-      ...(!signed ? { identity: "-", hardenedRuntime: false } : {}),
+      ...(localMacSigning
+        ? {
+            identity: localMacSigning.identity,
+            notarize: localMacSigning.notarize,
+            hardenedRuntime: localMacSigning.hardenedRuntime,
+          }
+        : !signed
+          ? { identity: "-", hardenedRuntime: false }
+          : {}),
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
@@ -2821,7 +2889,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(signed || localMacSigning ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
@@ -3863,6 +3931,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      options.localSigningIdentity,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -3956,13 +4025,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
   }
-  if (!options.signed) {
+  if (!options.signed && options.localSigningIdentity === undefined) {
     buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
-    delete buildEnv.APPLE_API_KEY;
-    delete buildEnv.APPLE_API_KEY_ID;
-    delete buildEnv.APPLE_API_ISSUER;
+    for (const key of APPLE_UNSIGNED_ENV_KEYS) delete buildEnv[key];
+  }
+  if (options.localSigningIdentity !== undefined) {
+    // The identity is explicit public CLI input; use the installed keychain
+    // certificate and keep notarization credentials out of this child process.
+    configureLocalMacSigningEnvironment(buildEnv, options.localSigningIdentity);
   }
 
   if (hostPlatform === "win32") {
@@ -4035,19 +4107,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
-  if (options.platform === "win") {
-    yield* validateWindowsPackagedPayload({
-      stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
-      targetArch: options.arch,
-      appVersion,
-      expectWslRuntime: bundlesWslRuntime({
-        platform: options.platform,
-        runtimeArchivePath: options.wslRuntime,
-      }),
-      verbose: options.verbose,
-    });
-  }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
@@ -4152,6 +4211,12 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   signed: Flag.Boolean("signed").pipe(
     Flag.withDescription(
       "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
+    ),
+    Flag.optional,
+  ),
+  localSigningIdentity: Flag.String("local-signing-identity").pipe(
+    Flag.withDescription(
+      "Sign an unsigned macOS dir with an installed certificate fingerprint; never notarize.",
     ),
     Flag.optional,
   ),

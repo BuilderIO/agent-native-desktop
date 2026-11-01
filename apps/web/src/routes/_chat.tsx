@@ -10,7 +10,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { Outlet, createFileRoute, redirect, useMatches } from "@tanstack/react-router";
+import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
@@ -33,18 +33,7 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 };
 
 function ChatRouteLayout() {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Host navigation events require a route-lifetime subscription.
-  useEffect(
-    () =>
-      window.desktopBridge?.native.onOpenApp((appId) => {
-        const entry = resolveWorkspaceApps(
-          DESKTOP_WORKSPACES,
-          DESKTOP_ORIGIN_ALLOWLIST,
-        ).entries.find((candidate) => candidate.appId === appId);
-        if (entry) openWorkspaceApp(entry);
-      }),
-    [],
-  );
+  const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
   const appMode = useWorkspaceAppMode();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -60,6 +49,32 @@ function ChatRouteLayout() {
     setBackgroundTarget(threadTarget);
   }
   const shownTarget = modalOpen ? backgroundTarget : threadTarget;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Host navigation events require a route-lifetime subscription.
+  useEffect(
+    () =>
+      window.desktopBridge?.native.onOpenApp((appId) => {
+        const entry = resolveWorkspaceApps(
+          DESKTOP_WORKSPACES,
+          DESKTOP_ORIGIN_ALLOWLIST,
+        ).entries.find((candidate) => candidate.appId === appId);
+        if (!entry) return;
+        openWorkspaceApp(entry);
+        if (modalOpen) {
+          if (shownTarget?.kind === "server")
+            void navigate({
+              to: "/$environmentId/$threadId",
+              params: {
+                environmentId: shownTarget.threadRef.environmentId,
+                threadId: shownTarget.threadRef.threadId,
+              },
+            });
+          else if (shownTarget?.kind === "draft")
+            void navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
+          else void navigate({ to: "/" });
+        }
+      }),
+    [modalOpen, navigate, shownTarget],
+  );
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (
