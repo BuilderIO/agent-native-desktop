@@ -1,6 +1,6 @@
-/** Tauri registers clips:// and handles clips://open, including cold starts. */
+/** The companion presents its popover for a registered Clips deep link. */
 export interface ClipsPlatform {
-  openExternal(url: string): Promise<void>;
+  openExternal(url: string, options: { activate: false }): Promise<void>;
 }
 export class ClipsCompanion {
   private readonly platform: ClipsPlatform;
@@ -8,6 +8,6 @@ export class ClipsCompanion {
     this.platform = platform;
   }
   open(): Promise<void> {
-    return this.platform.openExternal("clips://open");
+    return this.platform.openExternal("clips://open", { activate: false });
   }
 }

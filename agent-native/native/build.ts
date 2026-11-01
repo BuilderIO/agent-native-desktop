@@ -18,6 +18,16 @@ NodeChildProcess.execFileSync(
   ],
   { stdio: "inherit" },
 );
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/computer/helper/Observe.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-observe-helper"),
+  ],
+  { stdio: "inherit" },
+);
 const manifest = NodePath.join(root, "agent-native/native/meetings/helper/Cargo.toml");
 NodeChildProcess.execFileSync(
   "cargo",
@@ -32,7 +42,11 @@ await NodeFSP.copyFile(
   NodePath.join(root, "agent-native/brand/assets/favicon.png"),
   NodePath.join(output, "tray.png"),
 );
-for (const file of ["agent-native-input-helper", "agent-native-capture-helper"])
+for (const file of [
+  "agent-native-input-helper",
+  "agent-native-capture-helper",
+  "agent-native-observe-helper",
+])
   await NodeFSP.chmod(NodePath.join(output, file), 0o755);
 console.log("Native helpers staged");
 

@@ -266,7 +266,8 @@ describe("agent-native runtime IPC", () => {
           expect(rows).toEqual([
             expect.objectContaining({ id: orphan.value.id, capability: "chrome.pair" }),
           ]);
-          expect((rows as Array<Record<string, unknown>>)[0]).not.toHaveProperty("extensionId");
+          if (!Array.isArray(rows)) throw new Error("Expected an approval list");
+          expect(rows[0]).not.toHaveProperty("extensionId");
           expect(
             await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
               id: orphan.value.id,

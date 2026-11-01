@@ -318,6 +318,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Object.defineProperty(globalThis, "__agentNativeNative", {
       value: {
         inspect: () => ({ state, meetingState, enabled, calendarEnabled, helpersPackaged: true }),
+        testOpenApp(appId: string) {
+          if (appId === "calendar") openCalendar();
+          else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
+          else if (appId === "meeting-notes") openApp("meeting-notes", new URL(meetingOrigin));
+          else throw new Error("Unknown native app");
+        },
         async testVoice(fixtureOrigin: string) {
           const url = new URL(fixtureOrigin);
           if (
@@ -425,14 +431,20 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           });
           try {
             await fixture.refresh();
-            return {
-              shortcutRegistered: Electron.globalShortcut.isRegistered(shortcut),
-              capabilities: fixture.capabilities,
-              errors,
-            };
+            if (!Electron.globalShortcut.isRegistered(shortcut))
+              throw new Error("Fixture shortcut was not registered");
           } finally {
             fixture.dispose();
           }
+          if (errors.length) throw new Error("Calendar fixture reported an error");
+          if (Electron.globalShortcut.isRegistered(shortcut))
+            throw new Error("Calendar fixture shortcut was not released");
+          return {
+            shortcutRegistered: true,
+            shortcutReleased: true,
+            capabilities: fixture.capabilities,
+            errors,
+          };
         },
         async probe() {
           await readyInput();
