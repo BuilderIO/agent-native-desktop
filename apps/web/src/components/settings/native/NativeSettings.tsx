@@ -11,7 +11,7 @@ import type {
 } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
-import { observeCatalog } from "../../../../../../agent-native/shell/workspaceCatalog.ts";
+import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
 
 type CatalogState =
   | { readonly status: "loading" }
@@ -201,6 +201,7 @@ export function NativeSettings() {
           </Button>
         }
       >
+        {!bridge && <SettingsRow title="Native approvals are available in the desktop app." />}
         {approvalQuery.isPending && <SettingsRow title="Loading approvals…" />}
         {approvalQuery.error && (
           <SettingsRow title="Could not read native approvals." role="alert" />
