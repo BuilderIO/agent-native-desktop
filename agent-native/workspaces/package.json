@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     "./service": "./service.ts",
-    "./host": "./host.ts"
+    "./host": "./host.ts",
+    "./local": "./local.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"
