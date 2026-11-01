@@ -100,3 +100,40 @@ readline.createInterface({input:process.stdin}).on('line', line => {
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+NodeTest.test("Swift benchmark records only a single complete marker observation", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "benchmark-swift-"));
+  const executable = NodePath.join(directory, "observer");
+  const fixture = (matches: number, truncated: boolean) => `#!${process.execPath}
+process.stdout.write(JSON.stringify({status:'ok',pid:Number(process.argv[2]),bundleId:process.argv[3],matches:Array.from({length:${matches}},()=>({role:'AXStaticText',text:process.argv[4]})),truncated:${truncated},visited:2}));
+`;
+  const options = { swift: executable, pid: 123, bundleId: "fixture.unique", marker: "qa-marker" };
+  try {
+    await NodeFSP.writeFile(executable, fixture(1, false), { mode: 0o700 });
+    const measured = await runBenchmark(options);
+    NodeAssert.equal(measured.rows[2].status, "measured");
+    NodeAssert.match(measured.rows[2].task?.sha256 ?? "", /^[a-f0-9]{64}$/);
+    NodeAssert.ok((measured.rows[2].task?.elapsedMs ?? -1) >= 0);
+    NodeAssert.equal(measured.winner, null);
+    for (const [count, truncated] of [
+      [0, false],
+      [2, false],
+      [1, true],
+    ] as const) {
+      await NodeFSP.writeFile(executable, fixture(count, truncated));
+      const result = await runBenchmark(options);
+      NodeAssert.equal(result.rows[2].status, "not-measured");
+      NodeAssert.equal(result.rows[2].task, undefined);
+    }
+    await NodeFSP.writeFile(
+      executable,
+      `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({status:'unavailable',reason:'accessibility-unavailable'}));\n`,
+    );
+    const unavailable = await runBenchmark(options);
+    NodeAssert.equal(unavailable.rows[2].status, "unavailable");
+    NodeAssert.match(unavailable.rows[2].reason, /accessibility-unavailable/);
+    NodeAssert.equal(unavailable.rows[2].task, undefined);
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});

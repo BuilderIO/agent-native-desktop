@@ -1,4 +1,5 @@
 import { createComputerTransport } from "./bridge.ts";
+import { observeWithSwift } from "./swift-observer.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -277,7 +278,7 @@ export async function runBenchmark(options: BenchmarkOptions = {}): Promise<Benc
       expectedVersion: "owned fallback",
       status: options.swift ? "not-measured" : "unavailable",
       reason: options.swift
-        ? "Pinned fallback snapshots the focused application, not a specified PID; no probe was run."
+        ? "PID, bundle ID and marker are required for the PID-scoped observer."
         : "No explicit executable supplied.",
     },
   ];
@@ -305,13 +306,41 @@ export async function runBenchmark(options: BenchmarkOptions = {}): Promise<Benc
       rows[0].reason = `Target not measured: ${error instanceof Error ? error.message : "unknown error"}`;
     }
   }
+  if (options.swift && options.pid && options.bundleId && options.marker) {
+    try {
+      const start = performance.now();
+      const observation = await observeWithSwift({
+        executable: options.swift,
+        pid: options.pid,
+        bundleId: options.bundleId,
+        marker: options.marker,
+      });
+      const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
+      if (observation.status === "unavailable") {
+        rows[2].status = "unavailable";
+        rows[2].reason = `Observer unavailable: ${observation.reason}`;
+      } else if (observation.truncated) {
+        rows[2].reason = "Target not measured: observer traversal was truncated.";
+      } else if (observation.matches.length !== 1) {
+        rows[2].reason = `Target not measured: expected one marker match, found ${observation.matches.length}.`;
+      } else {
+        rows[2].status = "measured";
+        rows[2].reason =
+          "One marker observed for the verified PID and bundle; elapsed time includes helper startup.";
+        rows[2].task = { elapsedMs, sha256: observation.sha256 };
+      }
+    } catch (error) {
+      rows[2].status = "unavailable";
+      rows[2].reason = `Observer failed: ${error instanceof Error ? error.message : "unknown error"}`;
+    }
+  }
   return {
     criteria,
     targetPid: options.pid ?? null,
     rows,
     winner: null,
     winnerReason:
-      "No equivalent identity-verified background results were measured; capability inventory alone cannot select a winner.",
+      "All three engines have not produced comparable identity-verified results; capability inventory alone cannot select a winner.",
   };
 }
 
