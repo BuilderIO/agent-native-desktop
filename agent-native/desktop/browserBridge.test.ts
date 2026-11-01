@@ -45,6 +45,8 @@ NodeTest.test(
       }),
       approvals,
     );
+    let selectedUrl = "https://workspace.example/";
+    let grants = 0;
     const options = {
       source,
       credential: "fixture",
@@ -67,7 +69,12 @@ NodeTest.test(
       }),
       readSelectedTarget: async () => ({
         status: "ok" as const,
-        value: { tabId: 1, origins: ["https://workspace.example"], title: "QA test" },
+        value: {
+          tabId: 1,
+          url: selectedUrl,
+          origins: ["https://workspace.example"],
+          title: "QA test",
+        },
       }),
     };
     NodeAssert.equal(
@@ -114,9 +121,28 @@ NodeTest.test(
         });
       });
       const socket = NodeNet.connect(config.endpoint.port, "127.0.0.1");
-      await connectBridge(socket, origin, Buffer.from(config.endpoint.secret, "hex"), bridge);
+      const extension = {
+        begin: bridge.begin.bind(bridge),
+        accept: bridge.accept.bind(bridge),
+        pushInventory: bridge.pushInventory.bind(bridge),
+        revoke: bridge.revoke.bind(bridge),
+        async control(payload: unknown) {
+          if ((payload as { type?: string }).type === "grant") grants++;
+          return null;
+        },
+      };
+      await connectBridge(socket, origin, Buffer.from(config.endpoint.secret, "hex"), extension);
       await connected;
       NodeAssert.equal((state.workspaceState as any).inventory.apps[0].id, "qa");
+      await owner.setEnabled(true);
+      const approval = await owner.requestControl();
+      NodeAssert.equal(approval.status, "ok");
+      if (approval.status !== "ok") return;
+      NodeAssert.equal(approvals.decide(approval.value.id, true).status, "ok");
+      selectedUrl = "https://workspace.example/changed";
+      await NodeAssert.rejects(owner.grantControl(approval.value.id), /Selected tab changed/);
+      NodeAssert.equal(grants, 0);
+
       await owner.close();
       await new Promise<void>((resolve) =>
         socket.destroyed ? resolve() : socket.once("close", resolve),

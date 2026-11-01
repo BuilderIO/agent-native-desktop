@@ -18,7 +18,21 @@ export default defineBackground(() => {
     if (change.url) void control.engine.enforceTabOrigin(tabId, change.url);
   });
   const bridge = new HostBridge(chrome.storage.session);
-  controlHost = createControlHost({ bridge, control, captureBusy: capture.busy });
+  controlHost = createControlHost({
+    bridge,
+    control,
+    captureBusy: capture.busy,
+    selectedTab: async () => {
+      const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (tabs.length !== 1) return null;
+      const tab = tabs[0];
+      return typeof tab.id === "number" &&
+        typeof tab.url === "string" &&
+        typeof tab.title === "string"
+        ? { id: tab.id, url: tab.url, title: tab.title }
+        : null;
+    },
+  });
   const revokeState = bridge.revoke.bind(bridge);
   bridge.revoke = async () => {
     await controlHost.revoke();

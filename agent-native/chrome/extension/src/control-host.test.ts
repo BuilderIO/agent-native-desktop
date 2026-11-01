@@ -13,6 +13,7 @@ const grant = {
   type: "grant",
   taskId: "task",
   tabId: 3,
+  url: "https://example.com/",
   origins: ["https://example.com"],
   expiresAt: now + 1000,
 };
@@ -23,11 +24,13 @@ const command = {
 function setup() {
   let authorized = true;
   let busy = false;
+  let selected = { id: 3, url: "https://example.com/", title: "Selected" };
   const active = new Set<string>();
   let execute: () => Promise<unknown> = async () => "ok";
   const control = createControlHost({
     bridge: { authorized: async (c) => authorized && c.revocation === context.revocation },
     captureBusy: () => busy,
+    selectedTab: async () => selected,
     control: {
       grant: (id) => {
         active.add(id);
@@ -46,6 +49,9 @@ function setup() {
     active,
     setAuthorized: (v: boolean) => {
       authorized = v;
+    },
+    setSelected: (v: typeof selected) => {
+      selected = v;
     },
     setBusy: (v: boolean) => {
       busy = v;
@@ -105,3 +111,23 @@ NodeTest.test("disconnect or context loss during a command revokes all grants", 
   await NodeAssert.rejects(f.control.dispatch(command, context));
   await f.control.revoke();
 });
+
+NodeTest.test(
+  "selected tab is authenticated, authority bound, and rechecked at grant",
+  async () => {
+    const f = setup();
+    NodeAssert.deepEqual(await f.control.dispatch({ type: "selected" }, context), {
+      tabId: 3,
+      url: "https://example.com/",
+      title: "Selected",
+    });
+    await NodeAssert.rejects(f.control.dispatch({ type: "selected", tabId: 99 }, context));
+    f.setSelected({ id: 3, url: "https://other.example/", title: "Other" });
+    await NodeAssert.rejects(f.control.dispatch({ type: "selected" }, context));
+    await NodeAssert.rejects(f.control.dispatch(grant, context));
+    f.setSelected({ id: 4, url: "https://example.com/", title: "Changed" });
+    await NodeAssert.rejects(f.control.dispatch(grant, context));
+    f.setAuthorized(false);
+    await NodeAssert.rejects(f.control.dispatch({ type: "selected" }, context));
+  },
+);

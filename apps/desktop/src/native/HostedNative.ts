@@ -5,12 +5,11 @@ import * as Electron from "electron";
 import * as NodePath from "node:path";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
-import { createChromeHost } from "@agent-native/chrome/host";
-import { prepareNativeHostInstall } from "@agent-native/chrome/install";
+import { createDesktopBrowserBridge } from "@agent-native/chrome/desktop";
 import { extensionId } from "@agent-native/chrome/installation";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import { createHostedExecution, type HostedTarget } from "@agent-native/runtime/hosted";
-import type { Result } from "@agent-native/runtime/core";
+import type { CallerContext, Result } from "@agent-native/runtime/core";
 import { compiledNativeApps } from "@agent-native/native/server";
 import { createComputerHandlers, createPidTransport } from "@agent-native/native/computer";
 
@@ -27,13 +26,19 @@ export function createDesktopHostedExecution(options: {
   const watched = new Map<Electron.Session, () => void>();
   const contents = new Map<Electron.WebContents, () => void>();
   let closed = false;
-  const chromeHosts = new Set<{ close(): Promise<void> }>();
+  type ChromeOwner = Extract<
+    Awaited<ReturnType<typeof createDesktopBrowserBridge>>,
+    { status: "ok" }
+  >["value"];
+  const chromeOwners = new Map<string, ChromeOwner>();
+  let scopedChromeEnabled = false;
+  const startingChrome = new Map<string, Promise<Result<ChromeOwner>>>();
   let computer: ReturnType<typeof createPidTransport> | undefined;
   const bundlePath = NodePath.resolve(process.execPath, "../../..");
   const targetKey = `desktop:${process.pid}`;
   const invalidate = () => {
-    for (const lease of chromeHosts) void lease.close();
-    chromeHosts.clear();
+    for (const owner of chromeOwners.values()) void owner.close();
+    chromeOwners.clear();
     generation++;
     host.invalidate();
     computer?.close();
@@ -176,86 +181,146 @@ export function createDesktopHostedExecution(options: {
       );
     },
   });
+  const chromeOwner = async (
+    credential: string,
+    expected: CallerContext,
+  ): Promise<Result<ChromeOwner>> => {
+    const pending = startingChrome.get(credential);
+    if (pending) return pending;
+    const current = chromeOwners.get(credential);
+    if (current && (await current.getState()).status === "available")
+      return { status: "ok", value: current };
+    if (current) chromeOwners.delete(credential);
+    for (const [key, owner] of chromeOwners) {
+      if ((await owner.getState()).status === "unavailable") chromeOwners.delete(key);
+    }
+    if (chromeOwners.size || startingChrome.size) return { status: "unavailable" };
+    const creating = (async (): Promise<Result<ChromeOwner>> => {
+      const result = await createDesktopBrowserBridge({
+        source: host.source,
+        credential,
+        expected,
+        broker: host.runtime.broker,
+        approvals: host.runtime.approvals,
+        install: {
+          profileRoot: NodePath.join(options.stateDir, "chrome-profile"),
+          stateDirectory: NodePath.join(options.stateDir, "chrome-installation"),
+          extensionId,
+          nodeExecutable: process.execPath,
+          entryFile: NodePath.join(options.resourcesPath, "native/bundled-main.cjs"),
+        },
+        async readView(context) {
+          const verified = await host.source.resolve(credential);
+          if (
+            verified.status !== "ok" ||
+            JSON.stringify(verified.value) !== JSON.stringify(context)
+          )
+            return { status: "revoked" as const };
+          return {
+            status: "ok" as const,
+            value: {
+              chatPath: "/",
+              apps: [
+                {
+                  id: "workspace",
+                  name: "Workspace",
+                  firstParty: true,
+                  chromeSurface: { path: "/", capabilities: [] },
+                },
+              ],
+            },
+          };
+        },
+      });
+      if (result.status !== "ok") return result;
+      const verified = await host.source.resolve(credential);
+      if (
+        closed ||
+        verified.status !== "ok" ||
+        JSON.stringify(verified.value) !== JSON.stringify(expected)
+      ) {
+        await result.value.close();
+        return { status: "revoked" };
+      }
+      chromeOwners.set(credential, result.value);
+      await result.value.setEnabled(scopedChromeEnabled);
+      return result;
+    })();
+    startingChrome.set(credential, creating);
+    try {
+      return await creating;
+    } finally {
+      startingChrome.delete(credential);
+    }
+  };
   const host = createHostedExecution({
     target,
     handlers: { ...handlers, "clips.record@1": (context, signal) => companion(context, signal) },
     compiledApps: compiledNativeApps,
-    async preparePairing(credential, context, runtime) {
-      const previous = Array.from(chromeHosts);
-      const secret = NodeCrypto.randomBytes(32);
-      const created = await createChromeHost({
-        source: host.source,
-        credential,
-        expected: context,
-        peers: new Map([[`chrome-extension://${extensionId}/`, secret]]),
-        onSession(session) {
-          void (async () => {
-            const nonce = await session.begin();
-            if (nonce.status !== "ok" || typeof nonce.value !== "string") return session.close();
-            const accepted = await session.accept(nonce.value, "/", Date.now() + 90000);
-            if (accepted.status !== "ok" || accepted.value !== true) return session.close();
-            await session.inventory([
-              {
-                id: "workspace",
-                name: "Workspace",
-                firstParty: true,
-                chromeSurface: { path: "/", capabilities: [] },
-              },
-            ]);
-          })().catch(() => session.close());
-        },
-      });
-      if (created.status !== "ok") return created;
-      chromeHosts.add(created.value);
-      const timer = setTimeout(() => {
-        chromeHosts.delete(created.value);
-        void created.value.close();
-      }, 120000);
-      timer.unref();
-      const pending = await prepareNativeHostInstall({
-        renew: true,
-        broker: runtime.broker,
-        credential,
-        profileRoot: NodePath.join(options.stateDir, "chrome-profile"),
-        stateDirectory: NodePath.join(options.stateDir, "chrome-installation"),
-        extensionId,
-        nodeExecutable: process.execPath,
-        entryFile: NodePath.join(options.resourcesPath, "native/bundled-main.cjs"),
-        endpoint: { port: created.value.port, secret },
-      });
-      if (pending.status !== "ok") {
-        clearTimeout(timer);
-        chromeHosts.delete(created.value);
-        await created.value.close();
-      }
-      if (pending.status !== "ok") return pending;
-      return {
-        status: "ok" as const,
-        value: Object.freeze({
-          ...pending.value,
-          async install() {
-            const result = await pending.value.install();
-            if (result.status === "ok")
-              for (const lease of previous) {
-                chromeHosts.delete(lease);
-                await lease.close();
-              }
-            return result;
-          },
-        }),
-      };
+    scopedChrome: {
+      async request(credential, context) {
+        const owner = await chromeOwner(credential, context);
+        return owner.status === "ok" ? owner.value.requestControl() : owner;
+      },
+      async grant(credential, approvalId) {
+        const owner = chromeOwners.get(credential);
+        return owner ? owner.grantControl(approvalId) : { status: "unavailable" };
+      },
+      async command(credential, input) {
+        const owner = chromeOwners.get(credential);
+        return owner ? owner.command(input) : { status: "unavailable" };
+      },
+      approvalTarget(id) {
+        for (const owner of chromeOwners.values()) {
+          const target = owner.approvalTarget(id);
+          if (target) return target;
+        }
+        return undefined;
+      },
+    },
+    async preparePairing(credential, context) {
+      const owner = await chromeOwner(credential, context);
+      if (owner.status !== "ok") return owner;
+      return owner.value.prepareInstall ? owner.value.prepareInstall() : { status: "unavailable" };
     },
   });
   return {
     ...host,
+    browserSettings: {
+      async getState() {
+        return { status: "unavailable" as const };
+      },
+      async setEnabled(_enabled: boolean) {
+        return { status: "unavailable" as const };
+      },
+    },
+    scopedBrowserSettings: {
+      async getState() {
+        if (closed) return { status: "unavailable" as const };
+        const owner = chromeOwners.values().next().value;
+        const state = owner ? await owner.getState() : undefined;
+        return {
+          status: "available" as const,
+          enabled: scopedChromeEnabled,
+          extensionStatus:
+            state?.status === "available" ? state.extensionStatus : ("unavailable" as const),
+        };
+      },
+      async setEnabled(enabled: boolean) {
+        if (closed || typeof enabled !== "boolean") return { status: "unavailable" as const };
+        scopedChromeEnabled = enabled;
+        await Promise.all([...chromeOwners.values()].map((owner) => owner.setEnabled(enabled)));
+        return this.getState();
+      },
+    },
     close() {
       if (closed) return;
       closed = true;
       for (const stop of watched.values()) stop();
       for (const stop of contents.values()) stop();
       computer?.close();
-      for (const lease of chromeHosts) void lease.close();
-      chromeHosts.clear();
+      for (const owner of chromeOwners.values()) void owner.close();
+      chromeOwners.clear();
       host.close();
     },
   };

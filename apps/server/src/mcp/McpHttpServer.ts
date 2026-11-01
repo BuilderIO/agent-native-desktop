@@ -24,6 +24,13 @@ import {
 } from "@t3tools/contracts";
 
 import * as Native from "../agent-native/toolkit.ts";
+import * as ChromeDependencies from "../agent-native/chrome-dependencies.ts";
+import {
+  createChromeRegistration,
+  type ChromeRequestTag,
+} from "../agent-native/chrome-registration.ts";
+
+const Chrome = createChromeRegistration(ChromeDependencies);
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -130,7 +137,7 @@ export class McpClientAuthenticator extends Context.Service<
 type AuthenticatedHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   Types.unhandled,
-  McpInvocationContext.McpInvocationContext | Native.NativeRequest
+  McpInvocationContext.McpInvocationContext | Native.NativeRequest | ChromeRequestTag
 >;
 
 type McpAuthMiddleware = (
@@ -231,7 +238,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const native = yield* Effect.serviceOption(Native.NativeHost);
     const bridge = Option.getOrUndefined(native);
+    const chrome = Option.getOrUndefined(yield* Effect.serviceOption(Chrome.ChromeHost));
     return yield* httpEffect.pipe(
+      Effect.provideService(
+        Chrome.ChromeRequest,
+        Chrome.bindChromeRequest(provider !== undefined, chrome, token),
+      ),
       Effect.provideService(
         Native.NativeRequest,
         Native.bindNativeRequest(provider !== undefined, bridge, token),
@@ -246,7 +258,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
 
 const layerMcpAuthMiddleware = HttpRouter.middleware<{
-  provides: McpInvocationContext.McpInvocationContext | Native.NativeRequest;
+  provides: McpInvocationContext.McpInvocationContext | Native.NativeRequest | ChromeRequestTag;
 }>()(makeMcpAuthMiddleware).layer;
 
 /** Claude Code spills oversized results to files, losing locators; bound both text and its preferred structuredContent. */
@@ -1069,7 +1081,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     never,
     Exclude<
       Layer.Services<typeof registration>,
-      McpInvocationContext.McpInvocationContext | Native.NativeRequest
+      McpInvocationContext.McpInvocationContext | Native.NativeRequest | ChromeRequestTag
     >
   >;
   return registered.pipe(Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)));
@@ -1170,7 +1182,17 @@ export const layerNativeToolkit = Layer.unwrap(
   }),
 );
 
+const layerChromeToolkit = Layer.unwrap(
+  Effect.gen(function* () {
+    const host = yield* Effect.serviceOption(Chrome.ChromeHost);
+    return Option.isSome(host) && host.value.enabled()
+      ? toolkitRegistration(Chrome.ChromeToolkit, Chrome.chromeHandlers)
+      : Layer.empty;
+  }),
+);
+
 export const layerTools = Layer.mergeAll(
+  layerChromeToolkit,
   layerNativeToolkit,
   layerPreviewToolkit,
   layerOrchestratorToolkit,

@@ -82,7 +82,7 @@ const options = {
   }),
   readSelectedTarget: async () => ({
     status: "ok" as const,
-    value: { tabId, title: "QA test target", origins: [authority] },
+    value: { tabId, url: `${authority}/`, title: "QA test target", origins: [authority] },
   }),
 };
 let owner: Awaited<ReturnType<typeof createDesktopBrowserBridge>> extends {
@@ -157,8 +157,6 @@ try {
   if (grant.status !== "ok") throw new Error("Control grant failed");
   const command = async (command: unknown) =>
     owner.command({ id: NodeCrypto.randomUUID(), taskId: grant.value, command });
-  const attached = await command({ type: "attach", tabId, allowedOrigins: [authority] });
-  if (attached.status !== "ok") throw new Error("Attach failed");
   const observed = await command({ type: "observe", includeScreenshot: false, maxNodes: 20 });
   if (observed.status !== "ok" || !JSON.stringify(observed.value).includes("QA test granted page"))
     throw new Error("Read failed");

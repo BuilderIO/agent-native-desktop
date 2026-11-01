@@ -16,7 +16,7 @@ import { snapshot, type CallerBroker, type CallerContext, type Result } from "..
 
 type Session = HostSession<object> & { control?(payload: unknown): Promise<HostResult<unknown>> };
 type View = Readonly<{ chatPath: string; apps: readonly unknown[] }>;
-type Target = Readonly<{ tabId: number; origins: readonly string[]; title: string }>;
+type Target = Readonly<{ tabId: number; url: string; origins: readonly string[]; title: string }>;
 /** Main-process only. Callbacks read verified host state, never renderer/model identity. */
 export type BrowserBridgeOptions = RuntimeHostOptions &
   Readonly<{
@@ -30,7 +30,7 @@ export type BrowserBridgeOptions = RuntimeHostOptions &
       entryFile: string;
     }>;
     readView(context: CallerContext): Promise<Result<View>>;
-    readSelectedTarget(context: CallerContext): Promise<Result<Target>>;
+    readSelectedTarget?(context: CallerContext): Promise<Result<Target>>;
   }>;
 
 /** One run-scoped root listener. No caller source means no host and no installation. */
@@ -73,6 +73,14 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
   const listeners = new Set<() => void>();
   const pending = new Map<string, { target: Target; expiresAt: number }>();
   const tasks = new Set<string>();
+  const revokePending = (id: string) => {
+    pending.delete(id);
+    const denied = options.approvals.decide(id, false);
+    if (denied.status !== "ok") options.broker.approvals.consume(id, expected, "chrome.control");
+  };
+  const clearPending = () => {
+    for (const id of pending.keys()) revokePending(id);
+  };
   const publish = () =>
     listeners.forEach((listener) => {
       try {
@@ -83,6 +91,44 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
     });
   const secret = NodeCrypto.randomBytes(32);
   const peers = new Map([[`chrome-extension://${install.extensionId}/`, secret]]);
+  const selectedTarget = async (candidate: Session): Promise<Result<Target>> => {
+    if (options.readSelectedTarget) return options.readSelectedTarget(expected);
+    if (!candidate.control) return { status: "unavailable" };
+    const result = await candidate.control({ type: "selected" });
+    if (
+      result.status !== "ok" ||
+      !result.value ||
+      typeof result.value !== "object" ||
+      Array.isArray(result.value)
+    )
+      return { status: "unavailable" };
+    const value = result.value as Record<string, unknown>;
+    if (
+      !Number.isSafeInteger(value.tabId) ||
+      (value.tabId as number) <= 0 ||
+      typeof value.url !== "string" ||
+      value.url.length > 4096 ||
+      typeof value.title !== "string" ||
+      value.title.length > 512
+    )
+      return { status: "invalid" };
+    try {
+      const url = new URL(value.url);
+      if (url.origin !== expected.connection.authority || url.username || url.password)
+        return { status: "denied" };
+      return {
+        status: "ok",
+        value: {
+          tabId: value.tabId as number,
+          url: url.href,
+          origins: [url.origin],
+          title: value.title,
+        },
+      };
+    } catch {
+      return { status: "invalid" };
+    }
+  };
   const refresh = async (candidate: Session, generation: number, first: boolean) => {
     try {
       const view = await options.readView(expected);
@@ -144,17 +190,18 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
       return { status: "unavailable" as const };
     }
   }
+  const prepareInstall = existing
+    ? undefined
+    : () =>
+        prepareNativeHostInstall({
+          ...install,
+          broker: options.broker,
+          credential: options.credential,
+          endpoint: { port: host.port, secret },
+        });
   const pairing = createPairingOwner({
     approvals: options.approvals,
-    prepare: existing
-      ? undefined
-      : () =>
-          prepareNativeHostInstall({
-            ...install,
-            broker: options.broker,
-            credential: options.credential,
-            endpoint: { port: host.port, secret },
-          }),
+    ...(prepareInstall ? { prepare: prepareInstall } : {}),
   });
   let unsubscribe: (() => void) | undefined;
   const close = async () => {
@@ -163,7 +210,7 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
     ++connection;
     unsubscribe?.();
     clearTimeout(timer);
-    pending.clear();
+    clearPending();
     tasks.clear();
     pairing.close();
     session?.close();
@@ -201,6 +248,7 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
     status: "ok" as const,
     value: Object.freeze({
       pairing,
+      prepareInstall,
       getState: async () => state(),
       subscribe(listener: () => void) {
         listeners.add(listener);
@@ -213,7 +261,7 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
         enabled = value;
         ++enableGeneration;
         if (!value) {
-          pending.clear();
+          clearPending();
           tasks.clear();
           const result = await session?.control?.({ type: "stop" });
           if (result && result.status !== "ok") {
@@ -227,15 +275,16 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
       async requestControl() {
         const generation = enableGeneration;
         const candidate = session;
-        if (closed || !enabled || !session?.control) return { status: "unavailable" as const };
-        const result = await options.readSelectedTarget(expected);
+        if (closed || !enabled || !candidate?.control) return { status: "unavailable" as const };
+        const result = await selectedTarget(candidate);
         if (result.status !== "ok") return result;
         const target = result.value;
         if (
           !Number.isSafeInteger(target.tabId) ||
           target.tabId <= 0 ||
-          !target.origins.length ||
-          target.origins.length > 32 ||
+          typeof target.url !== "string" ||
+          target.url.length > 4096 ||
+          target.origins.length !== 1 ||
           typeof target.title !== "string" ||
           target.title.length > 512
         )
@@ -243,23 +292,39 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
         let origins: string[];
         try {
           origins = target.origins.map(normalizeAllowedOrigin);
+          const url = new URL(target.url);
+          if (
+            url.href !== target.url ||
+            url.username ||
+            url.password ||
+            url.origin !== expected.connection.authority ||
+            origins[0] !== url.origin
+          )
+            return { status: "denied" as const };
         } catch {
           return { status: "invalid" as const };
         }
         const approval = await options.broker.request(options.credential, "chrome.control");
         if (approval.status !== "ok") return approval;
-        if (JSON.stringify(approval.value.context) !== JSON.stringify(expected))
+        if (JSON.stringify(approval.value.context) !== JSON.stringify(expected)) {
+          revokePending(approval.value.id);
           return { status: "revoked" as const };
+        }
         if (
           closed ||
           !enabled ||
           enableGeneration !== generation ||
           session !== candidate ||
           !session?.control
-        )
+        ) {
+          revokePending(approval.value.id);
           return { status: "revoked" as const };
-        for (const [id, entry] of pending) if (entry.expiresAt <= Date.now()) pending.delete(id);
-        if (pending.size >= 100) return { status: "unavailable" as const };
+        }
+        for (const [id, entry] of pending) if (entry.expiresAt <= Date.now()) revokePending(id);
+        if (pending.size >= 100) {
+          revokePending(approval.value.id);
+          return { status: "unavailable" as const };
+        }
         pending.set(approval.value.id, {
           target: Object.freeze({ ...target, origins: Object.freeze(origins) }),
           expiresAt: approval.value.expiresAt,
@@ -268,15 +333,21 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
       },
       approvalTarget(id: string) {
         const entry = pending.get(id);
-        return entry && entry.expiresAt > Date.now() ? entry.target : undefined;
+        if (entry && entry.expiresAt <= Date.now()) {
+          revokePending(id);
+          return undefined;
+        }
+        return entry?.target;
       },
       async grantControl(approvalId: string) {
         const generation = enableGeneration;
         const entry = pending.get(approvalId);
         pending.delete(approvalId);
         const candidate = session;
-        if (closed || !enabled || !entry || entry.expiresAt <= Date.now() || !candidate?.control)
+        if (closed || !enabled || !entry || entry.expiresAt <= Date.now() || !candidate?.control) {
+          if (entry) revokePending(approvalId);
           return { status: "unavailable" as const };
+        }
         const taskId = NodeCrypto.randomUUID();
         const outcome = await completeBrowserGrant({
           broker: options.broker,
@@ -286,14 +357,37 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
           current: () =>
             !closed && enabled && enableGeneration === generation && session === candidate,
           grant: async () => {
+            const current = await selectedTarget(candidate);
+            if (
+              current.status !== "ok" ||
+              current.value.tabId !== entry.target.tabId ||
+              current.value.url !== entry.target.url ||
+              current.value.title !== entry.target.title ||
+              JSON.stringify(current.value.origins) !== JSON.stringify(entry.target.origins)
+            )
+              throw new Error("Selected tab changed");
             const result = await candidate.control!({
               type: "grant",
               taskId,
               tabId: entry.target.tabId,
+              url: entry.target.url,
               origins: entry.target.origins,
               expiresAt: Date.now() + 110_000,
             });
             if (result.status !== "ok") throw new Error("Browser control unavailable");
+            const attached = await candidate.control!({
+              type: "command",
+              request: {
+                id: NodeCrypto.randomUUID(),
+                taskId,
+                command: {
+                  type: "attach",
+                  tabId: entry.target.tabId,
+                  allowedOrigins: entry.target.origins,
+                },
+              },
+            });
+            if (attached.status !== "ok") throw new Error("Browser attach unavailable");
           },
           rollback: () => {
             tasks.delete(taskId);
@@ -310,6 +404,7 @@ export async function createDesktopBrowserBridge(options: BrowserBridgeOptions) 
         } catch {
           return { status: "invalid" as const };
         }
+        if (request.command.type === "attach") return { status: "denied" as const };
         if (closed || !enabled || !tasks.has(request.taskId) || !session?.control)
           return { status: "unavailable" as const };
         return session.control({ type: "command", request });

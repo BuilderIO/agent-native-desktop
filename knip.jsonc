@@ -68,7 +68,12 @@
       // WXT owns the nested extension project; only this host runtime is bundled into desktop.
       "project": ["host/**/*.ts", "native-host/**/*.ts", "protocol/**/*.ts", "installation.ts"],
       // Native messaging and the isolated proof runner load these programs by filename.
-      "entry": ["native-host/bundled-main.ts", "native-host/entry.ts", "native-host/proof.ts"],
+      "entry": [
+        "native-host/bundled-main.ts",
+        "native-host/entry.ts",
+        "native-host/proof.ts",
+        "native-host/desktop-proof.ts",
+      ],
     },
     "agent-native/native": {
       // The desktop artifact builder invokes this helper staging script by filename.

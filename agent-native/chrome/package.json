@@ -6,6 +6,8 @@
   "type": "module",
   "exports": {
     "./host": "./host/root.ts",
+    "./desktop": "./desktop.ts",
+    "./mcp": "./mcp.ts",
     "./install": "./native-host/install.ts",
     "./installation": "./installation.ts"
   },
