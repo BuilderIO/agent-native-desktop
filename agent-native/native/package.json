@@ -12,7 +12,8 @@
     "./capture": "./meetings/host.ts",
     "./testing": "./testing.ts",
     "./computer": "./computer/bridge.ts",
-    "./companion": "./clips/return.ts"
+    "./companion": "./clips/return.ts",
+    "./overlay": "./overlay/status.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

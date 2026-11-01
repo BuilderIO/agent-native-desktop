@@ -13,6 +13,7 @@ import { fixtureCapture } from "@agent-native/native/testing";
 import { CaptureHelperHost } from "@agent-native/native/capture";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import { createVoiceFlow } from "@agent-native/native/voice";
+import { createStatusOverlay } from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -163,6 +164,19 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     error = failure instanceof Error ? failure.message : "Native operation failed";
     draw();
   };
+  let overlayWindow: Electron.BrowserWindow | undefined;
+  const statusOverlay = createStatusOverlay({
+    backgroundProof: args.includes("--agent-native-background-proof"),
+    createWindow(options) {
+      const area = Electron.screen.getPrimaryDisplay().workArea;
+      overlayWindow = new Electron.BrowserWindow({
+        ...options,
+        x: Math.round(area.x + (area.width - options.width) / 2),
+        y: area.y + area.height - options.height - 24,
+      });
+      return overlayWindow;
+    },
+  });
   const makeVoice = () =>
     createVoiceFlow({
       shortcutHelper: inputHelper,
@@ -172,6 +186,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       session: () => selectSession(voiceOrigin),
       onState(value, message) {
         state = `Voice ${value}`;
+        void statusOverlay
+          .setVoice(value)
+          .catch(() => report(new Error("Native status display unavailable")));
         if (message) error = message;
         draw();
       },
@@ -185,6 +202,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     selectedNoteId: selectedNote,
     onState(value, message) {
       meetingState = `Meeting ${value}`;
+      void statusOverlay
+        .setMeeting(value)
+        .catch(() => report(new Error("Native status display unavailable")));
       if (message) error = message;
       draw();
     },
@@ -318,6 +338,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Object.defineProperty(globalThis, "__agentNativeNative", {
       value: {
         inspect: () => ({ state, meetingState, enabled, calendarEnabled, helpersPackaged: true }),
+        async testOverlay() {
+          if (!args.includes("--agent-native-background-proof"))
+            throw new Error("Hidden proof mode required");
+          try {
+            await statusOverlay.setVoice("recording");
+            const window = overlayWindow;
+            if (!window || window.isDestroyed()) throw new Error("Status window unavailable");
+            const image = await window.webContents.capturePage();
+            return {
+              visible: window.isVisible(),
+              focused: window.isFocused(),
+              focusable: window.isFocusable(),
+              pngBytes: image.toPNG().length,
+              text: await window.webContents.executeJavaScript("document.body.textContent"),
+            };
+          } finally {
+            await statusOverlay.setVoice("disabled");
+          }
+        },
         testOpenApp(appId: string) {
           if (appId === "calendar") openCalendar();
           else if (appId === "voice") openApp("voice", new URL(voiceOrigin));
@@ -608,7 +647,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!contents.isDestroyed()) contents.removeListener("did-finish-load", listener);
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
-    await Promise.allSettled([voice.dispose(), meeting.dispose(), permissionHost.stop()]);
+    await Promise.allSettled([
+      voice.dispose(),
+      meeting.dispose(),
+      permissionHost.stop(),
+      statusOverlay.dispose(),
+    ]);
     tray.destroy();
   };
   yield* Effect.addFinalizer(() => Effect.promise(close));
