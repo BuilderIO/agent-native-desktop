@@ -46,3 +46,31 @@ NodeTest.test("ordinary global shortcuts do not request raw Input Monitoring", (
     [],
   );
 });
+
+NodeTest.test(
+  "Calendar preserves read permission states rather than conflating false with denied",
+  async () => {
+    for (const permission of [
+      "not-determined",
+      "restricted",
+      "denied",
+      "write-only",
+      "granted",
+      "unknown",
+    ] as const) {
+      const adapter = new PermissionStateAdapter({
+        platform: "darwin",
+        getMediaAccessStatus: () => "unknown",
+        isAccessibilityTrusted: () => false,
+        showMacHelper: async () => {},
+        openSettings: async () => {},
+        calendarStatus: async () => ({
+          status: "ok",
+          granted: permission === "granted",
+          permission,
+        }),
+      });
+      NodeAssert.equal(await adapter.state("calendar"), permission);
+    }
+  },
+);

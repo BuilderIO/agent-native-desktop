@@ -71,7 +71,8 @@ readline.createInterface({input:process.stdin}).on('line', line => {
  if (req.method === 'initialize') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{protocolVersion:'2025-03-26'}})+'\\n');
  else if (req.method === 'tools/list') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{tools:[{name:'query'}]}})+'\\n');
  else if (req.method === 'tools/call') {
-  if (req.params.name !== 'query' || req.params.arguments.app !== 'fixture.unique' || req.params.arguments.text !== 'marker' || req.params.arguments.exact !== true) process.exit(4);
+  if (req.params.name !== 'query' || req.params.arguments.app !== 'fixture.unique' || !['marker','permission-marker','tool-error-marker'].includes(req.params.arguments.text) || req.params.arguments.exact !== true) process.exit(4);
+  if (req.params.arguments.text !== 'marker') { const text = req.params.arguments.text === 'permission-marker' ? 'Accessibility permission is required. Run doctor.' : 'secret detail'; process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{isError:true,content:[{type:'text',text}]}})+'\\n'); return; }
   fs.writeFileSync(${JSON.stringify(sentinel)}, 'queried');
   process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{content:[{type:'text',text:JSON.stringify({matches:[{title:'marker'}]})}]}})+'\\n');
  } else if (req.method !== 'notifications/initialized') process.exit(3);
@@ -96,6 +97,12 @@ readline.createInterface({input:process.stdin}).on('line', line => {
     NodeAssert.match(result.rows[0].task?.sha256 ?? "", /^[a-f0-9]{64}$/);
     NodeAssert.equal(await NodeFSP.readFile(sentinel, "utf8"), "queried");
     NodeAssert.equal(result.winner, null);
+    const denied = await runBenchmark({ ...options, marker: "permission-marker" });
+    NodeAssert.equal(denied.rows[0].status, "not-measured");
+    NodeAssert.match(denied.rows[0].reason, /Accessibility permission is unavailable/);
+    const failed = await runBenchmark({ ...options, marker: "tool-error-marker" });
+    NodeAssert.match(failed.rows[0].reason, /OCU query returned a tool error/);
+    NodeAssert.doesNotMatch(failed.rows[0].reason, /secret detail/);
   } finally {
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }

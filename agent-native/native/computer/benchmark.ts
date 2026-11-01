@@ -219,7 +219,6 @@ async function measureTarget(
     await verifyIdentity(options.identityHelper, options.pid, options.bundleId);
     if (
       !isRecord(response) ||
-      response.isError === true ||
       !Array.isArray(response.content) ||
       response.content.length !== 1 ||
       !isRecord(response.content[0]) ||
@@ -228,6 +227,16 @@ async function measureTarget(
     )
       throw new Error("Invalid query response");
     const raw = response.content[0].text;
+    if (response.isError === true) {
+      if (raw.startsWith("Accessibility permission is required."))
+        throw new Error("Accessibility permission is unavailable for OCU");
+      if (raw.startsWith("appNotFound(")) throw new Error("Target app is unavailable to OCU");
+      if (raw.includes("cgWindowNotFound") || raw.startsWith("query could not bind this AX window"))
+        throw new Error("Target window is unavailable to OCU");
+      throw new Error("OCU query returned a tool error");
+    }
+    if (response.isError !== false && response.isError !== undefined)
+      throw new Error("Invalid query response");
     const value: unknown = JSON.parse(raw);
     if (
       !isRecord(value) ||
