@@ -1,3 +1,4 @@
+import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
@@ -22,7 +23,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   buildDesktopBundles,
-  configureLocalMacSigningEnvironment,
   copyDesktopBuildArtifacts,
   DesktopBuildManifestRestoreError,
   BundleNotSelfContainedError,
@@ -536,9 +536,31 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("uses local mac signing only for dir packages without passkeys or notarization", () =>
+  it.effect("ignores environment signing opt-in for unattended builds", () =>
     Effect.gen(function* () {
-      const fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567";
+      const result = yield* resolveBuildOptions({
+        platform: Option.some("mac" as const),
+        target: Option.some("dir"),
+        arch: Option.some("arm64" as const),
+        buildVersion: Option.none(),
+        outputDir: Option.none(),
+        skipBuild: Option.none(),
+        keepStage: Option.none(),
+        signed: Option.none(),
+        verbose: Option.none(),
+        mockUpdates: Option.none(),
+        mockUpdateServerPort: Option.none(),
+        wslRuntime: Option.none(),
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_SIGNED: "true" } })),
+        ),
+      );
+      assert.equal(result.signed, false);
+    }),
+  );
+  it.effect("keeps ordinary mac packages ad-hoc without notarization or a signing wrapper", () =>
+    Effect.gen(function* () {
       const config = yield* createBuildConfig(
         "mac",
         "dir",
@@ -549,120 +571,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         false,
         "arm64",
-        fingerprint,
       );
       const mac = config.mac as Record<string, unknown>;
-      assert.equal(config.forceCodeSigning, true);
-      assert.equal(mac.identity, fingerprint);
-      assert.equal(mac.hardenedRuntime, true);
+      assert.equal(mac.identity, "-");
       assert.equal(mac.notarize, false);
-      assert.match(mac.sign as string, /scripts[\\/]sign-macos\.ts$/);
-      assert.notProperty(config, "entitlements");
-      assert.notProperty(mac, "entitlements");
-      assert.notProperty(mac, "provisioningProfile");
+      assert.equal(config.forceCodeSigning, false);
+      assert.notProperty(mac, "sign");
     }),
   );
-
-  it.effect("rejects local mac signing for installers, other platforms, and signed releases", () =>
-    Effect.gen(function* () {
-      const fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567";
-      const options = (platform: "mac" | "win", target: string, signed: boolean) =>
-        createBuildConfig(
-          platform,
-          target,
-          "0.1.0",
-          signed,
-          false,
-          undefined,
-          undefined,
-          false,
-          "arm64",
-          fingerprint,
-        );
-      for (const result of [
-        yield* Effect.exit(options("mac", "dmg", false)),
-        yield* Effect.exit(options("win", "dir", false)),
-        yield* Effect.exit(options("mac", "dir", true)),
-      ]) {
-        assert.isTrue(Exit.isFailure(result));
-      }
-    }),
-  );
-
-  it.effect(
-    "accepts the explicit local identity CLI value and ignores environment identity values",
-    () =>
-      Effect.gen(function* () {
-        const fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567";
-        const base = {
-          platform: Option.some("mac" as const),
-          target: Option.some("dir"),
-          arch: Option.some("arm64" as const),
-          buildVersion: Option.none(),
-          outputDir: Option.none(),
-          skipBuild: Option.none(),
-          keepStage: Option.none(),
-          signed: Option.none(),
-          verbose: Option.none(),
-          mockUpdates: Option.none(),
-          mockUpdateServerPort: Option.none(),
-          wslRuntime: Option.none(),
-        };
-        const explicit = yield* resolveBuildOptions({
-          ...base,
-          localSigningIdentity: Option.some(fingerprint),
-        });
-        assert.equal(explicit.localSigningIdentity, fingerprint);
-        assert.equal(explicit.signed, false);
-
-        const environmentOnly = yield* resolveBuildOptions({
-          ...base,
-          localSigningIdentity: Option.none(),
-        }).pipe(
-          Effect.provide(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({
-                env: { T3CODE_DESKTOP_LOCAL_SIGNING_IDENTITY: fingerprint },
-              }),
-            ),
-          ),
-        );
-        assert.isUndefined(environmentOnly.localSigningIdentity);
-      }),
-  );
-
-  it("keeps local signing env explicit and removes notarization credentials without logging", () => {
-    const fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567";
+  it("strips inherited signing configuration from unattended child environments", () => {
     const childEnv: NodeJS.ProcessEnv = {
-      CSC_IDENTITY_AUTO_DISCOVERY: "false",
-      CSC_LINK: "unused-certificate-payload",
-      CSC_KEY_PASSWORD: "unused-password",
-      APPLE_API_KEY: "unused-api-key",
-      APPLE_API_KEY_ID: "unused-key-id",
-      APPLE_API_ISSUER: "unused-issuer",
-      APPLE_API_KEY_PATH: "unused-api-key-path",
-      APPLE_ID: "unused-apple-id",
-      APPLE_APP_SPECIFIC_PASSWORD: "unused-app-password",
-      APPLE_PASSWORD: "unused-password",
-      APPLE_TEAM_ID: "TEAM123456",
+      CSC_NAME: "unused",
+      CSC_LINK: "unused",
+      CSC_KEY_PASSWORD: "unused",
+      CSC_KEYCHAIN: "unused",
+      APPLE_SIGNING_IDENTITY: "unused",
+      APPLE_ID: "unused",
+      APPLE_API_KEY: "unused",
+      PATH: "/usr/bin:/bin",
     };
-    configureLocalMacSigningEnvironment(childEnv, fingerprint);
-    assert.equal(childEnv.CSC_NAME, fingerprint);
-    assert.notProperty(childEnv, "CSC_IDENTITY_AUTO_DISCOVERY");
-    assert.notProperty(childEnv, "CSC_LINK");
-    assert.notProperty(childEnv, "CSC_KEY_PASSWORD");
-    for (const key of [
-      "APPLE_API_KEY",
-      "APPLE_API_KEY_ID",
-      "APPLE_API_ISSUER",
-      "APPLE_API_KEY_PATH",
-      "APPLE_ID",
-      "APPLE_APP_SPECIFIC_PASSWORD",
-      "APPLE_PASSWORD",
-      "APPLE_TEAM_ID",
-    ]) {
-      assert.notProperty(childEnv, key);
-    }
+    configureAdHocSigningEnvironment(childEnv);
+    assert.deepStrictEqual(childEnv, {
+      PATH: "/usr/bin:/bin",
+      CSC_IDENTITY_AUTO_DISCOVERY: "false",
+    });
   });
 
   it.effect("omits update feeds for all private desktop builds", () =>
