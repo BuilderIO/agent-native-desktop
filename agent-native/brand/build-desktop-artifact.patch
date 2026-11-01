@@ -1,0 +1,20 @@
+--- a/scripts/build-desktop-artifact.ts
++++ b/scripts/build-desktop-artifact.ts
+@@ -3990,6 +3990,17 @@
+     buildEnv.DEBUG = [buildEnv.DEBUG, ...debugNamespaces].filter(Boolean).join(",");
+   }
+
++  // Apply the staged branding gate before electron-builder creates the ASAR.
++  for (const script of ["transform.ts", "scan.ts"]) {
++    yield* runCommand(
++      ChildProcess.make(process.execPath, [path.join(repoRoot, "agent-native/brand", script), stageAppDir], {
++        cwd: repoRoot,
++        env: buildEnv,
++      }),
++      { label: `brand ${script}`, verbose: options.verbose },
++    );
++  }
++
+   yield* Effect.log(
+     `[desktop-artifact] Building ${options.platform}/${options.target} (arch=${options.arch}, version=${appVersion})...`,
+   );

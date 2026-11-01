@@ -1,3 +1,4 @@
+import { DESKTOP_WORKSPACES } from "../shell/appProfile";
 import { describe, expect, it } from "vitest";
 import {
   allowGoogleNavigation,
@@ -87,4 +88,30 @@ describe("CRM authentication popup policy", () => {
       isInitialPopupUrl("https://beta.crm-2.agent-native.com:443/_agent-native/oauth/popup"),
     ).toBe(false);
   });
+});
+
+describe("first-party app sign-in", () => {
+  it.each(DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps))(
+    "binds $appId to its own popup origin and native window",
+    (app) => {
+      const session = {};
+      registerAppSession(session, app.origin);
+      expect(isInitialPopupUrl(`${app.origin}/_agent-native/oauth/popup`, app.origin)).toBe(true);
+      expect(isInitialPopupUrl("https://example.com/_agent-native/oauth/popup", app.origin)).toBe(
+        false,
+      );
+      const other = DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps).find(
+        (candidate) => candidate.origin !== app.origin,
+      );
+      if (!other) throw new Error("Missing cross-app negative control");
+      expect(isInitialPopupUrl(`${other.origin}/_agent-native/oauth/popup`, app.origin)).toBe(
+        false,
+      );
+      expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(true);
+      expect(allowGoogleNavigation(session, 1, "https://accounts.google.com/")).toBe(false);
+      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/")).toBe(true);
+      unregisterAuthPopup(session, 2);
+      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/")).toBe(false);
+    },
+  );
 });

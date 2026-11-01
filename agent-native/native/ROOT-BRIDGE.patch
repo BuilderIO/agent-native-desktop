@@ -1,0 +1,58 @@
+Subject: proposed native bridge surface (requires main-process handlers)
+
+This is a proposed partial patch, not an applied or independently buildable patch.
+The three channels below must be implemented and registered in the desktop main
+process before exposing them. Each handler must validate the IPC sender, decode
+its input, and use the trusted registry; no renderer-provided app identity or
+manifest is authority. openClips must only open the literal clips://open URL.
+
+--- a/packages/contracts/src/ipc.ts
++++ b/packages/contracts/src/ipc.ts
+@@
+ export interface DesktopBridge {
++  native: {
++    listPermissions: () => Promise<readonly {
++      appId: string;
++      appName: string;
++      permission: "screen-recording" | "accessibility" | "full-disk-access" | "microphone" | "camera" | "calendar";
++      state: "granted" | "denied" | "not-determined" | "restricted" | "unknown" | "unavailable";
++    }[]>;
++    openPermissionHelp: (permission: "screen-recording" | "accessibility" | "full-disk-access" | "microphone" | "camera" | "calendar") => Promise<void>;
++    openClips: () => Promise<void>;
++  };
+--- a/apps/desktop/src/preload.ts
++++ b/apps/desktop/src/preload.ts
+@@
+ contextBridge.exposeInMainWorld("desktopBridge", {
++  native: {
++    listPermissions: () => ipcRenderer.invoke("desktop:native-list-permissions"),
++    openPermissionHelp: (permission) => ipcRenderer.invoke("desktop:native-permission-help", permission),
++    openClips: () => ipcRenderer.invoke("desktop:native-open-clips"),
++  },
+
+Root integration at apps/web/src/routes/_chat.settings.tsx: wrap its existing
+Outlet in NativeDesktopProvider, passing the authenticated local desktop
+bridge's native property, or null when absent. Register the new route in the
+router's generated tree and the settings navigation/search and device-only
+scope. The reusable ClipsAppEntry can be mounted by the shell alongside its
+catalog entries with the same injected native API; do not manufacture a web
+origin for the companion. The current native settings route shows unavailable
+until the provider is mounted.
+
+Main handlers: listPermissions enumerates only trusted first-party manifests,
+uses appPermissions and PermissionStateAdapter.state, and returns rows;
+openPermissionHelp accepts only the listed enum and invokes
+PermissionStateAdapter.openGrantHelp in response to a user action; openClips
+uses ClipsCompanion with an OS opener that propagates errors. Do not infer a
+grant from a manifest or from opening settings. No handler takes caller context
+from the renderer or a model. These endpoints expose status and explicit UI
+help only, not native capability execution.
+
+Boot: package helper/private-helper.ts as a real file next to process.js (not
+inside an inaccessible ASAR), instantiate NativeHelperHost(spawnPrivateHelper)
+only when needed, and await close on quit. The bootstrap currently implements
+handshake and lifetime only, not the pinned capture-helper protocol. Add the
+real helper protocol and its authentication before routing capture operations;
+never treat this bootstrap as a working capture helper. Detect unexpected child
+exit and surface it before exposing production capabilities. Maintain O24 and
+per-invocation grant/approval enforcement as recorded in REPORT.md.

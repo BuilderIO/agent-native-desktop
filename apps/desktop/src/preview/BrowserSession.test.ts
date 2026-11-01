@@ -9,6 +9,7 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
   sessions: new Map<
     string,
     {
+      readonly webRequest: { readonly onBeforeRequest: ReturnType<typeof vi.fn> };
       readonly clearCache: ReturnType<typeof vi.fn>;
       readonly clearStorageData: ReturnType<typeof vi.fn>;
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
@@ -32,6 +33,7 @@ vi.mock("electron", () => ({
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as BrowserSession from "./BrowserSession.ts";
+import { registerAuthPopup, unregisterAuthPopup } from "@agent-native/shell/authPolicy";
 
 const { showMessageBox } = vi.hoisted(() => ({
   showMessageBox: vi.fn<
@@ -55,6 +57,7 @@ describe("BrowserSession", () => {
     fromPartition.mockReset();
     fromPartition.mockImplementation((partition: string) => {
       const browserSession = {
+        webRequest: { onBeforeRequest: vi.fn() },
         clearCache: vi.fn(() => Promise.resolve()),
         clearStorageData: vi.fn(() => Promise.resolve()),
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/0.0.27"),
@@ -66,6 +69,44 @@ describe("BrowserSession", () => {
       return browserSession;
     });
   });
+
+  it.effect("blocks foreign subframes without closing the authentication window", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const scope = JSON.stringify(["local", "anapp-4-beta-3-crm"]);
+      const browserSession = yield* browserSessions.getSession(scope, true, "agent-native-app");
+      const mock = [...sessions.values()][0];
+      assert.isDefined(mock);
+      const requestHandler = mock?.webRequest.onBeforeRequest.mock.calls[0]?.[0];
+      assert.isFunction(requestHandler);
+      let reports = 0;
+      registerAuthPopup(browserSession, 12, {
+        parentId: 10,
+        parentIsValid: () => true,
+        onBlockedNavigation: () => {
+          reports += 1;
+        },
+      });
+      const cancel = vi.fn();
+      requestHandler(
+        {
+          resourceType: "subFrame",
+          webContentsId: 12,
+          url: "https://accounts.youtube.com/accounts/CheckConnection",
+        },
+        cancel,
+      );
+      assert.deepStrictEqual(cancel.mock.calls[0], [{ cancel: true }]);
+      assert.strictEqual(reports, 0);
+      requestHandler(
+        { resourceType: "mainFrame", webContentsId: 12, url: "https://example.com/" },
+        cancel,
+      );
+      assert.deepStrictEqual(cancel.mock.calls[1], [{ cancel: true }]);
+      assert.strictEqual(reports, 1);
+      unregisterAuthPopup(browserSession, 12);
+    }).pipe(Effect.provide(layer)),
+  );
 
   it.effect("derives deterministic partitions and memoizes sessions", () =>
     Effect.gen(function* () {
@@ -122,6 +163,7 @@ describe("BrowserSession", () => {
       fromPartition.mockImplementation((partition: string) => {
         let userAgent = nativeUserAgent;
         const browserSession = {
+          webRequest: { onBeforeRequest: vi.fn() },
           clearCache: vi.fn(() => Promise.resolve()),
           clearStorageData: vi.fn(() => Promise.resolve()),
           getUserAgent: vi.fn(() => userAgent),

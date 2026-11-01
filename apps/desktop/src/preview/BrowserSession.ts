@@ -75,6 +75,10 @@ const permissionOrigin = (rawUrl: string | undefined): string | null => {
   }
 };
 
+const decodeAppProfileScope = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+
 export class BrowserSessionPartitionDerivationError extends Schema.TaggedError<BrowserSessionPartitionDerivationError>()(
   "BrowserSessionPartitionDerivationError",
   {
@@ -294,9 +298,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     const partition = yield* getPartition(scope, persistent, namespace);
     const appOrigin =
       namespace === "agent-native-app"
-        ? yield* Schema.decodeUnknownEffect(
-            Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
-          )(scope).pipe(
+        ? yield* decodeAppProfileScope(scope).pipe(
             Effect.flatMap((identity) => Effect.try(() => appOriginForProfile(identity[1]))),
             Effect.mapError(
               (cause) => new BrowserSessionCreationError({ scope, partition, cause }),
@@ -319,7 +321,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 !appNavigationAllowed(request.url, appOrigin) &&
                 !allowGoogleNavigation(browserSession, request.webContentsId, request.url);
               callback({ cancel: blocked });
-              if (blocked)
+              if (blocked && request.resourceType === "mainFrame")
                 notifyBlockedNavigation(
                   browserSession,
                   request.webContentsId ?? request.webContents?.id,

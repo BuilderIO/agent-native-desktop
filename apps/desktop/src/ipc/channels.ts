@@ -1,3 +1,6 @@
+export const NATIVE_LIST_PERMISSIONS_CHANNEL = "desktop:native-list-permissions";
+export const NATIVE_PERMISSION_HELP_CHANNEL = "desktop:native-permission-help";
+export const NATIVE_OPEN_CLIPS_CHANNEL = "desktop:native-open-clips";
 export const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
 export const SET_NOTIFICATION_BADGE_CHANNEL = "desktop:set-notification-badge";
 export const PICK_PROJECT_FAVICON_CHANNEL = "desktop:pick-project-favicon";

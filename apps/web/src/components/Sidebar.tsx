@@ -1,10 +1,10 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
 import {
   AppCatalog,
-  PROOF_ORIGIN_ALLOWLIST,
+  DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
   openWorkspaceApp,
-  SYNTHETIC_WORKSPACES,
+  DESKTOP_WORKSPACES,
 } from "@agent-native/shell";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -1092,9 +1092,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const shellAppEntries =
     isElectron && isPreviewSupportedInRuntime()
-      ? resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.filter(
-          (entry) => entry.source === "crm-beta",
-        )
+      ? resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries
       : [];
 
   // A selection made under one scope can hold threads the next scope hides.

@@ -1013,7 +1013,39 @@ export const DesktopPreviewRecordingSaveInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export type NativePermission =
+  | "screen-recording"
+  | "accessibility"
+  | "full-disk-access"
+  | "microphone"
+  | "camera"
+  | "calendar";
+export type NativePermissionState =
+  | "granted"
+  | "denied"
+  | "not-determined"
+  | "restricted"
+  | "unknown"
+  | "unavailable";
+export type NativePermissionList =
+  | { readonly status: "unavailable" }
+  | {
+      readonly status: "ok";
+      readonly rows: ReadonlyArray<{
+        readonly appId: string;
+        readonly appName: string;
+        readonly permission: NativePermission;
+        readonly state: NativePermissionState;
+      }>;
+    }
+  | { readonly status: "unreadable" };
+
 export interface DesktopBridge {
+  native: {
+    listPermissions: () => Promise<NativePermissionList>;
+    openPermissionHelp: (permission: NativePermission) => Promise<void>;
+    openClips: () => Promise<void>;
+  };
   getAppBranding: () => DesktopAppBranding | null;
   getRelayTelemetryEnabled: () => boolean;
   getPathForFile: (file: File) => string;

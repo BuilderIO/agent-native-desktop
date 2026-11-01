@@ -1,0 +1,13 @@
+{
+  "name": "@agent-native/native",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./server": "./server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
