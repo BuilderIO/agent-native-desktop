@@ -10,7 +10,9 @@
       "import": "./index.ts"
     },
     "./appProfile": "./appProfile.ts",
-    "./authPolicy": "./authPolicy.ts"
+    "./authPolicy": "./authPolicy.ts",
+    "./workspaceBridge": "./workspaceBridge.ts",
+    "./workspaceCatalog": "./workspaceCatalog.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

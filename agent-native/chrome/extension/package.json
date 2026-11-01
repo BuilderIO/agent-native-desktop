@@ -1,1 +1,12 @@
-{"name":"agent-native-chrome","version":"0.0.1","private":true,"type":"module","scripts":{"build":"wxt build"},"devDependencies":{"wxt":"0.21.5"}}
+{
+  "name": "agent-native-chrome",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wxt build"
+  },
+  "devDependencies": {
+    "wxt": "0.21.5"
+  }
+}

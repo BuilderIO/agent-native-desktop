@@ -1,3 +1,4 @@
+import { createWorkspaceBridge } from "@agent-native/shell/workspaceBridge";
 import type {
   DesktopBridge,
   DesktopPreviewOpenLinkEvent,
@@ -73,6 +74,25 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  workspaces: createWorkspaceBridge({
+    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    onChanged: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.WORKSPACE_CHANGED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.WORKSPACE_CHANGED_CHANNEL, handler);
+    },
+  }),
+  approvals: {
+    list: () => ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_LIST_CHANNEL),
+    decide: (id, approve) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
+  },
+  native: {
+    listPermissions: () => ipcRenderer.invoke(IpcChannels.NATIVE_LIST_PERMISSIONS_CHANNEL),
+    openPermissionHelp: (permission) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
+    openClips: () => ipcRenderer.invoke(IpcChannels.NATIVE_OPEN_CLIPS_CHANNEL),
+  },
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
     if (typeof result !== "object" || result === null) {

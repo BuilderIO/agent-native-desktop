@@ -1,0 +1,148 @@
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { transformStage } from "./transform.ts";
+import { scan } from "./scan.ts";
+import { brand } from "./brand.ts";
+
+NodeTest.test(
+  "transforms a copied stage and preserves notices, security and internal identifiers",
+  async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-stage-"));
+    try {
+      await NodeFSP.mkdir(NodePath.join(dir, "apps/desktop/dist-electron"), { recursive: true });
+      await NodeFSP.cp(
+        "apps/desktop/dist-electron/main.cjs",
+        NodePath.join(dir, "apps/desktop/dist-electron/main.cjs"),
+      );
+      const license = "Copyright (c) 2026 T3 Tools Inc.\nT3 Code\n";
+      await NodeFSP.writeFile(NodePath.join(dir, "LICENSE"), license);
+      await NodeFSP.writeFile(NodePath.join(dir, "third-party-licenses.txt"), license);
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "package.json"),
+        JSON.stringify({
+          productName: "T3 Code",
+          build: {
+            appId: "com.agentnative.t3proof",
+            publish: [{ url: "https://www.agent-native.com/api/desktop-updates" }],
+            mac: {},
+          },
+        }),
+      );
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "surface.js"),
+        `const menu="T3 Code"; const title="Agent-Native T3 Proof"; const about="T3 Code Desktop"; const credit=${JSON.stringify(brand.credit)}; const key="t3code:session"; const pkg="@t3tools/core"; const pairing="https://app.t3.codes/pair";`,
+      );
+      const before = await scan(dir);
+      NodeAssert.ok(before.some((f) => f.rule.includes("product copy")));
+      const changes = await transformStage(dir);
+      const surface = await NodeFSP.readFile(NodePath.join(dir, "surface.js"), "utf8");
+      NodeAssert.match(surface, /menu="Agent-Native"/);
+      NodeAssert.match(surface, /title="Agent-Native"/);
+      NodeAssert.match(surface, /about="Agent-Native Desktop"/);
+      NodeAssert.ok(surface.includes(brand.credit));
+      NodeAssert.ok(
+        surface.includes("t3code:session") &&
+          surface.includes("@t3tools/core") &&
+          surface.includes("https://app.t3.codes/pair"),
+      );
+      NodeAssert.equal(await NodeFSP.readFile(NodePath.join(dir, "LICENSE"), "utf8"), license);
+      NodeAssert.equal(
+        await NodeFSP.readFile(NodePath.join(dir, "third-party-licenses.txt"), "utf8"),
+        license,
+      );
+      const pkg = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+      NodeAssert.equal(pkg.build.appId, brand.appId);
+      NodeAssert.equal(pkg.build.publish, null);
+      NodeAssert.deepEqual(pkg.build.protocols[0].schemes, [brand.scheme]);
+      NodeAssert.ok(changes.some((c) => c.path.endsWith("main.cjs")));
+      NodeAssert.ok((await scan(dir)).some((f) => f.rule.includes("cloud endpoint")));
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test("validator flags update URLs and refuses assembled app transforms", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-test-"));
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "app-update.yml"),
+      "url: https://www.agent-native.com/api/desktop-updates\n",
+    );
+    NodeAssert.ok((await scan(dir)).some((f) => f.rule.includes("update URL")));
+    const app = NodePath.join(dir, "App.app");
+    await NodeFSP.mkdir(app);
+    await NodeAssert.rejects(transformStage(app), /assembled app/);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("clean fixture passes and a newly introduced product label fails", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-clean-"));
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "screen.js"),
+      `const menu="Agent-Native"; const credit=${JSON.stringify(brand.credit)};`,
+    );
+    NodeAssert.deepEqual(await scan(dir), []);
+    await NodeFSP.writeFile(NodePath.join(dir, "screen.js"), "const menu='T3 Code';");
+    NodeAssert.ok((await scan(dir)).some((finding) => finding.rule.includes("product copy")));
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("web protocols survive and preflight rejects archives before editing", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-preflight-"));
+  try {
+    const pkg = {
+      build: {
+        mac: {
+          protocols: [
+            { name: "T3 Code", schemes: ["agent-native-proof"] },
+            { name: "Web site URL", schemes: ["http", "https"], role: "Viewer" },
+          ],
+        },
+      },
+    };
+    await NodeFSP.writeFile(NodePath.join(dir, "package.json"), JSON.stringify(pkg));
+    await NodeFSP.writeFile(NodePath.join(dir, "app.asar"), "archive");
+    await NodeAssert.rejects(transformStage(dir), /pre-ASAR/);
+    NodeAssert.deepEqual(
+      JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8")),
+      pkg,
+    );
+    await NodeFSP.rm(NodePath.join(dir, "app.asar"));
+    await transformStage(dir);
+    const result = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+    NodeAssert.deepEqual(result.build.mac.protocols[0].schemes, [brand.scheme]);
+    NodeAssert.deepEqual(result.build.mac.protocols[1].schemes, ["http", "https"]);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test(
+  "rebrands product phrases inside combined copy and preserves legal attribution",
+  async () => {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-phrases-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(dir, "package.json"), JSON.stringify({ build: {} }));
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "screen.js"),
+        `const message="Welcome to T3 Code. Open T3 Code settings."; const namespace="@t3tools/core"; const credit=${JSON.stringify(brand.credit)};`,
+      );
+      await transformStage(dir);
+      const output = await NodeFSP.readFile(NodePath.join(dir, "screen.js"), "utf8");
+      NodeAssert.ok(output.includes("Welcome to Agent-Native. Open Agent-Native settings."));
+      NodeAssert.ok(output.includes(brand.credit));
+      NodeAssert.ok(output.includes("@t3tools/core"));
+    } finally {
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  },
+);

@@ -1,0 +1,779 @@
+{
+  "commit": "c11def21ec6f59c3e5a0d5c226e428d9782f7a7e",
+  "entries": [
+    {
+      "path": "packages/core/src/app-config/native-capabilities.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b9dcbd4c7a42319b7aac1dfedaaae53584d58b61"
+    },
+    {
+      "path": "packages/core/src/app-config/schema.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "4216e5768c462e4779ddcf4eede625cb916be83d"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/.gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b83d22266ac8aa2f8df2edef68082c789727841d"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/Cargo.lock",
+      "mode": "100644",
+      "type": "blob",
+      "object": "53920a6af2287fd4a9493f1881f4204ffe1d64bb"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d6f0d56b680902ce60e0c31532b0d68ac118e07c"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/Info.plist",
+      "mode": "100644",
+      "type": "blob",
+      "object": "48c051b1672c28eb90c8bc80750ac290a7b3511d"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/README.md",
+      "mode": "100644",
+      "type": "blob",
+      "object": "0365741446e572d38d1ecbcd587243aaa376fb5f"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/build.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3f3617913cf8056a3bc6f8072b6e014acba01ae4"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/src/audio.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "f2faf9b1aabbc18981cd573b891dbff984c03a9d"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/src/chunk_audio.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c5a4b7cb672241abaceca4403753a4ec21abe0d5"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/src/main.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b4e023e5778febebe53357dfe146c8cb0306b437"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/src/meetings.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8ae981a069f2bd68c8d4002c4c975f04f05c105e"
+    },
+    {
+      "path": "packages/desktop-app/native/capture-helper/tests/socket.rs",
+      "mode": "100644",
+      "type": "blob",
+      "object": "94678bd85b3ac20116d2d30d60da3f597af6ec8f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/account-action.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "0da5cfc8cb1b9a4fca36ec1af6e8ef3d75eacdc0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/calendar-routing.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "4fcf2460d23c8845a3a5e50ee38af7d259b11ffd"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/calendar-routing.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "f0f919ae1cb4a0b0862d93116c47dda6f6af86f9"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capability-router.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "1a3d6faef2ada307489c89bcee2b419c14d0daec"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capability-router.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "2db131eeaf02858fcf889100818e7906a9edfb0b"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-helper-host.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "31ebb372338504b1634d979db7b804aa88b7a906"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-helper-host.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8cd9e2c68008e46953fc4be14927d653a88ff98b"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-recovery.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "fed123ff556dd0b31174d13277bbf73e44ef53c7"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-routing.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "02e7aef17b102d8b7ab87c34b0c750678e8dc0e7"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-routing.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "95d4d14f037bafe339b6bb2b86c3ce894bd1c93d"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-session-binding.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3e80827df2a7dba9b789608dba14469ed193eee0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-session-fixtures.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7c9c15031db970613ac7082f810acb71f84944f0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-session.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "125a8a586a098671eee842f02d76d2c937e99669"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/capture-session.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ffeb362614b254f66535c840ed88bd3693b3779e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-extension.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8f8d1eb7c73f4e457423243b6977508f85a9ab96"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-gestures.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "de8b2ee713195104475bc3da45b556393d23c0b6"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-paste-adapter.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5330ad045f5eeb55d7d9291c7afe756e8cdad68c"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-paste-adapter.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "33ba09df3269bab8662949b889dad64f70c8c360"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-paste.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7bff820eb7a9240e7f9a21ac7df3c9a26ff9d014"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-router.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5966489c1f0aa6f05cd4a59ee3cbdd05172122b1"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-router.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c8bb58da447198494e98c95ccba29b05ff0ac248"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-runtime.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "18c098c3cadcad55e9cec0a45bc677a7b58d6383"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-runtime.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d3ea5b9ab2308278bee3604e18a6fef677782172"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-tray-menu.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d10d7314dbddb841db63c8a7ef5c40466700852f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-tray-menu.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "86ed1740c133ece16ea83139d480f8c4a1f90faf"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-wav.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "1ead3b69e4b428ef9073c5737643378c78b58272"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-wav.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ce14201604aaf5786778e012c2ea763e72f2c3cc"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-wiring.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3d886adce3b97374846670192c27fd44110aa148"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation-wiring.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "be300e33435f08743c61a8d52442165456917311"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "34bba2f60ba9e486f7fe54561fc06bab62de1734"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/dictation.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "9cae29a8711707e84a061d483870cae909ce0a52"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/first-party-dictation.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "603bdf19f992f7a16d183fcf5755ea4259577379"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/first-party-meetings.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7d925ea7b2440abbff49179d2f1292a82df0b458"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/first-party-meetings.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "e6e97244ea40c7ea4b29adaa0f40bfe93b78ae7d"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/history.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c9cc74526002395f60afba38051f61b78795e182"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/history.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c07848a3806ca4f1413314c8fb0fb3817a0e3eb7"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/host.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "bb84e2468b32e9fa58cd925b443d7a187c2a4316"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chat-handoff.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "a897fbd93a20f22073c1575f8595dddaebc0726e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chat-handoff.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "39f99a91f78f8decc09b52ec2b6802d8d8883b1e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chat-owner.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "39ce4a9d39cc26cc88878f9f6af0caad4d6a0dcc"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chunk-recording.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5ac00d21a444458b429737155aa9bee4ac24c7c0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chunk-recording.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ece9cf354d6712b206126b528a17f340c8c1e6d7"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chunk-store.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7e1595ea5d5d17b1a72683c89c9987bd88e9258c"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-chunk-store.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ab7c0588edd7aface995d8f946704ab8344823e6"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-controller.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5135d5b62570a8ceee8a77e9fef5cea7b8683a64"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-controller.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "76e5cfa682298387db345cb0f8c85f7dc8b2b827"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-detection-routing.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "69c2356df4a2302cb18e6c19ae85c69081a28bca"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-detection-routing.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d35d75b189141e2cce2bf29589292241a7971fff"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-dock-chat.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8f372592362aef091baffc2d9990090d28b6db5e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-dock-chat.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "459ed93e2e1e8bd7d143abd2f40788ced5d0ae2c"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-dock.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "e786b80046a2c02aed21ca982a638c4cffe0fa4f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-dock.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "682526a8bb84548db32e6c400a3d52ca4605a146"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-listening-surfaces.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d6932b28387b1ddc105bb2504768c921771f3a95"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-listening-surfaces.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "fe1d956b4ca32d2021ba214307f8c10750456e0f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-listening-windows.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8491f1d268ebf270294966c86b2540acb93b7109"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-listening-windows.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b5204c94137f858bbf85388fc60b2f27cd74b40f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-native-backend.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "dc94bcfc4ce48333836036585ad6df5a603cd38d"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-native-backend.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b3bdde45e844a0f5699c15932180c7921820b522"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-native-monitor-evidence.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c40362c223692074c82b36beb95c7eb14083ea03"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-native-monitor.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3b4a0f338fa86bb5197986ac0d98e6d107f21565"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-native-monitor.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "4d760cac9132722bf6e3f1eaf0a826bd17e1e811"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-host.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "538f3c6dbafe36a5679e821f3c5cda39fcab48b0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-host.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8cc2498df33de6ce4c4b65aef1c2ff82764634f9"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-ipc.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "49658dafcbe38839862bf313889143cb92739df4"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-ipc.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "f2976f01c3ff5a4c8a601594e2f88e2f65dcff9f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-store.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "fc38e52e3dd43426ffe1e0f9b2bfc66a28930c2f"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-onboarding-store.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "389a7f645934cbfc65821f17481dfcd0e63cefab"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-privacy.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "e403b87048607137d6b80b06ae57c5eedef325bb"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-privacy.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "6c76c1762c7bedf1ddbb70b26a5a8efe3a4f4fc9"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-quick-chat-launcher.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5247f2ede90aaf84bd0229b5dc6e0b45576ce9f0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-quick-chat-launcher.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b0c3cd2596137001b83ef8fb13208828fbeaee1e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-quick-chat-owner.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3a7de743d7ccf1d7221c4b525ad2583abc5e91cd"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-quick-chat.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "bf9ea5e299a925f2dfa6632eb67d1371379970dd"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-quick-chat.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c31ebf042926619f181a85f40d41d2151915f437"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-recording.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "9ac17abd709552271a9d20acb5922d5cdb6a7744"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-shutdown.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5ec93c2ba9050b6c3db9f7ff5e26255ee53e62fe"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-shutdown.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "2fb415cd5ca25b55dda9ad6e4c1bbbccc05a91b8"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-tray-copy.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "a0e11e398418403ac974f442810ebe50a726c4e3"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-tray.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "f60fa3c128bf4fb499480bef2900e5aa93119507"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/meeting-tray.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7a8c9ca28d62bedae3a214aa8d7e350b190e8b19"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-caller.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "6151bde0bd9935cb361678b3afd4493781f28947"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-caller.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "0f8a6661d4cbecd4b386d4f5f442e3878135d6b6"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-dictation-runtime.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "82a52a4ee1099270f6a8da47a9d103627bc62500"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-dictation-runtime.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "225a2ba20b536efb3cee7107178828702e7c3045"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-helper.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "4b426d12bc71a812286f0f01986efc2bfcc1bbea"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/native-helper.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "1fc552a5fb203f7fe170661a624c44e8fa29d699"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/overlay-capture.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "754dca38449543d35acadac17c35b3b2c53a92c3"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/overlay-capture.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5d8d1ccb5fe03c66943c58a1402508bed80839b4"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/overlay.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "4c0da870933d9158c299f1c591f823b3edce2b09"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/overlay.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "5c2204faca12ca7f95c75808a22a5a77c5eb2217"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/owner-bound-dictation.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "81c629efbb2f80bced338bb0bdd93264d8bf6996"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/owner-bound-meeting.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d568755d0aaefe34fafb0f510cfc35f3b25e251c"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/permission-broker.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "63c88c6622a4b2af27f2a57608c82932578c78af"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/permission-broker.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "cd5cae92cd218e290c9d1503fc9acd4e01e6616a"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/registry.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c0f2f85b78f89dc24cf5710b973133acccf53b33"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/registry.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "f07f01735390df072c99c113980d03e8e710cdd6"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/request-origin.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "a8bfa7947e8bd841952b87354f114f19b0203bd4"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/screen-permission.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "845d00d6aebd885f3bf4648113395cbfc3a0fb0e"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/screen-permission.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "31e9d76df73240431d77d050ed9c8f75b03eedd5"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/seeded-native-manifests.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "a597dad5fa98edada0db8c387f0ab4560aa6aab2"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/settings.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "93612138908258f5953017cba27fe06a22a04390"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/settings.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "699f96ff06d5de10c68db70d3086ea81aa437127"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/transcriber.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "3e227b91602f6155e79817f7b0ed706302108718"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/transcriber.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b876982ca3fb31b5c9847d49cfc9d8b6e6138b87"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/tray.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "66eb66d88147d830edf3f41028eb700ec017bb87"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/tray.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ecb62996af67d55faf940ad73b453d6792945682"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-capture-scope.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "13e7d093359c3f4c69825a6fb2951dc21099f434"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-capture-scope.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "b9f56667e5805bdeccff914cbd85cc66cc8c03bd"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-onboarding-account.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "7d43af761e868ce58f35d47afb36c73e9dc0f1c9"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-onboarding-host.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ef6703edc71bcffec840f8871f618c495e9e97ca"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-onboarding-host.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "d6edc6780e54804687ad9fe4aa9221ff64ab7ecb"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-onboarding-ipc.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "abcd7a9621233ab820f2b828fc4724d435c82759"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-onboarding-ipc.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "8f1472eef7cd469fdf0bbc26371f723fd8dd4bc0"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-recording-cleanup.spec.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "c5aa74491cb1fab61b20b7cdd187d8ef4421d898"
+    },
+    {
+      "path": "packages/desktop-app/src/main/extensions/voice-recording-cleanup.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "946beca6f395658b9c6c63f42316b98e38fe9cfb"
+    },
+    {
+      "path": "packages/shared-app-config/index.ts",
+      "mode": "100644",
+      "type": "blob",
+      "object": "ed75fad279631b25fbd3165e2b425ac6c24c8882"
+    }
+  ]
+}

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
-  PROOF_ORIGIN_ALLOWLIST,
+  DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
   shellAppKey,
-  SYNTHETIC_WORKSPACES,
+  DESKTOP_WORKSPACES,
   type ShellAppEntry,
 } from "./appProfile";
 
-const entries = resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries;
+const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 const storageKey = "agent-native.workspace-app";
 const listeners = new Set<() => void>();
 function lookup(key: string | null) {
@@ -21,6 +21,23 @@ let selected = (() => {
     throw new Error("Unable to read saved workspace app selection", { cause });
   }
 })();
+export type WorkspaceAppMode = "fullPage" | "panel";
+let appMode: WorkspaceAppMode = "fullPage";
+export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
+  if (appMode === mode) return;
+  appMode = mode;
+  listeners.forEach((listener) => listener());
+}
+export function useWorkspaceAppMode() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => appMode,
+    () => "fullPage" as const,
+  );
+}
 function setSelected(entry: ShellAppEntry | null) {
   if (selected === entry) return;
   try {
@@ -32,9 +49,10 @@ function setSelected(entry: ShellAppEntry | null) {
   selected = entry;
   listeners.forEach((listener) => listener());
 }
-export function openWorkspaceApp(entry: ShellAppEntry) {
+export function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = "fullPage") {
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
+  setWorkspaceAppMode(mode);
   setSelected(validated);
 }
 export function closeWorkspaceApp() {
@@ -55,8 +73,10 @@ export function WorkspaceAppSurface({
   entry,
   environmentId,
   getConfig,
+  mode = "fullPage",
 }: {
   entry: ShellAppEntry;
+  mode?: WorkspaceAppMode;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
 }) {
@@ -67,7 +87,6 @@ export function WorkspaceAppSurface({
   );
   const key = JSON.stringify([environmentId, shellAppKey(entry)]);
   // The bridge creates the protected session before Electron attaches the guest.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the guest partition with the desktop bridge
   useEffect(() => {
     if (!environmentId) return;
     let cancelled = false;
@@ -88,7 +107,6 @@ export function WorkspaceAppSurface({
     };
   }, [environmentId, entry.profileId, getConfig, key]);
   const current = result?.key === key ? result : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listen to the Electron guest lifecycle
   useEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
@@ -124,13 +142,22 @@ export function WorkspaceAppSurface({
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
         <span className="font-medium">{entry.displayName}</span>
-        <button
-          type="button"
-          onClick={closeWorkspaceApp}
-          className="rounded-md px-2 py-1 text-sm hover:bg-accent"
-        >
-          Return to chat
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
+            className="rounded-md px-2 py-1 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {mode === "fullPage" ? "Open chat" : "Full page"}
+          </button>
+          <button
+            type="button"
+            onClick={closeWorkspaceApp}
+            className="rounded-md px-2 py-1 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Close app
+          </button>
+        </div>
       </header>
       {viewError?.key === key && (
         <div role="alert" className="p-4 text-sm">

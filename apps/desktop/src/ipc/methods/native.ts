@@ -1,0 +1,151 @@
+import * as Electron from "electron";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import {
+  appPermissions,
+  PermissionStateAdapter,
+  type NativeManifest,
+} from "@agent-native/native/server";
+import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as MacPermissions from "../../permissions/MacPermissions.ts";
+import * as DesktopIpc from "../DesktopIpc.ts";
+import * as Channels from "../channels.ts";
+
+const Permission = Schema.Literals([
+  "screen-recording",
+  "accessibility",
+  "full-disk-access",
+  "microphone",
+  "camera",
+  "calendar",
+]);
+const State = Schema.Literals([
+  "granted",
+  "denied",
+  "not-determined",
+  "restricted",
+  "unknown",
+  "unavailable",
+]);
+const List = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    rows: Schema.Array(
+      Schema.Struct({
+        appId: Schema.String,
+        appName: Schema.String,
+        permission: Permission,
+        state: State,
+      }),
+    ),
+  }),
+  Schema.Struct({ status: Schema.Literal("unreadable") }),
+]);
+
+export interface TrustedNativeRegistry {
+  list(): Promise<readonly { id: string; name: string; manifest: NativeManifest }[]>;
+}
+
+class NativeIpcUnauthorized extends Schema.TaggedError<NativeIpcUnauthorized>()(
+  "NativeIpcUnauthorized",
+  {},
+) {}
+const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
+  event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
+) {
+  const main = yield* (yield* ElectronWindow.ElectronWindow).main;
+  if (
+    !event ||
+    Option.isNone(main) ||
+    main.value.isDestroyed() ||
+    main.value.webContents.id !== event.sender.id ||
+    !event.senderFrame ||
+    event.senderFrame !== main.value.webContents.mainFrame
+  )
+    return yield* new NativeIpcUnauthorized();
+  return main.value;
+});
+
+/** The registry must be populated by the trusted desktop host, never by renderer input. */
+export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function* (
+  registry?: TrustedNativeRegistry,
+) {
+  const ipc = yield* DesktopIpc.DesktopIpc;
+  const permissions = yield* MacPermissions.MacPermissions;
+  const context = yield* Effect.context<never>();
+  const hostPlatform = yield* HostProcess.Platform;
+  const platform = new PermissionStateAdapter({
+    platform: hostPlatform,
+    getMediaAccessStatus: (media) => Electron.systemPreferences.getMediaAccessStatus(media),
+    isAccessibilityTrusted: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    showMacHelper: (permission) =>
+      Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
+    openSettings: (url) => Electron.shell.openExternal(url),
+  });
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_LIST_PERMISSIONS_CHANNEL,
+      payload: Schema.Undefined,
+      result: List,
+      handler: Effect.fn("desktop.ipc.native.list")(function* (_, event) {
+        yield* trustedSender(event);
+        if (!registry) return { status: "unavailable" as const };
+        return yield* Effect.promise(async () => {
+          try {
+            const apps = await registry.list();
+            const rows = (
+              await Promise.all(
+                apps.map(async (app) =>
+                  Promise.all(
+                    appPermissions(app.manifest.uses).map(async (permission) => ({
+                      appId: app.id,
+                      appName: app.name,
+                      permission,
+                      state: await platform.state(permission),
+                    })),
+                  ),
+                ),
+              )
+            ).flat();
+            return { status: "ok" as const, rows };
+          } catch {
+            return { status: "unreadable" as const };
+          }
+        });
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_PERMISSION_HELP_CHANNEL,
+      payload: Permission,
+      result: Schema.Void,
+      handler: Effect.fn("desktop.ipc.native.help")(function* (permission, event) {
+        const owner = yield* trustedSender(event);
+        if (
+          permission === "screen-recording" ||
+          permission === "accessibility" ||
+          permission === "full-disk-access"
+        ) {
+          yield* permissions.showHelper(permission, owner);
+        } else {
+          yield* Effect.tryPromise(() => platform.openGrantHelp(permission));
+        }
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_OPEN_CLIPS_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.Void,
+      handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
+        yield* trustedSender(event);
+        yield* Effect.tryPromise(() => Electron.shell.openExternal("clips://open"));
+      }),
+    }),
+  );
+});

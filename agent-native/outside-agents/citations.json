@@ -1,0 +1,172 @@
+[
+  {
+    "path": "packages/core/src/agent/tool-search.ts",
+    "line": 9,
+    "hash": "d06ab56c59806271b40fd560498f03bb1c1ac6cff244fb0eac2e492feba22e5f"
+  },
+  {
+    "path": "packages/core/src/agent/tool-search.ts",
+    "line": 56,
+    "hash": "81407c2b43994e26e6ef3f00637cb357c35da938446ba7f6d9449ffc7b01bd7a"
+  },
+  {
+    "path": "packages/core/src/agent/tool-search.ts",
+    "line": 187,
+    "hash": "ae1c4858717ca0c5cc64696f5dfea76a11ac42a192369b683516185f4e0327ff"
+  },
+  {
+    "path": "packages/core/src/agent/tool-search.ts",
+    "line": 439,
+    "hash": "f6fbada87d67a2b62c81f685e7016ea98ae86374c8a3eef8748f26c0da996033"
+  },
+  {
+    "path": "packages/core/src/mcp/build-server.ts",
+    "line": 470,
+    "hash": "51134c640db2b29fe07695f0f97def44675f2a7b73f648f3e231cd7c3ab99da4"
+  },
+  {
+    "path": "packages/core/src/mcp/build-server.ts",
+    "line": 997,
+    "hash": "aa593f7658a4fd3307ff636c8d12270f6614fc69a48560929b802c59a8aaff85"
+  },
+  {
+    "path": "packages/core/src/mcp/build-server.ts",
+    "line": 3070,
+    "hash": "602ed725765ca9d35e36a332985c2341066fca870ae949eaa8d2474123da7021"
+  },
+  {
+    "path": "packages/core/src/agent/jev-tool-prefetch.ts",
+    "line": 40,
+    "hash": "46510d079d06a3f739472c72e162b33d9b7c10843597e578420a8aad356ccbf6"
+  },
+  {
+    "path": "packages/core/src/agent/jev-tool-prefetch.ts",
+    "line": 54,
+    "hash": "1387bcd010160f699e606acc9e344114ae0426e19fee47e832f06526f61bc1f7"
+  },
+  {
+    "path": "packages/core/src/agent/jev-tool-prefetch.ts",
+    "line": 204,
+    "hash": "06367e93b8096e5f4ce30749598a1aed95f658d20e111f973735000a97a498d9"
+  },
+  {
+    "path": "packages/core/src/decisions/providers/jev.ts",
+    "line": 9,
+    "hash": "382b9daabaa038eb31e270ba024e53542bbcf8f8ac1f552a31bbbce4cbf8b0e6"
+  },
+  {
+    "path": "packages/core/src/decisions/providers/jev.ts",
+    "line": 68,
+    "hash": "49563c97535b0c4837474918bc6a7624fe76637c13ca9279485aa392bc4b3efb"
+  },
+  {
+    "path": "packages/core/src/agent/production-agent.ts",
+    "line": 905,
+    "hash": "779623335acb8c5a9fa2e22e5e3af125ae1ccbab81cd23b944d0d6d3a63c5846"
+  },
+  {
+    "path": "packages/core/src/agent/production-agent.ts",
+    "line": 987,
+    "hash": "5d7c8ee5bcfd06ba186463f48194cd77c56d57c2de956ae26c1c48af34640a4c"
+  },
+  {
+    "path": "packages/core/src/agent/production-agent.ts",
+    "line": 16282,
+    "hash": "179750634b3b1b3ca8c11b5e9825e7c82311bf5e7a1373a659197656c20ce8e5"
+  },
+  {
+    "path": "packages/core/src/agent/production-agent.ts",
+    "line": 16381,
+    "hash": "7f69723ed8dc51ee53d04d473216fcf8f4172f6e25abdf2ab9cc4b13bc353a97"
+  },
+  {
+    "path": "packages/core/src/server/agent-chat-plugin.ts",
+    "line": 2346,
+    "hash": "7bd9e6efcb37b061a60c24ac6050a334c83b8f3a5ff052337566eba30ab5481a"
+  },
+  {
+    "path": "packages/core/src/credentials/index.ts",
+    "line": 234,
+    "hash": "3323c0d7ce3c58bd6f62342d4a272ec42a0a973105a900cccde29ccebd9af94d"
+  },
+  {
+    "path": "packages/core/src/credentials/index.ts",
+    "line": 323,
+    "hash": "a1d915015a50204f1351d6c67a1eb05c1e949b365f79f10dad1910f53928acad"
+  },
+  {
+    "path": "packages/core/src/server/agent-chat/prompt-resources.ts",
+    "line": 169,
+    "hash": "f8ad62695de8bc8dc42a4a69a528d1c1d7d4a374915fb52381525e0924a6d43a"
+  },
+  {
+    "path": "packages/core/src/server/agent-chat/prompt-resources.ts",
+    "line": 411,
+    "hash": "92d3d4863fbbee3fd9d6c3e55fae0a589c7305748495b7afd13ad3468930deb2"
+  },
+  {
+    "path": "packages/core/src/server/agent-chat/prompt-resources.ts",
+    "line": 1351,
+    "hash": "961c69f77a18867f8fea03569eb87205588a7136e19f62579cadc63283cda65c"
+  },
+  {
+    "path": "packages/core/src/server/agent-chat/prompt-resources.ts",
+    "line": 1574,
+    "hash": "719f8fefcb0cb0ee4d4caedd8b58c85e53a1216b6fb9b0ff8faff715f81b05df"
+  },
+  {
+    "path": "packages/dispatch/src/server/lib/mcp-gateway.ts",
+    "line": 842,
+    "hash": "5dd2bd99147ae001295f6d99564915d5488c53228872f43319d5e25498cf5c31"
+  },
+  {
+    "path": "packages/dispatch/src/server/lib/mcp-gateway.ts",
+    "line": 856,
+    "hash": "a5554282906dacff98d10246cc985483c75e0077aea860aeb3f3daa780c810ed"
+  },
+  {
+    "path": "packages/dispatch/src/actions/list_apps.ts",
+    "line": 14,
+    "hash": "0f3b327608657fc48bb3b9b974e04e04f8e1e8f938b3dcff92328e58ba919fb9"
+  },
+  {
+    "path": "packages/core/src/shared/agent-mcp-metadata.ts",
+    "line": 11,
+    "hash": "9702d980b7f017d32043cd424bcbb1ecce8ff77568ab85f48c80bc5bb3852bda"
+  },
+  {
+    "path": "scripts/jev-tool-selection-eval.ts",
+    "line": 192,
+    "hash": "e50df9c3cbbd37bc6133f6bd5e239e755bc49c97ba760153dab2724b37407e81"
+  },
+  {
+    "path": "scripts/jev-tool-selection-eval.ts",
+    "line": 202,
+    "hash": "1f2f1cdda93b0ed98705fd1c88b82da1e08b24507b830fa29b1c7e7ad7cf4b96"
+  },
+  {
+    "path": "scripts/jev-tool-selection-eval.ts",
+    "line": 289,
+    "hash": "cbdebbce772d528279cec18d8e13e377d6c3d85c8d18f23707e68a689157738a"
+  },
+  {
+    "path": "packages/core/src/cli/skills-content/an-skill.ts",
+    "line": 21,
+    "hash": "e37cb51001495e4a0f7c43b7b0e9a505192124dfd81fec9482b08a924e2bf439"
+  },
+  {
+    "path": "packages/core/src/cli/skills-content/an-skill.ts",
+    "line": 38,
+    "hash": "85d27ab5b25d254b6244e37fce1f3d325612b231aea967c7e3769c317e80652e"
+  },
+  {
+    "path": "packages/core/src/cli/skills-content/an-skill.ts",
+    "line": 91,
+    "hash": "eb21f93156083d518adef71e876c1e5454560515bd9cf8698c762573771f357c"
+  },
+  {
+    "path": "packages/core/src/shared/mcp-connect-content.ts",
+    "line": 1193,
+    "hash": "8e7230f862451e93556a5319a0898972dbaa62903e6ee7bd99d247f3366284b9"
+  }
+]

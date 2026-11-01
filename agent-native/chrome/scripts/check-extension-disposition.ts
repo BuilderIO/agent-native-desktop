@@ -1,14 +1,17 @@
-import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { resolve, relative, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 const ignored = new Set([".git", "node_modules", "dist", "build", ".next", ".turbo", "coverage"]);
 
 type Extension = { path: string; id: string | null };
 
 export function idFromKey(key: string): string {
-  const digest = createHash("sha256").update(Buffer.from(key, "base64")).digest().subarray(0, 16);
+  const digest = NodeCrypto.createHash("sha256")
+    .update(Buffer.from(key, "base64"))
+    .digest()
+    .subarray(0, 16);
   return Array.from(digest, (byte) => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join(
     "",
   );
@@ -17,14 +20,15 @@ export function idFromKey(key: string): string {
 export async function inventory(root: string): Promise<Extension[]> {
   const result: Extension[] = [];
   async function walk(dir: string): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.isDirectory() && !ignored.has(entry.name)) await walk(resolve(dir, entry.name));
+    for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && !ignored.has(entry.name))
+        await walk(NodePath.resolve(dir, entry.name));
       if (!entry.isFile() || entry.name !== "manifest.json") continue;
-      const path = resolve(dir, entry.name);
-      const manifest = JSON.parse(await readFile(path, "utf8"));
+      const path = NodePath.resolve(dir, entry.name);
+      const manifest = JSON.parse(await NodeFSP.readFile(path, "utf8"));
       if (manifest.manifest_version !== 2 && manifest.manifest_version !== 3) continue;
       result.push({
-        path: relative(root, path).split("\\").join("/"),
+        path: NodePath.relative(root, path).split("\\").join("/"),
         id: typeof manifest.key === "string" ? idFromKey(manifest.key) : null,
       });
     }
@@ -48,7 +52,10 @@ export function check(entries: Extension[], doc: string): string[] {
   return failures;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  NodePath.resolve(process.argv[1]) === NodeURL.fileURLToPath(import.meta.url)
+) {
   const root = process.argv[2];
   if (!root) {
     console.error("Usage: node check-extension-disposition.ts <labs-root> [disposition-file]");
@@ -56,9 +63,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     try {
       const doc =
-        process.argv[3] ?? resolve(dirname(fileURLToPath(import.meta.url)), "../DISPOSITION.md");
-      const entries = await inventory(resolve(root));
-      const text = await readFile(doc, "utf8");
+        process.argv[3] ??
+        NodePath.resolve(
+          NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
+          "../DISPOSITION.md",
+        );
+      const entries = await inventory(NodePath.resolve(root));
+      const text = await NodeFSP.readFile(doc, "utf8");
       const rows = new Map(
         Array.from(text.matchAll(/^\| `([^`]+)` \| `([^`]+)` \| .+ \|$/gm), (match) => [
           match[1],

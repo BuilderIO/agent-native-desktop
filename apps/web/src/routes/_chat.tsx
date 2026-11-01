@@ -1,4 +1,4 @@
-import { WorkspaceAppSurface, useWorkspaceApp } from "@agent-native/shell";
+import { WorkspaceAppSurface, useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -26,6 +26,7 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 
 function ChatRouteLayout() {
   const workspaceApp = useWorkspaceApp();
+  const appMode = useWorkspaceAppMode();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const threadTarget = useThreadRouteTarget();
@@ -45,12 +46,32 @@ function ChatRouteLayout() {
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
       {workspaceApp && !modalOpen ? (
-        <SidebarInset className="h-dvh">
-          <WorkspaceAppSurface
-            entry={workspaceApp}
-            environmentId={primaryEnvironmentId}
-            getConfig={getWorkspaceAppConfig}
-          />
+        <SidebarInset className="h-dvh min-w-0">
+          <div className="flex h-full min-h-0 min-w-0">
+            {appMode === "panel" ? (
+              <div className="min-w-0 flex-1">
+                {shownTarget ? (
+                  <ThreadRouteView target={shownTarget} background={false} />
+                ) : (
+                  <Outlet />
+                )}
+              </div>
+            ) : null}
+            <div
+              className={
+                appMode === "panel"
+                  ? "h-full min-w-0 w-1/2 shrink-0 border-l border-border"
+                  : "h-full min-w-0 flex-1"
+              }
+            >
+              <WorkspaceAppSurface
+                entry={workspaceApp}
+                environmentId={primaryEnvironmentId}
+                getConfig={getWorkspaceAppConfig}
+                mode={appMode}
+              />
+            </div>
+          </div>
         </SidebarInset>
       ) : shownTarget ? (
         <ThreadRouteView target={shownTarget} background={modalOpen} />
