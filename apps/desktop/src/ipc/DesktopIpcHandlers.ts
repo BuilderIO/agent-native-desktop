@@ -1,3 +1,4 @@
+import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
 import { installNativeIpc } from "./methods/native.ts";
 import * as Effect from "effect/Effect";
 
@@ -83,7 +84,8 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
-  yield* installNativeIpc();
+  const agentNative = yield* installAgentNativeRuntime();
+  yield* installNativeIpc(agentNative.runtime.nativeApps);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);

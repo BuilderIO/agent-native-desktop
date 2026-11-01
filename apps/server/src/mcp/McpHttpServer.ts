@@ -23,6 +23,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 
+import * as Native from "../agent-native/toolkit.ts";
+
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -128,7 +130,7 @@ export class McpClientAuthenticator extends Context.Service<
 type AuthenticatedHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   Types.unhandled,
-  McpInvocationContext.McpInvocationContext
+  McpInvocationContext.McpInvocationContext | Native.NativeRequest
 >;
 
 type McpAuthMiddleware = (
@@ -207,8 +209,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       authorization?.startsWith("Bearer ") === true
         ? authorization.slice("Bearer ".length).trim()
         : "";
+    const provider = yield* registry.resolve(token);
     const invocation =
-      (yield* registry.resolve(token)) ??
+      provider ??
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
@@ -226,7 +229,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (limited === undefined) return invalidModeLimit;
     const linkedEnvironments = yield* linksEnabled;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
+    const native = yield* Effect.serviceOption(Native.NativeHost);
+    const bridge = Option.getOrUndefined(native);
     return yield* httpEffect.pipe(
+      Effect.provideService(
+        Native.NativeRequest,
+        Native.bindNativeRequest(provider !== undefined, bridge, token),
+      ),
       Effect.provideService(McpInvocationContext.McpInvocationContext, {
         ...limited,
         linkedEnvironments,
@@ -237,7 +246,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
 
 const layerMcpAuthMiddleware = HttpRouter.middleware<{
-  provides: McpInvocationContext.McpInvocationContext;
+  provides: McpInvocationContext.McpInvocationContext | Native.NativeRequest;
 }>()(makeMcpAuthMiddleware).layer;
 
 /** Claude Code spills oversized results to files, losing locators; bound both text and its preferred structuredContent. */
@@ -1058,7 +1067,10 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
   const registered = registration as Layer.Layer<
     never,
     never,
-    Exclude<Layer.Services<typeof registration>, McpInvocationContext.McpInvocationContext>
+    Exclude<
+      Layer.Services<typeof registration>,
+      McpInvocationContext.McpInvocationContext | Native.NativeRequest
+    >
   >;
   return registered.pipe(Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)));
 };
@@ -1149,7 +1161,17 @@ export const layerMcpTransport = McpServer.layerHttp({
 }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
+export const layerNativeToolkit = Layer.unwrap(
+  Effect.gen(function* () {
+    const host = yield* Effect.serviceOption(Native.NativeHost);
+    return Option.isSome(host)
+      ? toolkitRegistration(Native.NativeToolkit, Native.nativeHandlers)
+      : Layer.empty;
+  }),
+);
+
 export const layerTools = Layer.mergeAll(
+  layerNativeToolkit,
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
