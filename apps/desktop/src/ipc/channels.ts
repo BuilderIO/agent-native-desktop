@@ -1,3 +1,8 @@
+export const SCOPED_BROWSER_CONTROL_GET_CHANNEL = "agent-native:scoped-browser-control:get";
+export const SCOPED_BROWSER_CONTROL_SET_CHANNEL = "agent-native:scoped-browser-control:set";
+export const NATIVE_COMPANION_WARNINGS_CHANNEL = "desktop:native-companion-warnings";
+export const BROWSER_CONTROL_GET_CHANNEL = "agent-native:browser-control:get";
+export const BROWSER_CONTROL_SET_CHANNEL = "agent-native:browser-control:set";
 export const NATIVE_OPEN_APP_CHANNEL = "desktop:native-open-app";
 export const WORKSPACE_CHANGED_CHANNEL = "desktop:workspace-changed";
 export const NATIVE_APPROVALS_LIST_CHANNEL = "agent-native:approvals:list";

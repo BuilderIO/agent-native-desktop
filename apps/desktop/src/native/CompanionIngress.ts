@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Child EOF cleanup and exact-PID escalation continue after the requesting fiber is cancelled. Timers are unrefed and cleared on child exit.
 // @effect-diagnostics nodeBuiltinImport:off - Only main can verify and spawn the installed signed companion over inherited descriptors.
 import * as Electron from "electron";
 import * as NodeChildProcess from "node:child_process";
@@ -6,6 +7,7 @@ import type * as NodeStream from "node:stream";
 import { createCompanionReturn } from "@agent-native/native/companion";
 import type { CallerContext } from "@agent-native/runtime/core";
 
+import { companionWarnings } from "./CompanionWarnings.ts";
 const origin = "https://beta.clips.agent-native.com";
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -60,8 +62,11 @@ export function createCompanionIngress(options: {
       async start(path) {
         const child = NodeChildProcess.spawn(path, ["--agent-native-return-fd=3"], {
           env: { PATH: "/usr/bin:/bin" },
-          stdio: ["ignore", "ignore", "ignore", "pipe"],
+          stdio: ["ignore", "ignore", "pipe", "pipe"],
         });
+        child.stderr?.setEncoding("utf8");
+        const collectWarnings = companionWarnings.collect();
+        child.stderr?.on("data", collectWarnings);
         let stopping = false;
         const stop = () => {
           if (stopping) return;
@@ -70,13 +75,18 @@ export function createCompanionIngress(options: {
           // EOF lets the owned companion finalize capture before removing its run directory.
           const terminate = setTimeout(() => {
             if (child.exitCode !== null || child.signalCode !== null) return;
+            companionWarnings.interrupted();
+
             child.kill("SIGTERM");
             const kill = setTimeout(() => {
-              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+              if (child.exitCode === null && child.signalCode === null) {
+                companionWarnings.interrupted();
+                child.kill("SIGKILL");
+              }
             }, 5000);
             kill.unref();
             child.once("exit", () => clearTimeout(kill));
-          }, 35000);
+          }, 90000);
           terminate.unref();
           child.once("exit", () => clearTimeout(terminate));
         };

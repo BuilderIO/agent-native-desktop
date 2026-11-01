@@ -1,3 +1,4 @@
+import { companionWarnings } from "../../native/CompanionWarnings.ts";
 import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -101,6 +102,17 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
     openSettings: (url) => Electron.shell.openExternal(url),
   });
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_COMPANION_WARNINGS_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.Array(Schema.Literals(["files-retained", "remote-cleanup-unconfirmed"])),
+      handler: Effect.fn("desktop.ipc.native.companionWarnings")(function* (_, event) {
+        yield* trustedSender(event);
+        return companionWarnings.list();
+      }),
+    }),
+  );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_LIST_PERMISSIONS_CHANNEL,

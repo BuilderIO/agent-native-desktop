@@ -1075,6 +1075,12 @@ export type DesktopNativeApproval = Readonly<{
   expiresAt: number;
   extensionId?: string;
   profileRoot?: string;
+  browserTarget?: {
+    readonly tabId: number;
+    readonly url: string;
+    readonly origins: readonly string[];
+    readonly title: string;
+  };
   context: Readonly<{
     connection: DesktopWorkspaceConnection;
     identity: Readonly<{
@@ -1105,7 +1111,23 @@ export type DesktopNativeDecision =
         | "invalid";
     };
 
+export type DesktopBrowserControlState =
+  | { readonly status: "unavailable" }
+  | {
+      readonly status: "available";
+      readonly enabled: boolean;
+      readonly extensionStatus: "connected" | "read-only" | "unavailable";
+    };
+
 export interface DesktopBridge {
+  scopedBrowserControl: {
+    getState: () => Promise<DesktopBrowserControlState>;
+    setEnabled: (enabled: boolean) => Promise<DesktopBrowserControlState>;
+  };
+  browserControl: {
+    getState: () => Promise<DesktopBrowserControlState>;
+    setEnabled: (enabled: boolean) => Promise<DesktopBrowserControlState>;
+  };
   workspaces: {
     addLocal?: () => Promise<"ok" | "cancelled" | "unavailable">;
     retryLocal?: () => Promise<void>;
@@ -1122,6 +1144,7 @@ export interface DesktopBridge {
     decide: (id: string, approve: boolean) => Promise<DesktopNativeDecision>;
   };
   native: {
+    companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;

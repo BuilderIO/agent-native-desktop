@@ -74,6 +74,15 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  scopedBrowserControl: {
+    getState: () => ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_GET_CHANNEL),
+    setEnabled: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_SET_CHANNEL, enabled),
+  },
+  browserControl: {
+    getState: () => ipcRenderer.invoke(IpcChannels.BROWSER_CONTROL_GET_CHANNEL),
+    setEnabled: (enabled) => ipcRenderer.invoke(IpcChannels.BROWSER_CONTROL_SET_CHANNEL, enabled),
+  },
   workspaces: createWorkspaceBridge({
     invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
     onChanged: (listener) => {
@@ -88,6 +97,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
   },
   native: {
+    companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),
     listPermissions: () => ipcRenderer.invoke(IpcChannels.NATIVE_LIST_PERMISSIONS_CHANNEL),
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),

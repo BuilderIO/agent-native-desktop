@@ -94,7 +94,13 @@ export function createBrowserControlModel(host?: BrowserControlHost) {
 }
 
 /** Render only in settings. Constructing or rendering this component never enables control. */
-export function BrowserControlSettings({ host }: { readonly host?: BrowserControlHost }) {
+export function BrowserControlSettings({
+  host,
+  scope = "profile",
+}: {
+  readonly host?: BrowserControlHost | undefined;
+  readonly scope?: "profile" | "approved-tab";
+}) {
   const model = useMemo(() => createBrowserControlModel(host), [host]);
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
   useEffect(() => {
@@ -104,20 +110,20 @@ export function BrowserControlSettings({ host }: { readonly host?: BrowserContro
     });
   }, [host, model]);
   const available = state.status === "available";
+  const scoped = scope === "approved-tab";
+  const titleId = scoped ? "chrome-tab-control-title" : "chrome-control-title";
+  const descriptionId = scoped ? "chrome-tab-control-description" : "chrome-control-description";
   return (
     <div data-slot="settings-row" className="@container/settings-row rounded-xl px-3 py-3 sm:px-4">
       <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)]">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-medium text-foreground" id="chrome-control-title">
-            Chrome control
+          <h3 className="text-sm font-medium text-foreground" id={titleId}>
+            {scoped ? "Approved Chrome tab" : "Chrome control"}
           </h3>
-          <p
-            className="max-w-2xl text-xs leading-normal text-muted-foreground"
-            id="chrome-control-description"
-          >
-            Enabling allows the agent to see all windows and tabs in your normal Chrome profile.
-            When off, Chrome tools are unavailable and the extension is read-only for agent control.
-            Your local recording still works independently.
+          <p className="max-w-2xl text-xs leading-normal text-muted-foreground" id={descriptionId}>
+            {scoped
+              ? "Allow control of the active tab in this workspace after you approve its exact address. Turning this off revokes active grants. Local recording remains available."
+              : "Enabling allows the agent to see all windows and tabs in your normal Chrome profile. When off, Chrome tools are unavailable and the extension is read-only for agent control. Your local recording still works independently."}
           </p>
           <p className="text-xs text-muted-foreground" role="status">
             {state.pending
@@ -155,8 +161,8 @@ export function BrowserControlSettings({ host }: { readonly host?: BrowserContro
           <input
             type="checkbox"
             role="switch"
-            aria-labelledby="chrome-control-title"
-            aria-describedby="chrome-control-description"
+            aria-labelledby={titleId}
+            aria-describedby={descriptionId}
             checked={available && state.enabled}
             disabled={!available || state.pending}
             onChange={(event) => void model.setEnabled(event.currentTarget.checked)}

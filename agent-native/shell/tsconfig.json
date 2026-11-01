@@ -7,5 +7,5 @@
     "jsx": "react-jsx",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["*.ts", "*.tsx"]
+  "include": ["*.ts", "*.tsx", "settings/**/*.ts", "settings/**/*.tsx"]
 }

@@ -50,6 +50,14 @@ const Approval = Schema.Struct({
   context: Caller,
   extensionId: Schema.optional(Schema.String),
   profileRoot: Schema.optional(Schema.String),
+  browserTarget: Schema.optional(
+    Schema.Struct({
+      tabId: Schema.Number,
+      url: Schema.String,
+      origins: Schema.Array(Schema.String),
+      title: Schema.String,
+    }),
+  ),
 });
 const Decision = Schema.Union([
   Schema.Struct({ status: Schema.Literal("ok"), value: Schema.Undefined }),
@@ -66,7 +74,22 @@ const Decision = Schema.Union([
   }),
 ]);
 
+const BrowserControlState = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("available"),
+    enabled: Schema.Boolean,
+    extensionStatus: Schema.Literals(["connected", "read-only", "unavailable"]),
+  }),
+]);
+type BrowserSettings = {
+  getState(): Promise<typeof BrowserControlState.Type>;
+  setEnabled(enabled: boolean): Promise<typeof BrowserControlState.Type>;
+};
+
 export interface AgentNativeRuntimeOptions {
+  readonly browserSettings?: BrowserSettings;
+  readonly scopedBrowserSettings?: BrowserSettings;
   readonly runtime?: ReturnType<typeof createRootRuntime>;
   readonly workspaces?: WorkspaceService;
   readonly prepareChromePairing?: (
@@ -189,6 +212,70 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         }),
     );
     yield* installWorkspaceIpc(workspaces, getWindow);
+    const browserSettings = options.browserSettings ?? hosted?.browserSettings;
+    const scopedBrowserSettings = options.scopedBrowserSettings ?? hosted?.scopedBrowserSettings;
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.SCOPED_BROWSER_CONTROL_GET_CHANNEL,
+        payload: Schema.Void,
+        result: BrowserControlState,
+        handler: (_payload, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const state = (await scopedBrowserSettings?.getState()) ?? {
+              status: "unavailable" as const,
+            };
+            trusted(event);
+            return state;
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.SCOPED_BROWSER_CONTROL_SET_CHANNEL,
+        payload: Schema.Boolean,
+        result: BrowserControlState,
+        handler: (enabled, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const state = (await scopedBrowserSettings?.setEnabled(enabled)) ?? {
+              status: "unavailable" as const,
+            };
+            trusted(event);
+            return state;
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.BROWSER_CONTROL_GET_CHANNEL,
+        payload: Schema.Void,
+        result: BrowserControlState,
+        handler: (_payload, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const state = (await browserSettings?.getState()) ?? { status: "unavailable" as const };
+            trusted(event);
+            return state;
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.BROWSER_CONTROL_SET_CHANNEL,
+        payload: Schema.Boolean,
+        result: BrowserControlState,
+        handler: (enabled, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const state = (await browserSettings?.setEnabled(enabled)) ?? {
+              status: "unavailable" as const,
+            };
+            trusted(event);
+            return state;
+          }),
+      }),
+    );
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
         channel: "desktop:workspace-add-local",

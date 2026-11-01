@@ -73,6 +73,12 @@ function withIpc(
   ) => Promise<void>,
   options: {
     readonly runtime?: ReturnType<typeof createRootRuntime>;
+    readonly browserSettings?: NonNullable<
+      Parameters<typeof installAgentNativeRuntime>[0]
+    >["browserSettings"];
+    readonly scopedBrowserSettings?: NonNullable<
+      Parameters<typeof installAgentNativeRuntime>[0]
+    >["scopedBrowserSettings"];
     readonly window?: Electron.BrowserWindow;
     readonly prepareChromePairing?: (
       runtime: ReturnType<typeof createRootRuntime>,
@@ -99,6 +105,7 @@ function withIpc(
       const env = {
         path: { join: (...parts: string[]) => parts.join("/") },
         stateDir: "/not-used",
+        resourcesPath: "/not-used/resources",
       } as DesktopEnvironment.DesktopEnvironment["Service"];
       const hostRuntime = yield* installAgentNativeRuntime({
         ...(options.runtime ? { runtime: options.runtime } : {}),
@@ -106,6 +113,10 @@ function withIpc(
           ? { prepareChromePairing: options.prepareChromePairing }
           : {}),
         workspaces: service,
+        ...(options.browserSettings ? { browserSettings: options.browserSettings } : {}),
+        ...(options.scopedBrowserSettings
+          ? { scopedBrowserSettings: options.scopedBrowserSettings }
+          : {}),
       }).pipe(
         Effect.provideService(DesktopIpc.DesktopIpc, ipc),
         Effect.provideService(DesktopEnvironment.DesktopEnvironment, env),
@@ -478,5 +489,106 @@ describe("agent-native runtime IPC", () => {
       expect(yield* Effect.promise(() => execution)).toMatchObject({ status: "revoked" });
       expect(aborted).toBe(true);
     }),
+  );
+});
+
+describe("browser control IPC", () => {
+  effectIt.effect("requires the exact root frame and a host acknowledgement", () =>
+    withIpc(
+      async (invoke) => {
+        expect(await invoke(Channels.BROWSER_CONTROL_GET_CHANNEL, valid)).toEqual({
+          status: "available",
+          enabled: false,
+          extensionStatus: "read-only",
+        });
+        await expect(
+          invoke(
+            Channels.BROWSER_CONTROL_SET_CHANNEL,
+            { sender: { id: 44 }, senderFrame: iframe },
+            true,
+          ),
+        ).rejects.toThrow();
+        expect(await invoke(Channels.BROWSER_CONTROL_SET_CHANNEL, valid, true)).toEqual({
+          status: "available",
+          enabled: true,
+          extensionStatus: "connected",
+        });
+        await expect(
+          invoke(Channels.BROWSER_CONTROL_SET_CHANNEL, valid, { enabled: true, target: "forged" }),
+        ).rejects.toThrow();
+      },
+      {
+        runtime: makePairingRuntime(),
+        browserSettings: {
+          getState: async () => ({
+            status: "available",
+            enabled: false,
+            extensionStatus: "read-only",
+          }),
+          setEnabled: async (enabled) => ({
+            status: "available",
+            enabled,
+            extensionStatus: enabled ? "connected" : "read-only",
+          }),
+        },
+      },
+    ),
+  );
+  effectIt.effect("remains unavailable without provisioned owners", () =>
+    withIpc(
+      async (invoke) => {
+        expect(await invoke(Channels.BROWSER_CONTROL_GET_CHANNEL, valid)).toEqual({
+          status: "unavailable",
+        });
+        expect(await invoke(Channels.BROWSER_CONTROL_SET_CHANNEL, valid, true)).toEqual({
+          status: "unavailable",
+        });
+      },
+      { runtime: makePairingRuntime() },
+    ),
+  );
+});
+
+describe("scoped browser control IPC", () => {
+  effectIt.effect("bounds opt-in to trusted root boolean payloads", () =>
+    withIpc(
+      async (invoke) => {
+        expect(await invoke(Channels.SCOPED_BROWSER_CONTROL_GET_CHANNEL, valid)).toEqual({
+          status: "available",
+          enabled: false,
+          extensionStatus: "read-only",
+        });
+        await expect(
+          invoke(
+            Channels.SCOPED_BROWSER_CONTROL_SET_CHANNEL,
+            { sender: { id: 44 }, senderFrame: iframe },
+            true,
+          ),
+        ).rejects.toThrow();
+        await expect(
+          invoke(Channels.SCOPED_BROWSER_CONTROL_SET_CHANNEL, valid, { enabled: true, tabId: 9 }),
+        ).rejects.toThrow();
+        expect(await invoke(Channels.SCOPED_BROWSER_CONTROL_SET_CHANNEL, valid, true)).toEqual({
+          status: "available",
+          enabled: true,
+          extensionStatus: "connected",
+        });
+      },
+      {
+        runtime: makePairingRuntime(),
+        scopedBrowserSettings: {
+          getState: async () => ({
+            status: "available",
+            enabled: false,
+            extensionStatus: "read-only",
+          }),
+          setEnabled: async (enabled) => ({
+            status: "available",
+            enabled,
+            extensionStatus: enabled ? "connected" : "read-only",
+          }),
+        },
+      },
+    ),
   );
 });

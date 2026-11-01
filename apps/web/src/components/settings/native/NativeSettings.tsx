@@ -12,6 +12,7 @@ import type {
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
+import { BrowserControlSettings } from "@agent-native/shell/settings/browserControl";
 
 type CatalogState =
   | { readonly status: "loading" }
@@ -105,12 +106,19 @@ const permissionsQuery = Atom.make(
   }),
 ).pipe(Atom.withLabel("agent-native:permissions"));
 
+const companionWarningsQuery = Atom.make(
+  Effect.tryPromise(
+    async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
+      window.desktopBridge?.native.companionWarnings() ?? [],
+  ),
+).pipe(Atom.withLabel("agent-native:companion-warnings"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
   const query = useEnvironmentQuery(api ? permissionsQuery : null);
+  const companionWarnings = useEnvironmentQuery(api ? companionWarningsQuery : null);
   const bridge = window.desktopBridge;
   const [catalogStore] = useState(() => (bridge ? createCatalogStore(bridge.workspaces) : null));
   const catalog = useSyncExternalStore(
@@ -258,7 +266,7 @@ export function NativeSettings() {
           <SettingsRow
             key={approval.id}
             title={approvalAppLabel(approval, workspaceApps)}
-            description={`Target: ${approval.context.target} · Capability: ${approval.capability} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}${approval.extensionId && approval.profileRoot ? ` · Extension: ${approval.extensionId} · Profile: ${approval.profileRoot}` : ""}`}
+            description={`Target: ${approval.context.target} · Capability: ${approval.capability}${approval.browserTarget ? ` · Tab: ${approval.browserTarget.title} · URL: ${approval.browserTarget.url} · Origins: ${approval.browserTarget.origins.join(", ")}` : ""} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}${approval.extensionId && approval.profileRoot ? ` · Extension: ${approval.extensionId} · Profile: ${approval.profileRoot}` : ""}`}
             control={
               <div className="flex items-center gap-2">
                 <Button
@@ -319,7 +327,26 @@ export function NativeSettings() {
             />
           ))}
       </SettingsSection>
+      <SettingsSection title="Chrome">
+        <BrowserControlSettings
+          scope="approved-tab"
+          host={window.desktopBridge?.scopedBrowserControl}
+        />
+        <BrowserControlSettings host={window.desktopBridge?.browserControl} />
+      </SettingsSection>
       <SettingsSection title="Clips">
+        {companionWarnings.data?.includes("files-retained") && (
+          <SettingsRow
+            title="Recording files were retained because capture cleanup could not be confirmed."
+            role="alert"
+          />
+        )}
+        {companionWarnings.data?.includes("remote-cleanup-unconfirmed") && (
+          <SettingsRow
+            title="An interrupted recording may need cleanup in Clips. Check your private recordings."
+            role="alert"
+          />
+        )}
         <SettingsRow
           title="Clips companion"
           control={
