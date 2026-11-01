@@ -179,11 +179,12 @@ export function NativeSettings() {
               size="xs"
               variant="ghost"
               disabled={!bridge?.workspaces.retryLocal}
-              onClick={() =>
+              onClick={() => {
+                setWorkspaceError(null);
                 void bridge?.workspaces
                   .retryLocal?.()
-                  .catch(() => setWorkspaceError("Could not retry local workspaces."))
-              }
+                  .catch(() => setWorkspaceError("Could not retry local workspaces."));
+              }}
             >
               Retry local
             </Button>

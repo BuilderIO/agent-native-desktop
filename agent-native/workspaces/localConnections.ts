@@ -17,6 +17,7 @@ export class LocalConnections implements ManifestSource {
   private service: WorkspaceService | undefined;
   private closed = false;
   private queue: Promise<void> = Promise.resolve();
+  private mutations: Promise<void> = Promise.resolve();
   constructor(storage: AtomicStorage) {
     this.storage = storage;
   }
@@ -47,9 +48,17 @@ export class LocalConnections implements ManifestSource {
       folders.some((folder) => typeof folder !== "string" || !NodePath.isAbsolute(folder))
     )
       throw new Error("Invalid local connections");
-    for (const folder of folders) await this.add(folder);
+    for (const folder of folders) await this.add(folder, false);
   }
-  async add(folder: string): Promise<Result<undefined>> {
+  add(folder: string, persist = true): Promise<Result<undefined>> {
+    const next = this.mutations.then(() => this.addFolder(folder, persist));
+    this.mutations = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+  private async addFolder(folder: string, persist: boolean): Promise<Result<undefined>> {
     if (this.closed) return { status: "unavailable" };
     if (!NodePath.isAbsolute(folder)) return { status: "unreadable" };
     let local = this.locals.get(folder);
@@ -60,7 +69,15 @@ export class LocalConnections implements ManifestSource {
         for (const listener of this.listeners) listener();
         void this.sync(folder, local!);
       });
-      await this.storage.replace(JSON.stringify([...this.locals.keys()]));
+      if (persist) {
+        try {
+          await this.storage.replace(JSON.stringify([...this.locals.keys()]));
+        } catch (error) {
+          this.locals.delete(folder);
+          local.dispose();
+          throw error;
+        }
+      }
       if (this.closed) {
         local.dispose();
         return { status: "unavailable" };

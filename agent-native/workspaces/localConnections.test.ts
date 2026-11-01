@@ -69,3 +69,26 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("restoring saved folders never overwrites unvisited connections", async () => {
+  const folders = ["/missing/local-one", "/missing/local-two"];
+  let saves = 0;
+  const locals = new LocalConnections({
+    load: async () => JSON.stringify(folders),
+    replace: async () => {
+      saves++;
+    },
+  });
+  const service = await WorkspaceService.open(
+    { load: async () => null, replace: async () => {} },
+    locals,
+    locals,
+  );
+  try {
+    await locals.attach(service);
+    NodeAssert.equal(saves, 0);
+  } finally {
+    locals.dispose();
+    service.dispose();
+  }
+});
