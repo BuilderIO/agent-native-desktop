@@ -1019,12 +1019,14 @@ export type NativePermission =
   | "full-disk-access"
   | "microphone"
   | "camera"
-  | "calendar";
+  | "calendar"
+  | "input-monitoring";
 export type NativePermissionState =
   | "granted"
   | "denied"
   | "not-determined"
   | "restricted"
+  | "write-only"
   | "unknown"
   | "unavailable";
 export type NativePermissionList =
@@ -1121,6 +1123,7 @@ export interface DesktopBridge {
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
+    onOpenApp: (listener: (appId: "calendar" | "voice" | "meeting-notes") => void) => () => void;
   };
   getAppBranding: () => DesktopAppBranding | null;
   getRelayTelemetryEnabled: () => boolean;

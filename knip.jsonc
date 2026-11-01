@@ -64,6 +64,10 @@
       // CLI archive and desktop sidecar stage them from this manifest.
       "ignoreDependencies": ["@effect/platform-node-shared", "@t3tools/web", "@napi-rs/keyring"],
     },
+    "agent-native/native": {
+      // The desktop artifact builder invokes this helper staging script by filename.
+      "entry": ["build.ts"],
+    },
     "apps/desktop": {
       // Electron loads these bundles by filename rather than importing them.
       "entry": [

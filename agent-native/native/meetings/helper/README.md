@@ -1,0 +1,5 @@
+# Capture helper
+
+See the parent README for build and integration instructions. The executable accepts `--socket PATH` and requires a per-run `CAPTURE_HELPER_TOKEN` environment variable of at least 32 characters. The host creates a mode 0700 directory; the helper creates a mode 0600 Unix socket and refuses to replace an existing endpoint. Every JSON-RPC request must include the token as the top-level `token` field; never log it. Messages are UTF-8 JSON lines limited to 64 KiB. Closing a connection stops its capture.
+
+`capture.audio.start` takes an absolute existing `outputDir`, optional boolean `captureSystem` (default true), and optional boolean `chunked` (default false). It returns `handles` containing paths for microphone and, when selected, system audio. `capture.audio.stop` finalizes and returns the handles. Chunked files are independent 16 kHz mono PCM tracks; the caller owns retention. Level and echo notifications are best-effort. A fake source is available only in builds explicitly compiled with `--features fake-capture`; omit that feature from packaged binaries.

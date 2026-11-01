@@ -5,7 +5,13 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./server": "./server.ts"
+    "./server": "./server.ts",
+    "./voice": "./dictation/flow.ts",
+    "./calendar": "./calendar/session.ts",
+    "./meetings": "./meetings/flow.ts",
+    "./capture": "./meetings/host.ts",
+    "./testing": "./testing.ts",
+    "./computer": "./computer/bridge.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

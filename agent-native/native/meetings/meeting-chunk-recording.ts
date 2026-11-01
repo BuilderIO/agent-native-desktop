@@ -1,0 +1,611 @@
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
+
+import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
+
+type CapabilityApp = { id: string };
+type CapabilityResult = { status: "ok" } | { status: "unavailable"; reason: string };
+export interface CaptureRouter {
+  call(
+    app: CapabilityApp,
+    capability: string,
+    method: string,
+    params: Record<string, unknown>,
+    revalidate?: () => void,
+  ): Promise<CapabilityResult>;
+}
+export type CaptureFetch = (url: string, init: RequestInit) => Promise<Response>;
+export interface BoundCaptureSession {
+  valid: boolean;
+  assertValid(): void;
+  fetch: CaptureFetch;
+}
+function captureRecordingDirectory(userData: string, appId: string, recordingId: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(recordingId))
+    throw new Error("Invalid recording ID");
+  return NodePath.join(
+    userData,
+    "capture-recordings",
+    NodeCrypto.createHash("sha256").update(appId).digest("hex"),
+    recordingId,
+  );
+}
+
+type Context = { app: CapabilityApp; scope: string; baseUrl: string };
+type Owned = Context & { session?: BoundCaptureSession };
+type Active = {
+  context: Owned;
+  store: MeetingChunkStore;
+  abort: AbortController;
+  running: boolean;
+  finalized: boolean;
+  worker: Promise<void> | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  failures: number;
+  fatal: Error | null;
+};
+
+class ChunkUploadError extends Error {
+  readonly retryable: boolean;
+  constructor(message: string, retryable: boolean) {
+    super(message);
+    this.retryable = retryable;
+  }
+}
+
+export class MeetingChunkRecording {
+  private active: Active | null = null;
+  private pendingContext: Owned | null = null;
+  private recovering: Promise<void> | null = null;
+  private recoveryContext: Owned | null = null;
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private recoveryFailures = 0;
+  private lastContext: Owned | null = null;
+  private discarding: Promise<void> | null = null;
+  private starting: Promise<void> | null = null;
+  private stopping: Promise<void> | null = null;
+  private epoch = 0;
+  private cancelling = false;
+
+  private readonly router: CaptureRouter;
+  private readonly context: () => Context | null;
+  private readonly fetchSession: CaptureFetch;
+  private readonly userData: string;
+  private readonly report: (error: unknown) => void;
+  private readonly terminateCapture: (appId: string) => Promise<void>;
+  private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
+  constructor(
+    router: CaptureRouter,
+    context: () => Context | null,
+    fetchSession: CaptureFetch,
+    userData: string,
+    report: (error: unknown) => void,
+    terminateCapture: (appId: string) => Promise<void> = async () => {
+      throw new Error("Cannot confirm capture helper has stopped");
+    },
+    bindSession?: (context: Context) => Promise<BoundCaptureSession>,
+  ) {
+    this.router = router;
+    this.context = context;
+    this.fetchSession = fetchSession;
+    this.userData = userData;
+    this.report = report;
+    this.terminateCapture = terminateCapture;
+    this.bindSession = bindSession;
+  }
+
+  private validate(context: Owned): void {
+    const current = this.context();
+    context.session?.assertValid();
+    if (
+      this.cancelling ||
+      !current ||
+      current.scope !== context.scope ||
+      current.app.id !== context.app.id ||
+      current.baseUrl !== context.baseUrl
+    )
+      throw new Error("Meeting account changed");
+  }
+
+  needsDiscard(): boolean {
+    const previous =
+      this.active?.context ?? this.pendingContext ?? this.recoveryContext ?? this.lastContext;
+    if (!previous) return false;
+    if (previous.session && !previous.session.valid) return true;
+    const current = this.context();
+    return (
+      !current ||
+      current.scope !== previous.scope ||
+      current.app.id !== previous.app.id ||
+      current.baseUrl !== previous.baseUrl
+    );
+  }
+
+  start(documentId: string, expectedScope?: string, signal?: AbortSignal): Promise<void> {
+    if (this.starting || this.discarding)
+      return Promise.reject(new Error("Meeting capture is busy"));
+    const epoch = this.epoch;
+    const starting = this.startCapture(documentId, epoch, expectedScope, signal);
+    this.starting = starting;
+    void starting.then(
+      () => {
+        if (this.starting === starting) this.starting = null;
+      },
+      () => {
+        if (this.starting === starting) this.starting = null;
+      },
+    );
+    return starting;
+  }
+
+  private async startCapture(
+    documentId: string,
+    epoch: number,
+    expectedScope?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (this.active || this.pendingContext || this.recovering)
+      throw new Error("Meeting capture is busy");
+    if (!documentId || documentId.length > 128) throw new Error("Invalid meeting note");
+    const current = this.context();
+    if (!current?.scope) throw new Error("Meeting account unavailable");
+    if (expectedScope !== undefined && current.scope !== expectedScope)
+      throw new Error("Meeting account changed");
+    const context: Owned = { ...current };
+    this.pendingContext = context;
+    this.lastContext = context;
+    const id = NodeCrypto.randomUUID();
+    const directory = captureRecordingDirectory(this.userData, context.app.id, id);
+    let store: MeetingChunkStore | null = null;
+    let recoverFailedStart = false;
+    try {
+      if (this.bindSession) context.session = await this.bindSession(current);
+      await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
+      store = await MeetingChunkStore.create(directory, {
+        version: 1,
+        id,
+        documentId,
+        scope: context.scope,
+        appId: context.app.id,
+        baseUrl: context.baseUrl,
+        finalized: false,
+        chunks: [],
+      });
+      const validate = () => {
+        if (this.epoch !== epoch) throw new Error("Meeting capture cancelled");
+        if (signal?.aborted) throw new Error("The listening indicator closed");
+        this.validate(context);
+      };
+      validate();
+      const result = await this.router.call(
+        context.app,
+        "capture.audio@1",
+        "start",
+        { recordingId: id },
+        validate,
+      );
+      if (result.status !== "ok") throw new Error(result.reason);
+      const active: Active = {
+        context,
+        store,
+        abort: new AbortController(),
+        running: true,
+        finalized: false,
+        worker: null,
+        timer: null,
+        failures: 0,
+        fatal: null,
+      };
+      this.active = active;
+      validate();
+      this.schedule(active, 0);
+    } catch (error) {
+      if (this.active) {
+        const active = this.active;
+        active.running = false;
+        await this.stopNative(active);
+        this.active = null;
+      }
+      if (store) {
+        const names = await NodeFSP.readdir(directory);
+        const hasAudio = names.some((name) =>
+          /^(microphone|system)-\d+(?:\.part|-\d+\.wav)$/.test(name),
+        );
+        if (hasAudio && this.epoch === epoch && !this.cancelling) {
+          recoverFailedStart = true;
+        } else await NodeFSP.rm(directory, { recursive: true, force: true });
+      }
+      throw error;
+    } finally {
+      this.pendingContext = null;
+      if (recoverFailedStart) void this.recover().catch(this.report);
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    const context = this.active?.context ?? this.pendingContext;
+    if (context) await this.terminateCapture(context.app.id);
+  }
+
+  private schedule(active: Active, delay: number): void {
+    if (!active.running || active.abort.signal.aborted) return;
+    active.timer = setTimeout(() => {
+      active.timer = null;
+      const work = this.uploadPending(active);
+      active.worker = work;
+      void work.then(
+        () => {
+          active.failures = 0;
+          if (active.worker === work) active.worker = null;
+          this.schedule(active, 1000);
+        },
+        (error: unknown) => {
+          if (active.worker === work) active.worker = null;
+          if (!active.abort.signal.aborted) {
+            this.report(error);
+            if (error instanceof ChunkUploadError && !error.retryable) {
+              active.fatal = error;
+              return;
+            }
+            this.schedule(active, Math.min(30000, 500 * 2 ** active.failures++));
+          }
+        },
+      );
+    }, delay);
+  }
+
+  private async uploadPending(active: Active): Promise<void> {
+    this.validate(active.context);
+    await active.store.discover();
+    const pending = active.store.manifest.chunks
+      .filter((chunk) => !chunk.uploaded)
+      .sort((a, b) => a.seq - b.seq || a.track.localeCompare(b.track));
+    for (const chunk of pending) await this.upload(active, chunk);
+  }
+
+  private async upload(active: Active, chunk: StoredChunk): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.uploadOnce(active, chunk);
+        return;
+      } catch (error) {
+        if (
+          active.abort.signal.aborted ||
+          (error instanceof ChunkUploadError && !error.retryable) ||
+          attempt >= 3
+        )
+          throw error;
+        await NodeTimersPromises.setTimeout(250 * 2 ** attempt, undefined, {
+          signal: active.abort.signal,
+        });
+      }
+    }
+  }
+
+  private send(active: Active): CaptureFetch {
+    return active.context.session ? active.context.session.fetch : this.fetchSession;
+  }
+
+  private async uploadOnce(active: Active, chunk: StoredChunk): Promise<void> {
+    this.validate(active.context);
+    const file = await NodeFSP.readFile(active.store.file(chunk));
+    if (!file.length || file.length > 4 * 1024 * 1024)
+      throw new Error("Invalid meeting audio chunk");
+    const body = new FormData();
+    body.set("documentId", active.store.manifest.documentId);
+    body.set("clientRecordingId", active.store.manifest.id);
+    body.set("track", chunk.track);
+    body.set("seq", String(chunk.seq));
+    body.set("startOffsetMs", String(chunk.seq * 60000));
+    body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
+    body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
+    this.validate(active.context);
+    active.abort.signal.throwIfAborted();
+    const response = await this.send(active)(
+      new URL("/api/meeting-recording", active.context.baseUrl).toString(),
+      {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        headers: { "X-Agent-Native-CSRF": "1" },
+        body,
+        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+      },
+    );
+    if (!response.ok) {
+      let message = `Meeting chunk upload failed (${response.status})`;
+      let data: unknown;
+      const text = await response.text();
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+      const detail =
+        data &&
+        typeof data === "object" &&
+        "error" in data &&
+        data.error &&
+        typeof data.error === "object"
+          ? data.error
+          : data;
+      if (
+        detail &&
+        typeof detail === "object" &&
+        "code" in detail &&
+        typeof detail.code === "string"
+      )
+        message += `: ${detail.code}`;
+      if (
+        detail &&
+        typeof detail === "object" &&
+        "message" in detail &&
+        typeof detail.message === "string"
+      )
+        message += `: ${detail.message}`;
+      const retryable =
+        detail &&
+        typeof detail === "object" &&
+        "retryable" in detail &&
+        typeof detail.retryable === "boolean"
+          ? detail.retryable
+          : response.status === 408 || response.status === 429 || response.status >= 500;
+      throw new ChunkUploadError(message, retryable);
+    }
+    await response.arrayBuffer();
+    this.validate(active.context);
+    await active.store.uploaded(chunk);
+  }
+
+  private async finish(active: Active): Promise<void> {
+    this.validate(active.context);
+    const chunkCounts = active.store.counts(active.store.manifest.interrupted === true);
+    active.abort.signal.throwIfAborted();
+    const response = await this.send(active)(
+      new URL("/_agent-native/actions/finish-meeting-recording", active.context.baseUrl).toString(),
+      {
+        method: "POST",
+        credentials: "include",
+        redirect: "error",
+        headers: {
+          "content-type": "application/json",
+          "X-Agent-Native-CSRF": "1",
+        },
+        body: JSON.stringify({
+          documentId: active.store.manifest.documentId,
+          clientRecordingId: active.store.manifest.id,
+          chunkCounts,
+        }),
+        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+      },
+    );
+    if (!response.ok)
+      throw new ChunkUploadError(
+        `Meeting recording finish failed (${response.status})`,
+        response.status === 408 || response.status === 429 || response.status >= 500,
+      );
+    const result: unknown = await response.json();
+    const status =
+      result && typeof result === "object" && "status" in result
+        ? result.status
+        : result &&
+            typeof result === "object" &&
+            "recording" in result &&
+            result.recording &&
+            typeof result.recording === "object" &&
+            "status" in result.recording
+          ? result.recording.status
+          : null;
+    if (status !== "complete" && status !== "completed")
+      throw new Error("Meeting recording is incomplete");
+    this.validate(active.context);
+    await NodeFSP.rm(active.store.directory, { recursive: true, force: true });
+  }
+
+  private async stopNative(active: Active): Promise<boolean> {
+    try {
+      const result = await this.router.call(active.context.app, "capture.audio@1", "stop", {});
+      if (result.status !== "ok") throw new Error(result.reason);
+      return false;
+    } catch (error) {
+      await this.terminateCapture(active.context.app.id);
+      await MeetingChunkStore.waitForLease(active.store.directory);
+      this.report(error);
+      return true;
+    }
+  }
+
+  stop(): Promise<void> {
+    if (this.stopping) return this.stopping;
+    const work = this.stopCapture();
+    this.stopping = work.finally(() => {
+      this.stopping = null;
+    });
+    return this.stopping;
+  }
+
+  private async stopCapture(): Promise<void> {
+    const active = this.active;
+    if (!active) {
+      await this.recover();
+      return;
+    }
+    active.running = false;
+    if (active.timer) clearTimeout(active.timer);
+    active.timer = null;
+    this.validate(active.context);
+    if (!active.finalized) {
+      const interrupted = await this.stopNative(active);
+      if (interrupted) active.store.manifest.interrupted = true;
+      active.finalized = true;
+    }
+    try {
+      if (active.worker) await active.worker;
+      await active.store.discover(true);
+      active.store.manifest.finalized = true;
+      await active.store.save();
+      active.fatal = null;
+      await this.uploadPending(active);
+      await this.finish(active);
+    } finally {
+      if (this.active === active) this.active = null;
+    }
+  }
+
+  discard(): Promise<void> {
+    if (this.discarding) return this.discarding;
+    const owner =
+      this.active?.context ?? this.pendingContext ?? this.recoveryContext ?? this.lastContext;
+    const work = this.discardFor(owner);
+    this.discarding = work.finally(() => {
+      this.discarding = null;
+    });
+    return this.discarding;
+  }
+
+  private async discardFor(owner: Context | null): Promise<void> {
+    this.epoch++;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    this.cancelling = true;
+    try {
+      if (this.starting) await this.starting.catch(() => {});
+      const active = this.active;
+      if (active) {
+        active.running = false;
+        if (active.timer) clearTimeout(active.timer);
+        active.abort.abort();
+        if (this.stopping) await this.stopping.catch(() => {});
+        if (active.worker) await active.worker.catch(() => {});
+        if (!active.finalized) await this.stopNative(active);
+        await NodeFSP.rm(active.store.directory, { recursive: true, force: true });
+        if (this.active === active) this.active = null;
+      }
+      if (this.recovering) await this.recovering.catch(() => {});
+      if (owner) await this.removeAccountRecordings(owner);
+      if (this.lastContext === owner) this.lastContext = null;
+    } finally {
+      this.cancelling = false;
+    }
+  }
+
+  private async removeAccountRecordings(owner: Context): Promise<void> {
+    const appDir = NodeCrypto.createHash("sha256").update(owner.app.id).digest("hex");
+    const root = NodePath.join(this.userData, "capture-recordings", appDir);
+    let entries;
+    try {
+      entries = await NodeFSP.readdir(root, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const directory = captureRecordingDirectory(this.userData, owner.app.id, entry.name);
+      const store = await MeetingChunkStore.load(directory);
+      if (store.manifest.scope === owner.scope && store.manifest.appId === owner.app.id) {
+        await MeetingChunkStore.waitForLease(directory);
+        await NodeFSP.rm(directory, { recursive: true, force: true });
+      }
+    }
+  }
+
+  recover(): Promise<void> {
+    if (this.recovering) return this.recovering;
+    if (this.active || this.pendingContext || this.discarding) return Promise.resolve();
+    const context = this.context();
+    if (!context?.scope) return Promise.resolve();
+    this.recoveryContext = context;
+    this.lastContext = context;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    const epoch = this.epoch;
+    const work = this.recoverFor(context, epoch).then(
+      () => {
+        this.recoveryFailures = 0;
+      },
+      (error: unknown) => {
+        if (
+          this.epoch === epoch &&
+          (error instanceof TypeError ||
+            (error instanceof Error && error.name === "TimeoutError") ||
+            (error instanceof ChunkUploadError && error.retryable))
+        ) {
+          this.recoveryTimer = setTimeout(
+            () => {
+              this.recoveryTimer = null;
+              void this.recover().catch((retryError) => this.report(retryError));
+            },
+            Math.min(30000, 500 * 2 ** this.recoveryFailures++),
+          );
+        }
+        throw error;
+      },
+    );
+    this.recovering = work.finally(() => {
+      this.recovering = null;
+      this.recoveryContext = null;
+    });
+    return this.recovering;
+  }
+
+  private async recoverFor(context: Context, epoch: number): Promise<void> {
+    const appDir = NodeCrypto.createHash("sha256").update(context.app.id).digest("hex");
+    const root = NodePath.join(this.userData, "capture-recordings", appDir);
+    let entries;
+    try {
+      entries = await NodeFSP.readdir(root, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+      this.validate(context);
+      const directory = captureRecordingDirectory(this.userData, context.app.id, entry.name);
+      const store = await MeetingChunkStore.load(directory);
+      await MeetingChunkStore.waitForLease(directory, () => {
+        if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+        this.validate(context);
+      });
+      if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+      this.validate(context);
+      if (store.manifest.appId !== context.app.id)
+        throw new Error("Invalid meeting recording owner");
+      if (store.manifest.scope !== context.scope) continue;
+      if (store.manifest.baseUrl !== context.baseUrl)
+        throw new Error("Meeting recording server changed");
+      const owned: Owned = { ...context };
+      if (this.bindSession) owned.session = await this.bindSession(context);
+      const active: Active = {
+        context: owned,
+        store,
+        abort: new AbortController(),
+        running: false,
+        finalized: true,
+        worker: null,
+        timer: null,
+        failures: 0,
+        fatal: null,
+      };
+      this.active = active;
+      const work = (async () => {
+        await store.discover(true);
+        if (!store.manifest.finalized) store.manifest.interrupted = true;
+        store.manifest.finalized = true;
+        await store.save();
+        await this.uploadPending(active);
+        await this.finish(active);
+      })();
+      active.worker = work;
+      try {
+        await work;
+      } finally {
+        if (this.active === active) this.active = null;
+      }
+    }
+  }
+}

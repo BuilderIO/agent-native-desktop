@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.agentnative.desktop.capture-helper</string>
+  <key>CFBundleName</key>
+  <string>Agent-Native</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Capture your microphone when you start a recording.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Capture system audio when you start a meeting recording.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>Agent-Native reads your calendar to show upcoming meetings.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Agent-Native reads your calendar to show upcoming meetings.</string>
+</dict>
+</plist>

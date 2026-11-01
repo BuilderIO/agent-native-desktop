@@ -1,0 +1,285 @@
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeCrypto from "node:crypto";
+import { NativeExtensionHelper } from "./helper-client.ts";
+import { cancelPaste, capturePasteTarget, pasteTranscript } from "./paste.ts";
+import { bindShortcut } from "./shortcut.ts";
+import { CaptureHelperHost } from "../meetings/host.ts";
+
+export type VoiceSession = { fetch(url: string, init?: RequestInit): Promise<Response> };
+export type VoiceState =
+  | "disabled"
+  | "ready"
+  | "starting"
+  | "recording"
+  | "transcribing"
+  | "inserting"
+  | "error";
+export async function sessionIdentity(session: VoiceSession, origin: string): Promise<string> {
+  const response = await session.fetch(new URL("/_agent-native/auth/session", origin).href, {
+    credentials: "include",
+    redirect: "error",
+    cache: "no-store",
+  });
+  const raw: unknown = await response.json();
+  if (
+    !response.ok ||
+    !raw ||
+    typeof raw !== "object" ||
+    !("email" in raw) ||
+    typeof raw.email !== "string" ||
+    !raw.email
+  )
+    throw new Error("Sign in to this app first");
+  const value = raw as Record<string, unknown>;
+  return JSON.stringify([value.userId ?? value.authUserId ?? value.email, value.orgId ?? null]);
+}
+export function createVoiceFlow(options: {
+  shortcutHelper: string;
+  captureHelper: string;
+  stateDir: string;
+  session(): VoiceSession;
+  origin: string;
+  onState(state: VoiceState, message?: string): void;
+  createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
+}) {
+  const helper = new NativeExtensionHelper(options.shortcutHelper);
+  let enabled = false;
+  let enabling: Promise<void> | undefined;
+  let closing = false;
+  let releasePending = false;
+  let unbind: (() => Promise<void>) | undefined;
+  let run:
+    | {
+        id: string;
+        directory: string;
+        target: string;
+        identity: string;
+        session: VoiceSession;
+        capture: CaptureHelperHost;
+        abort: AbortController;
+        inserting: boolean;
+        poll: ReturnType<typeof setInterval> | undefined;
+      }
+    | undefined;
+  let queue: Promise<void> = Promise.resolve();
+  const report = (error: unknown) =>
+    options.onState("error", error instanceof Error ? error.message : "Voice dictation failed");
+  const enqueue = (work: () => Promise<void>) => {
+    queue = queue.then(work).catch(report);
+    return queue;
+  };
+  const check = (owner: NonNullable<typeof run>) => {
+    if (
+      closing ||
+      owner.abort.signal.aborted ||
+      run !== owner ||
+      options.session() !== owner.session
+    )
+      throw new Error("Voice session changed");
+  };
+  const valid = async (owner: NonNullable<typeof run>) => {
+    check(owner);
+    if ((await sessionIdentity(owner.session, options.origin)) !== owner.identity)
+      throw new Error("Voice session changed");
+    check(owner);
+  };
+  const cleanup = async (owner: NonNullable<typeof run>) => {
+    if (owner.poll) clearInterval(owner.poll);
+    owner.abort.abort();
+    if (owner.inserting) {
+      await cancelPaste(helper, owner.id).catch(() => helper.stop());
+      owner.inserting = false;
+    }
+    await owner.capture.stop();
+    await NodeFSP.rm(owner.directory, { recursive: true, force: true });
+    if (run === owner) run = undefined;
+  };
+  const cancel = async () => {
+    const owner = run;
+    if (owner) await cleanup(owner);
+  };
+  const stop = async () => {
+    const owner = run;
+    if (!owner) return;
+    try {
+      await valid(owner);
+      const result = (await owner.capture.request("capture.audio.stop", {}, () => {
+        if (owner.abort.signal.aborted) throw new Error("Voice cancelled");
+      })) as { handles?: { microphone?: unknown } };
+      const file = result?.handles?.microphone;
+      if (typeof file !== "string" || NodePath.dirname(file) !== owner.directory)
+        throw new Error("Invalid microphone recording");
+      await valid(owner);
+      options.onState("transcribing");
+      const audio = await NodeFSP.readFile(file);
+      if (audio.length <= 44 || audio.length > 64 * 1024 * 1024)
+        throw new Error("Microphone recording is empty or too large");
+      const form = new FormData();
+      form.append("audio", new Blob([new Uint8Array(audio)], { type: "audio/wav" }), "voice.wav");
+      const response = await owner.session.fetch(
+        new URL("/_agent-native/transcribe-voice", options.origin).href,
+        {
+          method: "POST",
+          body: form,
+          headers: { "X-Agent-Native-CSRF": "1" },
+          credentials: "include",
+          redirect: "error",
+          signal: AbortSignal.any([owner.abort.signal, AbortSignal.timeout(120000)]),
+        },
+      );
+      const data: unknown = await response.json();
+      if (
+        !response.ok ||
+        !data ||
+        typeof data !== "object" ||
+        !("text" in data) ||
+        typeof data.text !== "string" ||
+        !data.text.trim()
+      )
+        throw new Error("Voice transcription failed");
+      await valid(owner);
+      options.onState("inserting");
+      owner.inserting = true;
+      await pasteTranscript(helper, {
+        target: owner.target,
+        text: data.text.trim(),
+        pasteId: owner.id,
+      });
+      owner.inserting = false;
+    } finally {
+      await cleanup(owner);
+      if (enabled && !closing) options.onState("ready");
+    }
+  };
+  const start = async () => {
+    if (!enabled || closing || run) return;
+    options.onState("starting");
+    const session = options.session();
+    const identity = await sessionIdentity(session, options.origin);
+    const target = await capturePasteTarget(helper);
+    const id = NodeCrypto.randomUUID();
+    const directory = NodePath.join(options.stateDir, "voice-recordings", id);
+    await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+    const owner = {
+      id,
+      directory,
+      target,
+      identity,
+      session,
+      capture:
+        options.createCapture?.(options.captureHelper, options.stateDir) ??
+        new CaptureHelperHost(options.captureHelper, options.stateDir),
+      abort: new AbortController(),
+      inserting: false,
+      poll: undefined as ReturnType<typeof setInterval> | undefined,
+    };
+    run = owner;
+    try {
+      await valid(owner);
+      await owner.capture.request(
+        "capture.audio.start",
+        { outputDir: directory, captureSystem: false },
+        () => {
+          if (owner.abort.signal.aborted) throw new Error("Voice cancelled");
+        },
+      );
+      await valid(owner);
+      options.onState("recording");
+      owner.poll = setInterval(() => {
+        void valid(owner).catch(() => {
+          if (run !== owner || owner.abort.signal.aborted) return;
+          owner.abort.abort();
+          void cleanup(owner).catch(report);
+        });
+      }, 1000);
+      if (releasePending) {
+        releasePending = false;
+        await stop();
+      }
+    } catch (error) {
+      await cleanup(owner);
+      throw error;
+    }
+  };
+  return {
+    helper,
+    enable() {
+      if (closing) return Promise.reject(new Error("Voice flow closed"));
+      if (enabling) return enabling;
+      const pending = (async () => {
+        if (enabled) return;
+        helper.start();
+        if (helper.state !== "ready")
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              helper.removeListener("state", changed);
+              reject(new Error("Voice helper startup timed out"));
+            }, 10000);
+            const changed = (state: string) => {
+              if (state === "ready" || state === "unavailable" || state === "stopped") {
+                clearTimeout(timer);
+                helper.removeListener("state", changed);
+                if (state === "ready") resolve();
+                else reject(new Error("Voice helper unavailable"));
+              }
+            };
+            helper.on("state", changed);
+          });
+        if (closing) throw new Error("Voice flow closed");
+        const remove = await bindShortcut(
+          helper,
+          {
+            down: () => {
+              releasePending = false;
+              return enqueue(start);
+            },
+            up: () => {
+              releasePending = true;
+              return enqueue(stop);
+            },
+          },
+          report,
+        );
+        if (closing) {
+          await remove();
+          helper.stop();
+          throw new Error("Voice flow closed");
+        }
+        unbind = remove;
+        enabled = true;
+        options.onState("ready");
+      })();
+      enabling = pending;
+      const clear = () => {
+        if (enabling === pending) enabling = undefined;
+      };
+      void pending.then(clear, clear);
+      return pending;
+    },
+    down() {
+      releasePending = false;
+      return enqueue(start);
+    },
+    up() {
+      releasePending = true;
+      return enqueue(stop);
+    },
+    async cancel() {
+      await cancel();
+      if (enabled) options.onState("ready");
+    },
+    async dispose() {
+      closing = true;
+      enabled = false;
+      // A starting helper must be interrupted; a ready one must unregister first.
+      if (helper.state !== "ready") helper.stop();
+      await enabling?.catch(() => {});
+      await cancel();
+      await unbind?.().catch(report);
+      helper.stop();
+      await queue;
+      options.onState("disabled");
+    },
+  };
+}

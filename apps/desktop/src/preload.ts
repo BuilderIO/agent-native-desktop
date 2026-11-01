@@ -92,6 +92,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
     openClips: () => ipcRenderer.invoke(IpcChannels.NATIVE_OPEN_CLIPS_CHANNEL),
+    onOpenApp: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, appId: unknown) => {
+        if (appId === "calendar" || appId === "voice" || appId === "meeting-notes") listener(appId);
+      };
+      ipcRenderer.on(IpcChannels.NATIVE_OPEN_APP_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.NATIVE_OPEN_APP_CHANNEL, handler);
+    },
   },
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);

@@ -4,6 +4,7 @@ import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { compiledNativeApps } from "@agent-native/native/server";
 import { createRootRuntime } from "@agent-native/runtime/root";
 import { WorkspaceService } from "@agent-native/workspaces/service";
 import {
@@ -72,7 +73,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
     const windowOwner = yield* ElectronWindow.ElectronWindow;
     const ipc = yield* DesktopIpc.DesktopIpc;
     const runtime = yield* Effect.acquireRelease(
-      Effect.sync(() => options.runtime ?? createRootRuntime()),
+      Effect.sync(() => options.runtime ?? createRootRuntime({ compiledApps: compiledNativeApps })),
       (value) => Effect.sync(() => value.shutdown()),
     );
     const locals = yield* Effect.acquireRelease(

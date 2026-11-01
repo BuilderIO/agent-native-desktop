@@ -20,12 +20,14 @@ const Permission = Schema.Literals([
   "microphone",
   "camera",
   "calendar",
+  "input-monitoring",
 ]);
 const State = Schema.Literals([
   "granted",
   "denied",
   "not-determined",
   "restricted",
+  "write-only",
   "unknown",
   "unavailable",
 ]);
@@ -72,6 +74,12 @@ const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
 /** The registry must be populated by the trusted desktop host, never by renderer input. */
 export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function* (
   registry?: TrustedNativeRegistry,
+  native?: {
+    calendarStatus(): Promise<unknown>;
+    requestCalendarAccess(): Promise<void>;
+    inputMonitoringStatus(): Promise<unknown>;
+    requestInputMonitoringAccess(): Promise<void>;
+  },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   const permissions = yield* MacPermissions.MacPermissions;
@@ -79,6 +87,14 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   const hostPlatform = yield* HostProcess.Platform;
   const platform = new PermissionStateAdapter({
     platform: hostPlatform,
+    ...(native
+      ? {
+          calendarStatus: native.calendarStatus,
+          requestCalendarAccess: native.requestCalendarAccess,
+          inputMonitoringStatus: native.inputMonitoringStatus,
+          requestInputMonitoringAccess: native.requestInputMonitoringAccess,
+        }
+      : {}),
     getMediaAccessStatus: (media) => Electron.systemPreferences.getMediaAccessStatus(media),
     isAccessibilityTrusted: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
     showMacHelper: (permission) =>
@@ -100,12 +116,14 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
               await Promise.all(
                 apps.map(async (app) =>
                   Promise.all(
-                    appPermissions(app.manifest.uses).map(async (permission) => ({
-                      appId: app.id,
-                      appName: app.name,
-                      permission,
-                      state: await platform.state(permission),
-                    })),
+                    appPermissions(app.manifest.uses, app.manifest.hotkeys).map(
+                      async (permission) => ({
+                        appId: app.id,
+                        appName: app.name,
+                        permission,
+                        state: await platform.state(permission),
+                      }),
+                    ),
                   ),
                 ),
               )
@@ -144,7 +162,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Void,
       handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
         yield* trustedSender(event);
-        yield* Effect.tryPromise(() => Electron.shell.openExternal("clips://open"));
+        yield* Effect.tryPromise(() =>
+          Electron.shell.openExternal("clips://open", { activate: false }),
+        );
       }),
     }),
   );

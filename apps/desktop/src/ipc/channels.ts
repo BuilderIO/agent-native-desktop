@@ -1,3 +1,4 @@
+export const NATIVE_OPEN_APP_CHANNEL = "desktop:native-open-app";
 export const WORKSPACE_CHANGED_CHANNEL = "desktop:workspace-changed";
 export const NATIVE_APPROVALS_LIST_CHANNEL = "agent-native:approvals:list";
 export const NATIVE_APPROVALS_DECIDE_CHANNEL = "agent-native:approvals:decide";
