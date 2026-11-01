@@ -2,6 +2,11 @@ import type { NativeManifest } from "./manifest.ts";
 export const compiledNativeApps: readonly { id: string; name: string; manifest: NativeManifest }[] =
   [
     {
+      id: "desktop",
+      name: "Agent-Native",
+      manifest: { uses: ["computer.observe@1", "computer.control@1", "chrome.pair"] },
+    },
+    {
       id: "voice",
       name: "Voice",
       manifest: {

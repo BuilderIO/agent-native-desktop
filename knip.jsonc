@@ -64,6 +64,12 @@
       // CLI archive and desktop sidecar stage them from this manifest.
       "ignoreDependencies": ["@effect/platform-node-shared", "@t3tools/web", "@napi-rs/keyring"],
     },
+    "agent-native/chrome": {
+      // WXT owns the nested extension project; only this host runtime is bundled into desktop.
+      "project": ["host/**/*.ts", "native-host/**/*.ts", "protocol/**/*.ts", "installation.ts"],
+      // Native messaging and the isolated proof runner load these programs by filename.
+      "entry": ["native-host/bundled-main.ts", "native-host/entry.ts", "native-host/proof.ts"],
+    },
     "agent-native/native": {
       // The desktop artifact builder invokes this helper staging script by filename.
       "entry": ["build.ts"],

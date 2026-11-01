@@ -9,6 +9,7 @@
     "./core": "./core.ts",
     "./pairing": "./pairing.ts",
     "./duplex": "./duplex.ts",
+    "./hosted": "./hosted.ts",
     "./adapters": "./adapters.ts"
   },
   "dependencies": {

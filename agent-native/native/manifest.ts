@@ -1,6 +1,7 @@
 // Capability names and desktop manifest fields ported from labs c11def21e.
 // Computer observation and control require distinct, host-reviewed authority.
 export const nativeCapabilities = [
+  "chrome.pair",
   // Desktop-only computer grants do not inherit screen or dictation permissions.
   "computer.observe@1",
   "computer.control@1",
