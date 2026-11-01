@@ -75,9 +75,14 @@ impl Watcher {
 
 fn forward_events(client: Client, receiver: mpsc::Receiver<Value>) {
     for event in receiver {
+        let method = if event.get("type").and_then(Value::as_str) == Some("ended") {
+            "meetings.detect.ended"
+        } else {
+            "meetings.detect.detected"
+        };
         if send(
             &client,
-            json!({"jsonrpc":"2.0", "method":"meetings.detect.detected", "params":event}),
+            json!({"jsonrpc":"2.0", "method":method, "params":event}),
         )
         .is_err()
         {
@@ -118,5 +123,27 @@ impl Drop for Watcher {
                 eprintln!("meeting detection worker panicked");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod end_forwarding_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixStream;
+    #[test]
+    fn forwards_end_to_end_method() {
+        let (writer, reader) = UnixStream::pair().unwrap();
+        let (tx, rx) = mpsc::channel();
+        tx.send(json!({"type":"ended","source":"native","platform":"call"}))
+            .unwrap();
+        drop(tx);
+        forward_events(Arc::new(Mutex::new(writer)), rx);
+        let mut line = String::new();
+        BufReader::new(reader).read_line(&mut line).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&line).unwrap()["method"],
+            "meetings.detect.ended"
+        );
     }
 }

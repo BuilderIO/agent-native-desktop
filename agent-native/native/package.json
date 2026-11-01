@@ -13,7 +13,10 @@
     "./testing": "./testing.ts",
     "./computer": "./computer/bridge.ts",
     "./companion": "./clips/return.ts",
-    "./overlay": "./overlay/status.ts"
+    "./overlay": "./overlay/status.ts",
+    "./meeting-desktop": "./meetings/desktop.ts",
+    "./meeting-surfaces": "./meetings/surfaces.ts",
+    "./meeting-desktop-electron": "./meetings/electron.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

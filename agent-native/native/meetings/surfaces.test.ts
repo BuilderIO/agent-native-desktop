@@ -1,0 +1,279 @@
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import {
+  bootMeetingSurfaces,
+  type MenuEntry,
+  type SurfaceWindow,
+  type SurfaceWindowOptions,
+} from "./surfaces.ts";
+
+function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) {
+  let owner = true,
+    destroyed = 0,
+    menu: MenuEntry[] = [],
+    title = "";
+  const calls: string[] = [],
+    windows: FakeWindow[] = [],
+    optionsSeen: SurfaceWindowOptions[] = [];
+  class FakeWindow implements SurfaceWindow {
+    listener?: (e: { preventDefault(): void }, url: string) => void;
+    shown = 0;
+    hidden = 0;
+    destroyed = false;
+    loads: string[] = [];
+    gate?: Promise<void>;
+    onLoad?: () => void;
+    webContents = {
+      on: (_: "will-navigate", listener: NonNullable<FakeWindow["listener"]>) => {
+        this.listener = listener;
+      },
+      setWindowOpenHandler: (fn: () => { action: "deny" }) => {
+        NodeAssert.equal(fn().action, "deny");
+      },
+    };
+    setFocusable(_value: boolean) {}
+    setBounds() {}
+    showInactive() {
+      this.shown++;
+    }
+    hide() {
+      this.hidden++;
+    }
+    async loadURL(url: string) {
+      this.loads.push(url);
+      this.onLoad?.();
+      await this.gate;
+    }
+    isDestroyed() {
+      return this.destroyed;
+    }
+    destroy() {
+      this.destroyed = true;
+    }
+    navigate(url: string) {
+      let prevented = false;
+      this.listener!(
+        {
+          preventDefault() {
+            prevented = true;
+          },
+        },
+        url,
+      );
+      NodeAssert.equal(prevented, true);
+    }
+  }
+  const surfaces = bootMeetingSurfaces({
+    createWindow(options) {
+      optionsSeen.push(options);
+      const w = new FakeWindow();
+      windows.push(w);
+      return w;
+    },
+    tray: {
+      setTitle(t) {
+        title = t;
+      },
+      setContextMenu(m) {
+        menu = m;
+      },
+      destroy() {
+        destroyed++;
+      },
+    },
+    workArea: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
+    isOwnerCurrent: () => owner,
+    actions: {
+      newNote: () => calls.push("new"),
+      startRecording: () => calls.push("start"),
+      stopRecording: () => calls.push("stop"),
+      openNotes: () => calls.push("notes"),
+      openSettings: () => calls.push("settings"),
+      openMeeting: (id) => calls.push(id),
+      openQuickChat: () => calls.push("quick"),
+      ...(submit
+        ? {
+            submitQuickChat: (prompt: string) => {
+              calls.push(prompt);
+              if (typeof submit === "function") return submit(prompt);
+            },
+          }
+        : {}),
+    },
+  });
+  return {
+    surfaces,
+    calls,
+    windows,
+    optionsSeen,
+    menu: () => menu,
+    title: () => title,
+    revokeOwner: () => {
+      owner = false;
+    },
+    destroyed: () => destroyed,
+  };
+}
+NodeTest.test("tray and local surfaces dispatch allowed actions in background", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [{ id: "one", title: "Planning" }], recording: true });
+  NodeAssert.equal(f.title(), "Planning");
+  f.menu().find((x) => x.label === "Planning")!.click!();
+  f.menu().find((x) => x.label === "Stop recording")!.click!();
+  await f.surfaces.showAskToRecord("<unsafe>");
+  const notice = f.windows[1]!;
+  NodeAssert.match(decodeURIComponent(notice.loads[0]!), /&lt;unsafe&gt;/);
+  notice.navigate("meeting-action://start");
+  notice.navigate("https://example.com");
+  notice.navigate("meeting-action://constructor");
+  NodeAssert.deepEqual(f.calls, ["one", "stop", "start"]);
+  NodeAssert.ok(f.windows.every((w) => w.shown === 1));
+  NodeAssert.ok(
+    f.optionsSeen.every(
+      (o) =>
+        !o.focusable &&
+        !o.webPreferences.nodeIntegration &&
+        o.webPreferences.sandbox &&
+        o.webPreferences.contextIsolation,
+    ),
+  );
+  f.surfaces.dispose();
+});
+NodeTest.test("stale owner invalidates saved callbacks and destroys surfaces once", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: false });
+  const click = f.menu()[0]!.click!;
+  f.revokeOwner();
+  click();
+  click();
+  NodeAssert.deepEqual(f.calls, []);
+  NodeAssert.equal(f.destroyed(), 1);
+  NodeAssert.equal(f.windows[0]!.destroyed, true);
+});
+NodeTest.test("hide and dispose prevent in-flight loads from showing", async () => {
+  const f = fixture();
+  await f.surfaces.showReminder("First");
+  const w = f.windows[0]!;
+  let release!: () => void;
+  w.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const work = f.surfaces.showReminder("Second");
+  await Promise.resolve();
+  f.surfaces.hideNotice();
+  release();
+  await work;
+  NodeAssert.equal(w.shown, 1);
+  let release2!: () => void;
+  w.gate = new Promise<void>((resolve) => {
+    release2 = resolve;
+  });
+  const next = f.surfaces.showReminder("Third");
+  await Promise.resolve();
+  f.surfaces.dispose();
+  release2();
+  await next;
+  NodeAssert.equal(w.shown, 1);
+  NodeAssert.equal(w.destroyed, true);
+});
+NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async () => {
+  const f = fixture();
+  await f.surfaces.showEndPrompt("Meeting ended");
+  f.windows[0]!.navigate("meeting-action://stop");
+  f.windows[0]!.navigate("meeting-action://dismiss");
+  NodeAssert.deepEqual(f.calls, ["stop"]);
+  NodeAssert.equal(f.windows[0]!.hidden, 1);
+  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 0);
+  NodeAssert.equal(f.windows.length, 1);
+  f.surfaces.enableHotCorner(true);
+  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 0);
+  NodeAssert.equal(f.windows.length, 2);
+  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 2000);
+  NodeAssert.equal(f.windows[1]!.shown, 1);
+  await f.surfaces.sampleCorner({ x: 900, y: 20 }, 2100);
+  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 2200);
+  NodeAssert.equal(f.windows[1]!.shown, 2);
+  f.surfaces.enableHotCorner(false);
+  NodeAssert.ok(f.windows[1]!.hidden >= 2);
+  f.surfaces.dispose();
+});
+NodeTest.test("destroyed window load rejection during disposal is harmless", async () => {
+  const f = fixture();
+  await f.surfaces.showReminder("First");
+  const w = f.windows[0]!;
+  let reject!: (error: Error) => void;
+  w.gate = new Promise<void>((_, r) => {
+    reject = r;
+  });
+  let loaded!: () => void;
+  const started = new Promise<void>((resolve) => {
+    loaded = resolve;
+  });
+  w.onLoad = loaded;
+  const pending = f.surfaces.showReminder("Second");
+  await started;
+  f.surfaces.dispose();
+  reject(new Error("destroyed"));
+  await NodeAssert.doesNotReject(pending);
+  NodeAssert.equal(w.shown, 1);
+});
+
+NodeTest.test("quick chat accepts only one valid prompt and remains background", async () => {
+  const f = fixture(true);
+  await f.surfaces.update({ upcoming: [], recording: false });
+  await f.surfaces.showQuickChat();
+  NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+  NodeAssert.equal(f.optionsSeen[1]!.focusable, true);
+  const w = f.windows[1]!;
+  NodeAssert.match(decodeURIComponent(w.loads[0]!), /name="prompt"/);
+  for (const url of [
+    "https://chat?prompt=hello",
+    "meeting-action://chat?prompt=x&prompt=y",
+    "meeting-action://chat?prompt=x&extra=y",
+    "meeting-action://chat?prompt=" + "x".repeat(4001),
+    "meeting-action://chat?prompt=%20",
+    "meeting-action://chat/path?prompt=x",
+    "meeting-action://user@chat?prompt=x",
+  ])
+    w.navigate(url);
+  NodeAssert.deepEqual(f.calls, []);
+  w.navigate("meeting-action://chat?prompt=Hello+%26+goodbye");
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
+  NodeAssert.equal(w.hidden, 1);
+  f.revokeOwner();
+  w.navigate("meeting-action://chat?prompt=late");
+  NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
+});
+
+NodeTest.test(
+  "quick chat preserves failed prompt and prevents duplicate pending submits",
+  async () => {
+    let reject!: (error: Error) => void;
+    const deferred = new Promise<void>((_, r) => {
+      reject = r;
+    });
+    const f = fixture(() => deferred);
+    await f.surfaces.showQuickChat();
+    const w = f.windows[0]!;
+    w.navigate("meeting-action://chat?prompt=Save+%3Cthis%3E");
+    w.navigate("meeting-action://chat?prompt=duplicate");
+    await Promise.resolve();
+    NodeAssert.deepEqual(f.calls, ["Save <this>"]);
+    NodeAssert.equal(w.hidden, 0);
+    let loaded!: () => void;
+    const rerendered = new Promise<void>((r) => {
+      loaded = r;
+    });
+    w.onLoad = loaded;
+    reject(new Error("private failure"));
+    await rerendered;
+    const html = decodeURIComponent(w.loads.at(-1)!);
+    NodeAssert.match(html, /value="Save &lt;this&gt;"/);
+    NodeAssert.match(html, /Could not send/);
+    NodeAssert.doesNotMatch(html, /private failure/);
+    f.surfaces.dispose();
+  },
+);

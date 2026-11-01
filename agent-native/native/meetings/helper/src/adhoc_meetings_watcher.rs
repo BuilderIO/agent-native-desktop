@@ -215,6 +215,7 @@ struct BrowserCallUpdates {
     live_platforms: Vec<&'static str>,
     live_browser_bundle_ids: HashMap<&'static str, &'static str>,
     ended_platforms: Vec<&'static str>,
+    ended_browser_bundle_ids: HashMap<&'static str, &'static str>,
     abstained_platforms: Vec<&'static str>,
 }
 
@@ -499,6 +500,9 @@ impl AdhocMeetingsWatcherInner {
 
             if association.evidence.take_call_ended() {
                 updates.ended_platforms.push(*platform);
+                updates
+                    .ended_browser_bundle_ids
+                    .insert(*platform, association.bundle_id);
                 expired.push(*platform);
                 continue;
             }
@@ -529,6 +533,7 @@ impl AdhocMeetingsWatcherInner {
 #[derive(Default)]
 pub(crate) struct DetectionEngine {
     inner: AdhocMeetingsWatcherInner,
+    ended: Vec<serde_json::Value>,
 }
 
 #[cfg(not(feature = "tauri-host"))]
@@ -550,6 +555,8 @@ impl DetectionEngine {
         let mic_live = evidence.mic_live(now, mic);
         let authoritative = evidence.mic_is_authoritative(now);
         if ended {
+            self.ended
+                .push(serde_json::json!({"type":"ended", "source":"native", "platform":platform}));
             self.inner.end_call_session(platform);
         }
         if abstained || (!mic_live && !frontmost && !authoritative) {
@@ -560,6 +567,10 @@ impl DetectionEngine {
             return Some(platform.to_string());
         }
         None
+    }
+
+    pub(crate) fn take_ended(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.ended)
     }
 
     #[cfg(target_os = "macos")]
@@ -580,6 +591,7 @@ impl DetectionEngine {
                 events.push(detection_event(&platform, DetectionEvidence::Strong, None));
             }
         }
+        events.extend(self.take_ended());
         let mut processes = self.inner.browser_processes();
         if let Some(candidate) = candidate {
             processes.push((candidate.pid, candidate.bundle_id));
@@ -598,7 +610,11 @@ impl DetectionEngine {
         let updates = self
             .inner
             .observe_browser_calls(now, candidate, &microphones);
-        for platform in updates.ended_platforms {
+        for platform in &updates.ended_platforms {
+            events.push(browser_end_event(
+                platform,
+                updates.ended_browser_bundle_ids.get(platform).copied(),
+            ));
             self.inner.end_call_session(platform);
         }
         for platform in updates.abstained_platforms {
@@ -617,6 +633,11 @@ impl DetectionEngine {
         }
         events
     }
+}
+
+#[cfg(not(feature = "tauri-host"))]
+fn browser_end_event(platform: &str, bundle: Option<&str>) -> serde_json::Value {
+    serde_json::json!({"type":"ended", "source":"browser", "platform":platform, "browserBundleId":bundle})
 }
 
 #[cfg(feature = "tauri-host")]
@@ -2525,5 +2546,63 @@ mod evidence_tests {
         assert_eq!(browser["source"], "browser");
         assert_eq!(browser["browserBundleId"], "com.google.Chrome");
         assert_eq!(browser["evidence"], "browserProcessOnly");
+    }
+}
+
+#[cfg(all(test, not(feature = "tauri-host")))]
+mod engine_end_tests {
+    use super::*;
+    #[test]
+    fn native_end_requires_authoritative_silence_and_ignores_frontmost() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        engine.observe_native(now, "call", Some(true), true);
+        assert_eq!(
+            engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true),
+            Some("call".into())
+        );
+        engine.observe_native(now + Duration::from_secs(5), "call", Some(false), true);
+        engine.observe_native(now + Duration::from_secs(36), "call", Some(false), true);
+        assert_eq!(
+            engine.take_ended(),
+            vec![serde_json::json!({"type":"ended","source":"native","platform":"call"})]
+        );
+        engine.observe_native(now + Duration::from_secs(80), "call", None, false);
+        assert!(engine.take_ended().is_empty());
+    }
+    #[test]
+    fn browser_end_retains_bundle_identity() {
+        let mut state = AdhocMeetingsWatcherInner::default();
+        let now = Instant::now();
+        let candidate = BrowserCallCandidate {
+            pid: 7,
+            bundle_id: "browser",
+            platform: "call",
+        };
+        let mut microphones = HashMap::new();
+        microphones.insert((7, "browser"), Some(true));
+        state.observe_browser_calls(now, Some(candidate), &microphones);
+        microphones.insert((7, "browser"), Some(false));
+        state.observe_browser_calls(now + Duration::from_secs(4), None, &microphones);
+        let updates =
+            state.observe_browser_calls(now + Duration::from_secs(35), None, &microphones);
+        assert_eq!(updates.ended_platforms, vec!["call"]);
+        assert_eq!(
+            browser_end_event(
+                "call",
+                updates.ended_browser_bundle_ids.get("call").copied()
+            ),
+            serde_json::json!({"type":"ended", "source":"browser", "platform":"call", "browserBundleId":"browser"})
+        );
+    }
+    #[test]
+    fn unreadable_mic_abstains_without_end() {
+        let mut engine = DetectionEngine::default();
+        let now = Instant::now();
+        engine.observe_native(now, "call", Some(true), true);
+        engine.observe_native(now + Duration::from_secs(4), "call", Some(true), true);
+        engine.observe_native(now + Duration::from_secs(5), "call", None, false);
+        engine.observe_native(now + Duration::from_secs(60), "call", None, false);
+        assert!(engine.take_ended().is_empty());
     }
 }
