@@ -524,6 +524,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       );
       assert.equal(normal.appId, "com.agentnative.app");
+      assert.deepInclude(normal.extraResources, {
+        from: "apps/desktop/prod-resources/chrome-extension",
+        to: "chrome-extension",
+      });
       assert.equal(proof.appId, "com.agentnative.nativeproof");
       assert.equal(
         (proof.mac as { extendInfo: { CFBundleIdentifier: string } }).extendInfo.CFBundleIdentifier,

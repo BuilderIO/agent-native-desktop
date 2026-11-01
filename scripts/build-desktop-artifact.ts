@@ -2814,7 +2814,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : {}),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(platform === "mac" ? [{ from: "apps/desktop/prod-resources/native", to: "native" }] : []),
+      ...(platform === "mac"
+        ? [
+            { from: "apps/desktop/prod-resources/native", to: "native" },
+            { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
+          ]
+        : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
