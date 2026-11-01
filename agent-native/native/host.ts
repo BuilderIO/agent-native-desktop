@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
 export interface HelperProcess {
   /** Authenticate readiness using a private transport; never expose the token to app content. */
@@ -25,7 +25,7 @@ export class NativeHelperHost {
     if (this.state === "running") return Promise.resolve();
     if (this.startPromise) return this.startPromise;
     this.state = "starting";
-    const token = randomBytes(32).toString("hex");
+    const token = NodeCrypto.randomBytes(32).toString("hex");
     this.startPromise = (async () => {
       let helper: HelperProcess | undefined;
       try {

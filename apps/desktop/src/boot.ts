@@ -2,9 +2,15 @@
 const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
+const profileOption = process.argv.find((argument) =>
+  argument.startsWith("--agent-native-proof-profile="),
+);
+const profile = profileOption?.split("=")[1] ?? "home";
+if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
 const home = path.join(
   os.userInfo().homedir,
-  "Projects/builder/agent-native/framework/.tmp/replica-home/t3-runtime/home",
+  "Projects/builder/agent-native/framework/.tmp/replica-home/t3-runtime",
+  profile,
 );
 fs.mkdirSync(home, { recursive: true, mode: 0o700 });
 if (fs.realpathSync(home) !== home)

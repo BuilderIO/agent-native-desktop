@@ -5,7 +5,7 @@ const SAFE_ID = /^[A-Za-z0-9._-]{1,20}$/;
 const SAFE_PATH = /^\/(?:[A-Za-z0-9._~/-]*)$/;
 
 export type AppCapability = "preview" | "native-read";
-export type AppSource = "loopback-fixture" | "crm-beta";
+export type AppSource = "loopback-fixture" | "crm-beta" | "workspace-app";
 
 export interface AppDescriptor {
   readonly appId: string;
@@ -156,7 +156,7 @@ export function resolveAppEntry(
     return { ok: false, reason: "invalid-descriptor" };
   }
   if (
-    !["loopback-fixture", "crm-beta"].includes(app.source) ||
+    !["loopback-fixture", "crm-beta", "workspace-app"].includes(app.source) ||
     !app.capabilities.every(
       (capability) => capability === "preview" || capability === "native-read",
     )
@@ -280,14 +280,48 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   },
 ];
 
+// This catalog is navigation metadata; authenticated workspace grants come from the broker.
+export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
+  {
+    workspaceId: "beta",
+    displayName: "Labs",
+    apps: (
+      [
+        ["mail", "Mail", "mail-2"],
+        ["calendar", "Calendar", "calendar-2"],
+        ["content", "Content", "content-2"],
+        ["tasks", "Tasks", "tasks-2"],
+        ["crm", "CRM", "crm-2"],
+        ["analytics", "Analytics", "analytics-2"],
+        ["meeting-notes", "Meeting Notes", "meeting-notes-2"],
+        ["voice", "Voice", "voice-2"],
+      ] satisfies ReadonlyArray<readonly [string, string, string]>
+    ).map(([appId, displayName, host]) => ({
+      appId,
+      displayName,
+      origin: `https://beta.${host}.agent-native.com`,
+      startPath: "/",
+      capabilities: ["preview"] as const,
+      source: "workspace-app" as const,
+    })),
+  },
+];
+export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
+  origins: [
+    ...PROOF_ORIGIN_ALLOWLIST.origins,
+    ...DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+  ],
+};
+const knownWorkspaces = [...SYNTHETIC_WORKSPACES, ...DESKTOP_WORKSPACES];
+
 export function catalogAppNameForProfile(profileId: string): string | undefined {
-  return resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.find(
+  return resolveWorkspaceApps(knownWorkspaces, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
     (entry) => entry.profileId === profileId,
   )?.displayName;
 }
 
 export function appOriginForProfile(profileId: string): string {
-  const { entries, rejected } = resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST);
+  const { entries, rejected } = resolveWorkspaceApps(knownWorkspaces, DESKTOP_ORIGIN_ALLOWLIST);
   if (rejected.length) throw new Error("Invalid proof app manifest");
   const entry = entries.find((candidate) => candidate.profileId === profileId);
   if (!entry) throw new Error("Unknown proof app profile");

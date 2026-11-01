@@ -1,6 +1,6 @@
 import {
-  CRM_ORIGIN,
-  isCrmSession,
+  appAuthOrigin,
+  isAuthAppSession,
   isInitialPopupUrl,
   registerAuthPopup,
   unregisterAuthPopup,
@@ -623,7 +623,7 @@ export const make = Effect.gen(function* () {
           )
           .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
       };
-      if (isCrmSession(contents.session)) {
+      if (isAuthAppSession(contents.session)) {
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
@@ -637,20 +637,22 @@ export const make = Effect.gen(function* () {
       });
       void runPromise(previewManager.prepareWebview(contents))
         .then(() => {
-          if (contents.isDestroyed() || window.isDestroyed() || !isCrmSession(contents.session))
+          if (contents.isDestroyed() || window.isDestroyed() || !isAuthAppSession(contents.session))
             return;
+          const expectedOrigin = appAuthOrigin(contents.session);
+          if (expectedOrigin === undefined) return;
           const parentIsValid = () => {
             if (
               contents.isDestroyed() ||
               window.isDestroyed() ||
               contents.hostWebContents !== window.webContents ||
               contents.getType() !== "webview" ||
-              !isCrmSession(contents.session)
+              !isAuthAppSession(contents.session)
             )
               return false;
             try {
               const url = new URL(contents.getURL());
-              return url.origin === CRM_ORIGIN && !url.username && !url.password;
+              return url.origin === expectedOrigin && !url.username && !url.password;
             } catch {
               return false;
             }
@@ -658,7 +660,7 @@ export const make = Effect.gen(function* () {
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
           contents.setWindowOpenHandler(({ url }) => {
-            if (!parentIsValid() || popup || !isInitialPopupUrl(url)) {
+            if (!parentIsValid() || popup || !isInitialPopupUrl(url, expectedOrigin)) {
               reportAppNavigationError();
               return { action: "deny" };
             }

@@ -1,0 +1,299 @@
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { Atom } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { useEnvironmentQuery } from "../../../state/query";
+import type {
+  DesktopNativeApproval,
+  DesktopWorkspaceConnection,
+  DesktopWorkspaceMetadata,
+  NativePermission,
+  NativePermissionList,
+} from "@t3tools/contracts";
+import { Button } from "../../ui/button";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
+import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
+
+type CatalogState =
+  | { readonly status: "loading" }
+  | { readonly status: "unavailable" | "unreadable"; readonly rows: readonly [] }
+  | {
+      readonly status: "ok";
+      readonly rows: readonly {
+        readonly metadata: DesktopWorkspaceMetadata;
+        readonly snapshot: {
+          readonly status: string;
+          readonly apps: readonly Readonly<{ id: string; path: string; url: string }>[];
+          readonly selected: string | null;
+        };
+      }[];
+    };
+
+const LOADING_CATALOG: CatalogState = { status: "loading" };
+const UNAVAILABLE_CATALOG: CatalogState = { status: "unavailable", rows: [] };
+const noSubscribe = () => () => undefined;
+
+function createCatalogStore(bridge: NonNullable<Window["desktopBridge"]>["workspaces"]) {
+  let state: CatalogState = LOADING_CATALOG;
+  let stop: (() => void) | undefined;
+  const listeners = new Set<() => void>();
+  const publish = (next: CatalogState) => {
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    getSnapshot: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      if (listeners.size === 1) {
+        stop = observeCatalog(bridge, publish);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          stop?.();
+          stop = undefined;
+          state = LOADING_CATALOG;
+        }
+      };
+    },
+  };
+}
+
+const approvalsQuery = Atom.make(
+  Effect.tryPromise(() => {
+    const api = window.desktopBridge?.approvals;
+    if (!api) throw new Error("Desktop bridge unavailable");
+    return api.list();
+  }),
+).pipe(Atom.withLabel("agent-native:approvals"));
+
+function connectionKey(connection: DesktopWorkspaceConnection): string {
+  return `${connection.authority}\n${connection.workspaceId}`;
+}
+
+function approvalAppLabel(
+  approval: DesktopNativeApproval,
+  apps: readonly { id: string; path: string; url: string }[],
+) {
+  const target = approval.context.target;
+  return (
+    apps.find((app) => app.id === target || app.path === target || app.url === target)?.id ??
+    "Native app"
+  );
+}
+
+function decisionMessage(status: string): string {
+  switch (status) {
+    case "expired":
+      return "This approval expired. Refresh the list.";
+    case "unauthenticated":
+      return "The workspace is no longer authenticated.";
+    case "revoked":
+      return "Workspace access was revoked.";
+    case "unavailable":
+      return "The approval service is unavailable.";
+    default:
+      return "Could not update this approval. Refresh and try again.";
+  }
+}
+
+const permissionsQuery = Atom.make(
+  Effect.tryPromise(() => {
+    const api = window.desktopBridge?.native;
+    if (!api) throw new Error("Desktop bridge unavailable");
+    return api.listPermissions();
+  }),
+).pipe(Atom.withLabel("agent-native:permissions"));
+
+export function NativeSettings() {
+  const api = window.desktopBridge?.native;
+  const [actionError, setError] = useState<string | null>(null);
+  const query = useEnvironmentQuery(api ? permissionsQuery : null);
+  const bridge = window.desktopBridge;
+  const catalogStore = useMemo(
+    () => (bridge ? createCatalogStore(bridge.workspaces) : null),
+    [bridge],
+  );
+  const catalog = useSyncExternalStore(
+    catalogStore?.subscribe ?? noSubscribe,
+    catalogStore?.getSnapshot ?? (() => UNAVAILABLE_CATALOG),
+    () => UNAVAILABLE_CATALOG,
+  );
+  const approvalQuery = useEnvironmentQuery(bridge ? approvalsQuery : null);
+  const [pendingDecision, setPendingDecision] = useState<string | null>(null);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
+  const result: NativePermissionList | null = query.data;
+  const error = actionError ?? query.error;
+  const refresh = query.refresh;
+  const help = (permission: NativePermission) => {
+    void api
+      ?.openPermissionHelp(permission)
+      .then(refresh)
+      .catch(() => setError("Could not open permission settings."));
+  };
+  const decide = async (id: string, approve: boolean) => {
+    if (!bridge || pendingDecision !== null) return;
+    setPendingDecision(id);
+    setApprovalError(null);
+    try {
+      const result = await bridge.approvals.decide(id, approve);
+      if (result.status !== "ok") {
+        setApprovalError(decisionMessage(result.status));
+        return;
+      }
+      approvalQuery.refresh();
+    } catch {
+      setApprovalError("Could not update this approval. Refresh and try again.");
+    } finally {
+      setPendingDecision(null);
+    }
+  };
+  const workspaceLabels = new Map(
+    catalog.status === "ok"
+      ? catalog.rows.map((row) => [connectionKey(row.metadata.connection), row.metadata.label])
+      : [],
+  );
+  const workspaceApps =
+    catalog.status === "ok" ? catalog.rows.flatMap((row) => row.snapshot.apps) : [];
+  return (
+    <SettingsPageContainer>
+      <SettingsSection title="Workspaces" id="native-workspaces">
+        {!bridge && <SettingsRow title="Available in the desktop app" />}
+        {catalog.status === "loading" && <SettingsRow title="Loading workspaces…" />}
+        {catalog.status === "unavailable" && (
+          <SettingsRow title="Workspace catalog unavailable." role="alert" />
+        )}
+        {catalog.status === "unreadable" && (
+          <SettingsRow title="Could not read workspaces." role="alert" />
+        )}
+        {catalog.status === "ok" && catalog.rows.length === 0 && (
+          <SettingsRow title="No workspaces connected." />
+        )}
+        {catalog.status === "ok" &&
+          catalog.rows.map(({ metadata, snapshot }) => (
+            <SettingsRow
+              key={connectionKey(metadata.connection)}
+              title={metadata.label}
+              description={
+                snapshot.status === "ok"
+                  ? `${snapshot.apps.length} ${snapshot.apps.length === 1 ? "app" : "apps"}${snapshot.selected ? ` · selected ${snapshot.selected}` : ""}`
+                  : `Catalog ${snapshot.status.replaceAll("-", " ")}`
+              }
+              control={
+                <span className="text-xs text-muted-foreground">
+                  {metadata.connection.authority}
+                </span>
+              }
+            />
+          ))}
+      </SettingsSection>
+      <SettingsSection
+        title="Native approvals"
+        id="native-approvals"
+        headerAction={
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!bridge || approvalQuery.isPending}
+            onClick={() => approvalQuery.refresh()}
+          >
+            Refresh
+          </Button>
+        }
+      >
+        {!bridge && <SettingsRow title="Native approvals are available in the desktop app." />}
+        {approvalQuery.isPending && <SettingsRow title="Loading approvals…" />}
+        {approvalQuery.error && (
+          <SettingsRow title="Could not read native approvals." role="alert" />
+        )}
+        {approvalError && <SettingsRow title={approvalError} role="alert" />}
+        {approvalQuery.data?.length === 0 && !approvalQuery.error && (
+          <SettingsRow title="No pending approvals." />
+        )}
+        {approvalQuery.data?.map((approval) => (
+          <SettingsRow
+            key={approval.id}
+            title={approvalAppLabel(approval, workspaceApps)}
+            description={`Target: ${approval.context.target} · Capability: ${approval.capability} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}`}
+            control={
+              <div className="flex items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={pendingDecision !== null}
+                  onClick={() => void decide(approval.id, false)}
+                >
+                  {pendingDecision === approval.id ? "Working…" : "Deny"}
+                </Button>
+                <Button
+                  size="xs"
+                  disabled={pendingDecision !== null}
+                  onClick={() => void decide(approval.id, true)}
+                >
+                  Approve
+                </Button>
+              </div>
+            }
+          />
+        ))}
+      </SettingsSection>
+      <SettingsSection
+        title="Native permissions"
+        id="native-permissions"
+        headerAction={
+          <Button size="xs" variant="ghost" disabled={!api} onClick={() => void refresh()}>
+            Refresh
+          </Button>
+        }
+      >
+        {!api && <SettingsRow title="Available in the desktop app" />}
+        {error && <SettingsRow title={error} role="alert" />}
+        {result?.status === "unavailable" && <SettingsRow title="Native apps are not connected." />}
+        {result?.status === "unreadable" && (
+          <SettingsRow title="Could not read app manifests." role="alert" />
+        )}
+        {result?.status === "ok" && result.rows.length === 0 && (
+          <SettingsRow title="No apps need system permissions." />
+        )}
+        {result?.status === "ok" &&
+          result.rows.map((row) => (
+            <SettingsRow
+              key={`${row.appId}:${row.permission}`}
+              title={`${row.appName} · ${row.permission.replaceAll("-", " ")}`}
+              control={
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {row.state.replaceAll("-", " ")}
+                  </span>
+                  {row.state !== "granted" && row.state !== "unavailable" ? (
+                    <Button size="xs" variant="outline" onClick={() => help(row.permission)}>
+                      Open settings
+                    </Button>
+                  ) : null}
+                </div>
+              }
+            />
+          ))}
+      </SettingsSection>
+      <SettingsSection title="Clips">
+        <SettingsRow
+          title="Clips companion"
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!api}
+              onClick={() => {
+                void api
+                  ?.openClips()
+                  .catch(() => setError("Could not open Clips. Make sure it is installed."));
+              }}
+            >
+              Open Clips
+            </Button>
+          }
+        />
+      </SettingsSection>
+    </SettingsPageContainer>
+  );
+}

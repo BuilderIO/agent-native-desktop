@@ -225,10 +225,10 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import {
   AppsLauncher,
-  PROOF_ORIGIN_ALLOWLIST,
+  DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
   openWorkspaceApp,
-  SYNTHETIC_WORKSPACES,
+  DESKTOP_WORKSPACES,
 } from "@agent-native/shell";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -986,9 +986,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const shellAppEntries =
     isElectron && isPreviewSupportedInRuntime()
-      ? resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.filter(
-          (entry) => entry.source === "crm-beta",
-        )
+      ? resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries
       : [];
 
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(

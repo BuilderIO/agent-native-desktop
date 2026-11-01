@@ -191,6 +191,8 @@ export default defineConfig({
   },
   lint: {
     ignorePatterns: [
+      // Pinned third-party reference files are retained verbatim and never executed.
+      "agent-native/chrome/upstream/**",
       ".repos",
       ".repos/**",
       "infra/task-cache/vendor/**",

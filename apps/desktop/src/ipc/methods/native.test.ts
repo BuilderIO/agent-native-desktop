@@ -1,0 +1,179 @@
+import * as Effect from "effect/Effect";
+import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { describe, expect, vi } from "vite-plus/test";
+import * as DesktopIpc from "../DesktopIpc.ts";
+import * as Channels from "../channels.ts";
+import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import * as MacPermissions from "../../permissions/MacPermissions.ts";
+import { installNativeIpc, type TrustedNativeRegistry } from "./native.ts";
+
+const electron = vi.hoisted(() => ({
+  openExternal: vi.fn(async (_url: string) => {}),
+  getMediaAccessStatus: vi.fn((_media: string) => "granted"),
+}));
+vi.mock("electron", () => ({
+  shell: { openExternal: electron.openExternal },
+  systemPreferences: {
+    getMediaAccessStatus: electron.getMediaAccessStatus,
+    isTrustedAccessibilityClient: () => false,
+  },
+}));
+
+const frame = {} as Electron.WebFrameMain;
+const otherFrame = {} as Electron.WebFrameMain;
+const window = {
+  isDestroyed: () => false,
+  webContents: { id: 7, mainFrame: frame },
+} as Electron.BrowserWindow;
+const valid = { sender: { id: 7 }, senderFrame: frame };
+
+function withIpc(
+  registry: TrustedNativeRegistry | undefined,
+  run: (
+    invoke: (
+      channel: string,
+      event: DesktopIpc.DesktopIpcInvokeEvent,
+      raw?: unknown,
+    ) => Promise<unknown>,
+  ) => Promise<void>,
+) {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const listeners = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+      const ipc = DesktopIpc.make({
+        removeHandler: (channel) => {
+          listeners.delete(channel);
+        },
+        handle: (channel, listener) => {
+          listeners.set(channel, listener);
+        },
+        removeAllListeners: () => {},
+        on: () => {},
+      });
+      yield* installNativeIpc(registry).pipe(
+        Effect.provideService(DesktopIpc.DesktopIpc, ipc),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(ElectronWindow.ElectronWindow, {
+          main: Effect.succeedSome(window),
+        } as ElectronWindow.ElectronWindow["Service"]),
+        Effect.provideService(MacPermissions.MacPermissions, { showHelper: () => Effect.void }),
+      );
+      yield* Effect.promise(() =>
+        run(async (channel, event, raw) => listeners.get(channel)!(event, raw)),
+      );
+    }),
+  );
+}
+
+describe("native IPC", () => {
+  effectIt.effect("returns unavailable without a registry and unreadable on registry failure", () =>
+    Effect.gen(function* () {
+      yield* withIpc(undefined, async (invoke) =>
+        expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+          status: "unavailable",
+        }),
+      );
+      yield* withIpc(
+        {
+          list: async () => {
+            throw new Error("unreadable");
+          },
+        },
+        async (invoke) =>
+          expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+            status: "unreadable",
+          }),
+      );
+    }),
+  );
+
+  effectIt.effect("returns actual permission rows and reports failed reads", () =>
+    Effect.gen(function* () {
+      const registry: TrustedNativeRegistry = {
+        list: async () => [
+          {
+            id: "app",
+            name: "App",
+            manifest: { uses: ["capture.audio@1", "capture.camera@1", "capture.audio@1"] },
+          },
+        ],
+      };
+      electron.getMediaAccessStatus.mockReturnValue("granted");
+      yield* withIpc(registry, async (invoke) => {
+        expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+          status: "ok",
+          rows: [
+            {
+              appId: "app",
+              appName: "App",
+              permission: "microphone",
+              state: "granted",
+            },
+            {
+              appId: "app",
+              appName: "App",
+              permission: "camera",
+              state: "granted",
+            },
+          ],
+        });
+        electron.getMediaAccessStatus.mockImplementation(() => {
+          throw new Error("read failed");
+        });
+        expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+          status: "unreadable",
+        });
+      });
+    }),
+  );
+
+  effectIt.effect("rejects malformed permissions and untrusted senders", () =>
+    withIpc(undefined, async (invoke) => {
+      await expect(
+        invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "not-a-permission"),
+      ).rejects.toThrow();
+      await expect(
+        invoke(
+          Channels.NATIVE_LIST_PERMISSIONS_CHANNEL,
+          undefined as unknown as DesktopIpc.DesktopIpcInvokeEvent,
+        ),
+      ).rejects.toThrow();
+      for (const event of [
+        { sender: { id: 7 } },
+        { sender: { id: 8 }, senderFrame: frame },
+        { sender: { id: 9 }, senderFrame: otherFrame },
+        { sender: { id: 7 }, senderFrame: otherFrame },
+      ])
+        await expect(invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, event)).rejects.toThrow();
+      await expect(
+        invoke(
+          Channels.NATIVE_PERMISSION_HELP_CHANNEL,
+          { sender: { id: 7 }, senderFrame: otherFrame },
+          "microphone",
+        ),
+      ).rejects.toThrow();
+      await expect(
+        invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, {
+          sender: { id: 7 },
+          senderFrame: otherFrame,
+        }),
+      ).rejects.toThrow();
+      expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+        status: "unavailable",
+      });
+    }),
+  );
+
+  effectIt.effect("opens only the literal Clips URL and propagates opener failures", () =>
+    Effect.gen(function* () {
+      electron.openExternal.mockReset().mockResolvedValue(undefined);
+      yield* withIpc(undefined, async (invoke) => {
+        await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
+        expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open");
+        electron.openExternal.mockRejectedValueOnce(new Error("open failed"));
+        await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
+      });
+    }),
+  );
+});

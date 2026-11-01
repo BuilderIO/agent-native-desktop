@@ -1,0 +1,30 @@
+{
+  "status": "incomplete",
+  "winner": null,
+  "criteria": {
+    "tasks": [
+      "identity",
+      "observe",
+      "click",
+      "type",
+      "navigate",
+      "background tab",
+      "scroll",
+      "stop"
+    ],
+    "safety": [
+      "authenticated task lease",
+      "exact-origin fail-closed on navigation",
+      "bounded observations",
+      "no agent-supplied JavaScript",
+      "release on stop"
+    ],
+    "latency": "Measure comparable task completion and command count in the same isolated fixture; do not select on speed unless every safety criterion passes."
+  },
+  "candidates": {
+    "reviewed": "framework packages/browser-control-extension-core",
+    "nanobrowser": "19dc8e8a9be6ed06c0ef9ec7de8d84bf6a88c458 src/browser-control"
+  },
+  "evidence": "control-parity/REPORT.md",
+  "blocking_dependency": "Real headless browser is available. Two harness attempts failed: an unhandled bridge rejection, then Nanobrowser probe installation error and a stalled run. No real-browser comparison completed."
+}

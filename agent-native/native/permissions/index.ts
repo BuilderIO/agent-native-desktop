@@ -1,5 +1,5 @@
 type MacPermission = "screen-recording" | "accessibility" | "full-disk-access";
-import type { NativeCapability } from "../capabilities/manifest.ts";
+import type { NativeCapability } from "../manifest.ts";
 
 export type Permission = MacPermission | "microphone" | "camera" | "calendar";
 export type PermissionState =

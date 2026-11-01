@@ -1013,7 +1013,106 @@ export const DesktopPreviewRecordingSaveInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export type NativePermission =
+  | "screen-recording"
+  | "accessibility"
+  | "full-disk-access"
+  | "microphone"
+  | "camera"
+  | "calendar";
+export type NativePermissionState =
+  | "granted"
+  | "denied"
+  | "not-determined"
+  | "restricted"
+  | "unknown"
+  | "unavailable";
+export type NativePermissionList =
+  | { readonly status: "unavailable" }
+  | {
+      readonly status: "ok";
+      readonly rows: ReadonlyArray<{
+        readonly appId: string;
+        readonly appName: string;
+        readonly permission: NativePermission;
+        readonly state: NativePermissionState;
+      }>;
+    }
+  | { readonly status: "unreadable" };
+
+export type DesktopWorkspaceConnection = Readonly<{
+  authority: string;
+  workspaceId: string;
+  kind: "hosted" | "local-private";
+}>;
+export type DesktopWorkspaceMetadata = Readonly<{
+  connection: DesktopWorkspaceConnection;
+  label: string;
+}>;
+export type DesktopWorkspaceFailure =
+  | "unavailable"
+  | "unsupported"
+  | "unreadable"
+  | "unauthenticated"
+  | "revoked";
+export type DesktopWorkspaceSnapshot = Readonly<{
+  status: DesktopWorkspaceFailure | "loading" | "ok";
+  apps: readonly Readonly<{ id: string; path: string; url: string }>[];
+  selected: string | null;
+}>;
+export type DesktopNativeApproval = Readonly<{
+  id: string;
+  capability: string;
+  expiresAt: number;
+  context: Readonly<{
+    connection: DesktopWorkspaceConnection;
+    identity: Readonly<{
+      authority: string;
+      workspaceId: string;
+      principalId: string;
+      epoch: string;
+      revocation: string;
+    }>;
+    environmentId: string;
+    sessionId: string;
+    threadId: string;
+    runId: string;
+    target: string;
+    generation: string;
+  }>;
+}>;
+export type DesktopNativeDecision =
+  | { readonly status: "ok"; readonly value: undefined }
+  | {
+      readonly status:
+        | "unavailable"
+        | "unauthenticated"
+        | "revoked"
+        | "denied"
+        | "undeclared"
+        | "expired"
+        | "invalid";
+    };
+
 export interface DesktopBridge {
+  workspaces: {
+    list: () => Promise<readonly DesktopWorkspaceMetadata[]>;
+    snapshot: (connection: DesktopWorkspaceConnection) => Promise<DesktopWorkspaceSnapshot>;
+    select: (
+      connection: DesktopWorkspaceConnection,
+      appId: string | null,
+    ) => Promise<{ status: "ok"; value: undefined } | { status: DesktopWorkspaceFailure }>;
+    subscribe: (listener: () => void) => () => void;
+  };
+  approvals: {
+    list: () => Promise<readonly DesktopNativeApproval[]>;
+    decide: (id: string, approve: boolean) => Promise<DesktopNativeDecision>;
+  };
+  native: {
+    listPermissions: () => Promise<NativePermissionList>;
+    openPermissionHelp: (permission: NativePermission) => Promise<void>;
+    openClips: () => Promise<void>;
+  };
   getAppBranding: () => DesktopAppBranding | null;
   getRelayTelemetryEnabled: () => boolean;
   getPathForFile: (file: File) => string;

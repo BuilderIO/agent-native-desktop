@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 
 if (!process.argv.includes("--assert") || !process.env.NATIVE_SOURCE_REPO) {
   console.error(
@@ -7,8 +7,10 @@ if (!process.argv.includes("--assert") || !process.env.NATIVE_SOURCE_REPO) {
   );
   process.exit(2);
 }
-const inventory = JSON.parse(readFileSync(new URL("./inventory.json", import.meta.url), "utf8"));
-const tree = execFileSync(
+const inventory = JSON.parse(
+  NodeFS.readFileSync(new URL("./inventory.json", import.meta.url), "utf8"),
+);
+const tree = NodeChildProcess.execFileSync(
   "git",
   [
     "-C",

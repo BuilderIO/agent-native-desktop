@@ -1,0 +1,24 @@
+{
+  "status": "incomplete",
+  "browser": "Chromium 156.0.8078.4",
+  "connection_probe": "passed: isolated context created, synthetic page title read, context closed and client disconnected",
+  "attempts": [
+    {
+      "number": 1,
+      "outcome": "failed",
+      "evidence": "Node terminated on an unhandled bridge promise rejection for the reviewed candidate's disallowed localhost origin. The bridge returned INVALID_COMMAND. This is a harness error; it is not a completed comparison."
+    },
+    {
+      "number": 2,
+      "outcome": "failed",
+      "evidence": "Nanobrowser logged 'Probe install failed: Uncaught' from ProbeClient.#create; the run then did not finish and was interrupted. Per-row results were buffered and not written. No completed row or effect is claimed."
+    }
+  ],
+  "winner": null,
+  "limitations": [
+    "Neither attempt completed or produced a result file.",
+    "The second attempt was interrupted and did not run its explicit finally cleanup; process termination disconnected the client, but remote context cleanup was not independently verified.",
+    "The bridge-to-Nanobrowser translation is fixture glue, not a production integration.",
+    "The shim does not implement child CDP sessions or full frame topology."
+  ]
+}

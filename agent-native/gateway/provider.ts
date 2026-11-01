@@ -1,17 +1,18 @@
 // Synthetic loopback proof only. This is not a real Builder authentication integration.
-import { dirname, resolve } from "node:path";
-import { realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import * as NodePath from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeURL from "node:url";
 
 export default async function register(pi: any) {
-  const piDirectory = dirname(realpathSync(process.argv[1]));
-  const ai = await import(pathToFileURL(resolve(piDirectory, "../../../pi-ai/dist/index.js")).href);
+  const piDirectory = NodePath.dirname(NodeFS.realpathSync(process.argv[1]));
+  const ai = await import(
+    NodeURL.pathToFileURL(NodePath.resolve(piDirectory, "../../../pi-ai/dist/index.js")).href
+  );
   const baseUrl = process.env.T3_PROOF_GATEWAY_URL;
-  const url = new URL(baseUrl ?? "");
-  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || url.pathname !== "/")
-    throw new Error("Proof gateway must be an explicit IPv4 loopback origin");
+  if (baseUrl) validateOrigin(baseUrl);
   pi.registerProvider("builder-proof", {
-    baseUrl,
+    baseUrl: baseUrl ?? "http://127.0.0.1:1/",
     apiKey: "synthetic",
     api: "builder-jsonl-proof",
     models: [
@@ -89,19 +90,29 @@ export default async function register(pi: any) {
             model: model.id,
             messages,
             system: ai.getCurrentSystemPrompt(transcript.messages),
-            tools: ai
-              .getCurrentTools(transcript.messages)
-              .map((t: any) => ({
-                name: t.name,
-                description: t.description,
-                input_schema: t.parameters,
-              })),
+            tools: ai.getCurrentTools(transcript.messages).map((t: any) => ({
+              name: t.name,
+              description: t.description,
+              input_schema: t.parameters,
+            })),
             max_tokens: options.maxTokens ?? model.maxTokens,
           };
           payload = (await options.onPayload?.(payload, model)) ?? payload;
-          const response = await fetch(new URL("messages", baseUrl), {
+          const locatorPath = process.env.AN_BUILDER_CONFIG;
+          const token = process.env.T3_MCP_BEARER_TOKEN;
+          const locator = locatorPath
+            ? JSON.parse(await NodeFSP.readFile(locatorPath, "utf8"))
+            : null;
+          const origin = locator ? locator.origin : baseUrl;
+          if (!origin || (locator && (locator.version !== 1 || !token)))
+            throw new Error("Gateway unavailable");
+          validateOrigin(origin);
+          const response = await fetch(new URL("/messages", origin), {
             method: "POST",
-            headers: { "content-type": "application/json", authorization: "Bearer synthetic" },
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${locator ? token : "synthetic"}`,
+            },
             body: JSON.stringify(payload),
             signal: options.signal,
           });
@@ -256,4 +267,19 @@ export default async function register(pi: any) {
       return stream;
     },
   });
+}
+
+function validateOrigin(origin: string) {
+  const url = new URL(origin);
+  if (
+    url.protocol !== "http:" ||
+    url.hostname !== "127.0.0.1" ||
+    !url.port ||
+    url.pathname !== "/" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error("Gateway must be an explicit IPv4 loopback origin");
 }
