@@ -12,7 +12,12 @@ const mock = vi.hoisted(() => ({
   captureStop: vi.fn().mockResolvedValue(undefined),
   helperStop: vi.fn(),
 }));
-vi.mock("node:fs/promises", () => ({ mkdir: mock.mkdir, rm: mock.rm, readFile: mock.readFile }));
+vi.mock("node:fs/promises", () => ({
+  mkdir: mock.mkdir,
+  rm: mock.rm,
+  readFile: mock.readFile,
+  realpath: async (value: string) => value,
+}));
 vi.mock("./paste.ts", () => ({
   capturePasteTarget: mock.captureTarget,
   pasteTranscript: mock.paste,
@@ -65,6 +70,7 @@ function fixture(
     shortcutHelper: "helper",
     captureHelper: "capture",
     stateDir: "/test",
+    preRoll: false,
     ...(mode === "cloud"
       ? {
           preferences: () => ({

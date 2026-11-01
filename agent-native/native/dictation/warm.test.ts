@@ -1,0 +1,151 @@
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { createWarmVoiceCapture } from "./warm.ts";
+
+const dirs: string[] = [];
+const captures: ReturnType<typeof createWarmVoiceCapture>[] = [];
+afterEach(async () => {
+  await Promise.all(captures.splice(0).map((capture) => capture.dispose().catch(() => {})));
+  await Promise.all(dirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })));
+});
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+async function fixture() {
+  const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "warm-voice-"));
+  dirs.push(stateDir);
+  const session = {};
+  const identity = vi.fn(async () => ({ session, key: "user" }));
+  const request = vi.fn(
+    async (
+      _method: string,
+      _params: Record<string, unknown>,
+      _check?: () => void,
+    ): Promise<unknown> => undefined,
+  );
+  const stop = vi.fn(async () => {});
+  const createCapture = vi.fn(() => ({ request, stop }));
+  const warm = createWarmVoiceCapture({
+    executable: "helper",
+    stateDir,
+    identity,
+    createCapture,
+    onError: vi.fn(),
+  });
+  captures.push(warm);
+  return { warm, identity, request, stop, createCapture, stateDir, session };
+}
+
+it("arms once with a real output root and reuses the capture host", async () => {
+  const { warm, request, stop, createCapture, stateDir } = await fixture();
+  await warm.enable();
+  await warm.enable();
+  const root = await NodeFSP.realpath(NodePath.join(stateDir, "voice-recordings"));
+  expect(request).toHaveBeenCalledWith("capture.voice.arm", { outputRoot: root });
+  for (let i = 0; i < 2; i++) {
+    await warm.port.request("capture.audio.start", { outputDir: root });
+    await warm.port.request("capture.audio.stop", {});
+    await warm.port.stop();
+  }
+  expect(createCapture).toHaveBeenCalledOnce();
+  expect(stop).not.toHaveBeenCalled();
+  await warm.dispose();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("disarms and closes on failed identity validation", async () => {
+  const { warm, identity, request, stop } = await fixture();
+  await warm.enable();
+  identity.mockRejectedValueOnce(new Error("signed out"));
+  await expect(warm.port.request("capture.audio.start", {})).rejects.toThrow("signed out");
+  expect(request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("preserves the recovery error when stopping a recording fails, even after disposal", async () => {
+  const { warm, request } = await fixture();
+  await warm.port.request("capture.audio.start", {});
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.stop") throw new Error("disk failure");
+  });
+  await expect(warm.port.request("capture.audio.stop", {})).rejects.toThrow(
+    "retained for recovery",
+  );
+  await expect(warm.port.stop()).rejects.toThrow("retained for recovery");
+  await warm.dispose();
+  await expect(warm.port.stop()).rejects.toThrow("retained for recovery");
+});
+
+it("stops a recording when cancelled while start is in flight", async () => {
+  const { warm, request } = await fixture();
+  const started = deferred<void>();
+  const pending = deferred<unknown>();
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.start") {
+      started.resolve();
+      return pending.promise;
+    }
+  });
+  const start = warm.port.request("capture.audio.start", {});
+  await started.promise;
+  await warm.port.stop();
+  expect(request).toHaveBeenCalledWith("capture.voice.stop", {});
+  pending.resolve(undefined);
+  await start;
+});
+
+it("does not arm after disposal during initial identity", async () => {
+  const { warm, identity, createCapture } = await fixture();
+  const pending = deferred<{ session: object; key: string }>();
+  identity.mockReturnValueOnce(pending.promise);
+  const enabling = warm.enable();
+  await warm.dispose();
+  pending.resolve({ session: {}, key: "user" });
+  await expect(enabling).rejects.toThrow();
+  expect(createCapture).not.toHaveBeenCalled();
+});
+
+it("closes a host disposed while arm is in flight", async () => {
+  const { warm, request, stop } = await fixture();
+  const armed = deferred<void>();
+  const pending = deferred<unknown>();
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.arm") {
+      armed.resolve();
+      return pending.promise;
+    }
+  });
+  const enabling = warm.enable();
+  await armed.promise;
+  await warm.dispose();
+  pending.resolve(undefined);
+  await expect(enabling).rejects.toThrow();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("does not close a replacement host when an old identity check finishes late", async () => {
+  const { warm, identity, stop, session } = await fixture();
+  await warm.enable();
+  const stale = deferred<{ session: object; key: string }>();
+  const failed = deferred<{ session: object; key: string }>();
+  identity.mockReturnValueOnce(stale.promise).mockReturnValueOnce(failed.promise);
+  const first = warm.enable();
+  const second = warm.enable();
+  const secondOutcome = second.catch(() => {});
+  failed.reject(new Error("signed out"));
+  await secondOutcome;
+  await warm.enable();
+  expect(stop).toHaveBeenCalledTimes(1);
+  const firstOutcome = first.catch(() => {});
+  stale.resolve({ session, key: "user" });
+  await firstOutcome;
+  expect(stop).toHaveBeenCalledTimes(1);
+});

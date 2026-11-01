@@ -6,12 +6,15 @@
   "type": "module",
   "exports": {
     "./server": "./server.ts",
-    "./voice": "./dictation/flow.ts",
+    "./voice": "./dictation/index.ts",
     "./calendar": "./calendar/session.ts",
     "./meetings": "./meetings/flow.ts",
     "./capture": "./meetings/host.ts",
     "./testing": "./testing.ts",
     "./computer": "./computer/bridge.ts"
+  },
+  "scripts": {
+    "build:voice": "node dictation/local-helper/build.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

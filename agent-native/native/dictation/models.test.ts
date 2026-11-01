@@ -1,0 +1,114 @@
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { createVoiceModelStore } from "./models.ts";
+
+const dirs: string[] = [];
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.all(dirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })));
+});
+const content = "small artifact";
+const artifact = {
+  id: "test",
+  url: "https://example.test/model",
+  sha256: NodeCrypto.createHash("sha256").update(content).digest("hex"),
+  bytes: Buffer.byteLength(content),
+  license: "test",
+  noticeUrl: "https://example.test/license",
+};
+async function fixture(fetcher: typeof fetch) {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-model-"));
+  dirs.push(directory);
+  return {
+    directory,
+    store: createVoiceModelStore({ directory, artifacts: [artifact], fetch: fetcher }),
+  };
+}
+const signal = () => new AbortController().signal;
+const response = (text: string) => new Response(text);
+
+it("downloads and verifies once, then reuses verified cache without network", async () => {
+  const fetcher = vi.fn(async () => response(content));
+  const { store, directory } = await fixture(fetcher);
+  const file = await store.prepare("test", signal());
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(content);
+  expect((await NodeFSP.stat(file)).mode & 0o777).toBe(0o600);
+  expect(await store.prepare("test", signal())).toBe(file);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(await NodeFSP.readdir(directory)).toHaveLength(1);
+});
+
+it.each(["short", "oversize", "corrupt"])(
+  "rejects %s downloads and removes temporary files",
+  async (kind) => {
+    const text =
+      kind === "short" ? "x" : kind === "oversize" ? content + "x" : "x".repeat(content.length);
+    const { store, directory } = await fixture(async () => response(text));
+    await expect(store.prepare("test", signal())).rejects.toThrow();
+    expect(await NodeFSP.readdir(directory)).toEqual([]);
+  },
+);
+
+it("redownloads a corrupted cache", async () => {
+  const fetcher = vi.fn(async () => response(content));
+  const { store } = await fixture(fetcher);
+  const file = await store.prepare("test", signal());
+  await NodeFSP.writeFile(file, "bad");
+  expect(await store.prepare("test", signal())).toBe(file);
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(content);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("cleans up when a download stream fails", async () => {
+  const { store, directory } = await fixture(
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("small"));
+            controller.error(new Error("network"));
+          },
+        }),
+      ),
+  );
+  await expect(store.prepare("test", signal())).rejects.toThrow();
+  expect(await NodeFSP.readdir(directory)).toEqual([]);
+});
+
+it("coalesces concurrent downloads without letting a second caller abort the owner", async () => {
+  let release!: (value: Response) => void;
+  let notifyStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notifyStarted = resolve;
+  });
+  const fetcher = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+        notifyStarted();
+      }),
+  );
+  const { store } = await fixture(fetcher);
+  const first = store.prepare("test", signal());
+  await started;
+  const controller = new AbortController();
+  const second = store.prepare("test", controller.signal);
+  controller.abort();
+  let outcome = "stuck";
+  void second.then(
+    () => {
+      outcome = "resolved";
+    },
+    () => {
+      outcome = "rejected";
+    },
+  );
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  release(response(content));
+  expect(await NodeFSP.readFile(await first, "utf8")).toBe(content);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(outcome).toBe("rejected");
+});
