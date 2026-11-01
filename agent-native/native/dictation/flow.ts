@@ -4,6 +4,8 @@ import * as NodeCrypto from "node:crypto";
 import { NativeExtensionHelper } from "./helper-client.ts";
 import { cancelPaste, capturePasteTarget, pasteTranscript } from "./paste.ts";
 import { bindShortcut } from "./shortcut.ts";
+import { processTranscript } from "./transcript.ts";
+import { defaultPreferences, type Preferences } from "./preferences.ts";
 import { CaptureHelperHost } from "../meetings/host.ts";
 
 export type VoiceSession = { fetch(url: string, init?: RequestInit): Promise<Response> };
@@ -41,6 +43,13 @@ export function createVoiceFlow(options: {
   session(): VoiceSession;
   origin: string;
   onState(state: VoiceState, message?: string): void;
+  preferences?(): Preferences;
+  localTranscriber?: {
+    transcribe(audioPath: string, signal: AbortSignal): Promise<string>;
+    dispose?(): Promise<void>;
+  };
+  cleanupTranscript?: (text: string, signal: AbortSignal) => Promise<string>;
+  focusedAppId?(): string | undefined;
   createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
@@ -48,12 +57,18 @@ export function createVoiceFlow(options: {
   let enabling: Promise<void> | undefined;
   let closing = false;
   let releasePending = false;
+  let locked = false;
+  let epoch = 0;
+  let replay: { id: string; cancelled: boolean } | undefined;
+  let last: { text: string; identity: string; session: VoiceSession } | undefined;
   let unbind: (() => Promise<void>) | undefined;
   let run:
     | {
         id: string;
         directory: string;
         target: string;
+        preferences: Preferences;
+        focusedAppId: string | undefined;
         identity: string;
         session: VoiceSession;
         capture: CaptureHelperHost;
@@ -93,9 +108,19 @@ export function createVoiceFlow(options: {
     }
     await owner.capture.stop();
     await NodeFSP.rm(owner.directory, { recursive: true, force: true });
-    if (run === owner) run = undefined;
+    if (run === owner) {
+      run = undefined;
+      locked = false;
+    }
   };
   const cancel = async () => {
+    epoch++;
+    locked = false;
+    const previous = replay;
+    if (previous) {
+      previous.cancelled = true;
+      await cancelPaste(helper, previous.id).catch(() => helper.stop());
+    }
     const owner = run;
     if (owner) await cleanup(owner);
   };
@@ -115,56 +140,101 @@ export function createVoiceFlow(options: {
       const audio = await NodeFSP.readFile(file);
       if (audio.length <= 44 || audio.length > 64 * 1024 * 1024)
         throw new Error("Microphone recording is empty or too large");
-      const form = new FormData();
-      form.append("audio", new Blob([new Uint8Array(audio)], { type: "audio/wav" }), "voice.wav");
-      const response = await owner.session.fetch(
-        new URL("/_agent-native/transcribe-voice", options.origin).href,
-        {
-          method: "POST",
-          body: form,
-          headers: { "X-Agent-Native-CSRF": "1" },
-          credentials: "include",
-          redirect: "error",
-          signal: AbortSignal.any([owner.abort.signal, AbortSignal.timeout(120000)]),
-        },
-      );
-      const data: unknown = await response.json();
-      if (
-        !response.ok ||
-        !data ||
-        typeof data !== "object" ||
-        !("text" in data) ||
-        typeof data.text !== "string" ||
-        !data.text.trim()
-      )
-        throw new Error("Voice transcription failed");
+      const cloud = async () => {
+        options.onState("transcribing", "Cloud transcription: this recording is being uploaded.");
+        const form = new FormData();
+        form.append("audio", new Blob([new Uint8Array(audio)], { type: "audio/wav" }), "voice.wav");
+        const response = await owner.session.fetch(
+          new URL("/_agent-native/transcribe-voice", options.origin).href,
+          {
+            method: "POST",
+            body: form,
+            headers: { "X-Agent-Native-CSRF": "1" },
+            credentials: "include",
+            redirect: "error",
+            signal: AbortSignal.any([owner.abort.signal, AbortSignal.timeout(120000)]),
+          },
+        );
+        const data: unknown = await response.json();
+        if (
+          !response.ok ||
+          !data ||
+          typeof data !== "object" ||
+          !("text" in data) ||
+          typeof data.text !== "string"
+        )
+          throw new Error("Cloud voice transcription failed");
+        return data.text;
+      };
+      let raw: string;
+      if (owner.preferences.mode === "cloud") raw = await cloud();
+      else {
+        try {
+          if (!options.localTranscriber) throw new Error("Local speech engine is not installed");
+          raw = await options.localTranscriber.transcribe(file, owner.abort.signal);
+        } catch (failure) {
+          await valid(owner);
+          if (!owner.preferences.allowCloudFallback)
+            throw new Error(
+              "Local transcription failed. Audio was not uploaded. Check the local engine or choose Cloud in Voice settings.",
+              { cause: failure },
+            );
+          options.onState(
+            "transcribing",
+            "Local transcription failed. Cloud fallback is enabled; uploading this recording.",
+          );
+          raw = await cloud();
+        }
+      }
+      const text = (
+        await processTranscript(raw, {
+          dictionary: owner.preferences.dictionary,
+          appId: owner.focusedAppId,
+          cleanup: owner.preferences.cleanupEnabled ? options.cleanupTranscript : undefined,
+          signal: owner.abort.signal,
+        })
+      ).trim();
+      if (!text) throw new Error("No speech detected");
       await valid(owner);
       options.onState("inserting");
       owner.inserting = true;
       await pasteTranscript(helper, {
         target: owner.target,
-        text: data.text.trim(),
+        text,
         pasteId: owner.id,
       });
       owner.inserting = false;
+      await valid(owner);
+      last = { text, identity: owner.identity, session: owner.session };
     } finally {
       await cleanup(owner);
       if (enabled && !closing) options.onState("ready");
     }
   };
-  const start = async () => {
-    if (!enabled || closing || run) return;
+  const start = async (expectedEpoch: number) => {
+    if (!enabled || closing || run || epoch !== expectedEpoch) return;
     options.onState("starting");
+    const preferences = structuredClone(options.preferences?.() ?? defaultPreferences());
+    const focusedAppId = options.focusedAppId?.();
     const session = options.session();
     const identity = await sessionIdentity(session, options.origin);
+    if (epoch !== expectedEpoch || closing) return;
     const target = await capturePasteTarget(helper);
+    if (epoch !== expectedEpoch || closing) return;
     const id = NodeCrypto.randomUUID();
     const directory = NodePath.join(options.stateDir, "voice-recordings", id);
     await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+    if (epoch !== expectedEpoch || closing) {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+      return;
+    }
+    if (last && (last.identity !== identity || last.session !== session)) last = undefined;
     const owner = {
       id,
       directory,
       target,
+      preferences,
+      focusedAppId,
       identity,
       session,
       capture:
@@ -193,7 +263,7 @@ export function createVoiceFlow(options: {
           void cleanup(owner).catch(report);
         });
       }, 1000);
-      if (releasePending) {
+      if (releasePending && !locked) {
         releasePending = false;
         await stop();
       }
@@ -202,6 +272,46 @@ export function createVoiceFlow(options: {
       throw error;
     }
   };
+  const enqueueStart = () => {
+    const expected = epoch;
+    return enqueue(() => start(expected));
+  };
+  const pasteLast = async (expectedEpoch: number) => {
+    if (!last || run || replay || closing || !enabled || epoch !== expectedEpoch) return;
+    const previous = last;
+    const session = options.session();
+    if (
+      session !== previous.session ||
+      (await sessionIdentity(session, options.origin)) !== previous.identity
+    ) {
+      last = undefined;
+      throw new Error("Voice session changed");
+    }
+    const target = await capturePasteTarget(helper);
+    const identity = await sessionIdentity(session, options.origin);
+    if (
+      closing ||
+      epoch !== expectedEpoch ||
+      session !== options.session() ||
+      identity !== previous.identity
+    ) {
+      last = undefined;
+      throw new Error("Voice session changed");
+    }
+    const current = { id: NodeCrypto.randomUUID(), cancelled: false };
+    replay = current;
+    try {
+      await pasteTranscript(helper, { target, text: previous.text, pasteId: current.id });
+      if (current.cancelled || closing || session !== options.session()) last = undefined;
+    } finally {
+      if (replay === current) replay = undefined;
+    }
+  };
+  const enqueueReplay = () => {
+    const expected = epoch;
+    return enqueue(() => pasteLast(expected));
+  };
+
   return {
     helper,
     enable() {
@@ -232,11 +342,20 @@ export function createVoiceFlow(options: {
           {
             down: () => {
               releasePending = false;
-              return enqueue(start);
+              return locked ? enqueue(stop) : enqueueStart();
             },
+            handsFree: () => {
+              locked = true;
+              return enqueueStart();
+            },
+            cancel: () => {
+              locked = false;
+              return cancel();
+            },
+            pasteLast: () => enqueueReplay(),
             up: () => {
               releasePending = true;
-              return enqueue(stop);
+              return locked ? queue : enqueue(stop);
             },
           },
           report,
@@ -259,11 +378,18 @@ export function createVoiceFlow(options: {
     },
     down() {
       releasePending = false;
-      return enqueue(start);
+      return locked ? enqueue(stop) : enqueueStart();
     },
     up() {
       releasePending = true;
-      return enqueue(stop);
+      return locked ? queue : enqueue(stop);
+    },
+    handsFree() {
+      locked = true;
+      return enqueueStart();
+    },
+    pasteLast() {
+      return enqueueReplay();
     },
     async cancel() {
       await cancel();
@@ -272,6 +398,7 @@ export function createVoiceFlow(options: {
     async dispose() {
       closing = true;
       enabled = false;
+      last = undefined;
       // A starting helper must be interrupted; a ready one must unregister first.
       if (helper.state !== "ready") helper.stop();
       await enabling?.catch(() => {});
@@ -279,6 +406,7 @@ export function createVoiceFlow(options: {
       await unbind?.().catch(report);
       helper.stop();
       await queue;
+      await options.localTranscriber?.dispose?.();
       options.onState("disabled");
     },
   };

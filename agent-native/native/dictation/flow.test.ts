@@ -48,7 +48,10 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function fixture() {
+function fixture(
+  mode: "local" | "cloud" = "cloud",
+  localTranscriber?: { transcribe(path: string, signal: AbortSignal): Promise<string> },
+) {
   const states: string[] = [];
   const session: VoiceSession = {
     fetch: vi.fn(async (url) =>
@@ -62,6 +65,20 @@ function fixture() {
     shortcutHelper: "helper",
     captureHelper: "capture",
     stateDir: "/test",
+    ...(mode === "cloud"
+      ? {
+          preferences: () => ({
+            version: 1 as const,
+            mode: "cloud" as const,
+            modelId: "unified-en" as const,
+            allowCloudFallback: false,
+            cleanupEnabled: false,
+            dictionary: [],
+            language: "en",
+          }),
+        }
+      : {}),
+    localTranscriber,
     session: () => current,
     origin: "https://example.test",
     onState: (state) => states.push(state),
@@ -247,4 +264,61 @@ it("normal disposal unregisters the shortcut before stopping its helper", async 
   await f.flow.dispose();
   expect(f.states).not.toContain("error");
   expect(f.states.at(-1)).toBe("disabled");
+});
+
+it("defaults to local and never uploads audio when no local engine is installed", async () => {
+  const f = fixture("local");
+  await f.flow.enable();
+  await f.flow.down();
+  await f.flow.up();
+  expect(
+    vi.mocked(f.session.fetch).mock.calls.filter(([url]) => url.includes("transcribe-voice")),
+  ).toHaveLength(0);
+  expect(mock.paste).not.toHaveBeenCalled();
+  expect(f.states).toContain("error");
+  await f.flow.dispose();
+});
+
+it("uses local output without uploading audio and keeps identity checks before paste", async () => {
+  const transcribe = vi.fn().mockResolvedValue("local words");
+  const f = fixture("local", { transcribe });
+  await f.flow.enable();
+  await f.flow.down();
+  await f.flow.up();
+  expect(transcribe).toHaveBeenCalledTimes(1);
+  expect(
+    vi.mocked(f.session.fetch).mock.calls.filter(([url]) => url.includes("transcribe-voice")),
+  ).toHaveLength(0);
+  expect(mock.paste.mock.calls[0]?.[1]?.text).toBe("local words");
+  await f.flow.dispose();
+});
+
+it("hands-free survives Fn release and stops on the next press", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.down();
+  await f.flow.handsFree();
+  await f.flow.up();
+  expect(mock.paste).not.toHaveBeenCalled();
+  await f.flow.down();
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  await f.flow.dispose();
+});
+
+it("cancel during initial session lookup prevents late microphone startup", async () => {
+  const f = fixture();
+  const requested = deferred<void>();
+  const pending = deferred<Response>();
+  vi.mocked(f.session.fetch).mockImplementationOnce(() => {
+    requested.resolve();
+    return pending.promise;
+  });
+  await f.flow.enable();
+  const down = f.flow.down();
+  await requested.promise;
+  await f.flow.cancel();
+  pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
+  await down;
+  expect(mock.captureRequest).not.toHaveBeenCalled();
+  await f.flow.dispose();
 });
