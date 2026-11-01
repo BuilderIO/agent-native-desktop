@@ -5,3 +5,5 @@ export * from "./appProfile";
 export * from "./WorkspaceApps";
 
 export { BrandWordmark } from "./BrandWordmark";
+
+export * from "./useWorkspaceAppEntries";

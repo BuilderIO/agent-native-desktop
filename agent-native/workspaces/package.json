@@ -7,7 +7,8 @@
   "exports": {
     "./service": "./service.ts",
     "./host": "./host.ts",
-    "./local": "./local.ts"
+    "./local": "./local.ts",
+    "./localConnections": "./localConnections.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"

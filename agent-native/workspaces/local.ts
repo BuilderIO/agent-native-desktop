@@ -1,8 +1,23 @@
+import * as NodeChildProcess from "node:child_process";
+import * as NodeUtil from "node:util";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Connection, Identity, ManifestSource, Result } from "./service.ts";
+
+const runFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+async function gatewayHost(pid: number, port: number): Promise<string> {
+  const { stdout } = await runFile(
+    "/usr/sbin/lsof",
+    ["-nP", "-a", "-p", String(pid), "-iTCP:" + port, "-sTCP:LISTEN", "-Fn"],
+    { timeout: 2000, maxBuffer: 16384 },
+  );
+  if (stdout.split("\n").includes(`n127.0.0.1:${port}`)) return "127.0.0.1";
+  if (stdout.split("\n").includes(`n[::1]:${port}`)) return "[::1]";
+  throw new Error("Gateway must listen on loopback in its declared process");
+}
 
 type Active = { connection: Connection; identity: Identity; token: string; fingerprint: string };
 type LocalResult =
@@ -15,6 +30,7 @@ export class LocalWorkspace implements ManifestSource {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private generation = 0;
+  private closed = false;
   private deniedFingerprint: string | null = null;
   private readonly folder: string;
   constructor(folder: string) {
@@ -31,7 +47,7 @@ export class LocalWorkspace implements ManifestSource {
       : { status: "unavailable" };
   }
   start(intervalMs = 1000): void {
-    if (!this.timer) {
+    if (!this.closed && !this.timer) {
       this.timer = setInterval(() => {
         void this.refresh();
       }, intervalMs);
@@ -39,6 +55,7 @@ export class LocalWorkspace implements ManifestSource {
     }
   }
   dispose(): void {
+    this.closed = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.generation++;
@@ -51,6 +68,7 @@ export class LocalWorkspace implements ManifestSource {
     if (changed) for (const listener of this.listeners) listener();
   }
   async refresh(): Promise<LocalResult> {
+    if (this.closed) return { status: "unavailable" };
     const generation = ++this.generation;
     try {
       const root = await NodeFSP.realpath(this.folder);
@@ -105,7 +123,7 @@ export class LocalWorkspace implements ManifestSource {
         .update(JSON.stringify([data.pid, data.startedAt, data.token, data.port]))
         .digest("hex");
       const connection: Connection = {
-        authority: `http://127.0.0.1:${data.port}`,
+        authority: `http://${await gatewayHost(data.pid, data.port)}:${data.port}`,
         workspaceId,
         kind: "local-private",
       };

@@ -14,7 +14,14 @@ export type Identity = Readonly<{
   epoch: string;
   revocation: string;
 }>;
-export type App = Readonly<{ id: string; path: string; url: string }>;
+export type App = Readonly<{
+  id: string;
+  path: string;
+  url: string;
+  name?: string;
+  icon?: string;
+  profileId?: string;
+}>;
 export type Metadata = Readonly<{ connection: Connection; label: string }>;
 export type Snapshot = Readonly<{
   status: Failure | "loading" | "ok";
@@ -105,7 +112,7 @@ type Stored = {
   metadata: Metadata[];
   selections: Record<string, Record<string, string>>;
 };
-function manifest(raw: unknown): readonly App[] {
+function manifest(raw: unknown, connection: Connection): readonly App[] {
   if (!raw || typeof raw !== "object" || !("apps" in raw) || !Array.isArray(raw.apps))
     throw new Error("Invalid manifest");
   const ids = new Set<string>();
@@ -139,7 +146,25 @@ function manifest(raw: unknown): readonly App[] {
     )
       throw new Error("Invalid manifest app");
     ids.add(item.id);
-    return { id: item.id, path: item.path, url: url.href };
+    return {
+      id: item.id,
+      path: item.path,
+      url: url.href,
+      ...(connection.kind === "local-private"
+        ? {
+            profileId:
+              "anapp-local-" +
+              NodeCrypto.createHash("sha256")
+                .update(JSON.stringify([connectionKey(connection), item.id]))
+                .digest("hex")
+                .slice(0, 40),
+          }
+        : {}),
+      ...("name" in item && typeof item.name === "string" ? { name: item.name } : {}),
+      ...("icon" in item && typeof item.icon === "string" && /^[a-z-]{1,40}$/.test(item.icon)
+        ? { icon: item.icon }
+        : {}),
+    };
   });
 }
 export class WorkspaceService {
@@ -294,6 +319,20 @@ export class WorkspaceService {
       void this.refresh(c);
     });
   }
+  remove(c: Connection): Promise<void> {
+    return this.serialize(async () => {
+      const key = connectionKey(c);
+      const next = {
+        ...this.state,
+        metadata: this.state.metadata.filter((m) => connectionKey(m.connection) !== key),
+      };
+      await this.storage.replace(JSON.stringify(next));
+      this.state = next;
+      this.controllers.get(key)?.abort();
+      this.snapshots.delete(key);
+      this.emit();
+    });
+  }
   async refresh(c: Connection): Promise<void> {
     if (this.closed) return;
     const key = connectionKey(c);
@@ -342,7 +381,7 @@ export class WorkspaceService {
       return;
     }
     try {
-      const apps = manifest(result.value);
+      const apps = manifest(result.value, c);
       const chosen =
         this.state.selections[key]?.[JSON.stringify([identity.principalId, identity.epoch])] ??
         null;

@@ -1,5 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 
+import { AppIcon } from "./AppIcon";
+
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
 export interface AppsLauncherProps {
@@ -21,12 +23,14 @@ export function AppsLauncher({ entries, onOpen, className }: AppsLauncherProps) 
         <button
           key={shellAppKey(entry)}
           type="button"
+          data-app-id={entry.catalogId ?? entry.appId}
+          data-workspace-id={entry.workspaceId}
           onClick={() => onOpen(entry)}
           className="group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border border-border/70 bg-background/60 p-3 text-left transition-colors hover:border-border hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="flex items-center gap-2">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 text-xs font-semibold text-muted-foreground uppercase">
-              {entry.displayName.slice(0, 1)}
+              <AppIcon entry={entry} />
             </span>
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
               {entry.displayName}

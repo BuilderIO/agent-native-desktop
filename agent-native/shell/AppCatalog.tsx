@@ -1,5 +1,7 @@
 import { LayoutGrid } from "lucide-react";
 
+import { AppIcon } from "./AppIcon";
+
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
 export interface AppCatalogProps {
@@ -24,11 +26,13 @@ export function AppCatalog({ entries, onOpen, className }: AppCatalogProps) {
           <li key={shellAppKey(entry)}>
             <button
               type="button"
+              data-app-id={entry.catalogId ?? entry.appId}
+              data-workspace-id={entry.workspaceId}
               onClick={() => onOpen(entry)}
               className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <span className="flex size-5 shrink-0 items-center justify-center rounded bg-sidebar-row-hover text-2xs font-semibold text-sidebar-muted-foreground uppercase">
-                {entry.displayName.slice(0, 1)}
+                <AppIcon entry={entry} />
               </span>
               <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
             </button>
