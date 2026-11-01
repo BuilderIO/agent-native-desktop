@@ -2,10 +2,27 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { extensionPublicKey } from "../chrome/installation.ts";
 const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const output = process.argv[2];
 if (!output) throw new Error("A macOS output directory is required");
 await NodeFSP.mkdir(output, { recursive: true, mode: 0o700 });
+const extensionRoot = NodePath.join(root, "agent-native/chrome/extension");
+NodeChildProcess.execFileSync(NodePath.join(extensionRoot, "node_modules/.bin/wxt"), ["build"], {
+  cwd: extensionRoot,
+  stdio: "inherit",
+});
+const extensionOutput = NodePath.join(extensionRoot, ".output/chrome-mv3");
+const extensionManifest = JSON.parse(
+  await NodeFSP.readFile(NodePath.join(extensionOutput, "manifest.json"), "utf8"),
+);
+if (extensionManifest.key !== extensionPublicKey || extensionManifest.manifest_version !== 3)
+  throw new Error("Packaged extension identity is invalid");
+await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), {
+  recursive: true,
+  errorOnExist: true,
+  force: false,
+});
 const swift = NodePath.join(root, "agent-native/native/dictation/helper");
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
