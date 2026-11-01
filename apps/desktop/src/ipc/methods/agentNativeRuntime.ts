@@ -1,3 +1,6 @@
+import * as Electron from "electron";
+import { LocalConnections } from "@agent-native/workspaces/localConnections";
+import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -60,6 +63,7 @@ const Decision = Schema.Union([
 export interface AgentNativeRuntimeOptions {
   readonly runtime?: ReturnType<typeof createRootRuntime>;
   readonly workspaces?: WorkspaceService;
+  readonly pickLocalFolder?: () => Promise<string | null>;
 }
 
 export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNativeRuntime")(
@@ -71,6 +75,17 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       Effect.sync(() => options.runtime ?? createRootRuntime()),
       (value) => Effect.sync(() => value.shutdown()),
     );
+    const locals = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new LocalConnections(
+            privateFileStorage(
+              environment.path.join(environment.stateDir, "agent-native-local-folders.json"),
+            ),
+          ),
+      ),
+      (value) => Effect.sync(() => value.dispose()),
+    );
     const workspaces = yield* Effect.acquireRelease(
       Effect.tryPromise(() =>
         options.workspaces
@@ -81,9 +96,22 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
               ),
               hostIdentitySource({
                 hosted: unavailableIdentityOwner,
-                localPrivate: unavailableIdentityOwner,
+                localPrivate: {
+                  current: (connection) => {
+                    const state = locals.current(connection);
+                    return state.status === "ok"
+                      ? { status: "authenticated" as const, identity: state.value }
+                      : { status: "unavailable" as const };
+                  },
+                  subscribe: (listener) => locals.subscribe(listener),
+                },
               }),
-              { read: async () => ({ status: "unsupported" }) },
+              {
+                read: (connection, identity, signal) =>
+                  connection.kind === "local-private"
+                    ? locals.read(connection, identity, signal)
+                    : Promise.resolve({ status: "unsupported" as const }),
+              },
             ),
       ),
       (value) => Effect.sync(() => value.dispose()),
@@ -102,7 +130,63 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       )
         throw new Error("Untrusted native approval sender");
     };
+    if (!options.workspaces) yield* Effect.promise(() => locals.attach(workspaces));
+    const updateOrigins = () =>
+      registerLocalAppOrigins(
+        workspaces.list().flatMap((metadata) => {
+          if (metadata.connection.kind !== "local-private") return [];
+          const snapshot = workspaces.snapshot(metadata.connection);
+          return snapshot.status === "ok"
+            ? snapshot.apps.flatMap((app) =>
+                app.profileId ? [{ profileId: app.profileId, url: app.url }] : [],
+              )
+            : [];
+        }),
+      );
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        updateOrigins();
+        return workspaces.subscribe(updateOrigins);
+      }),
+      (stop) =>
+        Effect.sync(() => {
+          stop();
+          registerLocalAppOrigins([]);
+        }),
+    );
     yield* installWorkspaceIpc(workspaces, getWindow);
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "desktop:workspace-add-local",
+        payload: Schema.Void,
+        result: Schema.Literals(["ok", "cancelled", "unavailable"]),
+        handler: (_input, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const folder = options.pickLocalFolder
+              ? await options.pickLocalFolder()
+              : await Electron.dialog
+                  .showOpenDialog(getWindow()!, { properties: ["openDirectory"] })
+                  .then((result) => (result.canceled ? null : (result.filePaths[0] ?? null)));
+            trusted(event);
+            if (!folder) return "cancelled" as const;
+            const result = await locals.add(folder);
+            return result.status === "ok" ? ("ok" as const) : ("unavailable" as const);
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "desktop:workspace-retry-local",
+        payload: Schema.Void,
+        result: Schema.Void,
+        handler: (_input, event) =>
+          Effect.promise(() => {
+            trusted(event);
+            return locals.retry();
+          }),
+      }),
+    );
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
         channel: Channels.NATIVE_APPROVALS_LIST_CHANNEL,

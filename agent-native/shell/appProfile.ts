@@ -14,6 +14,8 @@ export interface AppDescriptor {
   readonly startPath: string;
   readonly capabilities: ReadonlyArray<AppCapability>;
   readonly source: AppSource;
+  readonly icon?: string;
+  readonly catalogId?: string;
 }
 
 export interface WorkspaceDescriptor {
@@ -35,6 +37,8 @@ export interface ShellAppEntry {
   readonly capabilities: ReadonlyArray<AppCapability>;
   readonly profileId: string;
   readonly url: string;
+  readonly icon?: string;
+  readonly catalogId?: string;
 }
 
 export type OriginCheck =
@@ -188,6 +192,8 @@ export function resolveAppEntry(
       capabilities: app.capabilities,
       profileId: encodeAppProfileId(workspace.workspaceId, app.appId),
       url: new URL(path, origin.origin).toString(),
+      ...(app.icon ? { icon: app.icon } : {}),
+      ...(app.catalogId ? { catalogId: app.catalogId } : {}),
     },
   };
 }
@@ -287,18 +293,20 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
     displayName: "Labs",
     apps: (
       [
-        ["mail", "Mail", "mail-2"],
-        ["calendar", "Calendar", "calendar-2"],
-        ["content", "Content", "content-2"],
-        ["tasks", "Tasks", "tasks-2"],
-        ["crm", "CRM", "crm-2"],
-        ["analytics", "Analytics", "analytics-2"],
-        ["meeting-notes", "Meeting Notes", "meeting-notes-2"],
-        ["voice", "Voice", "voice-2"],
-      ] satisfies ReadonlyArray<readonly [string, string, string]>
-    ).map(([appId, displayName, host]) => ({
+        ["mail", "Mail", "mail-2", "mail"],
+        ["calendar", "Calendar", "calendar-2", "calendar"],
+        ["content", "Content", "content-2", "file"],
+        ["tasks", "Tasks", "tasks-2", "checklist"],
+        ["crm", "CRM", "crm-2", "users"],
+        ["analytics", "Analytics", "analytics-2", "chart-bar"],
+        ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
+        ["voice", "Voice", "voice-2", "microphone"],
+      ] satisfies ReadonlyArray<readonly [string, string, string, string]>
+    ).map(([appId, displayName, host, icon]) => ({
       appId,
       displayName,
+      icon,
+      catalogId: host,
       origin: `https://beta.${host}.agent-native.com`,
       startPath: "/",
       capabilities: ["preview"] as const,
@@ -320,7 +328,30 @@ export function catalogAppNameForProfile(profileId: string): string | undefined 
   )?.displayName;
 }
 
+const localAppOrigins = new Map<string, string>();
+
+// Only the desktop host populates this map after validating a local manifest.
+export function registerLocalAppOrigins(
+  entries: readonly { profileId: string; url: string }[],
+): void {
+  localAppOrigins.clear();
+  for (const entry of entries) {
+    const url = new URL(entry.url);
+    if (
+      !/^anapp-local-[a-f0-9]{40}$/.test(entry.profileId) ||
+      url.protocol !== "http:" ||
+      !["127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.username ||
+      url.password
+    )
+      throw new Error("Invalid local app origin");
+    localAppOrigins.set(entry.profileId, url.origin);
+  }
+}
+
 export function appOriginForProfile(profileId: string): string {
+  const local = localAppOrigins.get(profileId);
+  if (local) return local;
   const { entries, rejected } = resolveWorkspaceApps(knownWorkspaces, DESKTOP_ORIGIN_ALLOWLIST);
   if (rejected.length) throw new Error("Invalid proof app manifest");
   const entry = entries.find((candidate) => candidate.profileId === profileId);

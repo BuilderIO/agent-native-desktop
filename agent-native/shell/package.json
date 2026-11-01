@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",
+    "@tabler/icons-react": "3.50.0",
     "lucide-react": "^0.564.0",
     "react": "catalog:"
   },

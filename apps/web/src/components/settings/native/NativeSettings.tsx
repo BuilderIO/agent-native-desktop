@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -108,12 +108,11 @@ const permissionsQuery = Atom.make(
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
   const [actionError, setError] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [connectingLocal, setConnectingLocal] = useState(false);
   const query = useEnvironmentQuery(api ? permissionsQuery : null);
   const bridge = window.desktopBridge;
-  const catalogStore = useMemo(
-    () => (bridge ? createCatalogStore(bridge.workspaces) : null),
-    [bridge],
-  );
+  const [catalogStore] = useState(() => (bridge ? createCatalogStore(bridge.workspaces) : null));
   const catalog = useSyncExternalStore(
     catalogStore?.subscribe ?? noSubscribe,
     catalogStore?.getSnapshot ?? (() => UNAVAILABLE_CATALOG),
@@ -148,6 +147,20 @@ export function NativeSettings() {
       setPendingDecision(null);
     }
   };
+  const addLocal = async () => {
+    if (!bridge?.workspaces.addLocal || connectingLocal) return;
+    setConnectingLocal(true);
+    setWorkspaceError(null);
+    try {
+      const status = await bridge.workspaces.addLocal();
+      if (status === "unavailable")
+        setWorkspaceError("Workspace is not running. Start dev, then retry.");
+    } catch {
+      setWorkspaceError("Could not connect the workspace.");
+    } finally {
+      setConnectingLocal(false);
+    }
+  };
   const workspaceLabels = new Map(
     catalog.status === "ok"
       ? catalog.rows.map((row) => [connectionKey(row.metadata.connection), row.metadata.label])
@@ -157,7 +170,36 @@ export function NativeSettings() {
     catalog.status === "ok" ? catalog.rows.flatMap((row) => row.snapshot.apps) : [];
   return (
     <SettingsPageContainer>
-      <SettingsSection title="Workspaces" id="native-workspaces">
+      <SettingsSection
+        title="Workspaces"
+        id="native-workspaces"
+        headerAction={
+          <div className="flex gap-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!bridge?.workspaces.retryLocal}
+              onClick={() => {
+                setWorkspaceError(null);
+                void bridge?.workspaces
+                  .retryLocal?.()
+                  .catch(() => setWorkspaceError("Could not retry local workspaces."));
+              }}
+            >
+              Retry local
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!bridge?.workspaces.addLocal || connectingLocal}
+              onClick={() => void addLocal()}
+            >
+              Add local workspace
+            </Button>
+          </div>
+        }
+      >
+        {workspaceError && <SettingsRow title={workspaceError} role="alert" />}
         {!bridge && <SettingsRow title="Available in the desktop app" />}
         {catalog.status === "loading" && <SettingsRow title="Loading workspaces…" />}
         {catalog.status === "unavailable" && (
@@ -177,7 +219,9 @@ export function NativeSettings() {
               description={
                 snapshot.status === "ok"
                   ? `${snapshot.apps.length} ${snapshot.apps.length === 1 ? "app" : "apps"}${snapshot.selected ? ` · selected ${snapshot.selected}` : ""}`
-                  : `Catalog ${snapshot.status.replaceAll("-", " ")}`
+                  : metadata.connection.kind === "local-private"
+                    ? "Not running · start dev and retry"
+                    : `Catalog ${snapshot.status.replaceAll("-", " ")}`
               }
               control={
                 <span className="text-xs text-muted-foreground">

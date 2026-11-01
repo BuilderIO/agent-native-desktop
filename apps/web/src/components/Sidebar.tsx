@@ -1,11 +1,5 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
-import {
-  AppCatalog,
-  DESKTOP_ORIGIN_ALLOWLIST,
-  resolveWorkspaceApps,
-  openWorkspaceApp,
-  DESKTOP_WORKSPACES,
-} from "@agent-native/shell";
+import { AppCatalog, useWorkspaceAppEntries, openWorkspaceApp } from "@agent-native/shell";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -1090,10 +1084,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const openAddProjectCommandPalette = () => openCommandPalette({ open: "add-project" });
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
-  const shellAppEntries =
-    isElectron && isPreviewSupportedInRuntime()
-      ? resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries
-      : [];
+  const workspaceAppEntries = useWorkspaceAppEntries();
+  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
