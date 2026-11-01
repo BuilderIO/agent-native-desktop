@@ -4,4 +4,4 @@ Labs commit: `c11def21ec6f59c3e5a0d5c226e428d9782f7a7e` (Git object IDs and path
 
 Canonical contracts are `packages/core/src/app-config/native-capabilities.ts`, `packages/core/src/app-config/schema.ts` and `packages/shared-app-config/index.ts`. The capability router, permission broker, native caller, capture-helper host and controllers live in `packages/desktop-app/src/main/extensions/`. The Rust helper lives in `packages/desktop-app/native/capture-helper/`. The helper README describes a private socket and a refusal to replace an existing socket. The pinned capture-helper host and helper contain no token/auth handshake; this must be implemented and reviewed before adapting them to the lifecycle interface.
 
-No helper or extension implementation is copied here. Verify the pinned object IDs and complete source directories with `NATIVE_SOURCE_REPO=<repository> node scripts/native-inventory.mjs --assert`.
+No helper or extension implementation is copied here. Verify the pinned object IDs and complete source directories with `NATIVE_SOURCE_REPO=<repository> node scripts/native-inventory.ts --assert`.
