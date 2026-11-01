@@ -7,6 +7,7 @@ import { acceptHost, connectBridge, type TrustedBroker, type RunContext } from "
 
 const FIXED_TIME = 1_800_000_000_000;
 NodeTest.beforeEach((context) => {
+  if (!("mock" in context)) throw new Error("Expected a test context");
   context.mock.method(Date, "now", () => FIXED_TIME);
 });
 const peer = `chrome-extension://${"a".repeat(32)}/`;
