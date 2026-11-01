@@ -11,7 +11,8 @@
     "./meetings": "./meetings/flow.ts",
     "./capture": "./meetings/host.ts",
     "./testing": "./testing.ts",
-    "./computer": "./computer/bridge.ts"
+    "./computer": "./computer/bridge.ts",
+    "./overlay": "./overlay/status.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:"
