@@ -176,7 +176,7 @@ describe("native IPC", () => {
       electron.openExternal.mockReset().mockResolvedValue(undefined);
       yield* withIpc(undefined, async (invoke) => {
         await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
-        expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open");
+        expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open", { activate: false });
         electron.openExternal.mockRejectedValueOnce(new Error("open failed"));
         await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
       });

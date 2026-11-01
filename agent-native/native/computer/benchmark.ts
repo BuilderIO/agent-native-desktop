@@ -55,6 +55,9 @@ async function capabilities(executable: string): Promise<NonNullable<BenchmarkRo
   });
   let buffer = "";
   const frames: string[] = [];
+  let result: NonNullable<BenchmarkRow["probe"]> | undefined;
+  let failure: unknown;
+  let failed = false;
   try {
     const messages = await new Promise<unknown[]>((resolve, reject) => {
       let settled = false;
@@ -121,7 +124,7 @@ async function capabilities(executable: string): Promise<NonNullable<BenchmarkRo
       !Array.isArray(list.result.tools)
     )
       throw new Error("Unexpected MCP capability response");
-    return {
+    result = {
       kind: "mcp-capabilities",
       elapsedMs: Math.round((performance.now() - start) * 100) / 100,
       sha256: NodeCrypto.createHash("sha256")
@@ -129,22 +132,31 @@ async function capabilities(executable: string): Promise<NonNullable<BenchmarkRo
         .digest("hex"),
       toolCount: list.result.tools.length,
     };
-  } finally {
-    child.stdin.end();
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    const exited = await new Promise<boolean>((resolve) => {
-      if (!child.pid || child.exitCode !== null || child.signalCode !== null) resolve(true);
-      else {
-        const timer = setTimeout(() => resolve(false), 1000);
-        child.once("exit", () => {
-          clearTimeout(timer);
-          resolve(true);
-        });
-      }
-    });
-    if (!exited) throw new Error("Probe exit unconfirmed; isolated files preserved");
-    await NodeFSP.rm(directory, { recursive: true, force: true });
+  } catch (error) {
+    failure = error;
+    failed = true;
   }
+  child.stdin.end();
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  const exited = await new Promise<boolean>((resolve) => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) resolve(true);
+    else {
+      const timer = setTimeout(() => resolve(false), 1000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    }
+  });
+  if (!exited)
+    throw new AggregateError(
+      failed ? [failure] : [],
+      "Probe exit unconfirmed; isolated files preserved",
+    );
+  await NodeFSP.rm(directory, { recursive: true, force: true });
+  if (failed) throw failure;
+  if (!result) throw new Error("Probe did not produce a capability inventory");
+  return result;
 }
 
 export async function runBenchmark(options: BenchmarkOptions = {}): Promise<BenchmarkReport> {

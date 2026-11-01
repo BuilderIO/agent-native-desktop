@@ -11,7 +11,9 @@ export const compiledNativeApps: readonly { id: string; name: string; manifest: 
     {
       id: "meeting-notes",
       name: "Meeting Notes",
-      manifest: { uses: ["capture.audio@1", "speech.transcribe@1", "meetings.detect@1"] },
+      manifest: {
+        uses: ["capture.audio@1", "capture.screen@1", "speech.transcribe@1", "meetings.detect@1"],
+      },
     },
     {
       id: "calendar",

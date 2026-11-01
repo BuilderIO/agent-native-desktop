@@ -159,7 +159,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Void,
       handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
         yield* trustedSender(event);
-        yield* Effect.tryPromise(() => Electron.shell.openExternal("clips://open"));
+        yield* Effect.tryPromise(() =>
+          Electron.shell.openExternal("clips://open", { activate: false }),
+        );
       }),
     }),
   );

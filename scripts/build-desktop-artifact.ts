@@ -2791,7 +2791,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "Agent-Native lets commands run by terminals and coding agents use the microphone.",
+          "Agent-Native records your microphone when you start dictation or a meeting recording.",
+        NSCalendarsUsageDescription:
+          "Agent-Native reads your calendar when you enable upcoming meeting features.",
+        NSCalendarsFullAccessUsageDescription:
+          "Agent-Native reads your calendar when you enable upcoming meeting features.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
