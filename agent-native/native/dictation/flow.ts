@@ -189,8 +189,10 @@ export function createVoiceFlow(options: {
       const text = (
         await processTranscript(raw, {
           dictionary: owner.preferences.dictionary,
-          appId: owner.focusedAppId,
-          cleanup: owner.preferences.cleanupEnabled ? options.cleanupTranscript : undefined,
+          ...(owner.focusedAppId !== undefined ? { appId: owner.focusedAppId } : {}),
+          ...(owner.preferences.cleanupEnabled && options.cleanupTranscript
+            ? { cleanup: options.cleanupTranscript }
+            : {}),
           signal: owner.abort.signal,
         })
       ).trim();
