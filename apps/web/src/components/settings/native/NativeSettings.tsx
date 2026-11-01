@@ -258,7 +258,7 @@ export function NativeSettings() {
           <SettingsRow
             key={approval.id}
             title={approvalAppLabel(approval, workspaceApps)}
-            description={`Target: ${approval.context.target} · Capability: ${approval.capability} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}`}
+            description={`Target: ${approval.context.target} · Capability: ${approval.capability} · Workspace: ${workspaceLabels.get(connectionKey(approval.context.connection)) ?? approval.context.connection.authority}${approval.extensionId && approval.profileRoot ? ` · Extension: ${approval.extensionId} · Profile: ${approval.profileRoot}` : ""}`}
             control={
               <div className="flex items-center gap-2">
                 <Button

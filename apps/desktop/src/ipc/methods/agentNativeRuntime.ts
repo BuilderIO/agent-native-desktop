@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { compiledNativeApps } from "@agent-native/native/server";
+import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
+import type { Result } from "@agent-native/runtime/core";
 import { createRootRuntime } from "@agent-native/runtime/root";
 import { WorkspaceService } from "@agent-native/workspaces/service";
 import {
@@ -45,6 +47,8 @@ const Approval = Schema.Struct({
   capability: Schema.String,
   expiresAt: Schema.Number,
   context: Caller,
+  extensionId: Schema.optional(Schema.String),
+  profileRoot: Schema.optional(Schema.String),
 });
 const Decision = Schema.Union([
   Schema.Struct({ status: Schema.Literal("ok"), value: Schema.Undefined }),
@@ -64,6 +68,9 @@ const Decision = Schema.Union([
 export interface AgentNativeRuntimeOptions {
   readonly runtime?: ReturnType<typeof createRootRuntime>;
   readonly workspaces?: WorkspaceService;
+  readonly prepareChromePairing?: (
+    runtime: ReturnType<typeof createRootRuntime>,
+  ) => Promise<Result<PendingNativeHostInstall>>;
   readonly pickLocalFolder?: () => Promise<string | null>;
 }
 
@@ -75,6 +82,17 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
     const runtime = yield* Effect.acquireRelease(
       Effect.sync(() => options.runtime ?? createRootRuntime({ compiledApps: compiledNativeApps })),
       (value) => Effect.sync(() => value.shutdown()),
+    );
+    const chromePairing = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        createPairingOwner({
+          approvals: runtime.approvals,
+          ...(options.prepareChromePairing
+            ? { prepare: () => options.prepareChromePairing!(runtime) }
+            : {}),
+        }),
+      ),
+      (owner) => Effect.sync(() => owner.close()),
     );
     const locals = yield* Effect.acquireRelease(
       Effect.sync(
@@ -196,7 +214,10 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         handler: (_payload, event) =>
           Effect.sync(() => {
             trusted(event);
-            return runtime.approvals.list();
+            const pairs = chromePairing.list();
+            return runtime.approvals
+              .list()
+              .map((approval) => pairs.find((pair) => pair.id === approval.id) ?? approval);
           }),
       }),
     );
@@ -206,12 +227,32 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         payload: Schema.Struct({ id: Schema.String, approve: Schema.Boolean }),
         result: Decision,
         handler: (payload, event) =>
-          Effect.sync(() => {
+          Effect.promise(async () => {
             trusted(event);
+            const pairing = chromePairing.list().some((item) => item.id === payload.id);
+            if (pairing) {
+              const status = await chromePairing.decide(payload.id, payload.approve);
+              if (status === "installed" || status === "denied")
+                return { status: "ok" as const, value: undefined };
+              return {
+                status:
+                  status === "install-failed"
+                    ? ("unavailable" as const)
+                    : status === "missing"
+                      ? ("invalid" as const)
+                      : status,
+              };
+            }
+            if (
+              runtime.approvals
+                .list()
+                .some((item) => item.id === payload.id && item.capability === "chrome.pair")
+            )
+              return { status: "invalid" as const };
             return runtime.approvals.decide(payload.id, payload.approve);
           }),
       }),
     );
-    return { runtime, workspaces };
+    return { runtime, workspaces, chromePairing };
   },
 );

@@ -1073,6 +1073,8 @@ export type DesktopNativeApproval = Readonly<{
   id: string;
   capability: string;
   expiresAt: number;
+  extensionId?: string;
+  profileRoot?: string;
   context: Readonly<{
     connection: DesktopWorkspaceConnection;
     identity: Readonly<{
