@@ -51,3 +51,56 @@ it("stops the helper if unregister cannot complete", async () => {
   await expect(close()).rejects.toThrow("disconnected");
   expect(helper.stop).toHaveBeenCalledOnce();
 });
+
+it("routes supported shortcut events and removes its listener on close", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  };
+  helper.request = vi.fn().mockResolvedValue(true);
+  helper.stop = vi.fn();
+  const handsFree = vi.fn();
+  const cancel = vi.fn();
+  const pasteLast = vi.fn();
+  const close = await bindShortcut(
+    helper,
+    { down: vi.fn(), up: vi.fn(), handsFree, cancel, pasteLast },
+    vi.fn(),
+  );
+  helper.emit("shortcut", { action: "hands-free", phase: "down" });
+  helper.emit("shortcut", { action: "dismiss", phase: "down" });
+  helper.emit("shortcut", { action: "paste-last", phase: "down" });
+  helper.emit("shortcut", { action: "lens", phase: "down" });
+  expect(handsFree).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(pasteLast).toHaveBeenCalledOnce();
+  await close();
+  helper.emit("shortcut", { action: "hands-free", phase: "down" });
+  expect(handsFree).toHaveBeenCalledOnce();
+  expect(helper.listenerCount("shortcut")).toBe(0);
+});
+
+it("ignores shortcuts without a supplied action and reports action errors", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  };
+  helper.request = vi.fn().mockResolvedValue(true);
+  helper.stop = vi.fn();
+  const report = vi.fn();
+  const close = await bindShortcut(
+    helper,
+    {
+      down: vi.fn(),
+      up: vi.fn(),
+      handsFree: () => {
+        throw new Error("failed");
+      },
+    },
+    report,
+  );
+  helper.emit("shortcut", { action: "paste-last", phase: "down" });
+  helper.emit("shortcut", { action: "hands-free", phase: "down" });
+  expect(report).toHaveBeenCalledOnce();
+  await close();
+});
