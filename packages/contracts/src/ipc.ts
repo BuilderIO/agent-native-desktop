@@ -1125,7 +1125,9 @@ export interface DesktopBridge {
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
-    onOpenApp: (listener: (appId: "calendar" | "voice" | "meeting-notes") => void) => () => void;
+    onOpenApp: (
+      listener: (appId: "calendar" | "voice" | "meeting-notes" | "clips") => void,
+    ) => () => void;
   };
   getAppBranding: () => DesktopAppBranding | null;
   getRelayTelemetryEnabled: () => boolean;

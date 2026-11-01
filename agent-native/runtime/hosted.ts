@@ -105,10 +105,21 @@ export function createHostedExecution(options: {
     ...(options.compiledApps ? { compiledApps: options.compiledApps } : {}),
     source: { resolve: current, subscribe: (listener) => events.subscribe(listener) },
     declarations: {
-      read: async () => ({
+      read: async (context) => ({
         status: "ok",
         value: [
-          { id: "desktop", uses: ["computer.observe@1", "computer.control@1", "chrome.pair"] },
+          {
+            id: "desktop",
+            uses: [
+              "computer.observe@1",
+              "computer.control@1",
+              "chrome.pair",
+              ...(context.connection.authority === "https://beta.clips.agent-native.com" &&
+              !context.connection.workspaceId.startsWith("personal:")
+                ? ["clips.record@1"]
+                : []),
+            ],
+          },
         ],
       }),
     },
@@ -236,7 +247,14 @@ export function createHostedExecution(options: {
             id,
             raw.capability,
             raw.approvalId,
-            (context, abortSignal) => handler(context, abortSignal, raw.input),
+            (context, abortSignal) =>
+              (async () => {
+                if (raw.capability === "clips.record@1") {
+                  const invocation = invocations.get(id);
+                  if (invocation) invocation.expires = Date.now() + 660000;
+                }
+                return handler(context, abortSignal, raw.input);
+              })(),
           );
         return { status: "invalid" };
       } finally {

@@ -28,6 +28,49 @@ NodeChildProcess.execFileSync(
   ],
   { stdio: "inherit" },
 );
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/computer/helper/Control.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-computer-helper"),
+    "-framework",
+    "AppKit",
+    "-framework",
+    "ApplicationServices",
+  ],
+  { stdio: "inherit" },
+);
+NodeChildProcess.execFileSync(
+  NodePath.join(root, "node_modules/.bin/vp"),
+  [
+    "pack",
+    "--no-config",
+    "--no-clean",
+    "--format",
+    "cjs",
+    "--shims",
+    "--out-dir",
+    output,
+    NodePath.join(root, "agent-native/chrome/native-host/bundled-main.ts"),
+  ],
+  { stdio: "inherit", cwd: root },
+);
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/clips/CompanionIdentity.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-companion-identity"),
+    "-framework",
+    "AppKit",
+    "-framework",
+    "Security",
+  ],
+  { stdio: "inherit" },
+);
 const manifest = NodePath.join(root, "agent-native/native/meetings/helper/Cargo.toml");
 NodeChildProcess.execFileSync(
   "cargo",
