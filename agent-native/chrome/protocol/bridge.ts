@@ -1,3 +1,5 @@
+import { pathUrl, parseSurface, type Capability } from "./surface.ts";
+export type { Capability } from "./surface.ts";
 // The caller supplies this context from an authenticated host connection, never from an app frame.
 export type Context = Readonly<{
   authority: string;
@@ -7,7 +9,6 @@ export type Context = Readonly<{
 }>;
 export type Pending = Readonly<{ nonce: string; context: Context; createdAt: number }>;
 export type Session = Readonly<{ context: Context; chatUrl: string; expiresAt: number }>;
-export type Capability = "clipboard-write";
 export type App = Readonly<{
   id: string;
   name: string;
@@ -59,23 +60,6 @@ export function beginPairing(context: Context, now = Date.now()): Pending {
     b.toString(16).padStart(2, "0"),
   ).join("");
   return Object.freeze({ nonce, context: Object.freeze({ ...context }), createdAt: now });
-}
-function pathUrl(path: unknown, authority: string): string | null {
-  if (
-    typeof path !== "string" ||
-    !path.startsWith("/") ||
-    path.startsWith("//") ||
-    path.includes("\\") ||
-    /%(?:2e|2f|5c)/i.test(path) ||
-    path.split(/[/?#]/).includes("..")
-  )
-    return null;
-  try {
-    const u = new URL(path, authority);
-    return u.origin === authority && !u.username && !u.password ? u.href : null;
-  } catch {
-    return null;
-  }
 }
 export function acceptPairing(
   pending: Pending,
@@ -138,25 +122,19 @@ export function parseInventory(raw: unknown, current: Context): Inventory | null
   for (const item of input.apps) {
     if (!item || typeof item !== "object") return null;
     const a = item as Record<string, unknown>;
-    if (
-      !identifier(a.id) ||
-      !identifier(a.name) ||
-      seen.has(a.id) ||
-      a.firstParty !== true ||
-      !Array.isArray(a.capabilities) ||
-      a.capabilities.some((c) => c !== "clipboard-write") ||
-      new Set(a.capabilities).size !== a.capabilities.length
-    )
+    if (!identifier(a.id) || !identifier(a.name) || seen.has(a.id) || a.firstParty !== true)
       return null;
-    const url = pathUrl(a.path, current.authority);
-    if (!url) return null;
     seen.add(a.id);
+    const surface = parseSurface(a, current.authority);
+    if (surface === "hidden") continue;
+    if (!surface) return null;
+    const { url, capabilities } = surface;
     apps.push(
       Object.freeze({
         id: a.id,
         name: a.name,
         url,
-        capabilities: Object.freeze([...a.capabilities]) as readonly Capability[],
+        capabilities: capabilities as readonly Capability[],
       }),
     );
   }

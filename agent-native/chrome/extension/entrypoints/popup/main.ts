@@ -1,3 +1,4 @@
+import { inventoryAppKey } from "../../../protocol/inventory";
 import { frame, readState } from "../../src/view";
 import { selectedApp, stickyKey } from "../../src/popover-state";
 declare const chrome: any;
@@ -19,7 +20,11 @@ async function render() {
     return;
   }
   expiryTimer = setTimeout(() => void render(), Math.max(0, state.session.expiresAt - Date.now()));
-  key = stickyKey(state.context);
+  const nextKey = stickyKey(state.context);
+  if (key !== nextKey) {
+    key = nextKey;
+    selected = (await chrome.storage.local.get(key))[key] ?? null;
+  }
   const apps = state.inventory?.apps ?? [];
   const app = selectedApp(apps, selected);
   if (app) {
@@ -37,6 +42,7 @@ async function render() {
   for (const item of apps) {
     const button = document.createElement("button");
     button.className = "app";
+    button.dataset.appKey = inventoryAppKey(state.context, item.id);
     button.textContent = item.name;
     button.onclick = async () => {
       selected = item.id;
