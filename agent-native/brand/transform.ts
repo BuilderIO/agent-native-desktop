@@ -1,3 +1,4 @@
+import { verifyDesktopCompanion } from "../../scripts/lib/desktop-companion.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -25,7 +26,25 @@ export async function transformStage(root: string) {
   );
   if (!stagePackage.build || typeof stagePackage.build !== "object")
     throw new Error("Expected an electron-builder staging package");
+  const companions = new Set<string>();
+  if (stagePackage.build.mac?.extendInfo?.AgentNativeLocalCompanionProtocol === 1) {
+    for (const relative of [
+      "apps/desktop/resources/companion/Clips.app",
+      "apps/desktop/prod-resources/companion/Clips.app",
+    ]) {
+      const candidate = NodePath.join(dir, relative);
+      try {
+        await NodeFSP.access(candidate);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw error;
+      }
+      verifyDesktopCompanion(candidate);
+      companions.add(candidate);
+    }
+  }
   async function preflight(current: string): Promise<void> {
+    if (companions.has(current)) return;
     for (const entry of await NodeFSP.readdir(current, { withFileTypes: true })) {
       if (entry.name.endsWith(".asar") || entry.name === "_CodeSignature")
         throw new Error(`Not an unsigned pre-ASAR stage: ${NodePath.join(current, entry.name)}`);
@@ -36,6 +55,7 @@ export async function transformStage(root: string) {
   await preflight(dir);
   const changes: { path: string; rule: string; count: number }[] = [];
   async function walk(current: string) {
+    if (companions.has(current)) return;
     for (const entry of await NodeFSP.readdir(current, { withFileTypes: true })) {
       const full = NodePath.join(current, entry.name);
       const rel = NodePath.relative(dir, full).split(NodePath.sep).join("/");
@@ -115,6 +135,7 @@ export async function transformStage(root: string) {
     }
   }
   await walk(dir);
+  for (const companion of companions) verifyDesktopCompanion(companion);
   // This asset is a PNG; do not put its bytes into ICO/ICNS slots.
   const icon = NodePath.join(dir, "apps/server/dist/client/favicon.png");
   try {

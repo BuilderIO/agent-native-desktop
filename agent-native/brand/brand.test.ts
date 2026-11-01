@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
@@ -146,3 +147,41 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("preserves a verified embedded ad-hoc companion seal", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-companion-"));
+  try {
+    const child = NodePath.join(dir, "apps/desktop/prod-resources/companion/Clips.app");
+    await NodeFSP.mkdir(NodePath.join(child, "Contents/MacOS"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(child, "Contents/Resources"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(child, "Contents/Info.plist"),
+      '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.clips.tray</string><key>CFBundleExecutable</key><string>Clips</string><key>CFBundlePackageType</key><string>APPL</string><key>AgentNativeReturnProtocol</key><integer>1</integer></dict></plist>',
+    );
+    await NodeFSP.writeFile(NodePath.join(child, "Contents/Resources/text.txt"), "T3 Code");
+    NodeChildProcess.execFileSync(
+      "/usr/bin/xcrun",
+      ["clang", "-x", "c", "-", "-o", NodePath.join(child, "Contents/MacOS/Clips")],
+      { input: "int main(void){return 0;}", stdio: ["pipe", "pipe", "pipe"] },
+    );
+    NodeChildProcess.execFileSync(
+      "/usr/bin/codesign",
+      ["--force", "--sign", "-", "--timestamp=none", child],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { mac: { extendInfo: { AgentNativeLocalCompanionProtocol: 1 } } } }),
+    );
+    await transformStage(dir);
+    NodeAssert.equal(
+      await NodeFSP.readFile(NodePath.join(child, "Contents/Resources/text.txt"), "utf8"),
+      "T3 Code",
+    );
+    NodeChildProcess.execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", child], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
