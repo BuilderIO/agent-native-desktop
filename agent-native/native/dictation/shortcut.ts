@@ -1,7 +1,13 @@
 import type { NativeExtensionHelper } from "./helper-client.ts";
 
 type Helper = Pick<NativeExtensionHelper, "on" | "removeListener" | "request" | "stop">;
-type Actions = { down(): void | Promise<void>; up(): void | Promise<void> };
+type Actions = {
+  down(): void | Promise<void>;
+  up(): void | Promise<void>;
+  handsFree?(): void | Promise<void>;
+  cancel?(): void | Promise<void>;
+  pasteLast?(): void | Promise<void>;
+};
 
 export async function bindShortcut(
   helper: Helper,
@@ -19,10 +25,24 @@ export async function bindShortcut(
   };
   const down = () => invoke(() => actions.down());
   const up = () => invoke(() => actions.up());
+  const shortcut = (event: { action: string; phase: string }) => {
+    if (event.phase !== "down") return;
+    const action =
+      event.action === "hands-free"
+        ? actions.handsFree
+        : event.action === "dismiss"
+          ? actions.cancel
+          : event.action === "paste-last"
+            ? actions.pasteLast
+            : undefined;
+    if (action) invoke(() => action());
+  };
+  helper.on("shortcut", shortcut);
   helper.on("hotkeyDown", down);
   helper.on("hotkeyUp", up);
   const remove = () => {
     active = false;
+    helper.removeListener("shortcut", shortcut);
     helper.removeListener("hotkeyDown", down);
     helper.removeListener("hotkeyUp", up);
   };
