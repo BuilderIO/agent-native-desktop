@@ -166,12 +166,15 @@ try {
   await owner.setEnabled(false);
   const afterOff = await command({ type: "observe" });
   if (afterOff.status !== "unavailable") throw new Error("Disabled control remained active");
-  const attachedTargets = await worker.evaluate(
-    async () =>
-      (await (globalThis as any).chrome.debugger.getTargets()).filter((t: any) => t.attached)
-        .length,
-  );
-  if (attachedTargets !== 0) throw new Error("Off left debugger attached");
+  const extensionStillAttached = await worker.evaluate(async (tabId: number) => {
+    try {
+      await (globalThis as any).chrome.debugger.sendCommand({ tabId }, "Page.getFrameTree");
+      return true;
+    } catch {
+      return false;
+    }
+  }, tabId);
+  if (extensionStillAttached) throw new Error("Off left extension debugger attached");
   row("off-revokes-grants-and-detaches");
   await owner.close();
   await wait(
