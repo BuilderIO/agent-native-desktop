@@ -83,6 +83,7 @@ function validRun(c: RunContext): boolean {
 class Framed {
   private buffer = Buffer.alloc(0);
   private listeners = new Set<(v: unknown) => void>();
+  private backlog: unknown[] = [];
   readonly socket: NodeNet.Socket;
   constructor(socket: NodeNet.Socket) {
     this.socket = socket;
@@ -104,7 +105,7 @@ class Framed {
         this.buffer = this.buffer.subarray(4 + size);
         try {
           const value: unknown = JSON.parse(body.toString("utf8"));
-          for (const listener of this.listeners) listener(value);
+          this.emit(value);
         } catch {
           socket.destroy();
           return;
@@ -112,8 +113,20 @@ class Framed {
       }
     });
   }
+  private emit(value: unknown): void {
+    if (!this.listeners.size) {
+      if (this.backlog.length >= 16) this.socket.destroy();
+      else this.backlog.push(value);
+      return;
+    }
+    for (const listener of this.listeners) listener(value);
+  }
   on(fn: (v: unknown) => void): () => void {
     this.listeners.add(fn);
+    queueMicrotask(() => {
+      if (this.socket.destroyed) return;
+      for (const value of this.backlog.splice(0)) this.emit(value);
+    });
     return () => this.listeners.delete(fn);
   }
   send(value: unknown): void {
