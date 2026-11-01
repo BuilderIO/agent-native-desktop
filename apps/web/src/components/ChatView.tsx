@@ -223,6 +223,13 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
+import {
+  AppsLauncher,
+  PROOF_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  openWorkspaceApp,
+  SYNTHETIC_WORKSPACES,
+} from "@agent-native/shell";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQuery } from "../state/query";
@@ -977,6 +984,13 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const shellAppEntries =
+    isElectron && isPreviewSupportedInRuntime()
+      ? resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.filter(
+          (entry) => entry.source === "crm-beta",
+        )
+      : [];
+
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
@@ -3796,6 +3810,13 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       ) : null}
                     </ComposerSurface.Shell>
+                    {isDraftHeroState && shellAppEntries.length > 0 ? (
+                      <AppsLauncher
+                        className="mt-3"
+                        entries={shellAppEntries}
+                        onOpen={openWorkspaceApp}
+                      />
+                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"

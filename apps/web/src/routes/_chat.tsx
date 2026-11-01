@@ -1,3 +1,6 @@
+import { WorkspaceAppSurface, useWorkspaceApp } from "@agent-native/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches } from "@tanstack/react-router";
 import { useState } from "react";
@@ -15,7 +18,15 @@ function threadRouteTargetKey(target: ThreadRouteTarget | null) {
   return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
 }
 
+const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) => {
+  const bridge = window.desktopBridge?.preview;
+  if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
+  return bridge.getPreviewConfig(environmentId, profileId);
+};
+
 function ChatRouteLayout() {
+  const workspaceApp = useWorkspaceApp();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const threadTarget = useThreadRouteTarget();
   // Read matches, not location, so this agrees with the params useThreadRouteTarget reads.
@@ -33,7 +44,15 @@ function ChatRouteLayout() {
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {shownTarget ? (
+      {workspaceApp && !modalOpen ? (
+        <SidebarInset className="h-dvh">
+          <WorkspaceAppSurface
+            entry={workspaceApp}
+            environmentId={primaryEnvironmentId}
+            getConfig={getWorkspaceAppConfig}
+          />
+        </SidebarInset>
+      ) : shownTarget ? (
         <ThreadRouteView target={shownTarget} background={modalOpen} />
       ) : modalOpen ? (
         <SidebarInset className="h-dvh" />

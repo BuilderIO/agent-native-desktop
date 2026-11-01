@@ -1,3 +1,4 @@
+import { catalogAppNameForProfile } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
@@ -110,7 +111,11 @@ function previewProfileName(
   profiles: ReadonlyArray<{ readonly id: string; readonly name: string }>,
   profileId: string,
 ): string {
-  return profiles.find((profile) => profile.id === profileId)?.name ?? "Removed profile";
+  return (
+    profiles.find((profile) => profile.id === profileId)?.name ??
+    catalogAppNameForProfile(profileId) ??
+    "Removed profile"
+  );
 }
 
 const localApi = typeof window === "undefined" ? null : ensureLocalApi();

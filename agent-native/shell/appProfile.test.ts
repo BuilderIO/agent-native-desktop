@@ -1,0 +1,255 @@
+import { appOriginForProfile, appNavigationAllowed } from "./appProfile";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CRM_BETA_ORIGIN,
+  LOOPBACK_FIXTURE_ORIGIN,
+  PROOF_ORIGIN_ALLOWLIST,
+  SYNTHETIC_WORKSPACES,
+  checkAppOrigin,
+  encodeAppProfileId,
+  resolveAppEntry,
+  resolveAppPath,
+  resolveAppUrl,
+  resolveWorkspaceApps,
+  shellAppKey,
+  toPreviewOpenFields,
+  type AppDescriptor,
+  type WorkspaceDescriptor,
+} from "./appProfile";
+
+const loopbackApp: AppDescriptor = {
+  appId: "crm",
+  displayName: "CRM",
+  origin: LOOPBACK_FIXTURE_ORIGIN,
+  startPath: "/apps/crm",
+  capabilities: ["preview"],
+  source: "loopback-fixture",
+};
+
+const betaApp: AppDescriptor = {
+  ...loopbackApp,
+  displayName: "CRM (beta)",
+  origin: CRM_BETA_ORIGIN,
+  source: "crm-beta",
+};
+
+const workspace = (
+  workspaceId: string,
+  apps: ReadonlyArray<AppDescriptor>,
+): WorkspaceDescriptor => ({
+  workspaceId,
+  displayName: workspaceId,
+  apps,
+});
+
+describe("encodeAppProfileId", () => {
+  it("is stable for the same workspace and app", () => {
+    expect(encodeAppProfileId("workspace-default", "crm")).toBe(
+      encodeAppProfileId("workspace-default", "crm"),
+    );
+  });
+
+  it("never collides across workspaces that share an app id", () => {
+    expect(encodeAppProfileId("workspace-default", "crm")).not.toBe(
+      encodeAppProfileId("workspace-beta", "crm"),
+    );
+  });
+
+  it("never collides across apps within one workspace", () => {
+    expect(encodeAppProfileId("workspace-default", "crm")).not.toBe(
+      encodeAppProfileId("workspace-default", "tasks"),
+    );
+  });
+
+  it("uses an unambiguous bounded encoding for the longest accepted ids", () => {
+    const id = encodeAppProfileId("w".repeat(20), "a".repeat(20));
+    expect(id.length).toBeLessThanOrEqual(64);
+    expect(id).toBe("anapp-20-wwwwwwwwwwwwwwwwwwww-20-aaaaaaaaaaaaaaaaaaaa");
+  });
+
+  it("rejects empty, unsafe, or oversized identity segments", () => {
+    expect(() => encodeAppProfileId("", "crm")).toThrow();
+    expect(() => encodeAppProfileId("workspace", "cr/m")).toThrow();
+    expect(() => encodeAppProfileId("w".repeat(21), "crm")).toThrow();
+  });
+
+  it("separates ids whose unframed concatenation would match", () => {
+    expect(encodeAppProfileId("ab", "c")).not.toBe(encodeAppProfileId("a", "bc"));
+  });
+});
+
+describe("checkAppOrigin", () => {
+  it("accepts the exact loopback fixture origin", () => {
+    expect(checkAppOrigin(LOOPBACK_FIXTURE_ORIGIN, PROOF_ORIGIN_ALLOWLIST)).toEqual({
+      ok: true,
+      origin: LOOPBACK_FIXTURE_ORIGIN,
+    });
+  });
+
+  it("accepts the explicit CRM beta origin", () => {
+    expect(checkAppOrigin(CRM_BETA_ORIGIN, PROOF_ORIGIN_ALLOWLIST).ok).toBe(true);
+  });
+
+  it("rejects an origin that is not on the allowlist", () => {
+    expect(checkAppOrigin("https://evil.example", PROOF_ORIGIN_ALLOWLIST)).toEqual({
+      ok: false,
+      reason: "origin-not-allowed",
+    });
+  });
+
+  it("rejects near-miss loopback origins instead of fuzzy matching", () => {
+    for (const near of [
+      "http://localhost:4173",
+      "https://127.0.0.1:4173",
+      "http://127.0.0.1:4174",
+      "http://127.0.0.1:4173/extra",
+    ]) {
+      expect(checkAppOrigin(near, PROOF_ORIGIN_ALLOWLIST).ok).toBe(false);
+    }
+  });
+
+  it("rejects credentials in the origin", () => {
+    expect(checkAppOrigin("http://user:pass@127.0.0.1:4173", PROOF_ORIGIN_ALLOWLIST)).toEqual({
+      ok: false,
+      reason: "credentials-in-origin",
+    });
+  });
+
+  it("rejects non-web protocols even if listed", () => {
+    expect(checkAppOrigin("file:///tmp", { origins: ["file:///tmp"] })).toEqual({
+      ok: false,
+      reason: "malformed-origin",
+    });
+  });
+});
+
+describe("resolveAppPath", () => {
+  it("keeps a plain same-origin path", () => {
+    expect(resolveAppPath("/apps/crm")).toBe("/apps/crm");
+  });
+
+  it.each([
+    ["absolute url", "https://evil.example/x"],
+    ["protocol relative", "//evil.example/x"],
+    ["traversal", "/apps/../../etc/passwd"],
+    ["backslash", "/apps\\crm"],
+    ["missing leading slash", "apps/crm"],
+    ["raw whitespace", "/apps/cr m"],
+    ["control character", "/apps/cr\u0000m"],
+    ["encoded traversal", "/apps/%2e%2e/etc"],
+    ["query", "/apps/crm?redirect=https://evil.example"],
+    ["fragment", "/apps/crm#section"],
+  ])("rejects %s", (_label, path) => {
+    expect(resolveAppPath(path)).toBeNull();
+  });
+});
+
+describe("resolveAppUrl", () => {
+  it("resolves an allowlisted app to a credential-free same-origin url", () => {
+    expect(resolveAppUrl(loopbackApp, PROOF_ORIGIN_ALLOWLIST)).toBe(
+      "http://127.0.0.1:4173/apps/crm",
+    );
+  });
+
+  it("returns null when the origin is not allowlisted", () => {
+    expect(
+      resolveAppUrl({ ...loopbackApp, origin: "https://evil.example" }, PROOF_ORIGIN_ALLOWLIST),
+    ).toBeNull();
+  });
+
+  it("returns null when the start path is unsafe", () => {
+    expect(
+      resolveAppUrl({ ...loopbackApp, startPath: "//evil.example" }, PROOF_ORIGIN_ALLOWLIST),
+    ).toBeNull();
+  });
+});
+
+describe("resolveAppEntry", () => {
+  it("keeps both same-app-id CRM entries as distinct profiles", () => {
+    const loopback = resolveAppEntry(
+      workspace("workspace-default", [loopbackApp]),
+      loopbackApp,
+      PROOF_ORIGIN_ALLOWLIST,
+    );
+    const beta = resolveAppEntry(
+      workspace("workspace-beta", [betaApp]),
+      betaApp,
+      PROOF_ORIGIN_ALLOWLIST,
+    );
+    expect(loopback.ok).toBe(true);
+    expect(beta.ok).toBe(true);
+    if (!loopback.ok || !beta.ok) return;
+    expect(loopback.entry.appId).toBe("crm");
+    expect(beta.entry.appId).toBe("crm");
+    expect(loopback.entry.profileId).not.toBe(beta.entry.profileId);
+    expect(loopback.entry.url).not.toBe(beta.entry.url);
+  });
+
+  it("labels exactly one CRM entry as the beta entry", () => {
+    const { entries } = resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST);
+    const crmEntries = entries.filter((entry) => entry.appId === "crm");
+    expect(crmEntries).toHaveLength(3);
+    expect(crmEntries.filter((entry) => entry.source === "crm-beta")).toHaveLength(1);
+    expect(crmEntries.filter((entry) => entry.source === "loopback-fixture")).toHaveLength(2);
+    expect(new Set(crmEntries.map((entry) => entry.profileId)).size).toBe(3);
+  });
+
+  it("reports the reason instead of silently dropping a rejected descriptor", () => {
+    const { entries, rejected } = resolveWorkspaceApps(
+      [workspace("workspace-default", [{ ...loopbackApp, origin: "https://evil.example" }])],
+      PROOF_ORIGIN_ALLOWLIST,
+    );
+    expect(entries).toHaveLength(0);
+    expect(rejected).toEqual([
+      { workspaceId: "workspace-default", appId: "crm", reason: "origin-not-allowed" },
+    ]);
+  });
+});
+
+describe("shellAppKey", () => {
+  it("keys on workspace and app, never display name", () => {
+    expect(shellAppKey({ workspaceId: "a", appId: "crm" })).not.toBe(
+      shellAppKey({ workspaceId: "b", appId: "crm" }),
+    );
+  });
+});
+
+describe("toPreviewOpenFields", () => {
+  it("emits only the existing PreviewOpenInput fields Root forwards", () => {
+    const resolved = resolveAppEntry(
+      workspace("workspace-default", [loopbackApp]),
+      loopbackApp,
+      PROOF_ORIGIN_ALLOWLIST,
+    );
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const threadId = "thread-1" as Parameters<typeof toPreviewOpenFields>[1];
+    expect(toPreviewOpenFields(resolved.entry, threadId)).toEqual({
+      threadId,
+      url: "http://127.0.0.1:4173/apps/crm",
+      profileId: resolved.entry.profileId,
+    });
+  });
+});
+
+describe("app navigation boundary", () => {
+  it("rejects unknown profiles and cross-origin redirects even to another allowed app", () => {
+    const fixtureOrigin = appOriginForProfile(encodeAppProfileId("default", "crm"));
+    expect(appNavigationAllowed("http://127.0.0.1:4173/apps/crm", fixtureOrigin)).toBe(true);
+    expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", fixtureOrigin)).toBe(false);
+    expect(appNavigationAllowed("https://example.com", fixtureOrigin)).toBe(false);
+    expect(appNavigationAllowed("http://user:pass@127.0.0.1:4173/", fixtureOrigin)).toBe(false);
+    expect(appNavigationAllowed("file:///tmp/private", fixtureOrigin)).toBe(false);
+    expect(() => appOriginForProfile("anapp-unknown")).toThrow("Unknown proof app profile");
+  });
+});
+
+it("uses the registered remote beta host and rejects the legacy deployment alias", () => {
+  const remote = resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.filter(
+    (entry) => entry.source === "crm-beta",
+  );
+  expect(remote).toHaveLength(1);
+  expect(new URL(remote.at(0)?.url ?? "").origin).toBe("https://beta.crm-2.agent-native.com");
+  expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
+});

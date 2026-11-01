@@ -266,7 +266,7 @@ export function resolvePartitionScope(
 ): {
   readonly scope: string;
   readonly persistent: boolean;
-  readonly namespace?: "profile";
+  readonly namespace?: "profile" | "agent-native-app";
 } {
   if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
     return { scope: environmentId, persistent: true };
@@ -275,7 +275,9 @@ export function resolvePartitionScope(
   return {
     scope: JSON.stringify([environmentId, profileId]),
     persistent: profileId !== INCOGNITO_BROWSER_PROFILE_ID,
-    namespace: "profile" as const,
+    namespace: profileId.startsWith("anapp-")
+      ? ("agent-native-app" as const)
+      : ("profile" as const),
   };
 }
 
@@ -303,7 +305,10 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     yield* manager.getBrowserSession(scope, persistent, namespace);
     return {
       partition: yield* manager.getBrowserPartition(scope, persistent, namespace),
-      webPreferences: PREVIEW_WEBVIEW_PREFERENCES,
+      webPreferences:
+        namespace === "agent-native-app"
+          ? "contextIsolation=true,sandbox=true,nodeIntegration=false"
+          : PREVIEW_WEBVIEW_PREFERENCES,
       preloadUrl: NodeURL.pathToFileURL(`${__dirname}/preview-pick-preload.cjs`).href,
     };
   }),

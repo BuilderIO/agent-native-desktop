@@ -90,7 +90,8 @@
     "unified": "catalog:",
     "use-sync-external-store": "^1.6.0",
     "vfile": "^6.0.3",
-    "zustand": "^5.0.11"
+    "zustand": "^5.0.11",
+    "@agent-native/shell": "workspace:*"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

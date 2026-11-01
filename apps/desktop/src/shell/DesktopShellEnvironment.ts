@@ -619,6 +619,18 @@ export const make = Effect.gen(function* () {
   );
   const installIntoProcess = yield* Effect.cached(
     Effect.gen(function* () {
+      if (process.env.AGENT_NATIVE_PROOF_MODE === "1") {
+        yield* publish(
+          Object.fromEntries(
+            Object.keys(ShellEnvironmentPatch.fields).map((name) => [
+              name,
+              inherited[name] ?? null,
+            ]),
+          ),
+        );
+        yield* Deferred.succeed(discovered, false);
+        return false;
+      }
       const cache = yield* fileSystem
         .readFileString(cachePath)
         .pipe(Effect.flatMap(decodeCache), Effect.option);

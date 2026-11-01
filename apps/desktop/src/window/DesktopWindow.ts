@@ -1,3 +1,11 @@
+import {
+  CRM_ORIGIN,
+  isCrmSession,
+  isInitialPopupUrl,
+  registerAuthPopup,
+  unregisterAuthPopup,
+  registerAppNavigationReporter,
+} from "@agent-native/shell/authPolicy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -514,9 +522,11 @@ export const make = Effect.gen(function* () {
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
-      webPreferences.contextIsolation = false;
+      const appPartition = params.partition.startsWith("persist:t3code-preview-agent-native-app-");
+      webPreferences.contextIsolation = appPartition;
+      if (appPartition) delete webPreferences.preload;
       webPreferences.disableHtmlFullscreenWindowResize = true;
-      if (previewPasskeys.bridgeEnabled) {
+      if (!appPartition && previewPasskeys.bridgeEnabled) {
         webPreferences.additionalArguments = [
           ...(webPreferences.additionalArguments ?? []),
           PASSKEY_BRIDGE_ARGUMENT,
@@ -602,7 +612,162 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
-      void runPromise(previewManager.prepareWebview(contents));
+      const reportAppNavigationError = (
+        kind: "blocked" | "preparation" | "timeout" = "blocked",
+      ) => {
+        if (window.isDestroyed() || contents.isDestroyed()) return;
+        const detail = JSON.stringify({ guestId: contents.id, kind });
+        void window.webContents
+          .executeJavaScript(
+            `window.dispatchEvent(new CustomEvent("agent-native-app-navigation-error", { detail: ${detail} }))`,
+          )
+          .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
+      };
+      if (isCrmSession(contents.session)) {
+        const detachReporter = registerAppNavigationReporter(
+          contents.session,
+          contents.id,
+          reportAppNavigationError,
+        );
+        contents.once("destroyed", detachReporter);
+      }
+      contents.setWindowOpenHandler(() => {
+        reportAppNavigationError("preparation");
+        return { action: "deny" };
+      });
+      void runPromise(previewManager.prepareWebview(contents))
+        .then(() => {
+          if (contents.isDestroyed() || window.isDestroyed() || !isCrmSession(contents.session))
+            return;
+          const parentIsValid = () => {
+            if (
+              contents.isDestroyed() ||
+              window.isDestroyed() ||
+              contents.hostWebContents !== window.webContents ||
+              contents.getType() !== "webview" ||
+              !isCrmSession(contents.session)
+            )
+              return false;
+            try {
+              const url = new URL(contents.getURL());
+              return url.origin === CRM_ORIGIN && !url.username && !url.password;
+            } catch {
+              return false;
+            }
+          };
+          const appSession = contents.session;
+          let popup: Electron.BrowserWindow | undefined;
+          contents.setWindowOpenHandler(({ url }) => {
+            if (!parentIsValid() || popup || !isInitialPopupUrl(url)) {
+              reportAppNavigationError();
+              return { action: "deny" };
+            }
+            return {
+              action: "allow",
+              createWindow: (options) => {
+                const inheritedPreferences = { ...options.webPreferences };
+                delete inheritedPreferences.preload;
+                const child = new Electron.BrowserWindow({
+                  ...options,
+                  show: false,
+                  width: 640,
+                  height: 760,
+                  webPreferences: {
+                    ...inheritedPreferences,
+                    additionalArguments: [],
+                    webSecurity: true,
+                    nodeIntegrationInSubFrames: false,
+                    nodeIntegrationInWorker: false,
+                    webviewTag: false,
+                    session: appSession,
+                    sandbox: true,
+                    contextIsolation: true,
+                    nodeIntegration: false,
+                  },
+                });
+                popup = child;
+                child.webContents.setWindowOpenHandler(() => {
+                  reportAppNavigationError();
+                  return { action: "deny" };
+                });
+                const valid = () =>
+                  parentIsValid() &&
+                  !child.isDestroyed() &&
+                  child.webContents.session === appSession;
+                if (
+                  !registerAuthPopup(appSession, child.webContents.id, {
+                    parentId: contents.id,
+                    parentIsValid: valid,
+                    onBlockedNavigation: () => {
+                      reportAppNavigationError();
+                      close();
+                    },
+                  })
+                ) {
+                  popup = undefined;
+                  child.destroy();
+                  reportAppNavigationError("preparation");
+                  throw new Error("Unable to register authentication window");
+                }
+                const childId = child.webContents.id;
+                const close = () => {
+                  unregisterAuthPopup(appSession, childId);
+                  if (!child.isDestroyed()) child.destroy();
+                };
+                child.on("close", (event) => {
+                  event.preventDefault();
+                  close();
+                });
+                child.webContents.on(
+                  "did-fail-load",
+                  (_event, code, _description, _url, isMainFrame) => {
+                    if (isMainFrame && code !== -3) {
+                      reportAppNavigationError();
+                      close();
+                    }
+                  },
+                );
+                const timer = runFork(
+                  Effect.sleep(120_000).pipe(
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        reportAppNavigationError("timeout");
+                        close();
+                      }),
+                    ),
+                  ),
+                );
+                contents.once("destroyed", close);
+                window.once("closed", close);
+                Electron.app.once("before-quit", close);
+                child.once("closed", () => {
+                  runFork(Fiber.interrupt(timer));
+                  unregisterAuthPopup(appSession, childId);
+                  contents.off("destroyed", close);
+                  window.off("closed", close);
+                  Electron.app.off("before-quit", close);
+                  popup = undefined;
+                });
+                child.once("ready-to-show", () => {
+                  if (!child.isDestroyed()) child.showInactive();
+                });
+                return child.webContents;
+              },
+            };
+          });
+        })
+        .catch(() => {
+          if (!contents.isDestroyed()) {
+            contents.setWindowOpenHandler(() => {
+              reportAppNavigationError("preparation");
+              return { action: "deny" };
+            });
+            reportAppNavigationError("preparation");
+          }
+          void runPromise(
+            logWindowWarning("Failed to prepare app guest; authentication popups are disabled"),
+          );
+        });
     });
 
     window.webContents.setWindowOpenHandler(({ url }) => {
@@ -826,7 +991,7 @@ export const make = Effect.gen(function* () {
       if (!window.isDestroyed()) {
         window.webContents.setBackgroundThrottling(true);
       }
-      if (persistedSettings.mainWindowMaximized) {
+      if (persistedSettings.mainWindowMaximized && process.env.AGENT_NATIVE_PROOF_MODE !== "1") {
         window.maximize();
       }
       void runPromise(Effect.andThen(electronWindow.reveal(window), dismissConnectingSplash));
@@ -928,7 +1093,8 @@ export const make = Effect.gen(function* () {
     });
     splash.once("ready-to-show", () => {
       if (!splash.isDestroyed()) {
-        splash.show();
+        if (process.env.AGENT_NATIVE_PROOF_MODE === "1") splash.showInactive();
+        else splash.show();
       }
     });
     void splash.loadURL(buildConnectingSplashDataUrl(shouldUseDarkColors));

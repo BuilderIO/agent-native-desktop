@@ -1,3 +1,9 @@
+import {
+  allowGoogleNavigation,
+  registerAppSession,
+  notifyBlockedNavigation,
+} from "@agent-native/shell/authPolicy";
+import { appOriginForProfile, appNavigationAllowed } from "@agent-native/shell/appProfile";
 import type { Session, WebContents } from "electron";
 import { BrowserWindow, session } from "electron";
 import * as Context from "effect/Context";
@@ -16,7 +22,7 @@ const PREVIEW_PARTITION_PREFIX = "persist:t3code-preview-";
 const PREVIEW_EPHEMERAL_PARTITION_PREFIX = "t3code-preview-ephemeral-";
 const PROFILE_PARTITION_MARKER = "profile-";
 
-export type BrowserSessionPartitionNamespace = "profile";
+export type BrowserSessionPartitionNamespace = "profile" | "agent-native-app";
 
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
@@ -254,6 +260,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     );
   };
   const sessionsRef = yield* SynchronizedRef.make<ReadonlyMap<string, Session>>(new Map());
+  const registeredAppPartitions = new Set<string>();
 
   const getPartition = Effect.fn("BrowserSession.getPartition")(function* (
     scope = "shared",
@@ -270,7 +277,13 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       ),
     );
     const prefix = persistent ? PREVIEW_PARTITION_PREFIX : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
-    return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
+    const marker =
+      namespace === "profile"
+        ? PROFILE_PARTITION_MARKER
+        : namespace === "agent-native-app"
+          ? "agent-native-app-"
+          : "";
+    return `${prefix}${marker}${Hex.encode(digest).slice(0, 20)}`;
   });
 
   const getSession = Effect.fn("BrowserSession.getSession")(function* (
@@ -279,12 +292,40 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     namespace?: BrowserSessionPartitionNamespace,
   ) {
     const partition = yield* getPartition(scope, persistent, namespace);
+    const appOrigin =
+      namespace === "agent-native-app"
+        ? yield* Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+          )(scope).pipe(
+            Effect.flatMap((identity) => Effect.try(() => appOriginForProfile(identity[1]))),
+            Effect.mapError(
+              (cause) => new BrowserSessionCreationError({ scope, partition, cause }),
+            ),
+          )
+        : undefined;
     return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
       const existing = sessions.get(partition);
       if (existing) return Effect.succeed([existing, sessions] as const);
       return Effect.try({
         try: () => {
           const browserSession = session.fromPartition(partition);
+          if (appOrigin !== undefined) {
+            registerAppSession(browserSession, appOrigin);
+            browserSession.webRequest.onBeforeRequest((request, callback) => {
+              const navigation =
+                request.resourceType === "mainFrame" || request.resourceType === "subFrame";
+              const blocked =
+                navigation &&
+                !appNavigationAllowed(request.url, appOrigin) &&
+                !allowGoogleNavigation(browserSession, request.webContentsId, request.url);
+              callback({ cancel: blocked });
+              if (blocked)
+                notifyBlockedNavigation(
+                  browserSession,
+                  request.webContentsId ?? request.webContents?.id,
+                );
+            });
+          }
           // Like Chrome, clipboard reads ask once per origin; both answers last for the session.
           const clipboardReadDecisions = new Map<string, boolean>();
           const confirmClipboardRead = (
@@ -343,6 +384,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           );
           const next = new Map(sessions);
           next.set(partition, browserSession);
+          if (appOrigin !== undefined) registeredAppPartitions.add(partition);
           return [browserSession, next] as const;
         },
         catch: (cause) =>
@@ -357,9 +399,16 @@ export const make = Effect.gen(function* BrowserSessionMake() {
 
   return BrowserSession.of({
     getPartition,
-    isPartition: (partition) =>
-      partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
-      partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX),
+    isPartition: (partition) => {
+      const appPartition = [PREVIEW_PARTITION_PREFIX, PREVIEW_EPHEMERAL_PARTITION_PREFIX].some(
+        (prefix) => partition.startsWith(`${prefix}agent-native-app-`),
+      );
+      if (appPartition) return registeredAppPartitions.has(partition);
+      return (
+        partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
+        partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX)
+      );
+    },
     getSession,
     clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);

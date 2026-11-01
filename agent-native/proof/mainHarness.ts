@@ -1,0 +1,129 @@
+import { app, BrowserWindow, globalShortcut } from "electron";
+import * as inspector from "node:inspector";
+
+const accelerator = "CommandOrControl+Alt+Shift+F11";
+const startedAt = new Date().toISOString();
+let registration: "pending" | "registered" | "failed" | "cleaned" = "pending";
+let failure: string | null = null;
+let lastToggle: { source: "os" | "direct"; windowId: number } | null = null;
+let installed = false;
+
+function eligibleWindow(id?: number): BrowserWindow {
+  const windows = BrowserWindow.getAllWindows();
+  const window =
+    id === undefined
+      ? windows.find((item) => !item.isDestroyed() && item.webContents.getURL() !== "")
+      : windows.find((item) => item.id === id);
+  if (
+    !window ||
+    window.isDestroyed() ||
+    window.webContents.isDestroyed() ||
+    !window.webContents.getURL()
+  ) {
+    throw new Error("No owned, loaded window available for proof toggle");
+  }
+  return window;
+}
+
+function toggle(source: "os" | "direct", id?: number): void {
+  const window = eligibleWindow(id);
+  if (window.isVisible()) window.hide();
+  else window.showInactive();
+  lastToggle = { source, windowId: window.id };
+}
+
+function urlOrigin(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function inspect() {
+  return {
+    appName: app.getName(),
+    userData: app.getPath("userData"),
+    home: process.env.HOME ?? null,
+    path: process.env.PATH ?? null,
+    startedAt,
+    processId: process.pid,
+    inspectorUrl: inspector.url() ?? null,
+    shortcut: {
+      accelerator,
+      registration,
+      failure,
+      lastToggle: lastToggle ? { ...lastToggle } : null,
+    },
+    windows: BrowserWindow.getAllWindows()
+      .filter((window) => !window.isDestroyed() && !window.webContents.isDestroyed())
+      .map((window) => {
+        const preferences = window.webContents.getLastWebPreferences();
+        return {
+          id: window.id,
+          processId: window.webContents.getOSProcessId(),
+          webContentsId: window.webContents.id,
+          mediaSourceId: window.getMediaSourceId(),
+          visible: window.isVisible(),
+          focused: window.isFocused(),
+          origin: urlOrigin(window.webContents.getURL()),
+          preferences: {
+            preload: preferences?.preload ?? null,
+            contextIsolation: preferences?.contextIsolation ?? null,
+            nodeIntegration: preferences?.nodeIntegration ?? null,
+            partition: preferences?.partition ?? null,
+          },
+        };
+      }),
+  };
+}
+
+export function installMainHarness(): void {
+  if (installed) throw new Error("Proof harness already installed");
+  if (app.isReady()) throw new Error("Proof harness must install before app ready");
+  installed = true;
+  app.commandLine.appendSwitch("use-mock-keychain");
+  app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+  app.commandLine.appendSwitch("remote-debugging-port", "9419");
+  inspector.open(9418, "127.0.0.1", false);
+  Object.defineProperty(globalThis, "__agentNativeProof", {
+    configurable: false,
+    writable: false,
+    value: Object.freeze({ inspect, toggleOwnedWindow: (id: number) => toggle("direct", id) }),
+  });
+  const cleanup = () => {
+    if (registration === "registered") globalShortcut.unregister(accelerator);
+    registration = "cleaned";
+    inspector.close();
+  };
+  app.once("before-quit", cleanup);
+  app.once("will-quit", cleanup);
+  void app
+    .whenReady()
+    .then(() => {
+      if (registration === "cleaned") return;
+      try {
+        if (
+          !globalShortcut.register(accelerator, () => {
+            try {
+              toggle("os");
+            } catch (error) {
+              failure = error instanceof Error ? error.message : String(error);
+            }
+          })
+        ) {
+          registration = "failed";
+          failure = "Electron rejected shortcut registration";
+          return;
+        }
+        registration = "registered";
+      } catch (error) {
+        registration = "failed";
+        failure = error instanceof Error ? error.message : String(error);
+      }
+    })
+    .catch((error: unknown) => {
+      registration = "failed";
+      failure = error instanceof Error ? error.message : String(error);
+    });
+}

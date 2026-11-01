@@ -1,4 +1,11 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
+import {
+  AppCatalog,
+  PROOF_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  openWorkspaceApp,
+  SYNTHETIC_WORKSPACES,
+} from "@agent-native/shell";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -251,6 +258,7 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
+import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipProvider } from "./ui/tooltip";
@@ -1082,6 +1090,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const openAddProjectCommandPalette = () => openCommandPalette({ open: "add-project" });
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  const shellAppEntries =
+    isElectron && isPreviewSupportedInRuntime()
+      ? resolveWorkspaceApps(SYNTHETIC_WORKSPACES, PROOF_ORIGIN_ALLOWLIST).entries.filter(
+          (entry) => entry.source === "crm-beta",
+        )
+      : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -3639,6 +3653,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </div>
           ) : null}
         </SidebarGroup>
+        <AppCatalog entries={shellAppEntries} onOpen={openWorkspaceApp} />
       </SidebarContent>
       <SidebarChromeFooter />
     </>

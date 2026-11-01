@@ -280,6 +280,11 @@ export const make = Effect.gen(function* () {
             return;
           }
 
+          if (process.env.AGENT_NATIVE_PROOF_MODE === "1") {
+            window.showInactive();
+            return;
+          }
+
           const captureReveal = platform === "win32" && captureRevealWindows.delete(window.id);
           const shellHostedForeground =
             captureReveal && (await isWindowsShellHostedForeground().catch(() => false));

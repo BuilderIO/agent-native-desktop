@@ -264,7 +264,10 @@ export const listen: Effect.Effect<
         if (action !== undefined) runFork(runAction(action));
       });
       window.once("ready-to-show", () => {
-        if (!window.isDestroyed()) window.show();
+        if (!window.isDestroyed()) {
+          if (process.env.AGENT_NATIVE_PROOF_MODE === "1") window.showInactive();
+          else window.show();
+        }
       });
       window.once("closed", () => {
         runFork(
