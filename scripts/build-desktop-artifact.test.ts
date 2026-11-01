@@ -496,6 +496,38 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("isolates background proof identity without changing normal packages", () =>
+    Effect.gen(function* () {
+      const normal = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      ).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))));
+      const proof = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      ).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { AGENT_NATIVE_BACKGROUND_PROOF: "true" } }),
+          ),
+        ),
+      );
+      assert.equal(normal.appId, "com.agentnative.app");
+      assert.equal(proof.appId, "com.agentnative.nativeproof");
+      assert.notDeepEqual(proof.mac, normal.mac);
+    }),
+  );
+
   it.effect("omits update feeds for pull request preview builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(

@@ -272,7 +272,8 @@ export function createVoiceFlow(options: {
     async dispose() {
       closing = true;
       enabled = false;
-      helper.stop();
+      // A starting helper must be interrupted; a ready one must unregister first.
+      if (helper.state !== "ready") helper.stop();
       await enabling?.catch(() => {});
       await cancel();
       await unbind?.().catch(report);

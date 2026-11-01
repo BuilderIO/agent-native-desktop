@@ -24,6 +24,7 @@ vi.mock("./helper-client.ts", () => ({
     state = "ready";
     start() {}
     stop() {
+      this.state = "stopped";
       mock.helperStop();
     }
   },
@@ -235,4 +236,15 @@ it("disposal during pending shortcut binding releases the binding and stays disa
   expect(unbind).toHaveBeenCalledTimes(1);
   expect(f.states.at(-1)).toBe("disabled");
   expect(mock.captureRequest).not.toHaveBeenCalled();
+});
+
+it("normal disposal unregisters the shortcut before stopping its helper", async () => {
+  mock.bind.mockImplementationOnce(async (helper: { state: string }) => async () => {
+    if (helper.state !== "ready") throw new Error("helper was stopped before shortcut cleanup");
+  });
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.dispose();
+  expect(f.states).not.toContain("error");
+  expect(f.states.at(-1)).toBe("disabled");
 });

@@ -354,11 +354,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             await fixture.enable();
             await fixture.down();
             await fixture.up();
-            if (failure) throw new Error(failure);
-            return { states };
           } finally {
             await fixture.dispose();
           }
+          if (failure) throw new Error(failure);
+          return { states };
         },
         async testMeeting(fixtureOrigin: string) {
           const url = new URL(fixtureOrigin);
@@ -391,11 +391,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           try {
             await fixture.start();
             await fixture.stop();
-            if (failure) throw new Error(failure);
-            return { states };
           } finally {
             await fixture.dispose();
           }
+          if (failure) throw new Error(failure);
+          return { states };
         },
         async testCalendar(fixtureOrigin: string) {
           const url = new URL(fixtureOrigin);
