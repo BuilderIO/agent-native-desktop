@@ -84,7 +84,7 @@ NodeTest.test(
       true,
     );
     const state = storage.data[STATE_KEY] as any;
-    NodeAssert.equal(state.inventory.apps[0].url, "https://workspace.example/apps/clips");
+    NodeAssert.equal(state.inventory.apps[0]!.url, "https://workspace.example/apps/clips");
     NodeAssert.equal(
       sessionValid(state.session, { ...context, accountEpoch: "epoch-2" }, now),
       false,
@@ -109,9 +109,9 @@ NodeTest.test(
     const raw = { context, apps: [descriptor] };
     const inventory = parseInventory(raw, context)!;
     descriptor.name = "Changed";
-    NodeAssert.equal(inventory.apps[0].name, "Clips");
+    NodeAssert.equal(inventory.apps[0]!.name, "Clips");
     descriptor.name = "Clips";
-    NodeAssert.ok(Object.isFrozen(inventory.apps[0].capabilities));
+    NodeAssert.ok(Object.isFrozen(inventory.apps[0]!.capabilities));
     for (const patch of [
       { path: "//evil.test/x" },
       { path: "/a/../b" },

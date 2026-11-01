@@ -1059,13 +1059,22 @@ export type DesktopWorkspaceFailure =
   | "revoked";
 export type DesktopWorkspaceSnapshot = Readonly<{
   status: DesktopWorkspaceFailure | "loading" | "ok";
-  apps: readonly Readonly<{ id: string; path: string; url: string }>[];
+  apps: readonly Readonly<{
+    id: string;
+    path: string;
+    url: string;
+    name?: string;
+    icon?: string;
+    profileId?: string;
+  }>[];
   selected: string | null;
 }>;
 export type DesktopNativeApproval = Readonly<{
   id: string;
   capability: string;
   expiresAt: number;
+  extensionId?: string;
+  profileRoot?: string;
   context: Readonly<{
     connection: DesktopWorkspaceConnection;
     identity: Readonly<{
@@ -1098,6 +1107,8 @@ export type DesktopNativeDecision =
 
 export interface DesktopBridge {
   workspaces: {
+    addLocal?: () => Promise<"ok" | "cancelled" | "unavailable">;
+    retryLocal?: () => Promise<void>;
     list: () => Promise<readonly DesktopWorkspaceMetadata[]>;
     snapshot: (connection: DesktopWorkspaceConnection) => Promise<DesktopWorkspaceSnapshot>;
     select: (

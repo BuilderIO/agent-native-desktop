@@ -1,0 +1,525 @@
+{
+  "rows": [
+    {
+      "candidate": "reviewed",
+      "task": "identity",
+      "ok": true,
+      "value": {
+        "tabId": 1,
+        "origin": "http://127.0.0.1:55985"
+      },
+      "commands": ["Page.enable", "Accessibility.enable"],
+      "ms": 289.07,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "observe",
+      "ok": true,
+      "value": {
+        "tabId": 1,
+        "observationId": "85f981c6-3aea-44b9-8fcc-e6cbbbb89310",
+        "nodes": [
+          {
+            "nodeId": "2",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Control fixture",
+            "backendNodeId": 2,
+            "childIds": ["4"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:55985/start"
+              }
+            ]
+          },
+          {
+            "nodeId": "4",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 4,
+            "childIds": ["7"],
+            "properties": []
+          },
+          {
+            "nodeId": "7",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 7,
+            "childIds": ["8", "9", "10", "13", "3", "14"],
+            "properties": []
+          },
+          {
+            "nodeId": "8",
+            "ignored": false,
+            "role": "heading",
+            "name": "Control fixture /start",
+            "backendNodeId": 8,
+            "childIds": ["15"],
+            "properties": [
+              {
+                "name": "level",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "nodeId": "9",
+            "ignored": false,
+            "role": "button",
+            "name": "Change result",
+            "backendNodeId": 9,
+            "childIds": ["16"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              }
+            ]
+          },
+          {
+            "nodeId": "10",
+            "ignored": false,
+            "role": "LabelText",
+            "name": "",
+            "backendNodeId": 10,
+            "childIds": ["17", "11"],
+            "properties": []
+          },
+          {
+            "nodeId": "13",
+            "ignored": false,
+            "role": "paragraph",
+            "name": "",
+            "backendNodeId": 13,
+            "childIds": ["18"],
+            "properties": []
+          },
+          {
+            "nodeId": "3",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 3,
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "14",
+            "ignored": false,
+            "role": "paragraph",
+            "name": "",
+            "backendNodeId": 14,
+            "childIds": ["19"],
+            "properties": []
+          },
+          {
+            "nodeId": "15",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Control fixture /start",
+            "backendNodeId": 15,
+            "childIds": ["-1000000002"],
+            "properties": []
+          },
+          {
+            "nodeId": "16",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Change result",
+            "backendNodeId": 16,
+            "childIds": ["-1000000003"],
+            "properties": []
+          },
+          {
+            "nodeId": "17",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Entry ",
+            "backendNodeId": 17,
+            "childIds": ["-1000000004"],
+            "properties": []
+          },
+          {
+            "nodeId": "11",
+            "ignored": false,
+            "role": "textbox",
+            "name": "Entry",
+            "backendNodeId": 11,
+            "childIds": ["12"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "editable",
+                "value": "plaintext"
+              },
+              {
+                "name": "settable",
+                "value": true
+              },
+              {
+                "name": "multiline",
+                "value": false
+              },
+              {
+                "name": "readonly",
+                "value": false
+              },
+              {
+                "name": "required",
+                "value": false
+              }
+            ]
+          },
+          {
+            "nodeId": "18",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "waiting",
+            "backendNodeId": 18,
+            "childIds": ["-1000000005"],
+            "properties": []
+          },
+          {
+            "nodeId": "19",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "End marker",
+            "backendNodeId": 19,
+            "childIds": ["-1000000006"],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000002",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Control fixture /start",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000003",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Change result",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000004",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Entry ",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "12",
+            "ignored": false,
+            "role": "generic",
+            "name": "",
+            "backendNodeId": 12,
+            "childIds": [],
+            "properties": [
+              {
+                "name": "editable",
+                "value": "plaintext"
+              }
+            ]
+          },
+          {
+            "nodeId": "-1000000005",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "waiting",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000006",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "End marker",
+            "childIds": [],
+            "properties": []
+          }
+        ],
+        "truncated": false
+      },
+      "commands": ["Accessibility.getFullAXTree"],
+      "ms": 191.57,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "click",
+      "ok": true,
+      "value": {
+        "x": 57.5,
+        "y": 90.375
+      },
+      "commands": [
+        "Accessibility.getPartialAXTree",
+        "DOM.getBoxModel",
+        "Runtime.evaluate",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchMouseEvent"
+      ],
+      "ms": 318.79,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "clicked",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "type",
+      "ok": true,
+      "value": {
+        "insertedCharacters": 5
+      },
+      "commands": [
+        "Accessibility.getPartialAXTree",
+        "DOM.getBoxModel",
+        "Runtime.evaluate",
+        "DOM.focus",
+        "Input.insertText"
+      ],
+      "ms": 201.64,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "clicked",
+        "value": "hello",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "scroll",
+      "ok": true,
+      "value": {
+        "deltaX": 0,
+        "deltaY": 500
+      },
+      "commands": ["Runtime.evaluate", "Input.dispatchMouseEvent"],
+      "ms": 168.59,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "clicked",
+        "value": "hello",
+        "scrollY": 500,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "exact origin veto",
+      "ok": false,
+      "error": {
+        "code": "INVALID_COMMAND",
+        "message": "Origin http://localhost:55985 is outside this task's allowed origins."
+      },
+      "commands": [],
+      "ms": 5.69,
+      "effect": {
+        "url": "http://127.0.0.1:55985/start",
+        "result": "clicked",
+        "value": "hello",
+        "scrollY": 500,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "navigate",
+      "ok": true,
+      "value": {
+        "url": "http://127.0.0.1:55985/next",
+        "frameId": "04BC5D67BE32CBA662AE0E28AA68E5E7",
+        "loaderId": "A0CD99FBB52E9AF4972785B401621F41",
+        "isDownload": false
+      },
+      "commands": ["Runtime.evaluate", "Page.navigate"],
+      "ms": 165.97,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "bounds",
+      "ok": true,
+      "value": {
+        "tabId": 1,
+        "observationId": "ee0da6cf-9230-4647-8713-4ff32b156529",
+        "nodes": [
+          {
+            "nodeId": "35",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Control fixture",
+            "backendNodeId": 35,
+            "childIds": ["36"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:55985/next"
+              }
+            ]
+          }
+        ],
+        "truncated": true
+      },
+      "commands": ["Accessibility.getFullAXTree"],
+      "ms": 157.45,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "reject agent JS",
+      "ok": true,
+      "commands": [],
+      "ms": 156.24,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 1
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "background tab",
+      "ok": true,
+      "value": {
+        "url": "http://127.0.0.1:55985/background",
+        "origin": "http://127.0.0.1:55985",
+        "active": false
+      },
+      "commands": [
+        "Page.enable",
+        "Accessibility.enable",
+        "Runtime.evaluate",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent"
+      ],
+      "ms": 223.21,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 2
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "redirect",
+      "ok": true,
+      "value": {
+        "result": {
+          "url": "http://127.0.0.1:55985/redirect",
+          "frameId": "A78D666ED7EA6AFCB1B9F5541DED8C48",
+          "loaderId": "24BF1E7A64A0014DF34107565A80DD8A",
+          "isDownload": false
+        },
+        "otherRequests": 1
+      },
+      "commands": ["Runtime.evaluate", "Page.navigate"],
+      "ms": 493.59,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 2
+      }
+    },
+    {
+      "candidate": "reviewed",
+      "task": "stop",
+      "ok": true,
+      "value": {
+        "detached": true
+      },
+      "commands": [
+        "Runtime.evaluate",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchMouseEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent",
+        "Input.dispatchKeyEvent"
+      ],
+      "ms": 170.16,
+      "effect": {
+        "url": "http://127.0.0.1:55985/next",
+        "result": "waiting",
+        "value": "",
+        "scrollY": 0,
+        "tabs": 2
+      }
+    }
+  ],
+  "otherRequests": 1
+}

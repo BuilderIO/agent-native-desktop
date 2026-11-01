@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect";
 import { it as effectIt } from "@effect/vitest";
 import { describe, expect } from "vite-plus/test";
 import { createRootRuntime } from "@agent-native/runtime/root";
-import type { CallerContext } from "@agent-native/runtime/core";
+import type { CallerContext, Result } from "@agent-native/runtime/core";
+import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
 import { WorkspaceService } from "@agent-native/workspaces/service";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
@@ -65,10 +66,17 @@ function withIpc(
       raw?: unknown,
     ) => Promise<unknown>,
     listeners: Map<string, DesktopIpc.DesktopIpcHandleListener>,
+    host: {
+      runtime: ReturnType<typeof createRootRuntime>;
+      chromePairing: ReturnType<typeof createPairingOwner>;
+    },
   ) => Promise<void>,
   options: {
     readonly runtime?: ReturnType<typeof createRootRuntime>;
     readonly window?: Electron.BrowserWindow;
+    readonly prepareChromePairing?: (
+      runtime: ReturnType<typeof createRootRuntime>,
+    ) => Promise<Result<PendingNativeHostInstall>>;
   } = {},
 ) {
   return Effect.scoped(
@@ -92,8 +100,11 @@ function withIpc(
         path: { join: (...parts: string[]) => parts.join("/") },
         stateDir: "/not-used",
       } as DesktopEnvironment.DesktopEnvironment["Service"];
-      yield* installAgentNativeRuntime({
+      const hostRuntime = yield* installAgentNativeRuntime({
         ...(options.runtime ? { runtime: options.runtime } : {}),
+        ...(options.prepareChromePairing
+          ? { prepareChromePairing: options.prepareChromePairing }
+          : {}),
         workspaces: service,
       }).pipe(
         Effect.provideService(DesktopIpc.DesktopIpc, ipc),
@@ -103,7 +114,11 @@ function withIpc(
         } as ElectronWindow.ElectronWindow["Service"]),
       );
       yield* Effect.promise(() =>
-        run(async (channel, event, raw) => await listeners.get(channel)!(event, raw), listeners),
+        run(
+          async (channel, event, raw) => await listeners.get(channel)!(event, raw),
+          listeners,
+          hostRuntime,
+        ),
       );
       expect(removed).toContain(Channels.NATIVE_APPROVALS_LIST_CHANNEL);
       expect(removed).toContain(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL);
@@ -111,7 +126,156 @@ function withIpc(
   );
 }
 
+function makePairingRuntime() {
+  return createRootRuntime({
+    source: {
+      resolve: async (credential) =>
+        credential === "trusted-pairing-credential"
+          ? { status: "ok", value: caller }
+          : { status: "unauthenticated" },
+      subscribe: () => () => {},
+    },
+    declarations: {
+      read: async () => ({
+        status: "ok",
+        value: [{ id: caller.target, uses: ["chrome.pair"] }],
+      }),
+    },
+  });
+}
+
+async function preparePairing(
+  runtime: ReturnType<typeof createRootRuntime>,
+  onInstall: (context: CallerContext) => void,
+): Promise<Result<PendingNativeHostInstall>> {
+  const requested = await runtime.broker.request("trusted-pairing-credential", "chrome.pair");
+  if (requested.status !== "ok") return requested;
+  return {
+    status: "ok",
+    value: Object.freeze({
+      approval: requested.value,
+      extensionId: "abcdefghijklmnopabcdefghijklmnop",
+      profileRoot: "/private/owned-browser-profile",
+      install: () =>
+        runtime.broker.execute(
+          "trusted-pairing-credential",
+          "chrome.pair",
+          requested.value.id,
+          async (context) => {
+            onInstall(context);
+            return { extensionId: "abcdefghijklmnopabcdefghijklmnop" };
+          },
+        ),
+    }),
+  };
+}
+
 describe("agent-native runtime IPC", () => {
+  effectIt.effect("approved Chrome pairing invokes the exact host pending install once", () =>
+    Effect.gen(function* () {
+      const installedFor: CallerContext[] = [];
+      const runtime = makePairingRuntime();
+      yield* withIpc(
+        async (invoke, _listeners, host) => {
+          // Preparation is available only on the host-side object, never through renderer IPC.
+          const prepared = await host.chromePairing.prepare();
+          expect(prepared.status).toBe("ok");
+          if (prepared.status !== "ok") return;
+          const rows = await invoke(Channels.NATIVE_APPROVALS_LIST_CHANNEL, valid, undefined);
+          expect(rows).toEqual([
+            expect.objectContaining({
+              id: prepared.value.id,
+              capability: "chrome.pair",
+              extensionId: "abcdefghijklmnopabcdefghijklmnop",
+              profileRoot: "/private/owned-browser-profile",
+            }),
+          ]);
+
+          await expect(
+            invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, { sender: { id: 45 }, senderFrame: frame }, {
+              id: prepared.value.id,
+              approve: true,
+            }),
+          ).rejects.toThrow();
+          expect(installedFor).toEqual([]);
+
+          expect(
+            await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
+              id: prepared.value.id,
+              approve: true,
+            }),
+          ).toEqual({ status: "ok", value: undefined });
+          expect(installedFor).toEqual([caller]);
+          expect(
+            await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
+              id: prepared.value.id,
+              approve: true,
+            }),
+          ).toMatchObject({ status: "invalid" });
+          expect(installedFor).toEqual([caller]);
+        },
+        {
+          runtime,
+          prepareChromePairing: (root) => preparePairing(root, (context) => installedFor.push(context)),
+        },
+      );
+      runtime.shutdown();
+    }),
+  );
+
+  effectIt.effect("denied Chrome pairing never invokes its retained install", () =>
+    Effect.gen(function* () {
+      let installs = 0;
+      const runtime = makePairingRuntime();
+      yield* withIpc(
+        async (invoke, _listeners, host) => {
+          const prepared = await host.chromePairing.prepare();
+          expect(prepared.status).toBe("ok");
+          if (prepared.status !== "ok") return;
+          expect(
+            await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
+              id: prepared.value.id,
+              approve: false,
+            }),
+          ).toEqual({ status: "ok", value: undefined });
+          expect(installs).toBe(0);
+          expect(await host.chromePairing.decide(prepared.value.id, true)).toBe("missing");
+        },
+        { runtime, prepareChromePairing: (root) => preparePairing(root, () => installs++) },
+      );
+      runtime.shutdown();
+    }),
+  );
+
+  effectIt.effect("orphan chrome.pair approval cannot be accepted through generic IPC", () =>
+    Effect.gen(function* () {
+      const runtime = makePairingRuntime();
+      const orphan = yield* Effect.promise(() =>
+        runtime.broker.request("trusted-pairing-credential", "chrome.pair"),
+      );
+      expect(orphan.status).toBe("ok");
+      if (orphan.status !== "ok") return;
+      yield* withIpc(
+        async (invoke) => {
+          const rows = await invoke(Channels.NATIVE_APPROVALS_LIST_CHANNEL, valid, undefined);
+          expect(rows).toEqual([
+            expect.objectContaining({ id: orphan.value.id, capability: "chrome.pair" }),
+          ]);
+          expect(rows[0]).not.toHaveProperty("extensionId");
+          expect(
+            await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
+              id: orphan.value.id,
+              approve: true,
+            }),
+          ).toMatchObject({ status: "invalid" });
+          expect(runtime.approvals.list()).toContainEqual(orphan.value);
+        },
+        { runtime },
+      );
+      runtime.shutdown();
+    }),
+  );
+
   effectIt.effect("approves through IPC and executes the broker grant once", () =>
     Effect.gen(function* () {
       let current = true;

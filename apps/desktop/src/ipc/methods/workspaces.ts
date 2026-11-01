@@ -21,7 +21,16 @@ const Failure = Schema.Literals([
 ]);
 const Snapshot = Schema.Struct({
   status: Schema.Union([Failure, Schema.Literals(["loading", "ok"])]),
-  apps: Schema.Array(Schema.Struct({ id: Schema.String, path: Schema.String, url: Schema.String })),
+  apps: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      path: Schema.String,
+      url: Schema.String,
+      name: Schema.optional(Schema.String),
+      icon: Schema.optional(Schema.String),
+      profileId: Schema.optional(Schema.String),
+    }),
+  ),
   selected: Schema.NullOr(Schema.String),
 });
 const SelectResult = Schema.Union([

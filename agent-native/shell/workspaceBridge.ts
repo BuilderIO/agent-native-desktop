@@ -7,6 +7,15 @@ export interface PreloadWorkspaceTransport {
 // Main owns these channels and validates each request; no renderer identity is transmitted.
 export function createWorkspaceBridge(transport: PreloadWorkspaceTransport): WorkspaceBridge {
   return {
+    async addLocal() {
+      return (await transport.invoke("desktop:workspace-add-local")) as
+        | "ok"
+        | "cancelled"
+        | "unavailable";
+    },
+    async retryLocal() {
+      await transport.invoke("desktop:workspace-retry-local");
+    },
     async list() {
       return (await transport.invoke("desktop:workspace-list")) as readonly Metadata[];
     },

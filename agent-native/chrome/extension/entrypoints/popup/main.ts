@@ -1,6 +1,9 @@
+import { clipsSurface } from "../../src/surfaces/clips";
+import { inventoryAppKey } from "../../../protocol/inventory";
 import { frame, readState } from "../../src/view";
 import { selectedApp, stickyKey } from "../../src/popover-state";
 declare const chrome: any;
+void chrome.runtime.sendMessage({ op: "wake-native" }).catch(() => undefined);
 const content = document.querySelector<HTMLElement>("#content")!;
 const back = document.querySelector<HTMLButtonElement>("#back")!;
 const heading = document.querySelector<HTMLElement>("#heading")!;
@@ -18,7 +21,11 @@ async function render() {
     return;
   }
   expiryTimer = setTimeout(() => void render(), Math.max(0, state.session.expiresAt - Date.now()));
-  key = stickyKey(state.context);
+  const nextKey = stickyKey(state.context);
+  if (key !== nextKey) {
+    key = nextKey;
+    selected = (await chrome.storage.local.get(key))[key] ?? null;
+  }
   const apps = state.inventory?.apps ?? [];
   const app = selectedApp(apps, selected);
   if (app) {
@@ -36,6 +43,7 @@ async function render() {
   for (const item of apps) {
     const button = document.createElement("button");
     button.className = "app";
+    button.dataset.appKey = inventoryAppKey(state.context, item.id);
     button.textContent = item.name;
     button.onclick = async () => {
       selected = item.id;
@@ -60,3 +68,18 @@ await render();
 chrome.storage.onChanged.addListener((changes: Record<string, unknown>, area: string) => {
   if (area === "session" && changes.workspaceState) void render();
 });
+
+const record = document.createElement("button");
+record.textContent = "Record tab";
+record.onclick = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url?.startsWith("http")) {
+    record.textContent = "Open a web page to record";
+    return;
+  }
+  await chrome.tabs.create({
+    url: chrome.runtime.getURL(`${clipsSurface.entry}?tabId=${tab.id}`),
+    active: true,
+  });
+};
+document.querySelector("header")!.append(record);

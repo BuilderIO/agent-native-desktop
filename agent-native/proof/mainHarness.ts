@@ -86,7 +86,8 @@ export function installMainHarness(): void {
     app.setActivationPolicy("accessory");
     app.on("browser-window-created", (_event, window) => window.setFocusable(false));
   }
-  app.commandLine.appendSwitch("use-mock-keychain");
+  if (!process.argv.includes("--agent-native-verify"))
+    app.commandLine.appendSwitch("use-mock-keychain");
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
   const port = (option: string, fallback: number) => {
     const value = process.argv

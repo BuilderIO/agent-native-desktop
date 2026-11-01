@@ -8,10 +8,19 @@ export type Failure = "unavailable" | "unsupported" | "unreadable" | "unauthenti
 export type Result<T> = { status: "ok"; value: T } | { status: Failure };
 export type Snapshot = Readonly<{
   status: Failure | "loading" | "ok";
-  apps: readonly Readonly<{ id: string; path: string; url: string }>[];
+  apps: readonly Readonly<{
+    id: string;
+    path: string;
+    url: string;
+    name?: string;
+    icon?: string;
+    profileId?: string;
+  }>[];
   selected: string | null;
 }>;
 export interface WorkspaceBridge {
+  addLocal?(): Promise<"ok" | "cancelled" | "unavailable">;
+  retryLocal?(): Promise<void>;
   list(): Promise<readonly Metadata[]>;
   snapshot(connection: Connection): Promise<Snapshot>;
   select(connection: Connection, appId: string | null): Promise<Result<undefined>>;

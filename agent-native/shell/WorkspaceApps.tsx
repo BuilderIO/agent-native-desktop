@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
-import {
-  DESKTOP_ORIGIN_ALLOWLIST,
-  resolveWorkspaceApps,
-  shellAppKey,
-  DESKTOP_WORKSPACES,
-  type ShellAppEntry,
-} from "./appProfile";
+import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
-const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 const storageKey = "agent-native.workspace-app";
 const listeners = new Set<() => void>();
 function lookup(key: string | null) {
-  return entries.find((entry) => shellAppKey(entry) === key) ?? null;
+  return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
 }
 let selected = (() => {
   try {
@@ -58,6 +52,10 @@ export function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = 
 export function closeWorkspaceApp() {
   setSelected(null);
 }
+subscribeWorkspaceApps(() => {
+  if (selected && !lookup(shellAppKey(selected))) setSelected(null);
+});
+
 export function useWorkspaceApp() {
   return useSyncExternalStore(
     (listener) => {

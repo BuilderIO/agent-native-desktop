@@ -1,7 +1,12 @@
+import * as Electron from "electron";
+import { LocalConnections } from "@agent-native/workspaces/localConnections";
+import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { compiledNativeApps } from "@agent-native/native/server";
+import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
+import type { Result } from "@agent-native/runtime/core";
 import { createRootRuntime } from "@agent-native/runtime/root";
 import { WorkspaceService } from "@agent-native/workspaces/service";
 import {
@@ -42,6 +47,8 @@ const Approval = Schema.Struct({
   capability: Schema.String,
   expiresAt: Schema.Number,
   context: Caller,
+  extensionId: Schema.optional(Schema.String),
+  profileRoot: Schema.optional(Schema.String),
 });
 const Decision = Schema.Union([
   Schema.Struct({ status: Schema.Literal("ok"), value: Schema.Undefined }),
@@ -61,6 +68,10 @@ const Decision = Schema.Union([
 export interface AgentNativeRuntimeOptions {
   readonly runtime?: ReturnType<typeof createRootRuntime>;
   readonly workspaces?: WorkspaceService;
+  readonly prepareChromePairing?: (
+    runtime: ReturnType<typeof createRootRuntime>,
+  ) => Promise<Result<PendingNativeHostInstall>>;
+  readonly pickLocalFolder?: () => Promise<string | null>;
 }
 
 export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNativeRuntime")(
@@ -72,6 +83,28 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       Effect.sync(() => options.runtime ?? createRootRuntime({ compiledApps: compiledNativeApps })),
       (value) => Effect.sync(() => value.shutdown()),
     );
+    const chromePairing = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        createPairingOwner({
+          approvals: runtime.approvals,
+          ...(options.prepareChromePairing
+            ? { prepare: () => options.prepareChromePairing!(runtime) }
+            : {}),
+        }),
+      ),
+      (owner) => Effect.sync(() => owner.close()),
+    );
+    const locals = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new LocalConnections(
+            privateFileStorage(
+              environment.path.join(environment.stateDir, "agent-native-local-folders.json"),
+            ),
+          ),
+      ),
+      (value) => Effect.sync(() => value.dispose()),
+    );
     const workspaces = yield* Effect.acquireRelease(
       Effect.tryPromise(() =>
         options.workspaces
@@ -82,9 +115,22 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
               ),
               hostIdentitySource({
                 hosted: unavailableIdentityOwner,
-                localPrivate: unavailableIdentityOwner,
+                localPrivate: {
+                  current: (connection) => {
+                    const state = locals.current(connection);
+                    return state.status === "ok"
+                      ? { status: "authenticated" as const, identity: state.value }
+                      : { status: "unavailable" as const };
+                  },
+                  subscribe: (listener) => locals.subscribe(listener),
+                },
               }),
-              { read: async () => ({ status: "unsupported" }) },
+              {
+                read: (connection, identity, signal) =>
+                  connection.kind === "local-private"
+                    ? locals.read(connection, identity, signal)
+                    : Promise.resolve({ status: "unsupported" as const }),
+              },
             ),
       ),
       (value) => Effect.sync(() => value.dispose()),
@@ -103,7 +149,63 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       )
         throw new Error("Untrusted native approval sender");
     };
+    if (!options.workspaces) yield* Effect.promise(() => locals.attach(workspaces));
+    const updateOrigins = () =>
+      registerLocalAppOrigins(
+        workspaces.list().flatMap((metadata) => {
+          if (metadata.connection.kind !== "local-private") return [];
+          const snapshot = workspaces.snapshot(metadata.connection);
+          return snapshot.status === "ok"
+            ? snapshot.apps.flatMap((app) =>
+                app.profileId ? [{ profileId: app.profileId, url: app.url }] : [],
+              )
+            : [];
+        }),
+      );
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        updateOrigins();
+        return workspaces.subscribe(updateOrigins);
+      }),
+      (stop) =>
+        Effect.sync(() => {
+          stop();
+          registerLocalAppOrigins([]);
+        }),
+    );
     yield* installWorkspaceIpc(workspaces, getWindow);
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "desktop:workspace-add-local",
+        payload: Schema.Void,
+        result: Schema.Literals(["ok", "cancelled", "unavailable"]),
+        handler: (_input, event) =>
+          Effect.promise(async () => {
+            trusted(event);
+            const folder = options.pickLocalFolder
+              ? await options.pickLocalFolder()
+              : await Electron.dialog
+                  .showOpenDialog(getWindow()!, { properties: ["openDirectory"] })
+                  .then((result) => (result.canceled ? null : (result.filePaths[0] ?? null)));
+            trusted(event);
+            if (!folder) return "cancelled" as const;
+            const result = await locals.add(folder);
+            return result.status === "ok" ? ("ok" as const) : ("unavailable" as const);
+          }),
+      }),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "desktop:workspace-retry-local",
+        payload: Schema.Void,
+        result: Schema.Void,
+        handler: (_input, event) =>
+          Effect.promise(() => {
+            trusted(event);
+            return locals.retry();
+          }),
+      }),
+    );
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
         channel: Channels.NATIVE_APPROVALS_LIST_CHANNEL,
@@ -112,7 +214,10 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         handler: (_payload, event) =>
           Effect.sync(() => {
             trusted(event);
-            return runtime.approvals.list();
+            const pairs = chromePairing.list();
+            return runtime.approvals
+              .list()
+              .map((approval) => pairs.find((pair) => pair.id === approval.id) ?? approval);
           }),
       }),
     );
@@ -122,12 +227,32 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         payload: Schema.Struct({ id: Schema.String, approve: Schema.Boolean }),
         result: Decision,
         handler: (payload, event) =>
-          Effect.sync(() => {
+          Effect.promise(async () => {
             trusted(event);
+            const pairing = chromePairing.list().some((item) => item.id === payload.id);
+            if (pairing) {
+              const status = await chromePairing.decide(payload.id, payload.approve);
+              if (status === "installed" || status === "denied")
+                return { status: "ok" as const, value: undefined };
+              return {
+                status:
+                  status === "install-failed"
+                    ? ("unavailable" as const)
+                    : status === "missing"
+                      ? ("invalid" as const)
+                      : status,
+              };
+            }
+            if (
+              runtime.approvals
+                .list()
+                .some((item) => item.id === payload.id && item.capability === "chrome.pair")
+            )
+              return { status: "invalid" as const };
             return runtime.approvals.decide(payload.id, payload.approve);
           }),
       }),
     );
-    return { runtime, workspaces };
+    return { runtime, workspaces, chromePairing };
   },
 );

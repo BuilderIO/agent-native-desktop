@@ -1,7 +1,7 @@
 import { startHost } from "./service.ts";
 import type { HostSession, Result, TrustedBroker } from "./transport.ts";
 
-export type ChromeHostHandle = Readonly<{ close(): Promise<void> }>;
+export type ChromeHostHandle = Readonly<{ port: number; close(): Promise<void> }>;
 
 /** Starts one run-scoped listener. The caller must choose invocation from trusted host state. */
 export async function bootChromeHost<I>(options: {
@@ -12,7 +12,10 @@ export async function bootChromeHost<I>(options: {
 }): Promise<Result<ChromeHostHandle>> {
   const started = await startHost(options);
   return started.status === "ok"
-    ? { status: "ok", value: Object.freeze({ close: started.value.close }) }
+    ? {
+        status: "ok",
+        value: Object.freeze({ port: started.value.port, close: started.value.close }),
+      }
     : started;
 }
 

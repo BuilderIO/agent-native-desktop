@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wxt build"
+    "build": "wxt build",
+    "test": "node --test src/host.test.ts src/capture-host.test.ts src/clips/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/chrome": "0.3.7",
     "wxt": "0.21.5"
   }
 }

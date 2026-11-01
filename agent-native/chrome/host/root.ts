@@ -30,6 +30,7 @@ export async function createChromeHost(options: ChromeRootOptions) {
   return {
     status: "ok" as const,
     value: Object.freeze({
+      port: started.value.port,
       currentContext: trust.currentContext,
       guardBridge(bridge: Bridge): Bridge {
         async function checked<T>(operation: () => Promise<T>): Promise<T> {
