@@ -46,10 +46,14 @@ NodeTest.test("unconfirmed exit rejects and preserves recording and socket direc
   const recording = NodePath.join(dir, "recording.wav");
   await NodeFSP.writeFile(recording, "fixture");
   let child: NodeChildProcess.ChildProcess | undefined;
+  let socketDirectory = "";
   let kill: NodeChildProcess.ChildProcess["kill"] | undefined;
   const host = new CaptureHelperHost("unused", dir, {
     shutdownTimeoutMs: 50,
-    spawn: (socket) => (child = NodeChildProcess.spawn(process.execPath, ["-e", server, socket])),
+    spawn: (socket) => {
+      socketDirectory = NodePath.dirname(socket);
+      return (child = NodeChildProcess.spawn(process.execPath, ["-e", server, socket]));
+    },
   });
   try {
     await host.request("health.ping", {});
@@ -58,12 +62,35 @@ NodeTest.test("unconfirmed exit rejects and preserves recording and socket direc
     child.kill = () => true;
     await NodeAssert.rejects(host.stop(), /exit after SIGKILL/);
     NodeAssert.equal(await NodeFSP.readFile(recording, "utf8"), "fixture");
-    NodeAssert.ok((await NodeFSP.readdir(dir)).some((name) => name.startsWith("capture-")));
+    NodeAssert.ok((await NodeFSP.stat(socketDirectory)).isDirectory());
   } finally {
     if (child && kill) {
       kill("SIGKILL");
       await new Promise<void>((resolve) => child!.once("exit", () => resolve()));
     }
     await NodeFSP.rm(dir, { recursive: true, force: true });
+    if (socketDirectory) await NodeFSP.rm(socketDirectory, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("long desktop profile paths still use a short private socket", async () => {
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "capture-long-"));
+  const profile = NodePath.join(root, "profile-" + "x".repeat(140));
+  let socketPath = "";
+  const host = new CaptureHelperHost("unused", profile, {
+    shutdownTimeoutMs: 50,
+    spawn(socket) {
+      socketPath = socket;
+      return NodeChildProcess.spawn(process.execPath, ["-e", server, socket], { stdio: "ignore" });
+    },
+  });
+  try {
+    await host.request("health.ping", {});
+    NodeAssert.ok(Buffer.byteLength(socketPath) < 104);
+    const mode = (await NodeFSP.stat(NodePath.dirname(socketPath))).mode & 0o777;
+    NodeAssert.equal(mode, 0o700);
+  } finally {
+    await host.stop();
+    await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });

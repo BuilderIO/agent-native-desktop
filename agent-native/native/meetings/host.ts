@@ -154,20 +154,24 @@ export class CaptureHelperHost extends NodeEvents.EventEmitter {
 
   private async launch(): Promise<void> {
     NodeFS.mkdirSync(this.userData, { recursive: true, mode: 0o700 });
-    this.directory = NodeFS.mkdtempSync(NodePath.join(this.userData, "capture-"));
+    // Unix sockets on macOS are limited to 104 bytes; profile paths can be much longer.
+    this.directory = NodeFS.mkdtempSync("/tmp/agent-native-capture-");
+    NodeFS.chmodSync(this.directory, 0o700);
     const socketPath = NodePath.join(this.directory, "rpc.sock");
     const child = (
       this.options.spawn ??
       ((socket, token) =>
         NodeChildProcess.spawn(this.executable, ["--socket", socket], {
           stdio: ["ignore", "ignore", "pipe"],
-          env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+          env: {
+            PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+            LANG: "en_US.UTF-8",
+            CAPTURE_HELPER_TOKEN: token,
+          },
         }))
     )(socketPath, this.token);
     this.child = child;
-    child.stderr?.on("data", (data: Buffer) =>
-      console.error("[capture helper]", data.toString().trim()),
-    );
+    child.stderr?.resume();
     let failure: Error | null = null;
     child.once("error", (error) => {
       failure = error;
