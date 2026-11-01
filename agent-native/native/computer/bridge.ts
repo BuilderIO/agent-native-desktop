@@ -1,6 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeReadline from "node:readline";
+import * as NodePath from "node:path";
 import type { CallerContext } from "../../runtime/core.ts";
 
 export type ComputerOperation =
@@ -194,9 +195,14 @@ export function createComputerTransport(options: {
   configFile: string;
   timeoutMs?: number;
 }): ComputerTransport {
+  if (!NodePath.isAbsolute(options.configFile))
+    throw new Error("Computer config path must be absolute");
   const child = NodeChildProcess.spawn(options.executable, ["mcp"], {
     env: {
-      ...process.env,
+      HOME: NodePath.dirname(options.configFile),
+      PATH: [NodePath.dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(
+        NodePath.delimiter,
+      ),
       OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY: "1",
       OPEN_COMPUTER_USE_VISUAL_CURSOR: "off",
       OPEN_COMPUTER_USE_ACTION_READ_BACK: "0",

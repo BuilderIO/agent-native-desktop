@@ -54,3 +54,49 @@ readline.createInterface({input:process.stdin}).on('line', line => {
     }
   },
 );
+
+NodeTest.test("checks unique identity before a query and refuses duplicates", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "benchmark-identity-"));
+  const helper = NodePath.join(directory, "identity");
+  const executable = NodePath.join(directory, "ocu");
+  const sentinel = NodePath.join(directory, "queried");
+  const identityScript = (unique: boolean) => `#!${process.execPath}
+process.stdout.write(JSON.stringify({pid:Number(process.argv[2]),bundleId:process.argv[3],unique:${unique}}));
+`;
+  const ocuScript = `#!${process.execPath}
+const readline = require('node:readline');
+const fs = require('node:fs');
+readline.createInterface({input:process.stdin}).on('line', line => {
+ const req = JSON.parse(line);
+ if (req.method === 'initialize') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{protocolVersion:'2025-03-26'}})+'\\n');
+ else if (req.method === 'tools/list') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{tools:[{name:'query'}]}})+'\\n');
+ else if (req.method === 'tools/call') {
+  if (req.params.name !== 'query' || req.params.arguments.app !== 'fixture.unique' || req.params.arguments.text !== 'marker' || req.params.arguments.exact !== true) process.exit(4);
+  fs.writeFileSync(${JSON.stringify(sentinel)}, 'queried');
+  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:req.id,result:{content:[{type:'text',text:JSON.stringify({matches:[{title:'marker'}]})}]}})+'\\n');
+ } else if (req.method !== 'notifications/initialized') process.exit(3);
+});
+`;
+  try {
+    await NodeFSP.writeFile(executable, ocuScript, { mode: 0o700 });
+    await NodeFSP.writeFile(helper, identityScript(false), { mode: 0o700 });
+    const options = {
+      pid: 123,
+      bundleId: "fixture.unique",
+      marker: "marker",
+      identityHelper: helper,
+      ocu: executable,
+    };
+    const refused = await runBenchmark(options);
+    NodeAssert.equal(refused.rows[0].status, "not-measured");
+    await NodeAssert.rejects(NodeFSP.stat(sentinel), { code: "ENOENT" });
+    await NodeFSP.writeFile(helper, identityScript(true));
+    const result = await runBenchmark(options);
+    NodeAssert.equal(result.rows[0].status, "measured");
+    NodeAssert.match(result.rows[0].task?.sha256 ?? "", /^[a-f0-9]{64}$/);
+    NodeAssert.equal(await NodeFSP.readFile(sentinel, "utf8"), "queried");
+    NodeAssert.equal(result.winner, null);
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});

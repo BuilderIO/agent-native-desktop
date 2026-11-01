@@ -1,3 +1,6 @@
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { expect, it, vi } from "vitest";
 import { createComputerHandlers, createComputerTransport } from "./bridge.ts";
 import type { CallerContext } from "../../runtime/core.ts";
@@ -152,4 +155,53 @@ it("subprocess enforces safety flags and abort terminates a pending request", as
   await expect(pending).rejects.toThrow();
   await expect(transport.call("query", {}, signal)).rejects.toThrow();
   transport.close();
+});
+
+it("does not pass inherited secrets or unsafe OCU settings to the helper", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "computer-env-test-"));
+  const executable = NodePath.join(dir, "helper.cjs");
+  const configFile = NodePath.join(dir, "config.json");
+  await NodeFSP.writeFile(
+    executable,
+    `#!${process.execPath}
+const readline = require("node:readline");
+readline.createInterface({input:process.stdin}).on("line", line => {
+  const req = JSON.parse(line); if (!req.id) return;
+  const env = process.env;
+  const result = req.method === "initialize" ? {protocolVersion:"2025-03-26"} : {
+    secretPresent: Object.hasOwn(env, "COMPUTER_TEST_SECRET"),
+    unsafePresent: Object.hasOwn(env, "OPEN_COMPUTER_USE_ENABLE_LOCKED_USE"),
+    home: env.HOME, path: env.PATH, config: env.OPEN_COMPUTER_USE_CONFIG_FILE,
+    proxy: env.OPEN_COMPUTER_USE_DISABLE_APP_AGENT_PROXY,
+    cursor: env.OPEN_COMPUTER_USE_VISUAL_CURSOR, readBack: env.OPEN_COMPUTER_USE_ACTION_READ_BACK
+  };
+  process.stdout.write(JSON.stringify({jsonrpc:"2.0", id:req.id, result}) + "\\n");
+});
+`,
+    { mode: 0o700 },
+  );
+  vi.stubEnv("COMPUTER_TEST_SECRET", "synthetic-secret");
+  vi.stubEnv("OPEN_COMPUTER_USE_ENABLE_LOCKED_USE", "1");
+  const transport = createComputerTransport({ executable, configFile });
+  try {
+    const result = await transport.call("query", {}, signal);
+    expect(result).toMatchObject({
+      secretPresent: false,
+      unsafePresent: false,
+      home: dir,
+      config: configFile,
+      proxy: "1",
+      cursor: "off",
+      readBack: "0",
+    });
+    expect(result).toHaveProperty("path", expect.stringContaining("/usr/bin"));
+    expect(result).toHaveProperty(
+      "path",
+      expect.stringContaining(NodePath.dirname(process.execPath)),
+    );
+  } finally {
+    transport.close();
+    vi.unstubAllEnvs();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
 });

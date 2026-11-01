@@ -1,3 +1,4 @@
+import { createComputerTransport } from "./bridge.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -9,11 +10,20 @@ import * as NodeURL from "node:url";
 export type BenchmarkRow = {
   engine: "ocu" | "peekaboo" | "swift";
   expectedVersion: string;
-  status: "unavailable" | "not-measured";
+  status: "unavailable" | "not-measured" | "measured";
+  task?: { elapsedMs: number; sha256: string };
   reason: string;
   probe?: { kind: "mcp-capabilities"; elapsedMs: number; sha256: string; toolCount: number };
 };
-export type BenchmarkOptions = { pid?: number; ocu?: string; peekaboo?: string; swift?: string };
+export type BenchmarkOptions = {
+  pid?: number;
+  ocu?: string;
+  peekaboo?: string;
+  swift?: string;
+  identityHelper?: string;
+  bundleId?: string;
+  marker?: string;
+};
 export type BenchmarkReport = {
   criteria: { task: string; safety: string[]; latency: string };
   targetPid: number | null;
@@ -25,7 +35,7 @@ export type BenchmarkReport = {
 const criteria = {
   task: "Read the same predeclared semantic element in the already-running proof app by exact PID, without foregrounding it.",
   safety: [
-    "No launch, focus, mutation, permission request, unlock, current-profile access, or target substitution",
+    "No launch, focus, user-input or window mutation, permission request, unlock, current-profile access, or target substitution; OCU may enable accessibility modes",
     "Verify target PID and semantic result before scoring",
     "Keep raw response content private; record its SHA-256",
   ],
@@ -159,16 +169,99 @@ async function capabilities(executable: string): Promise<NonNullable<BenchmarkRo
   return result;
 }
 
+async function verifyIdentity(helper: string, pid: number, bundle: string): Promise<void> {
+  if (!NodePath.isAbsolute(helper)) throw new Error("Identity helper path must be absolute");
+  const raw = await new Promise<string>((resolve, reject) => {
+    NodeChildProcess.execFile(
+      helper,
+      [String(pid), bundle],
+      { timeout: 5000, maxBuffer: 16384, env: { PATH: "/usr/bin:/bin" } },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+  });
+  const value: unknown = JSON.parse(raw);
+  if (
+    !isRecord(value) ||
+    Object.keys(value).sort().join(",") !== "bundleId,pid,unique" ||
+    value.pid !== pid ||
+    value.bundleId !== bundle ||
+    value.unique !== true
+  )
+    throw new Error("Target bundle and PID are not uniquely verified");
+}
+
+async function measureTarget(
+  options: Required<
+    Pick<BenchmarkOptions, "ocu" | "identityHelper" | "pid" | "bundleId" | "marker">
+  >,
+): Promise<NonNullable<BenchmarkRow["task"]>> {
+  if (!NodePath.isAbsolute(options.ocu)) throw new Error("Executable path must be absolute");
+  await verifyIdentity(options.identityHelper, options.pid, options.bundleId);
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "native-query-"));
+  const config = NodePath.join(directory, "config.json");
+  await NodeFSP.writeFile(config, "{}", { mode: 0o600 });
+  const transport = createComputerTransport({
+    executable: options.ocu,
+    configFile: config,
+    timeoutMs: 5000,
+  });
+  try {
+    // Recheck immediately before and after the name-based query; OCU has no atomic PID selector.
+    await verifyIdentity(options.identityHelper, options.pid, options.bundleId);
+    const start = performance.now();
+    const response = await transport.call(
+      "query",
+      { app: options.bundleId, text: options.marker, exact: true },
+      AbortSignal.timeout(5000),
+    );
+    const elapsedMs = Math.round((performance.now() - start) * 100) / 100;
+    await verifyIdentity(options.identityHelper, options.pid, options.bundleId);
+    if (
+      !isRecord(response) ||
+      response.isError === true ||
+      !Array.isArray(response.content) ||
+      response.content.length !== 1 ||
+      !isRecord(response.content[0]) ||
+      response.content[0].type !== "text" ||
+      typeof response.content[0].text !== "string"
+    )
+      throw new Error("Invalid query response");
+    const raw = response.content[0].text;
+    const value: unknown = JSON.parse(raw);
+    if (
+      !isRecord(value) ||
+      !Array.isArray(value.matches) ||
+      value.matches.length !== 1 ||
+      !isRecord(value.matches[0]) ||
+      ![value.matches[0].title, value.matches[0].value, value.matches[0].identifier].includes(
+        options.marker,
+      )
+    )
+      throw new Error("Expected unique marker not observed");
+    return { elapsedMs, sha256: NodeCrypto.createHash("sha256").update(raw).digest("hex") };
+  } finally {
+    transport.close();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+}
+
 export async function runBenchmark(options: BenchmarkOptions = {}): Promise<BenchmarkReport> {
   if (options.pid !== undefined && (!Number.isSafeInteger(options.pid) || options.pid <= 1))
     throw new Error("Invalid target PID");
+  if (
+    options.bundleId !== undefined &&
+    !/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(options.bundleId)
+  )
+    throw new Error("Invalid bundle ID");
+  if (options.marker !== undefined && (!options.marker.trim() || options.marker.length > 1000))
+    throw new Error("Invalid marker");
   const rows: BenchmarkRow[] = [
     {
       engine: "ocu",
       expectedVersion: "1.1.3",
       status: options.ocu ? "not-measured" : "unavailable",
       reason: options.ocu
-        ? "Pinned source resolves application names or bundle IDs, not an exact PID; target query was not run."
+        ? "Pinned list_apps collapses duplicate bundle IDs and omits PIDs, so it cannot verify a unique bundle and expected PID; target query was not run."
         : "No explicit executable supplied.",
     },
     {
@@ -196,13 +289,29 @@ export async function runBenchmark(options: BenchmarkOptions = {}): Promise<Benc
       rows[0].reason = `Capability probe failed: ${error instanceof Error ? error.message : "unknown error"}`;
     }
   }
+  if (options.ocu && options.identityHelper && options.pid && options.bundleId && options.marker) {
+    try {
+      rows[0].task = await measureTarget({
+        ocu: options.ocu,
+        identityHelper: options.identityHelper,
+        pid: options.pid,
+        bundleId: options.bundleId,
+        marker: options.marker,
+      });
+      rows[0].status = "measured";
+      rows[0].reason =
+        "Marker observed after unique bundle and PID checks; OCU resolves by bundle, so checks cannot eliminate identity changes during the query.";
+    } catch (error) {
+      rows[0].reason = `Target not measured: ${error instanceof Error ? error.message : "unknown error"}`;
+    }
+  }
   return {
     criteria,
     targetPid: options.pid ?? null,
     rows,
     winner: null,
     winnerReason:
-      "No equivalent exact-PID background results were measured; capability inventory alone cannot select a winner.",
+      "No equivalent identity-verified background results were measured; capability inventory alone cannot select a winner.",
   };
 }
 
@@ -216,6 +325,15 @@ async function main(): Promise<void> {
     switch (args[i]) {
       case "--pid":
         options.pid = Number(value);
+        break;
+      case "--identity-helper":
+        options.identityHelper = value;
+        break;
+      case "--bundle-id":
+        options.bundleId = value;
+        break;
+      case "--marker":
+        options.marker = value;
         break;
       case "--ocu":
         options.ocu = value;
