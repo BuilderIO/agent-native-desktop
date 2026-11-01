@@ -597,6 +597,55 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
   });
 
+  it.effect("embeds a local companion only when the local bundle option is explicit", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        true,
+      );
+      assert.deepInclude(config.extraResources, {
+        from: "apps/desktop/prod-resources/companion",
+        to: "companion",
+      });
+      assert.equal(
+        (config.mac as { extendInfo: Record<string, unknown> }).extendInfo
+          .AgentNativeLocalCompanionProtocol,
+        1,
+      );
+    }),
+  );
+  it.effect("rejects embedded companions in release signing and installer modes", () =>
+    Effect.gen(function* () {
+      for (const [signed, target] of [
+        [true, "dir"],
+        [false, "dmg"],
+      ] as const) {
+        const result = yield* Effect.exit(
+          createBuildConfig(
+            "mac",
+            target,
+            "0.1.0",
+            signed,
+            false,
+            undefined,
+            undefined,
+            false,
+            "arm64",
+            true,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(result));
+      }
+    }),
+  );
   it.effect("omits update feeds for all private desktop builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(

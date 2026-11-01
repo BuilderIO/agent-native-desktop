@@ -44,6 +44,7 @@ import {
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -178,6 +179,7 @@ const PLATFORM_CONFIG: Record<typeof BuildPlatform.Type, PlatformConfig> = {
 };
 
 interface BuildCliInput {
+  readonly companionBundle?: Option.Option<string>;
   readonly platform: Option.Option<typeof BuildPlatform.Type>;
   readonly target: Option.Option<string>;
   readonly arch: Option.Option<typeof BuildArch.Type>;
@@ -940,6 +942,7 @@ const resolvePythonForNodeGyp = Effect.fn("resolvePythonForNodeGyp")(function* (
 });
 
 interface ResolvedBuildOptions {
+  readonly companionBundle?: string;
   readonly platform: typeof BuildPlatform.Type;
   readonly target: string;
   readonly arch: typeof BuildArch.Type;
@@ -1722,6 +1725,13 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
   // Signing requires an explicit human CLI opt-in; environment defaults never enable it.
   const signed = Option.getOrElse(input.signed, () => false);
+  const companionBundle = Option.getOrUndefined(input.companionBundle ?? Option.none());
+  if (companionBundle !== undefined && (platform !== "mac" || target !== "dir" || signed))
+    return yield* new BuildCommandFailedError({
+      command: "configure embedded companion",
+      exitCode: 1,
+      stderrTail: "Embedded companions require an ad-hoc macOS dir build",
+    });
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
@@ -1745,6 +1755,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     arch,
     version,
     outputDir,
+    ...(companionBundle ? { companionBundle: path.resolve(repoRoot, companionBundle) } : {}),
     skipBuild,
     keepStage,
     signed,
@@ -2736,7 +2747,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  localCompanionBundled = false,
 ) {
+  if (localCompanionBundled && (signed || platform !== "mac" || target !== "dir"))
+    return yield* new BuildCommandFailedError({
+      command: "configure embedded companion",
+      exitCode: 1,
+      stderrTail: "Embedded companions require an ad-hoc macOS dir build",
+    });
   const backgroundProof = yield* Config.Boolean("AGENT_NATIVE_BACKGROUND_PROOF").pipe(
     Config.withDefault(false),
   );
@@ -2764,6 +2782,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : {}),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(localCompanionBundled
+        ? [{ from: "apps/desktop/prod-resources/companion", to: "companion" }]
+        : []),
       ...(platform === "mac"
         ? [
             { from: "apps/desktop/prod-resources/native", to: "native" },
@@ -2790,6 +2811,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
+        ...(localCompanionBundled ? { AgentNativeLocalCompanionProtocol: 1 } : {}),
         ...(backgroundProof
           ? { LSUIElement: true, CFBundleIdentifier: "com.agentnative.nativeproof" }
           : {}),
@@ -3781,6 +3803,21 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       { label: "build native helpers", verbose: options.verbose },
     );
   }
+  if (options.companionBundle)
+    yield* Effect.tryPromise({
+      try: () =>
+        stageDesktopCompanion(
+          options.companionBundle!,
+          path.join(stageResourcesDir, "companion/Clips.app"),
+        ),
+      catch: () =>
+        new BuildCommandFailedError({
+          command: "validate embedded companion",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: "Companion validation failed",
+        }),
+    });
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
@@ -3871,6 +3908,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      options.companionBundle !== undefined,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4135,6 +4173,12 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   keepStage: Flag.Boolean("keep-stage").pipe(
     Flag.withDescription("Keep temporary staging files (env: T3CODE_DESKTOP_KEEP_STAGE)."),
+    Flag.optional,
+  ),
+  companionBundle: Flag.String("companion-bundle").pipe(
+    Flag.withDescription(
+      "Embed an explicitly supplied ad-hoc companion in a local macOS dir build.",
+    ),
     Flag.optional,
   ),
   signed: Flag.Boolean("signed").pipe(
