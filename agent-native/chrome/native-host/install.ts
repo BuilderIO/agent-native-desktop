@@ -37,26 +37,26 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
-async function assertPrivateDirectory(path: string): Promise<void> {
+async function assertPrivateDirectory(path: string, forbiddenMode = 0o077): Promise<void> {
   const stat = await NodeFSP.lstat(path);
   if (
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid?.() ||
-    (stat.mode & 0o077) !== 0
+    (stat.mode & forbiddenMode) !== 0
   )
     throw new Error("Untrusted installation directory");
 }
 
-async function ensurePrivateDirectory(path: string): Promise<void> {
+async function ensurePrivateDirectory(path: string, forbiddenMode = 0o077): Promise<void> {
   try {
-    await assertPrivateDirectory(path);
+    await assertPrivateDirectory(path, forbiddenMode);
     return;
   } catch (error) {
     if (!isRecord(error) || error.code !== "ENOENT") throw error;
   }
   await NodeFSP.mkdir(path, { recursive: true, mode: 0o700 });
-  await assertPrivateDirectory(path);
+  await assertPrivateDirectory(path, forbiddenMode);
 }
 
 async function replaceAtomically(
@@ -159,10 +159,10 @@ async function installNativeHost(options: {
       async (_context, signal) => {
         const profileRoot = NodePath.resolve(options.profileRoot);
         const stateDirectory = NodePath.resolve(options.stateDirectory);
-        await ensurePrivateDirectory(profileRoot);
+        await ensurePrivateDirectory(profileRoot, 0o022);
         await ensurePrivateDirectory(stateDirectory);
         const hostDirectory = NodePath.join(profileRoot, "NativeMessagingHosts");
-        await ensurePrivateDirectory(hostDirectory);
+        await ensurePrivateDirectory(hostDirectory, 0o022);
         const configPath = NodePath.join(stateDirectory, "bootstrap.json");
         const launcherPath = NodePath.join(stateDirectory, "native-host");
         const manifestPath = NodePath.join(hostDirectory, `${NATIVE_HOST_NAME}.json`);
@@ -314,9 +314,9 @@ export async function readVerifiedBootstrap(
     config.launcherPath !== NodePath.join(resolvedStateDirectory, "native-host")
   )
     throw new Error("Bootstrap path binding changed");
-  await assertPrivateDirectory(config.profileRoot);
+  await assertPrivateDirectory(config.profileRoot, 0o022);
   await assertPrivateDirectory(config.stateDirectory);
-  await assertPrivateDirectory(NodePath.join(config.profileRoot, "NativeMessagingHosts"));
+  await assertPrivateDirectory(NodePath.join(config.profileRoot, "NativeMessagingHosts"), 0o022);
   const origin = `chrome-extension://${config.extensionId}/`;
   if (suppliedOrigin !== origin && suppliedOrigin !== origin.slice(0, -1))
     throw new Error("Wrong extension");

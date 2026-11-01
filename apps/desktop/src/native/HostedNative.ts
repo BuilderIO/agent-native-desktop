@@ -1,10 +1,12 @@
 // @effect-diagnostics globalDate:off globalTimers:off - The native transport is an imperative Electron boundary with run-scoped leases.
 // @effect-diagnostics nodeBuiltinImport:off - Desktop main owns native process identity and authenticated guest sessions.
 import { createCompanionIngress } from "./CompanionIngress.ts";
+import { chromeProfileRoot } from "./ChromeProfileRoot.ts";
 import * as Electron from "electron";
 import * as NodePath from "node:path";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
 import { createDesktopBrowserBridge } from "@agent-native/chrome/desktop";
 import { extensionId } from "@agent-native/chrome/installation";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
@@ -185,6 +187,15 @@ export function createDesktopHostedExecution(options: {
     credential: string,
     expected: CallerContext,
   ): Promise<Result<ChromeOwner>> => {
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- This imperative Electron boundary owns the host OS identity.
+    const platform = NodeOS.platform();
+    const profileRoot = chromeProfileRoot({
+      platform,
+      appData: Electron.app.getPath("appData"),
+      stateDir: options.stateDir,
+      argv: process.argv,
+    });
+    if (!profileRoot) return { status: "unavailable" };
     const pending = startingChrome.get(credential);
     if (pending) return pending;
     const current = chromeOwners.get(credential);
@@ -203,7 +214,7 @@ export function createDesktopHostedExecution(options: {
         broker: host.runtime.broker,
         approvals: host.runtime.approvals,
         install: {
-          profileRoot: NodePath.join(options.stateDir, "chrome-profile"),
+          profileRoot,
           stateDirectory: NodePath.join(options.stateDir, "chrome-installation"),
           extensionId,
           nodeExecutable: process.execPath,

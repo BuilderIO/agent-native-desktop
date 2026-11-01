@@ -85,6 +85,41 @@ async function contents(options: ReturnType<typeof optionsFor>) {
 }
 
 NodeTest.test(
+  "user-owned Chrome directories permit pairing without replacing another host",
+  async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "native-profile-"));
+    const runtime = makeRuntime();
+    const options = optionsFor(directory, runtime.broker);
+    const hosts = NodePath.join(options.profileRoot, "NativeMessagingHosts");
+    try {
+      await NodeFSP.mkdir(hosts, { recursive: true, mode: 0o755 });
+      await NodeFSP.chmod(options.profileRoot, 0o755);
+      await NodeFSP.chmod(hosts, 0o755);
+      const manifest = NodePath.join(hosts, "com.agent_native.workspace_bridge.json");
+      await NodeFSP.writeFile(manifest, "existing owner", { mode: 0o600 });
+      const pending = await prepareNativeHostInstall(options);
+      if (pending.status !== "ok") throw new Error("No approval");
+      runtime.approvals.decide(pending.value.approval.id, true);
+      await NodeAssert.rejects(pending.value.install());
+      NodeAssert.equal(await NodeFSP.readFile(manifest, "utf8"), "existing owner");
+      await NodeFSP.unlink(manifest);
+      const { result } = await authorize(runtime, options);
+      NodeAssert.equal(result.status, "ok");
+      await NodeFSP.chmod(hosts, 0o777);
+      await NodeAssert.rejects(
+        readVerifiedBootstrap(
+          NodePath.join(options.stateDirectory, "bootstrap.json"),
+          `chrome-extension://${options.extensionId}/`,
+        ),
+      );
+    } finally {
+      runtime.shutdown();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
   "desktop approval gates exact-origin private installation and rejects tampering",
   async () => {
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "native-install-"));
