@@ -524,7 +524,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
       assert.equal(normal.appId, "com.agentnative.app");
       assert.equal(proof.appId, "com.agentnative.nativeproof");
-      assert.notDeepEqual(proof.mac, normal.mac);
+      assert.equal(
+        (proof.mac as { extendInfo: { CFBundleIdentifier: string } }).extendInfo.CFBundleIdentifier,
+        "com.agentnative.nativeproof",
+      );
     }),
   );
 
