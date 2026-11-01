@@ -6,25 +6,44 @@ import * as NodeHttp from "node:http";
 import { createDesktopBrowserBridge } from "../../desktop/browserBridge.ts";
 import { AppRegistry, ApprovalQueue, CallerBroker } from "../../runtime/core.ts";
 
-const [playwrightPath, browserPath, evidence] = process.argv.slice(2);
+const [playwrightPath, browserPath, evidence, extensionDir, nodeExecutable, entryFile, ...extra] =
+  process.argv.slice(2);
 if (!playwrightPath || !browserPath || !evidence)
   throw new Error("Pass browser module, binary and private evidence directory");
+if (
+  extra.length ||
+  ([extensionDir, nodeExecutable, entryFile].some(Boolean) &&
+    ![extensionDir, nodeExecutable, entryFile].every(
+      (value) => value && NodePath.isAbsolute(value),
+    ))
+)
+  throw new Error("Packaged extension, executable and host entry must be three absolute paths");
 await NodeFSP.mkdir(evidence, { recursive: true, mode: 0o700 });
 const profile = NodePath.join(evidence, "profile");
 await NodeFSP.mkdir(profile, { mode: 0o700 });
 const testHome = NodePath.join(evidence, "home");
 await NodeFSP.mkdir(testHome, { mode: 0o700 });
 const extension = NodePath.join(evidence, "extension");
-await NodeFSP.cp(NodePath.resolve("agent-native/chrome/extension/.output/chrome-mv3"), extension, {
-  recursive: true,
-});
+await NodeFSP.cp(
+  extensionDir ?? NodePath.resolve("agent-native/chrome/extension/.output/chrome-mv3"),
+  extension,
+  {
+    recursive: true,
+  },
+);
 const manifestPath = NodePath.join(extension, "manifest.json");
 const manifest = JSON.parse(await NodeFSP.readFile(manifestPath, "utf8"));
-delete manifest.key;
-await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
+if (!extensionDir) {
+  delete manifest.key;
+  await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
+}
 const id = Array.from(
   NodeCrypto.createHash("sha256")
-    .update(await NodeFSP.realpath(extension))
+    .update(
+      extensionDir && typeof manifest.key === "string"
+        ? Buffer.from(manifest.key, "base64")
+        : await NodeFSP.realpath(extension),
+    )
     .digest()
     .subarray(0, 16),
   (b) => String.fromCharCode(97 + (b >> 4), 97 + (b & 15)),
@@ -79,8 +98,8 @@ const options = {
     profileRoot: profile,
     stateDirectory: NodePath.join(evidence, "installation"),
     extensionId: id,
-    nodeExecutable: process.execPath,
-    entryFile: NodePath.resolve("agent-native/chrome/native-host/entry.ts"),
+    nodeExecutable: nodeExecutable ?? process.execPath,
+    entryFile: entryFile ?? NodePath.resolve("agent-native/chrome/native-host/entry.ts"),
   },
   readView: async () => ({
     status: "ok" as const,
