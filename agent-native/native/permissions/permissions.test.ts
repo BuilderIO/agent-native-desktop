@@ -1,8 +1,8 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
 import { PermissionStateAdapter, appPermissions } from "./index.ts";
 
-test("maps OS permission states and opens only the requested pane", async () => {
+NodeTest.test("maps OS permission states and opens only the requested pane", async () => {
   const opened: string[] = [];
   const adapter = new PermissionStateAdapter({
     platform: "darwin",
@@ -15,14 +15,22 @@ test("maps OS permission states and opens only the requested pane", async () => 
       opened.push(url);
     },
   });
-  assert.equal(await adapter.state("microphone"), "denied");
-  assert.equal(await adapter.state("camera"), "granted");
-  assert.equal(await adapter.state("calendar"), "unavailable");
-  assert.equal(await adapter.state("accessibility"), "unknown");
+  NodeAssert.equal(await adapter.state("microphone"), "denied");
+  NodeAssert.equal(await adapter.state("camera"), "granted");
+  NodeAssert.equal(await adapter.state("calendar"), "unavailable");
+  NodeAssert.equal(await adapter.state("accessibility"), "unknown");
   await adapter.openGrantHelp("microphone");
-  assert.match(opened[0]!, /Privacy_Microphone$/);
-  assert.deepEqual(appPermissions(["capture.audio@1", "capture.audio@1", "calendar.read@1"]), [
+  NodeAssert.match(opened[0]!, /Privacy_Microphone$/);
+  NodeAssert.deepEqual(appPermissions(["capture.audio@1", "capture.audio@1", "calendar.read@1"]), [
     "microphone",
     "calendar",
+  ]);
+});
+
+NodeTest.test("dictation exposes input monitoring and insertion permissions", async () => {
+  NodeAssert.deepEqual(appPermissions(["capture.audio@1", "dictation.insert@1", "hotkeys@1"]), [
+    "microphone",
+    "accessibility",
+    "input-monitoring",
   ]);
 });

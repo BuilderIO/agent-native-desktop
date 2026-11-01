@@ -37,6 +37,12 @@ function withIpc(
       raw?: unknown,
     ) => Promise<unknown>,
   ) => Promise<void>,
+  native?: {
+    calendarStatus(): Promise<unknown>;
+    requestCalendarAccess(): Promise<void>;
+    inputMonitoringStatus(): Promise<unknown>;
+    requestInputMonitoringAccess(): Promise<void>;
+  },
 ) {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -51,7 +57,7 @@ function withIpc(
         removeAllListeners: () => {},
         on: () => {},
       });
-      yield* installNativeIpc(registry).pipe(
+      yield* installNativeIpc(registry, native).pipe(
         Effect.provideService(DesktopIpc.DesktopIpc, ipc),
         Effect.provideService(HostProcess.Platform, "darwin"),
         Effect.provideService(ElectronWindow.ElectronWindow, {
@@ -174,6 +180,46 @@ describe("native IPC", () => {
         electron.openExternal.mockRejectedValueOnce(new Error("open failed"));
         await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
       });
+    }),
+  );
+  effectIt.effect("uses the permission helper only for the trusted main frame", () =>
+    Effect.gen(function* () {
+      const calendar = vi.fn(async () => {});
+      const input = vi.fn(async () => {});
+      yield* withIpc(
+        {
+          list: async () => [
+            { id: "app", name: "App", manifest: { uses: ["calendar.read@1", "hotkeys@1"] } },
+          ],
+        },
+        async (invoke) => {
+          expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
+            status: "ok",
+            rows: [
+              { appId: "app", appName: "App", permission: "calendar", state: "denied" },
+              { appId: "app", appName: "App", permission: "input-monitoring", state: "granted" },
+            ],
+          });
+          await expect(
+            invoke(
+              Channels.NATIVE_PERMISSION_HELP_CHANNEL,
+              { sender: { id: 7 }, senderFrame: otherFrame },
+              "input-monitoring",
+            ),
+          ).rejects.toThrow();
+          expect(input).not.toHaveBeenCalled();
+          await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "input-monitoring");
+          await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "calendar");
+          expect(input).toHaveBeenCalledOnce();
+          expect(calendar).toHaveBeenCalledOnce();
+        },
+        {
+          calendarStatus: async () => ({ status: "ok", granted: false }),
+          requestCalendarAccess: calendar,
+          inputMonitoringStatus: async () => true,
+          requestInputMonitoringAccess: input,
+        },
+      );
     }),
   );
 });

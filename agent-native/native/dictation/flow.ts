@@ -2,7 +2,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import { NativeExtensionHelper } from "./helper-client.ts";
-import { capturePasteTarget, pasteTranscript } from "./paste.ts";
+import { cancelPaste, capturePasteTarget, pasteTranscript } from "./paste.ts";
 import { bindShortcut } from "./shortcut.ts";
 import { CaptureHelperHost } from "../meetings/host.ts";
 
@@ -41,9 +41,11 @@ export function createVoiceFlow(options: {
   session(): VoiceSession;
   origin: string;
   onState(state: VoiceState, message?: string): void;
+  createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
   let enabled = false;
+  let enabling: Promise<void> | undefined;
   let closing = false;
   let releasePending = false;
   let unbind: (() => Promise<void>) | undefined;
@@ -56,6 +58,7 @@ export function createVoiceFlow(options: {
         session: VoiceSession;
         capture: CaptureHelperHost;
         abort: AbortController;
+        inserting: boolean;
         poll: ReturnType<typeof setInterval> | undefined;
       }
     | undefined;
@@ -84,6 +87,10 @@ export function createVoiceFlow(options: {
   const cleanup = async (owner: NonNullable<typeof run>) => {
     if (owner.poll) clearInterval(owner.poll);
     owner.abort.abort();
+    if (owner.inserting) {
+      await cancelPaste(helper, owner.id).catch(() => helper.stop());
+      owner.inserting = false;
+    }
     await owner.capture.stop();
     await NodeFSP.rm(owner.directory, { recursive: true, force: true });
     if (run === owner) run = undefined;
@@ -133,11 +140,13 @@ export function createVoiceFlow(options: {
         throw new Error("Voice transcription failed");
       await valid(owner);
       options.onState("inserting");
+      owner.inserting = true;
       await pasteTranscript(helper, {
         target: owner.target,
         text: data.text.trim(),
         pasteId: owner.id,
       });
+      owner.inserting = false;
     } finally {
       await cleanup(owner);
       if (enabled && !closing) options.onState("ready");
@@ -158,8 +167,11 @@ export function createVoiceFlow(options: {
       target,
       identity,
       session,
-      capture: new CaptureHelperHost(options.captureHelper, options.stateDir),
+      capture:
+        options.createCapture?.(options.captureHelper, options.stateDir) ??
+        new CaptureHelperHost(options.captureHelper, options.stateDir),
       abort: new AbortController(),
+      inserting: false,
       poll: undefined as ReturnType<typeof setInterval> | undefined,
     };
     run = owner;
@@ -192,41 +204,58 @@ export function createVoiceFlow(options: {
   };
   return {
     helper,
-    async enable() {
-      if (enabled) return;
-      helper.start();
-      if (helper.state !== "ready")
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            helper.removeListener("state", changed);
-            reject(new Error("Voice helper startup timed out"));
-          }, 10000);
-          const changed = (state: string) => {
-            if (state === "ready" || state === "unavailable") {
-              clearTimeout(timer);
+    enable() {
+      if (closing) return Promise.reject(new Error("Voice flow closed"));
+      if (enabling) return enabling;
+      const pending = (async () => {
+        if (enabled) return;
+        helper.start();
+        if (helper.state !== "ready")
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
               helper.removeListener("state", changed);
-              if (state === "ready") resolve();
-              else reject(new Error("Voice helper unavailable"));
-            }
-          };
-          helper.on("state", changed);
-        });
-      unbind = await bindShortcut(
-        helper,
-        {
-          down: () => {
-            releasePending = false;
-            return enqueue(start);
+              reject(new Error("Voice helper startup timed out"));
+            }, 10000);
+            const changed = (state: string) => {
+              if (state === "ready" || state === "unavailable" || state === "stopped") {
+                clearTimeout(timer);
+                helper.removeListener("state", changed);
+                if (state === "ready") resolve();
+                else reject(new Error("Voice helper unavailable"));
+              }
+            };
+            helper.on("state", changed);
+          });
+        if (closing) throw new Error("Voice flow closed");
+        const remove = await bindShortcut(
+          helper,
+          {
+            down: () => {
+              releasePending = false;
+              return enqueue(start);
+            },
+            up: () => {
+              releasePending = true;
+              return enqueue(stop);
+            },
           },
-          up: () => {
-            releasePending = true;
-            return enqueue(stop);
-          },
-        },
-        report,
-      );
-      enabled = true;
-      options.onState("ready");
+          report,
+        );
+        if (closing) {
+          await remove();
+          helper.stop();
+          throw new Error("Voice flow closed");
+        }
+        unbind = remove;
+        enabled = true;
+        options.onState("ready");
+      })();
+      enabling = pending;
+      const clear = () => {
+        if (enabling === pending) enabling = undefined;
+      };
+      void pending.then(clear, clear);
+      return pending;
     },
     down() {
       releasePending = false;
@@ -243,6 +272,8 @@ export function createVoiceFlow(options: {
     async dispose() {
       closing = true;
       enabled = false;
+      helper.stop();
+      await enabling?.catch(() => {});
       await cancel();
       await unbind?.().catch(report);
       helper.stop();

@@ -86,8 +86,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   const agentNative = yield* installAgentNativeRuntime();
-  yield* installNativeIpc(agentNative.runtime.nativeApps);
-  yield* installDesktopNative();
+  const native = yield* installDesktopNative();
+  yield* installNativeIpc(agentNative.runtime.nativeApps, native);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);

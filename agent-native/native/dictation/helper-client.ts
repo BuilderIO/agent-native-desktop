@@ -57,6 +57,25 @@ export class NativeExtensionHelper extends NodeEvents.EventEmitter {
     this.launch();
   }
 
+  async ready(): Promise<void> {
+    this.start();
+    if (this.state === "ready") return;
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        this.removeListener("state", changed);
+        reject(new Error("Voice helper startup timed out"));
+      }, this.options.timeoutMs ?? 10000);
+      const changed = (state: string) => {
+        if (state !== "ready" && state !== "unavailable" && state !== "stopped") return;
+        clearTimeout(timeout);
+        this.removeListener("state", changed);
+        if (state === "ready") resolve();
+        else reject(new Error("Voice helper unavailable"));
+      };
+      this.on("state", changed);
+    });
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.restartTimer) clearTimeout(this.restartTimer);
@@ -92,7 +111,11 @@ export class NativeExtensionHelper extends NodeEvents.EventEmitter {
     try {
       child = (
         this.options.spawn ??
-        (() => NodeChildProcess.spawn(this.executable, [], { stdio: ["pipe", "pipe", "pipe"] }))
+        (() =>
+          NodeChildProcess.spawn(this.executable, [], {
+            stdio: ["pipe", "pipe", "pipe"],
+            env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8" },
+          }))
       )();
     } catch {
       this.scheduleRestart();

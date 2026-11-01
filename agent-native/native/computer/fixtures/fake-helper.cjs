@@ -7,6 +7,7 @@ const safe =
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line);
   if (!request.id) return;
+  if (request.params?.arguments?.hang) return;
   const result =
     request.method === "initialize"
       ? { protocolVersion: "2025-03-26" }

@@ -1,5 +1,8 @@
 // Capability names and desktop manifest fields ported from labs c11def21e.
+// Computer observation and control require distinct, host-reviewed authority.
 export const nativeCapabilities = [
+  "computer.observe@1",
+  "computer.control@1",
   "capture.screen@1",
   "capture.audio@1",
   "capture.camera@1",

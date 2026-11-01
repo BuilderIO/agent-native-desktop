@@ -1,7 +1,7 @@
 type MacPermission = "screen-recording" | "accessibility" | "full-disk-access";
 import type { NativeCapability } from "../manifest.ts";
 
-export type Permission = MacPermission | "microphone" | "camera" | "calendar";
+export type Permission = MacPermission | "microphone" | "camera" | "calendar" | "input-monitoring";
 export type PermissionState =
   | "granted"
   | "denied"
@@ -14,6 +14,9 @@ export interface PermissionPlatform {
   getMediaAccessStatus(media: "screen" | "microphone" | "camera"): string;
   isAccessibilityTrusted(): boolean;
   calendarStatus?(): Promise<unknown>;
+  requestCalendarAccess?(): Promise<void>;
+  inputMonitoringStatus?(): Promise<unknown>;
+  requestInputMonitoringAccess?(): Promise<void>;
   showMacHelper(permission: MacPermission): Promise<void>;
   openSettings(url: string): Promise<void>;
 }
@@ -43,6 +46,10 @@ export class PermissionStateAdapter {
         return this.host.isAccessibilityTrusted() ? "granted" : "unknown";
       case "full-disk-access":
         return "unknown";
+      case "input-monitoring": {
+        if (!this.host.inputMonitoringStatus) return "unavailable";
+        return (await this.host.inputMonitoringStatus()) === true ? "granted" : "unknown";
+      }
       case "calendar": {
         if (!this.host.calendarStatus) return "unavailable";
         const result = await this.host.calendarStatus();
@@ -56,6 +63,18 @@ export class PermissionStateAdapter {
   }
   async openGrantHelp(permission: Permission): Promise<void> {
     if (this.host.platform !== "darwin") throw new Error("Permissions unavailable");
+    if (permission === "input-monitoring") {
+      if (this.host.requestInputMonitoringAccess) await this.host.requestInputMonitoringAccess();
+      else
+        await this.host.openSettings(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+        );
+      return;
+    }
+    if (permission === "calendar" && this.host.requestCalendarAccess) {
+      await this.host.requestCalendarAccess();
+      return;
+    }
     if (permission === "microphone" || permission === "camera" || permission === "calendar")
       await this.host.openSettings(urls[permission]);
     else await this.host.showMacHelper(permission);
@@ -66,6 +85,10 @@ const permissionFor: Partial<Record<NativeCapability, Permission>> = {
   "capture.audio@1": "microphone",
   "capture.camera@1": "camera",
   "calendar.read@1": "calendar",
+  "dictation.insert@1": "accessibility",
+  "hotkeys@1": "input-monitoring",
+  "computer.observe@1": "accessibility",
+  "computer.control@1": "accessibility",
 };
 export function appPermissions(uses: readonly NativeCapability[]): Permission[] {
   return [

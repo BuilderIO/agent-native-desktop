@@ -1,3 +1,4 @@
+export type { CalendarEvent } from "./index.ts";
 import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
 import { bootCalendarElectron } from "./electron.ts";
 

@@ -6,6 +6,7 @@ const mock = vi.hoisted(() => ({
   readFile: vi.fn().mockResolvedValue(new Uint8Array(80)),
   captureTarget: vi.fn().mockResolvedValue("target"),
   paste: vi.fn().mockResolvedValue(undefined),
+  cancelPaste: vi.fn().mockResolvedValue(undefined),
   bind: vi.fn().mockResolvedValue(async () => {}),
   captureRequest: vi.fn(),
   captureStop: vi.fn().mockResolvedValue(undefined),
@@ -15,6 +16,7 @@ vi.mock("node:fs/promises", () => ({ mkdir: mock.mkdir, rm: mock.rm, readFile: m
 vi.mock("./paste.ts", () => ({
   capturePasteTarget: mock.captureTarget,
   pasteTranscript: mock.paste,
+  cancelPaste: mock.cancelPaste,
 }));
 vi.mock("./shortcut.ts", () => ({ bindShortcut: mock.bind }));
 vi.mock("./helper-client.ts", () => ({
@@ -184,4 +186,53 @@ it("cancelling transcription aborts the request and prevents insertion", async (
   expect(mock.paste).not.toHaveBeenCalled();
   expect(f.states).toContain("error");
   await f.flow.dispose();
+});
+
+it("serializes concurrent enable calls and binds the shortcut once", async () => {
+  const binding = deferred<() => Promise<void>>();
+  mock.bind.mockReturnValueOnce(binding.promise);
+  const f = fixture();
+  const first = f.flow.enable();
+  const second = f.flow.enable();
+  const count = mock.bind.mock.calls.length;
+  binding.resolve(async () => {});
+  await Promise.all([first, second]);
+  await f.flow.dispose();
+  expect(count).toBe(1);
+});
+
+it("cancels a pending paste before its keystroke on explicit cancel", async () => {
+  const pending = deferred<void>();
+  const requested = deferred<void>();
+  mock.paste.mockImplementationOnce(() => {
+    requested.resolve();
+    return pending.promise;
+  });
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.down();
+  const up = f.flow.up();
+  await requested.promise;
+  const pasteId = mock.paste.mock.calls[0]?.[1]?.pasteId;
+  await f.flow.cancel();
+  const cancelled = mock.cancelPaste.mock.calls.some((call) => call[1] === pasteId);
+  pending.resolve();
+  await up;
+  await f.flow.dispose();
+  expect(cancelled).toBe(true);
+});
+
+it("disposal during pending shortcut binding releases the binding and stays disabled", async () => {
+  const binding = deferred<() => Promise<void>>();
+  const unbind = vi.fn().mockResolvedValue(undefined);
+  mock.bind.mockReturnValueOnce(binding.promise);
+  const f = fixture();
+  const enabling = f.flow.enable();
+  const disposing = f.flow.dispose();
+  binding.resolve(unbind);
+  await Promise.allSettled([enabling, disposing]);
+  await f.flow.down();
+  expect(unbind).toHaveBeenCalledTimes(1);
+  expect(f.states.at(-1)).toBe("disabled");
+  expect(mock.captureRequest).not.toHaveBeenCalled();
 });

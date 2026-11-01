@@ -20,6 +20,7 @@ const Permission = Schema.Literals([
   "microphone",
   "camera",
   "calendar",
+  "input-monitoring",
 ]);
 const State = Schema.Literals([
   "granted",
@@ -72,6 +73,12 @@ const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
 /** The registry must be populated by the trusted desktop host, never by renderer input. */
 export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function* (
   registry?: TrustedNativeRegistry,
+  native?: {
+    calendarStatus(): Promise<unknown>;
+    requestCalendarAccess(): Promise<void>;
+    inputMonitoringStatus(): Promise<unknown>;
+    requestInputMonitoringAccess(): Promise<void>;
+  },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   const permissions = yield* MacPermissions.MacPermissions;
@@ -79,6 +86,14 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   const hostPlatform = yield* HostProcess.Platform;
   const platform = new PermissionStateAdapter({
     platform: hostPlatform,
+    ...(native
+      ? {
+          calendarStatus: native.calendarStatus,
+          requestCalendarAccess: native.requestCalendarAccess,
+          inputMonitoringStatus: native.inputMonitoringStatus,
+          requestInputMonitoringAccess: native.requestInputMonitoringAccess,
+        }
+      : {}),
     getMediaAccessStatus: (media) => Electron.systemPreferences.getMediaAccessStatus(media),
     isAccessibilityTrusted: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
     showMacHelper: (permission) =>
