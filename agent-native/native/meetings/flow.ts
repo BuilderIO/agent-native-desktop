@@ -20,6 +20,7 @@ export function createMeetingFlow(options: {
   session(): VoiceSession;
   selectedNoteId(): string | null;
   onState(state: MeetingState, message?: string): void;
+  onNoteCreated?: (noteId: string) => void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
@@ -58,10 +59,13 @@ export function createMeetingFlow(options: {
     await cleanup(run, true);
     if (!disposed) options.onState("ready");
   };
-  const start = async (noteId?: string) => {
+  const begin = async (noteId: string | undefined, createNew: boolean, title = "") => {
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
-    const selected = options.selectedNoteId();
-    if (!selected || (noteId !== undefined && selected !== noteId) || selected.length > 128)
+    let selected = createNew ? null : options.selectedNoteId();
+    if (
+      !createNew &&
+      (!selected || (noteId !== undefined && selected !== noteId) || selected.length > 128)
+    )
       throw new Error("Open a meeting note first");
     starting = true;
     const startEpoch = epoch;
@@ -73,9 +77,49 @@ export function createMeetingFlow(options: {
         disposed ||
         epoch !== startEpoch ||
         options.session() !== session ||
-        options.selectedNoteId() !== selected
+        (!createNew && options.selectedNoteId() !== selected)
       )
         throw new Error("Meeting session changed");
+      if (createNew) {
+        const response = await session.fetch(
+          new URL("/_agent-native/actions/create-meeting-note", origin).href,
+          {
+            method: "POST",
+            credentials: "include",
+            redirect: "error",
+            headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
+            body: JSON.stringify({ title }),
+          },
+        );
+        if (
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session ||
+          (await sessionIdentity(session, origin)) !== identity ||
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session
+        )
+          throw new Error("Meeting session changed");
+        if (!response.ok) throw new Error("Could not create meeting note");
+        const data: unknown = await response.json();
+        if (
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session ||
+          (await sessionIdentity(session, origin)) !== identity ||
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session
+        )
+          throw new Error("Meeting session changed");
+        const id = (data as { note?: { id?: unknown } } | null)?.note?.id;
+        if (typeof id !== "string" || !id || id.length > 128)
+          throw new Error("Invalid meeting note response");
+        selected = id;
+        options.onNoteCreated?.(id);
+      }
+      if (!selected) throw new Error("Open a meeting note first");
       const host =
         options.createHost?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
@@ -151,7 +195,8 @@ export function createMeetingFlow(options: {
     }
   };
   return {
-    start,
+    start: (noteId?: string) => begin(noteId, false),
+    startNew: (title = "") => begin(undefined, true, title),
     stop,
     cancel,
     async dispose() {

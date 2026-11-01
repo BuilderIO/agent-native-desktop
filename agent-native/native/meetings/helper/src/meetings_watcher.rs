@@ -1457,3 +1457,25 @@ mod tests {
         assert!(find_matching_calendar_meeting(&meetings, "zoom", started_at).is_none());
     }
 }
+
+#[cfg(all(test, not(feature = "tauri-host")))]
+mod scheduled_update_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn refresh_preserves_unchanged_and_reissues_changed_or_readded_events() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let item = MeetingItem { id: "one".into(), title: Some("First".into()), scheduled_start: Some("2026-11-01T12:00:00Z".into()), scheduled_end: Some("2026-11-01T13:00:00Z".into()), join_url: Some("https://example.invalid/one".into()), platform: None, source: None };
+        let watcher = ScheduledWatcher::default();
+        watcher.update(vec![item.clone()]); assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![item.clone()]); assert!(watcher.due(now).is_empty());
+        let mut changed = item.clone(); changed.title = Some("Changed".into());
+        watcher.update(vec![changed.clone()]); assert_eq!(watcher.due(now).len(), 1);
+        changed.scheduled_end = Some("2026-11-01T13:30:00Z".into());
+        watcher.update(vec![changed.clone()]); assert_eq!(watcher.due(now).len(), 1);
+        changed.join_url = Some("https://example.invalid/two".into());
+        watcher.update(vec![changed.clone()]); assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![]); watcher.update(vec![changed]); assert_eq!(watcher.due(now).len(), 1);
+    }
+}
