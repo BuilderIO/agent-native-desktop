@@ -3,7 +3,7 @@ import {
   type CallerContext,
   type Credential,
   type TrustedCallerSource,
-} from "../../runtime/core.ts";
+} from "@agent-native/runtime/core";
 import type { Context, Result, RunContext, TrustedBroker } from "./transport.ts";
 
 export type RuntimeHostOptions = Readonly<{

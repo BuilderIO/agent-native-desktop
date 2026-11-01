@@ -28,6 +28,7 @@ import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/http
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
+import * as DesktopNativeChannel from "../native/DesktopNativeChannel.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 
@@ -188,6 +189,9 @@ export type BackendProcessError = typeof BackendProcessError.Type;
 
 interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly desktopTelemetryStream: Stream.Stream<Uint8Array>;
+  readonly desktopNativeStream?: Stream.Stream<Uint8Array>;
+  readonly onDesktopNativeDisconnect?: Effect.Effect<void>;
+  readonly onDesktopNativeCommand?: (line: string) => Effect.Effect<void>;
   readonly desktopBrowserStream?: Stream.Stream<Uint8Array>;
   readonly onDesktopBrowserCommand?: (line: string) => Effect.Effect<void>;
   readonly onDesktopTelemetryControl?: (
@@ -428,6 +432,15 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
         stream: options.desktopBrowserStream,
       };
     }
+    if (options.bootstrap.desktopNativeFd !== undefined && options.desktopNativeStream) {
+      additionalFds[`fd${options.bootstrap.desktopNativeFd}`] = {
+        type: "input",
+        stream: options.desktopNativeStream,
+      };
+    }
+    if (options.bootstrap.desktopNativeControlFd !== undefined) {
+      additionalFds[`fd${options.bootstrap.desktopNativeControlFd}`] = { type: "output" };
+    }
     if (options.bootstrap.desktopBrowserControlFd !== undefined) {
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
@@ -514,6 +527,16 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
           cause: Cause.pretty(cause),
         }),
       ),
+      Effect.forkScoped,
+    );
+  }
+  if (options.bootstrap.desktopNativeControlFd !== undefined && options.onDesktopNativeCommand) {
+    yield* handle.getOutputFd(options.bootstrap.desktopNativeControlFd).pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.filter((line) => line.length > 0),
+      Stream.runForEach(options.onDesktopNativeCommand),
+      Effect.ensuring(options.onDesktopNativeDisconnect ?? Effect.void),
       Effect.forkScoped,
     );
   }
@@ -626,6 +649,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const backendOutputLog = yield* backendOutputLogFactory.forInstance(spec.id);
   const desktopTelemetryPublisher = yield* DesktopTelemetryPublisher.DesktopTelemetryPublisher;
   const desktopBrowserHost = yield* DesktopBrowserHost.DesktopBrowserHost;
+  const desktopNativeChannel = yield* Effect.serviceOption(
+    DesktopNativeChannel.DesktopNativeChannel,
+  );
   const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
@@ -883,78 +909,95 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           );
         });
 
-        const program = runBackendProcess({
-          ...config.value,
-          desktopTelemetryStream: desktopTelemetryPublisher.encoded,
-          desktopBrowserStream: desktopBrowserHost.events,
-          onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
-          onDesktopTelemetryControl: (message) =>
-            desktopTelemetryPublisher.handleControlForSource(spec.id, message),
-          onStarted: Effect.fn("desktop.backendInstance.onStarted")(function* (pid) {
-            yield* updateActiveRun(runId, (run) => ({
-              ...run,
-              pid: Option.some(pid),
-            }));
-            yield* Ref.set(outputTail, "");
-            outputDecoders = makeOutputDecoders();
-            yield* backendOutputLog.beginSession({
-              details: `pid=${pid} port=${config.value.bootstrap.port} cwd=${config.value.cwd}`,
-            });
-          }),
-          onExitObserved: () =>
-            updateActiveRun(runId, (run) => ({
-              ...run,
-              exitObserved: true,
-            })),
-          onReady: Effect.fn("desktop.backendInstance.onReady")(function* () {
-            const isCurrentRun = yield* Ref.modify(state, (latest) => {
-              const activeRun = Option.getOrUndefined(latest.active);
-              if (activeRun?.id !== runId) {
-                return [false, latest] as const;
+        const program = Effect.gen(function* () {
+          const native =
+            config.value.bootstrapDelivery === "fd3" && Option.isSome(desktopNativeChannel)
+              ? yield* desktopNativeChannel.value.openConnection
+              : undefined;
+          return yield* runBackendProcess({
+            ...config.value,
+            bootstrap: {
+              ...config.value.bootstrap,
+              ...(native ? { desktopNativeFd: 8, desktopNativeControlFd: 9 } : {}),
+            },
+            ...(native
+              ? {
+                  desktopNativeStream: native.events,
+                  onDesktopNativeCommand: native.handleCommandLine,
+                  onDesktopNativeDisconnect: native.close,
+                }
+              : {}),
+            desktopTelemetryStream: desktopTelemetryPublisher.encoded,
+            desktopBrowserStream: desktopBrowserHost.events,
+            onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
+            onDesktopTelemetryControl: (message) =>
+              desktopTelemetryPublisher.handleControlForSource(spec.id, message),
+            onStarted: Effect.fn("desktop.backendInstance.onStarted")(function* (pid) {
+              yield* updateActiveRun(runId, (run) => ({
+                ...run,
+                pid: Option.some(pid),
+              }));
+              yield* Ref.set(outputTail, "");
+              outputDecoders = makeOutputDecoders();
+              yield* backendOutputLog.beginSession({
+                details: `pid=${pid} port=${config.value.bootstrap.port} cwd=${config.value.cwd}`,
+              });
+            }),
+            onExitObserved: () =>
+              updateActiveRun(runId, (run) => ({
+                ...run,
+                exitObserved: true,
+              })),
+            onReady: Effect.fn("desktop.backendInstance.onReady")(function* () {
+              const isCurrentRun = yield* Ref.modify(state, (latest) => {
+                const activeRun = Option.getOrUndefined(latest.active);
+                if (activeRun?.id !== runId) {
+                  return [false, latest] as const;
+                }
+
+                return [
+                  true,
+                  {
+                    ...latest,
+                    restartAttempt: 0,
+                    ready: true,
+                  },
+                ] as const;
+              });
+              if (!isCurrentRun) {
+                return;
               }
 
-              return [
-                true,
-                {
-                  ...latest,
-                  restartAttempt: 0,
-                  ready: true,
-                },
-              ] as const;
-            });
-            if (!isCurrentRun) {
-              return;
-            }
-
-            yield* spec.onReady?.(config.value.httpBaseUrl) ?? Effect.void;
-            if (
-              config.value.runningDistro !== undefined &&
-              config.value.wslRuntimeId !== undefined
-            ) {
-              yield* wslEnvironment.pruneRuntimes(
-                config.value.runningDistro,
-                config.value.wslRuntimeId,
-              );
-            }
-          }),
-          onReadinessFailure: Effect.fn("desktop.backendInstance.onReadinessFailure")(
-            function* (error) {
-              yield* logInstanceWarning("backend readiness check failed during bootstrap", {
-                error: error.message,
-              });
-              yield* backendOutputLog.persistFailureSnapshot({
-                details: error.message,
-              });
-              yield* reportStartupFailure("The server started but did not become ready in time.");
-            },
-          ),
-          onOutput: (streamName, chunk) =>
-            Ref.update(outputTail, (tail) =>
-              // A cut through a surrogate pair would make encodeURIComponent throw when rendering.
-              (tail + outputDecoders[streamName].decode(chunk, { stream: true }))
-                .slice(-STARTUP_FAILURE_OUTPUT_CHARS)
-                .toWellFormed(),
-            ).pipe(Effect.andThen(backendOutputLog.writeOutputChunk(streamName, chunk))),
+              yield* spec.onReady?.(config.value.httpBaseUrl) ?? Effect.void;
+              if (
+                config.value.runningDistro !== undefined &&
+                config.value.wslRuntimeId !== undefined
+              ) {
+                yield* wslEnvironment.pruneRuntimes(
+                  config.value.runningDistro,
+                  config.value.wslRuntimeId,
+                );
+              }
+            }),
+            onReadinessFailure: Effect.fn("desktop.backendInstance.onReadinessFailure")(
+              function* (error) {
+                yield* logInstanceWarning("backend readiness check failed during bootstrap", {
+                  error: error.message,
+                });
+                yield* backendOutputLog.persistFailureSnapshot({
+                  details: error.message,
+                });
+                yield* reportStartupFailure("The server started but did not become ready in time.");
+              },
+            ),
+            onOutput: (streamName, chunk) =>
+              Ref.update(outputTail, (tail) =>
+                // A cut through a surrogate pair would make encodeURIComponent throw when rendering.
+                (tail + outputDecoders[streamName].decode(chunk, { stream: true }))
+                  .slice(-STARTUP_FAILURE_OUTPUT_CHARS)
+                  .toWellFormed(),
+              ).pipe(Effect.andThen(backendOutputLog.writeOutputChunk(streamName, chunk))),
+          });
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HttpClient.HttpClient, httpClient),

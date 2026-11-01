@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
@@ -56,6 +57,51 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
     expect(yield* registry.resolve(token)).toBeUndefined();
 
     timestamp += 2_000;
+  }),
+);
+
+it.effect("notifies revocation observers after mutation and awaits their invalidation", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const threadId = ThreadId.make("thread-revoke-observer");
+    const issued = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+    const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+    const events: McpSessionRegistry.McpSessionRevocation[] = [];
+    let entered!: () => void;
+    let release!: () => void;
+    const observed = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const finished = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const unsubscribe = registry.subscribeRevocations?.(async (event) => {
+      events.push(event);
+      entered();
+      await finished;
+    });
+    let returned = false;
+    const revocation = yield* Effect.forkChild(
+      registry.revokeThread(threadId).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            returned = true;
+          }),
+        ),
+      ),
+    );
+    yield* Effect.promise(() => observed);
+    expect(yield* registry.resolve(token)).toBeUndefined();
+    expect(returned).toBe(false);
+    release();
+    yield* Fiber.join(revocation);
+    expect(returned).toBe(true);
+    expect(events).toEqual([{ threadId: "thread-revoke-observer" }]);
+    expect(Object.keys(events[0] ?? {})).not.toContain("token");
+    unsubscribe?.();
   }),
 );
 

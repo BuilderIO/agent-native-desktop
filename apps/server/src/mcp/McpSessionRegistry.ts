@@ -25,6 +25,13 @@ export interface McpIssuedCredential {
   readonly config: McpProviderSession.McpProviderSessionConfig;
 }
 
+/** Scope identifiers only; bearer tokens are never included in revocation events. */
+export interface McpSessionRevocation {
+  readonly threadId?: string;
+  readonly sessionId?: string;
+  readonly all?: true;
+}
+
 export interface McpSessionRegistryShape {
   readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
@@ -34,6 +41,10 @@ export interface McpSessionRegistryShape {
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
+  /** Optional for existing test and external adapters; callbacks finish before revoke returns. */
+  readonly subscribeRevocations?: (
+    listener: (revocation: McpSessionRevocation) => void | Promise<void>,
+  ) => () => void;
 }
 
 export class McpSessionRegistry extends Context.Service<
@@ -67,6 +78,7 @@ const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 const tokenFromBytes = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
+const closeRevocationObservers = new WeakMap<McpSessionRegistryShape, () => void>();
 
 const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
   NetAddress.isUnspecified(address)
@@ -83,6 +95,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
+  const revocationListeners = new Set<(revocation: McpSessionRevocation) => void | Promise<void>>();
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
     : "http://127.0.0.1/mcp";
@@ -174,20 +187,49 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
     }));
 
-  return McpSessionRegistry.of({
+  const publishRevocation = (revocation: McpSessionRevocation) =>
+    Effect.promise(async () => {
+      const snapshot = Object.freeze({ ...revocation });
+      await Promise.allSettled(
+        [...revocationListeners].map(async (listener) => {
+          try {
+            await listener(snapshot);
+          } catch {
+            // A disconnecting observer must not undo or hide the revocation.
+          }
+        }),
+      );
+    });
+
+  const subscribeRevocations: NonNullable<McpSessionRegistryShape["subscribeRevocations"]> = (
+    listener,
+  ) => {
+    revocationListeners.add(listener);
+    return () => revocationListeners.delete(listener);
+  };
+
+  const service = McpSessionRegistry.of({
     issue,
     resolve,
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {
         yield* revokeWhere((record) => record.scope.thread.providerSessionId === providerSessionId);
+        yield* publishRevocation({ sessionId: providerSessionId });
       },
     ),
     revokeThread: Effect.fn("McpSessionRegistry.revokeThread")(function* (threadId) {
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
+      yield* publishRevocation({ threadId });
     }),
-    revokeAll: SynchronizedRef.set(state, { records: new Map() }),
+    revokeAll: Effect.gen(function* () {
+      yield* SynchronizedRef.set(state, { records: new Map() });
+      yield* publishRevocation({ all: true });
+    }),
+    subscribeRevocations,
   });
+  closeRevocationObservers.set(service, () => revocationListeners.clear());
+  return service;
 });
 
 let activeMcpSessionRegistry: McpSessionRegistryShape | undefined;
@@ -201,10 +243,10 @@ const make = Effect.acquireRelease(
     ),
   ),
   (registry) =>
-    Effect.sync(() => {
-      if (activeMcpSessionRegistry === registry) {
-        activeMcpSessionRegistry = undefined;
-      }
+    Effect.gen(function* () {
+      yield* registry.revokeAll;
+      closeRevocationObservers.get(registry)?.();
+      if (activeMcpSessionRegistry === registry) activeMcpSessionRegistry = undefined;
     }),
 );
 

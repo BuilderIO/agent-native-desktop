@@ -1,10 +1,11 @@
+import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
+import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";
 import * as Electron from "electron";
 import { LocalConnections } from "@agent-native/workspaces/localConnections";
 import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { compiledNativeApps } from "@agent-native/native/server";
 import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
 import type { Result } from "@agent-native/runtime/core";
 import { createRootRuntime } from "@agent-native/runtime/root";
@@ -79,8 +80,24 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const windowOwner = yield* ElectronWindow.ElectronWindow;
     const ipc = yield* DesktopIpc.DesktopIpc;
+    const context = yield* Effect.context<never>();
+    const getWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
+
+    const hosted = options.runtime
+      ? undefined
+      : createDesktopHostedExecution({
+          getWindow: () => getWindow(),
+          resourcesPath: environment.resourcesPath,
+          stateDir: environment.stateDir,
+        });
+    yield* Effect.addFinalizer(() => Effect.sync(() => hosted?.close()));
+    const privateChannel = yield* Effect.serviceOption(DesktopNativeChannel.DesktopNativeChannel);
+    if (hosted && Option.isSome(privateChannel)) {
+      const stop = privateChannel.value.install(hosted.handle);
+      yield* Effect.addFinalizer(() => Effect.sync(stop));
+    }
     const runtime = yield* Effect.acquireRelease(
-      Effect.sync(() => options.runtime ?? createRootRuntime({ compiledApps: compiledNativeApps })),
+      Effect.sync(() => options.runtime ?? hosted!.runtime),
       (value) => Effect.sync(() => value.shutdown()),
     );
     const chromePairing = yield* Effect.acquireRelease(
@@ -135,8 +152,6 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       ),
       (value) => Effect.sync(() => value.dispose()),
     );
-    const context = yield* Effect.context<never>();
-    const getWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
     const trusted = (event?: DesktopIpc.DesktopIpcInvokeEvent) => {
       const window = getWindow();
       if (
@@ -214,6 +229,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         handler: (_payload, event) =>
           Effect.sync(() => {
             trusted(event);
+            if (hosted) return hosted.list();
             const pairs = chromePairing.list();
             return runtime.approvals
               .list()
@@ -229,6 +245,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         handler: (payload, event) =>
           Effect.promise(async () => {
             trusted(event);
+            if (hosted) return hosted.decide(payload.id, payload.approve);
             const pairing = chromePairing.list().some((item) => item.id === payload.id);
             if (pairing) {
               const status = await chromePairing.decide(payload.id, payload.approve);

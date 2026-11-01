@@ -10,6 +10,7 @@
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {
+    "@agent-native/chrome": "workspace:*",
     "@agent-native/native": "workspace:*",
     "@agent-native/runtime": "workspace:*",
     "@agent-native/shell": "workspace:*",
