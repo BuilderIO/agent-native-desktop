@@ -28,9 +28,21 @@ NodeTest.test("maps OS permission states and opens only the requested pane", asy
 });
 
 NodeTest.test("dictation exposes input monitoring and insertion permissions", async () => {
-  NodeAssert.deepEqual(appPermissions(["capture.audio@1", "dictation.insert@1", "hotkeys@1"]), [
-    "microphone",
-    "accessibility",
-    "input-monitoring",
-  ]);
+  NodeAssert.deepEqual(
+    appPermissions(
+      ["capture.audio@1", "dictation.insert@1", "hotkeys@1"],
+      [{ id: "hold", default: "Fn", action: "hold" }],
+    ),
+    ["microphone", "accessibility", "input-monitoring"],
+  );
+});
+
+NodeTest.test("ordinary global shortcuts do not request raw Input Monitoring", () => {
+  NodeAssert.deepEqual(
+    appPermissions(
+      ["hotkeys@1"],
+      [{ id: "calendar-open", default: "CommandOrControl+Alt+C", action: "open" }],
+    ),
+    [],
+  );
 });

@@ -1026,6 +1026,7 @@ export type NativePermissionState =
   | "denied"
   | "not-determined"
   | "restricted"
+  | "write-only"
   | "unknown"
   | "unavailable";
 export type NativePermissionList =

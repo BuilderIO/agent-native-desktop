@@ -11,7 +11,7 @@ NodeTest.test("maps fake Electron and calendar states and delegates grant help",
     platform: "darwin",
     getMediaAccessStatus: (media) => (media === "camera" ? "restricted" : "not-determined"),
     isAccessibilityTrusted: () => false,
-    calendarStatus: async () => ({ status: "ok", granted: false }),
+    calendarStatus: async () => ({ status: "ok", granted: false, permission: "denied" }),
     showMacHelper: async (permission) => {
       opened.push(permission);
     },

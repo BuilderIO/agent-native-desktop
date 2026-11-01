@@ -291,11 +291,13 @@ fn remove_meeting_calendar(_: &mut WatcherState, _: &Value) -> Result<Value, Val
 
 fn calendar_status() -> Value {
     #[cfg(target_os = "macos")]
-    let result = eventkit::macos::has_full_access();
+    let result = eventkit::macos::permission_state();
     #[cfg(not(target_os = "macos"))]
-    let result: Result<bool, String> = Err("Calendar requires macOS".into());
+    let result: Result<&str, String> = Err("Calendar requires macOS".into());
     match result {
-        Ok(granted) => json!({"status":"ok", "granted":granted}),
+        Ok(permission) => {
+            json!({"status":"ok", "granted":permission == "granted", "permission":permission})
+        }
         Err(reason) => json!({"status":"unavailable", "reason":reason}),
     }
 }

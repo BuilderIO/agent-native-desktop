@@ -6,6 +6,7 @@ export const compiledNativeApps: readonly { id: string; name: string; manifest: 
       name: "Voice",
       manifest: {
         uses: ["capture.audio@1", "speech.transcribe@1", "dictation.insert@1", "hotkeys@1"],
+        hotkeys: [{ id: "dictation-hold", default: "Fn", action: "native.dictation.hold" }],
       },
     },
     {
@@ -20,6 +21,13 @@ export const compiledNativeApps: readonly { id: string; name: string; manifest: 
       name: "Calendar",
       manifest: {
         uses: ["calendar.read@1", "menubar@1", "hotkeys@1", "notifications@1", "background@1"],
+        hotkeys: [
+          {
+            id: "calendar-open",
+            default: "CommandOrControl+Alt+C",
+            action: "native.calendar.open",
+          },
+        ],
       },
     },
   ];

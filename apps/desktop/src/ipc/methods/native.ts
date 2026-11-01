@@ -27,6 +27,7 @@ const State = Schema.Literals([
   "denied",
   "not-determined",
   "restricted",
+  "write-only",
   "unknown",
   "unavailable",
 ]);
@@ -115,12 +116,14 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
               await Promise.all(
                 apps.map(async (app) =>
                   Promise.all(
-                    appPermissions(app.manifest.uses).map(async (permission) => ({
-                      appId: app.id,
-                      appName: app.name,
-                      permission,
-                      state: await platform.state(permission),
-                    })),
+                    appPermissions(app.manifest.uses, app.manifest.hotkeys).map(
+                      async (permission) => ({
+                        appId: app.id,
+                        appName: app.name,
+                        permission,
+                        state: await platform.state(permission),
+                      }),
+                    ),
                   ),
                 ),
               )

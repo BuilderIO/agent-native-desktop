@@ -1,5 +1,5 @@
 type MacPermission = "screen-recording" | "accessibility" | "full-disk-access";
-import type { NativeCapability } from "../manifest.ts";
+import type { NativeCapability, NativeManifest } from "../manifest.ts";
 
 export type Permission = MacPermission | "microphone" | "camera" | "calendar" | "input-monitoring";
 export type PermissionState =
@@ -7,6 +7,7 @@ export type PermissionState =
   | "denied"
   | "not-determined"
   | "restricted"
+  | "write-only"
   | "unknown"
   | "unavailable";
 export interface PermissionPlatform {
@@ -55,9 +56,13 @@ export class PermissionStateAdapter {
         const result = await this.host.calendarStatus();
         if (!result || typeof result !== "object" || !("status" in result)) return "unknown";
         if (result.status === "unavailable") return "unavailable";
-        if (result.status !== "ok" || !("granted" in result) || typeof result.granted !== "boolean")
-          return "unknown";
-        return result.granted ? "granted" : "denied";
+        if (result.status !== "ok" || !("permission" in result)) return "unknown";
+        return typeof result.permission === "string" &&
+          ["granted", "denied", "not-determined", "restricted", "write-only", "unknown"].includes(
+            result.permission,
+          )
+          ? (result.permission as PermissionState)
+          : "unknown";
       }
     }
   }
@@ -86,14 +91,22 @@ const permissionFor: Partial<Record<NativeCapability, Permission>> = {
   "capture.camera@1": "camera",
   "calendar.read@1": "calendar",
   "dictation.insert@1": "accessibility",
-  "hotkeys@1": "input-monitoring",
   "computer.observe@1": "accessibility",
   "computer.control@1": "accessibility",
 };
-export function appPermissions(uses: readonly NativeCapability[]): Permission[] {
+export function appPermissions(
+  uses: readonly NativeCapability[],
+  hotkeys: NativeManifest["hotkeys"] = [],
+): Permission[] {
+  const rawModifier =
+    uses.includes("hotkeys@1") &&
+    hotkeys.some((key) => key.default.toLowerCase().split("+").includes("fn"));
   return [
-    ...new Set(
-      uses.flatMap((capability) => (permissionFor[capability] ? [permissionFor[capability]!] : [])),
-    ),
+    ...new Set([
+      ...uses.flatMap((capability) =>
+        permissionFor[capability] ? [permissionFor[capability]!] : [],
+      ),
+      ...(rawModifier ? ["input-monitoring" as const] : []),
+    ]),
   ];
 }

@@ -138,13 +138,48 @@ pub(crate) mod macos {
         }
     }
 
-    pub fn has_full_access() -> Result<bool, String> {
+    pub fn permission_state() -> Result<&'static str, String> {
         ensure_calendar_usage_descriptions()?;
         let cls =
             class_named("EKEventStore").ok_or_else(|| "EventKit not available".to_string())?;
         let status: isize =
             unsafe { msg_send![cls, authorizationStatusForEntityType: EK_ENTITY_TYPE_EVENT] };
-        Ok(status == 3)
+        Ok(permission_state_for_status(status))
+    }
+
+    // EventKit's EKTypes.h assigns 0–4 in this order. The deprecated
+    // Authorized value aliases FullAccess (3), including on older macOS.
+    fn permission_state_for_status(status: isize) -> &'static str {
+        match status {
+            0 => "not-determined",
+            1 => "restricted",
+            2 => "denied",
+            3 => "granted",
+            4 => "write-only",
+            _ => "unknown",
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn maps_eventkit_authorization_without_granting_write_only_or_unknown() {
+        for (status, expected) in [
+            (0, "not-determined"),
+            (1, "restricted"),
+            (2, "denied"),
+            (3, "granted"),
+            (4, "write-only"),
+            (-1, "unknown"),
+            (5, "unknown"),
+        ] {
+            let actual = permission_state_for_status(status);
+            assert_eq!(actual, expected);
+            assert_eq!(actual == "granted", status == 3);
+        }
+    }
+
+    pub fn has_full_access() -> Result<bool, String> {
+        Ok(permission_state()? == "granted")
     }
 
     pub fn list_events_impl(within_hours: u32) -> Result<Vec<EventKitEvent>, String> {

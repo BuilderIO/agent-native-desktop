@@ -176,7 +176,9 @@ describe("native IPC", () => {
       electron.openExternal.mockReset().mockResolvedValue(undefined);
       yield* withIpc(undefined, async (invoke) => {
         await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
-        expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open", { activate: false });
+        expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open", {
+          activate: false,
+        });
         electron.openExternal.mockRejectedValueOnce(new Error("open failed"));
         await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
       });
@@ -189,7 +191,14 @@ describe("native IPC", () => {
       yield* withIpc(
         {
           list: async () => [
-            { id: "app", name: "App", manifest: { uses: ["calendar.read@1", "hotkeys@1"] } },
+            {
+              id: "app",
+              name: "App",
+              manifest: {
+                uses: ["calendar.read@1", "hotkeys@1"],
+                hotkeys: [{ id: "hold", default: "Fn", action: "hold" }],
+              },
+            },
           ],
         },
         async (invoke) => {
@@ -214,7 +223,7 @@ describe("native IPC", () => {
           expect(calendar).toHaveBeenCalledOnce();
         },
         {
-          calendarStatus: async () => ({ status: "ok", granted: false }),
+          calendarStatus: async () => ({ status: "ok", granted: false, permission: "denied" }),
           requestCalendarAccess: calendar,
           inputMonitoringStatus: async () => true,
           requestInputMonitoringAccess: input,
