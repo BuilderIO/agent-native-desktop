@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createBrowserControlModel } from "./browserControl";
 
 describe("browser control settings", () => {
