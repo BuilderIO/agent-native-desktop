@@ -7,6 +7,22 @@ func emit(_ id: Int, _ result: [String: Any]) {
     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
 }
 func error(_ reason: String) -> [String: Any] { ["isError": true, "content": [["type": "text", "text": reason]]] }
+// Secure fields use kAXSecureTextFieldSubrole; keep role compatibility for unusual providers.
+func isSecureAXField(_ role:String?,_ subrole:String?)->Bool {
+    return role == kAXSecureTextFieldSubrole || subrole == kAXSecureTextFieldSubrole
+}
+#if AX_SECURITY_SELF_TEST
+let checks:[(String?,String?,Bool)] = [
+    ("AXTextField","AXSecureTextField",true),
+    ("AXSecureTextField",nil,true),
+    ("AXTextField","AXSearchField",false),
+    ("AXGroup","AXSecureTextField",true)
+]
+for (role,subrole,expected) in checks {
+    if isSecureAXField(role,subrole) != expected { exit(1) }
+}
+print("secure field policy passed")
+#else
 let argv = CommandLine.arguments
 guard argv.count == 4, let pid = Int32(argv[1]), pid > 1, !argv[2].isEmpty,
       argv[3].hasPrefix("/"), let initial = NSRunningApplication(processIdentifier: pid),
@@ -27,7 +43,7 @@ func secure(_ element: AXUIElement) -> Bool {
     var current: AXUIElement? = element
     for _ in 0..<33 {
         guard let node = current else { return true }
-        if text(node, kAXRoleAttribute as CFString) == "AXSecureTextField" { return true }
+        if isSecureAXField(text(node,kAXRoleAttribute as CFString),text(node,kAXSubroleAttribute as CFString)) { return true }
         if CFEqual(node, application) { return false }
         guard let parent = attr(node, kAXParentAttribute as CFString), CFGetTypeID(parent) == AXUIElementGetTypeID() else { return true }
         current = (parent as! AXUIElement)
@@ -85,3 +101,5 @@ while let line = readLine() {
     guard validTarget() else { refs.removeAll(); emit(id, error("target-changed")); break }
     emit(id, result)
 }
+
+#endif
