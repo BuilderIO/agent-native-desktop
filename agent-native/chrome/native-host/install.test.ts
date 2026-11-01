@@ -4,7 +4,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { CallerBroker, AppRegistry, ApprovalQueue } from "../../runtime/core.ts";
-import { prepareNativeHostInstall, readVerifiedBootstrap } from "./install.ts";
+import {
+  prepareNativeHostInstall,
+  readVerifiedBootstrap,
+  refreshNativeHostEndpoint,
+} from "./install.ts";
 
 const authority = {
   connection: {
@@ -141,6 +145,48 @@ NodeTest.test(
           result.value.configPath,
           "chrome-extension://" + "b".repeat(32) + "/",
         ),
+      );
+      const refreshed = await refreshNativeHostEndpoint(result.value.configPath, origin, {
+        port: 23456,
+        secret: Buffer.alloc(32, 2),
+      });
+      NodeAssert.deepEqual(refreshed.installation, config.installation);
+      NodeAssert.equal(refreshed.manifestPath, config.manifestPath);
+      NodeAssert.equal(refreshed.launcherPath, config.launcherPath);
+      NodeAssert.deepEqual(refreshed.endpoint, {
+        port: 23456,
+        secret: Buffer.alloc(32, 2).toString("hex"),
+      });
+      NodeAssert.equal((await NodeFSP.stat(result.value.configPath)).mode & 0o777, 0o600);
+      await NodeAssert.rejects(
+        refreshNativeHostEndpoint(result.value.configPath, origin.slice(0, -1), {
+          port: 42,
+          secret: Buffer.alloc(32),
+        }),
+      );
+      const manifestText = await NodeFSP.readFile(config.manifestPath, "utf8");
+      await NodeFSP.writeFile(
+        config.manifestPath,
+        JSON.stringify({
+          ...JSON.parse(manifestText),
+          allowed_origins: ["chrome-extension://" + "b".repeat(32) + "/"],
+        }),
+      );
+      await NodeAssert.rejects(
+        refreshNativeHostEndpoint(result.value.configPath, origin, {
+          port: 42,
+          secret: Buffer.alloc(32),
+        }),
+      );
+      NodeAssert.deepEqual(
+        JSON.parse(await NodeFSP.readFile(result.value.configPath, "utf8")),
+        refreshed,
+      );
+      await NodeFSP.writeFile(config.manifestPath, manifestText);
+      const symlink = NodePath.join(NodePath.dirname(result.value.configPath), "link.json");
+      await NodeFSP.symlink(result.value.configPath, symlink);
+      await NodeAssert.rejects(
+        refreshNativeHostEndpoint(symlink, origin, { port: 42, secret: Buffer.alloc(32) }),
       );
       await NodeFSP.chmod(result.value.configPath, 0o644);
       await NodeAssert.rejects(readVerifiedBootstrap(result.value.configPath, origin));

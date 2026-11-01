@@ -4,7 +4,11 @@ declare const chrome: any;
 type CaptureLease = { id: string; tabId: number; ownerTabId: number };
 const KEY = "captureLease";
 /** Direct user recording and controlled tasks cannot own Chrome at the same time. */
-export function installCaptureHost(control: LeaseBoundControl, ready: Promise<void>) {
+export function installCaptureHost(
+  control: LeaseBoundControl,
+  ready: Promise<void>,
+  controlBusy: () => boolean = () => false,
+) {
   let lease: CaptureLease | undefined;
   const trustedPage = (sender: { id?: string; url?: string; tab?: { id?: number } }) =>
     sender.id === chrome.runtime.id &&
@@ -65,7 +69,7 @@ export function installCaptureHost(control: LeaseBoundControl, ready: Promise<vo
         const target = Number(new URL(sender.url).searchParams.get("tabId"));
         if (!Number.isSafeInteger(target) || target <= 0 || target !== message.tabId)
           throw new Error("Invalid recording tab.");
-        if (lease || control.engine.activeTaskCount > 0)
+        if (lease || controlBusy() || control.engine.activeTaskCount > 0)
           throw new Error("Chrome is already controlled or recording. Stop it first.");
         const tab = await chrome.tabs.get(target);
         if (!tab.url || !["http:", "https:"].includes(new URL(tab.url).protocol))
@@ -75,7 +79,8 @@ export function installCaptureHost(control: LeaseBoundControl, ready: Promise<vo
           tabId: target,
           ownerTabId: sender.tab.id,
         };
-        if (lease || control.engine.activeTaskCount > 0) throw new Error("Chrome is busy.");
+        if (lease || controlBusy() || control.engine.activeTaskCount > 0)
+          throw new Error("Chrome is busy.");
         lease = next;
         try {
           await chrome.storage.session.set({ [KEY]: next });
