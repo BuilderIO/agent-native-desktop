@@ -1,7 +1,7 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import { installCaptureHost } from "./capture-host.ts";
-function fixture(saved?: unknown) {
+function fixture(saved?: unknown, controlBusy: () => boolean = () => false) {
   const data: Record<string, unknown> = { captureLease: saved };
   const handlers: Array<
     (message: unknown, sender: unknown, reply: (value: any) => void) => unknown
@@ -40,7 +40,7 @@ function fixture(saved?: unknown) {
   };
   (globalThis as any).chrome = api;
   const control = { engine: { activeTaskCount: 0 } } as never;
-  const host = installCaptureHost(control, Promise.resolve());
+  const host = installCaptureHost(control, Promise.resolve(), controlBusy);
   const sender = { id: "qa", url: origin + "recorder.html?tabId=1", tab: { id: 2 } };
   return {
     data,
@@ -78,3 +78,12 @@ NodeTest.test(
     NodeAssert.equal(f.host.busy(), false);
   },
 );
+
+NodeTest.test("a reserved control grant blocks capture before debugger attachment", async () => {
+  let reserved = true;
+  const f = fixture(undefined, () => reserved);
+  await f.host.ready;
+  NodeAssert.equal((await f.request({ type: "CLIPS_CAPTURE_START", tabId: 1 })).ok, false);
+  reserved = false;
+  NodeAssert.equal((await f.request({ type: "CLIPS_CAPTURE_START", tabId: 1 })).ok, true);
+});

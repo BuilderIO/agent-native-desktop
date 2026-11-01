@@ -1,6 +1,7 @@
 import { defineBackground } from "wxt/utils/define-background";
 import { LeaseBoundControl } from "../../control/index";
 import { installCaptureHost } from "../src/capture-host";
+import { createControlHost } from "../src/control-host";
 import { HostBridge } from "../src/host";
 import { connectNativeRelay } from "../src/native-relay";
 
@@ -8,7 +9,8 @@ declare const chrome: any;
 export default defineBackground(() => {
   const control = new LeaseBoundControl();
   const ready = control.engine.restore().then(() => control.emergencyStopAll());
-  installCaptureHost(control, ready);
+  let controlHost: ReturnType<typeof createControlHost>;
+  const capture = installCaptureHost(control, ready, () => controlHost?.busy() ?? false);
   chrome.debugger.onDetach.addListener((source: { tabId?: number }) => {
     if (source.tabId !== undefined) void control.engine.handleDebuggerDetach(source.tabId);
   });
@@ -16,9 +18,10 @@ export default defineBackground(() => {
     if (change.url) void control.engine.enforceTabOrigin(tabId, change.url);
   });
   const bridge = new HostBridge(chrome.storage.session);
+  controlHost = createControlHost({ bridge, control, captureBusy: capture.busy });
   const revokeState = bridge.revoke.bind(bridge);
   bridge.revoke = async () => {
-    await control.emergencyStopAll();
+    await controlHost.revoke();
     await revokeState();
   };
   let active: ReturnType<typeof connectNativeRelay> | undefined;
@@ -29,11 +32,18 @@ export default defineBackground(() => {
     await bridge.revoke();
     try {
       await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
-      active = connectNativeRelay(chrome.runtime, bridge, chrome.storage.local, () => {
-        active = undefined;
-        chrome.alarms.create("native-reconnect", { delayInMinutes: 0.5 });
-        setTimeout(() => void connect(), 1000);
-      });
+      await capture.ready;
+      active = connectNativeRelay(
+        chrome.runtime,
+        bridge,
+        chrome.storage.local,
+        () => {
+          active = undefined;
+          chrome.alarms.create("native-reconnect", { delayInMinutes: 0.5 });
+          setTimeout(() => void connect(), 1000);
+        },
+        controlHost,
+      );
     } catch {
       chrome.alarms.create("native-reconnect", { delayInMinutes: 0.5 });
     } finally {

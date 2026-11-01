@@ -26,6 +26,13 @@ export function connectNativeRelay(
   bridge: HostBridge,
   storage: StorageArea,
   onDisconnect: () => void,
+  control?: {
+    dispatch(
+      payload: unknown,
+      context: import("../../protocol/bridge.ts").Context,
+    ): Promise<unknown>;
+    revoke(): Promise<void>;
+  },
 ) {
   const port = runtime.connectNative(NATIVE_HOST_NAME);
   let last = 0;
@@ -40,8 +47,14 @@ export function connectNativeRelay(
     if (closed) return;
     closed = true;
     clearTimeout(timeout);
+    void control?.revoke();
     void bridge.revoke();
-    void queue.finally(() => bridge.revoke()).catch(() => undefined);
+    void queue
+      .finally(async () => {
+        await control?.revoke();
+        await bridge.revoke();
+      })
+      .catch(() => undefined);
     port.disconnect();
     onDisconnect();
   };
@@ -125,7 +138,7 @@ export function connectNativeRelay(
           !Number.isSafeInteger(value.id) ||
           value.id !== last + 1 ||
           typeof value.op !== "string" ||
-          !["begin", "accept", "inventory", "revoke"].includes(value.op) ||
+          !["begin", "accept", "inventory", "revoke", "control"].includes(value.op) ||
           !(await verify(
             installation.key,
             value.proof,
@@ -142,12 +155,18 @@ export function connectNativeRelay(
         const payload = value.payload;
         let result: unknown;
         if (value.op === "revoke") {
+          await control?.revoke();
           await bridge.revoke();
           result = null;
         } else {
           if (!record(payload)) throw new Error("Invalid native payload");
-          if (value.op === "begin") result = await bridge.begin(payload.context as never);
-          else if (value.op === "accept")
+          if (value.op === "begin") {
+            await control?.revoke();
+            result = await bridge.begin(payload.context as never);
+          } else if (value.op === "control") {
+            if (!control) throw new Error("Control unavailable");
+            result = await control.dispatch(payload.request, payload.context as never);
+          } else if (value.op === "accept")
             result = await bridge.accept(payload.response as never, payload.origin as string);
           else result = await bridge.pushInventory(payload.raw, payload.context as never);
         }

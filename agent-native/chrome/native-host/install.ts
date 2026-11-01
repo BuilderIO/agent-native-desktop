@@ -1,4 +1,5 @@
 import * as NodeFSP from "node:fs/promises";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import type { CallerBroker, Credential } from "../../runtime/core.ts";
@@ -18,15 +19,15 @@ export type InstallConfig = Readonly<{
   launcherHash: string;
 }>;
 export async function privateFile(path: string): Promise<string> {
-  const stat = await NodeFSP.lstat(path);
-  if (
-    !stat.isFile() ||
-    stat.isSymbolicLink() ||
-    stat.uid !== process.getuid?.() ||
-    (stat.mode & 0o077) !== 0
-  )
-    throw new Error("Untrusted bootstrap file");
-  return NodeFSP.readFile(path, "utf8");
+  const file = await NodeFSP.open(path, NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
+      throw new Error("Untrusted bootstrap file");
+    return await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
 }
 const hash = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -188,4 +189,64 @@ export async function readVerifiedBootstrap(
   )
     throw new Error("Manifest changed");
   return config;
+}
+
+/** Desktop-only renewal of the endpoint for an already approved installation. */
+export async function refreshNativeHostEndpoint(
+  configPath: string,
+  exactOrigin: string,
+  endpoint: { port: number; secret: Buffer },
+): Promise<InstallConfig> {
+  if (
+    !Number.isInteger(endpoint.port) ||
+    endpoint.port < 1 ||
+    endpoint.port > 65535 ||
+    !Buffer.isBuffer(endpoint.secret) ||
+    endpoint.secret.length !== 32
+  )
+    throw new Error("Invalid endpoint");
+  const directory = NodePath.dirname(configPath);
+  const directoryStat = await NodeFSP.lstat(directory);
+  if (
+    !directoryStat.isDirectory() ||
+    directoryStat.isSymbolicLink() ||
+    directoryStat.uid !== process.getuid?.() ||
+    (directoryStat.mode & 0o077) !== 0
+  )
+    throw new Error("Untrusted installation directory");
+  const originalStat = await NodeFSP.lstat(configPath);
+  const config = await readVerifiedBootstrap(configPath, exactOrigin);
+  if (exactOrigin !== `chrome-extension://${config.extensionId}/`)
+    throw new Error("Wrong extension");
+  const updated: InstallConfig = {
+    ...config,
+    endpoint: { port: endpoint.port, secret: endpoint.secret.toString("hex") },
+  };
+  const temporary = NodePath.join(
+    directory,
+    `.bootstrap-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
+  );
+  let created = false;
+  try {
+    const file = await NodeFSP.open(temporary, "wx", 0o600);
+    created = true;
+    try {
+      await file.writeFile(JSON.stringify(updated));
+    } finally {
+      await file.close();
+    }
+    const current = await NodeFSP.lstat(configPath);
+    if (
+      !current.isFile() ||
+      current.isSymbolicLink() ||
+      current.dev !== originalStat.dev ||
+      current.ino !== originalStat.ino
+    )
+      throw new Error("Bootstrap changed");
+    await NodeFSP.rename(temporary, configPath);
+    created = false;
+    return updated;
+  } finally {
+    if (created) await NodeFSP.rm(temporary, { force: true });
+  }
 }
