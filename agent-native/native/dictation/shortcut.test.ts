@@ -6,6 +6,7 @@ it("registers hold events once and unregisters without leaving listeners", async
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request: ReturnType<typeof vi.fn>;
   };
+  helper.stop = vi.fn();
   helper.request = vi.fn().mockResolvedValue(true);
   const down = vi.fn();
   const up = vi.fn();
@@ -28,9 +29,25 @@ it("removes listeners if registration fails", async () => {
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request: ReturnType<typeof vi.fn>;
   };
+  helper.stop = vi.fn();
   helper.request = vi.fn().mockRejectedValue(new Error("denied"));
   await expect(bindShortcut(helper, { down: vi.fn(), up: vi.fn() }, vi.fn())).rejects.toThrow(
     "denied",
   );
   expect(helper.listenerCount("hotkeyDown")).toBe(0);
+});
+
+it("stops the helper if unregister cannot complete", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  };
+  helper.request = vi
+    .fn()
+    .mockResolvedValueOnce(true)
+    .mockRejectedValueOnce(new Error("disconnected"));
+  helper.stop = vi.fn();
+  const close = await bindShortcut(helper, { down: vi.fn(), up: vi.fn() }, vi.fn());
+  await expect(close()).rejects.toThrow("disconnected");
+  expect(helper.stop).toHaveBeenCalledOnce();
 });

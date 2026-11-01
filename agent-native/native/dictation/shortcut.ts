@@ -1,6 +1,6 @@
 import type { NativeExtensionHelper } from "./helper-client.ts";
 
-type Helper = Pick<NativeExtensionHelper, "on" | "removeListener" | "request">;
+type Helper = Pick<NativeExtensionHelper, "on" | "removeListener" | "request" | "stop">;
 type Actions = { down(): void | Promise<void>; up(): void | Promise<void> };
 
 export async function bindShortcut(
@@ -31,13 +31,19 @@ export async function bindShortcut(
       throw new Error("Shortcut registration failed");
   } catch (error) {
     remove();
+    helper.stop();
     throw error;
   }
   let closing: Promise<void> | undefined;
   return () =>
     (closing ??= (async () => {
       remove();
-      if ((await helper.request("setHotkeys", { hotkeys: [] })) !== true)
-        throw new Error("Shortcut unregister failed");
+      try {
+        if ((await helper.request("setHotkeys", { hotkeys: [] })) !== true)
+          throw new Error("Shortcut unregister failed");
+      } catch (error) {
+        helper.stop();
+        throw error;
+      }
     })());
 }
