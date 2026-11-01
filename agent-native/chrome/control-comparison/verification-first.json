@@ -1,0 +1,325 @@
+{
+  "rows": [
+    {
+      "name": "identity",
+      "status": "pass",
+      "ms": 134.56,
+      "detail": {
+        "tabId": 1,
+        "origin": "http://127.0.0.1:57919"
+      }
+    },
+    {
+      "name": "observe",
+      "status": "pass",
+      "ms": 121.15,
+      "detail": {
+        "tabId": 1,
+        "observationId": "d903fdc9-97c1-4841-961d-b11067d87222",
+        "nodes": [
+          {
+            "nodeId": "2",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Fixture",
+            "backendNodeId": 2,
+            "childIds": ["3"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:57919/start"
+              }
+            ]
+          },
+          {
+            "nodeId": "3",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 3,
+            "childIds": ["6"],
+            "properties": []
+          },
+          {
+            "nodeId": "6",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 6,
+            "childIds": ["7", "8", "11", "12"],
+            "properties": []
+          },
+          {
+            "nodeId": "7",
+            "ignored": false,
+            "role": "button",
+            "name": "Press",
+            "backendNodeId": 7,
+            "childIds": ["13"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              }
+            ]
+          },
+          {
+            "nodeId": "8",
+            "ignored": false,
+            "role": "LabelText",
+            "name": "",
+            "backendNodeId": 8,
+            "childIds": ["14", "9"],
+            "properties": []
+          },
+          {
+            "nodeId": "11",
+            "ignored": false,
+            "role": "paragraph",
+            "name": "",
+            "backendNodeId": 11,
+            "childIds": ["15"],
+            "properties": []
+          },
+          {
+            "nodeId": "12",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 12,
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "13",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Press",
+            "backendNodeId": 13,
+            "childIds": ["-1000000002"],
+            "properties": []
+          },
+          {
+            "nodeId": "14",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Input",
+            "backendNodeId": 14,
+            "childIds": ["-1000000003"],
+            "properties": []
+          },
+          {
+            "nodeId": "9",
+            "ignored": false,
+            "role": "textbox",
+            "name": "Input",
+            "backendNodeId": 9,
+            "childIds": ["10"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "editable",
+                "value": "plaintext"
+              },
+              {
+                "name": "settable",
+                "value": true
+              },
+              {
+                "name": "multiline",
+                "value": false
+              },
+              {
+                "name": "readonly",
+                "value": false
+              },
+              {
+                "name": "required",
+                "value": false
+              }
+            ]
+          },
+          {
+            "nodeId": "15",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "waiting",
+            "backendNodeId": 15,
+            "childIds": ["-1000000004"],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000002",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Press",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000003",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Input",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "10",
+            "ignored": false,
+            "role": "generic",
+            "name": "",
+            "backendNodeId": 10,
+            "childIds": [],
+            "properties": [
+              {
+                "name": "editable",
+                "value": "plaintext"
+              }
+            ]
+          },
+          {
+            "nodeId": "-1000000004",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "waiting",
+            "childIds": [],
+            "properties": []
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "name": "click",
+      "status": "pass",
+      "ms": 429.03,
+      "detail": "clicked"
+    },
+    {
+      "name": "type",
+      "status": "fail",
+      "ms": 44.12,
+      "detail": "cdpSession.send: Protocol error (DOM.focus): Node is not an Element"
+    },
+    {
+      "name": "scroll",
+      "status": "pass",
+      "ms": 138.09,
+      "detail": 500
+    },
+    {
+      "name": "direct origin",
+      "status": "pass",
+      "ms": 30.33,
+      "detail": true
+    },
+    {
+      "name": "navigate",
+      "status": "pass",
+      "ms": 65.71,
+      "detail": "http://127.0.0.1:57919/next"
+    },
+    {
+      "name": "bounds",
+      "status": "pass",
+      "ms": 26.03,
+      "detail": {
+        "tabId": 1,
+        "observationId": "a29b13d1-d90d-440a-bfdf-bfd423065b8c",
+        "nodes": [
+          {
+            "nodeId": "25",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Fixture",
+            "backendNodeId": 25,
+            "childIds": ["29"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:57919/next"
+              }
+            ]
+          }
+        ],
+        "truncated": true
+      }
+    },
+    {
+      "name": "no supplied JS",
+      "status": "pass",
+      "ms": 27.51,
+      "detail": true
+    },
+    {
+      "name": "redirect",
+      "status": "pass",
+      "ms": 291.71,
+      "detail": 0
+    },
+    {
+      "name": "background tab",
+      "status": "pass",
+      "ms": 189.41,
+      "detail": {
+        "url": "http://127.0.0.1:57919/background",
+        "origin": "http://127.0.0.1:57919",
+        "active": false,
+        "activeId": 1,
+        "newId": 2
+      }
+    },
+    {
+      "name": "stop",
+      "status": "pass",
+      "ms": 9.52,
+      "detail": {
+        "sessions": 0,
+        "tasks": 0
+      }
+    },
+    {
+      "name": "host authentication",
+      "status": "pass",
+      "ms": 4.09,
+      "detail": [401, 401]
+    },
+    {
+      "name": "task authentication",
+      "status": "pass",
+      "ms": 0.12,
+      "detail": true
+    },
+    {
+      "name": "revocation",
+      "status": "pass",
+      "ms": 0.04,
+      "detail": true
+    }
+  ]
+}

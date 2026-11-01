@@ -8,7 +8,7 @@ import { createRuntimeHostTrust } from "../host/runtime.ts";
 import { startHost } from "../host/service.ts";
 import { prepareNativeHostInstall } from "./install.ts";
 
-const [playwrightPath, browserPath, evidence] = process.argv.slice(2);
+const [playwrightPath, browserPath, evidence, esbuildPath] = process.argv.slice(2);
 if (!playwrightPath || !browserPath || !evidence)
   throw new Error("Pass Playwright module, browser binary, evidence directory");
 await NodeFSP.mkdir(evidence, { recursive: true, mode: 0o700 });
@@ -23,7 +23,9 @@ const peer = `chrome-extension://${id}/`;
 const secret = NodeCrypto.randomBytes(32);
 const server = NodeHttp.createServer((_req, res) => {
   res.setHeader("content-type", "text/html");
-  res.end("<!doctype html><title>QA test workspace</title><h1>QA test workspace chat</h1>");
+  res.end(
+    `<!doctype html><title>QA test workspace</title><h1>QA test workspace chat</h1><button onclick="document.querySelector('#out').textContent='clicked'">Press</button><label>Input<input></label><p id="out">waiting</p><div style="height:3000px"></div>`,
+  );
 });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const address = server.address();
@@ -128,6 +130,9 @@ try {
     executablePath: browserPath,
     headless: true,
     args: [
+      "--enable-unsafe-extension-debugging",
+      "--apps-gallery-install-auto-confirm-for-tests=accept",
+      "--use-fake-ui-for-media-stream",
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
       "--no-first-run",
@@ -171,6 +176,41 @@ try {
     .waitFor();
   rows.push({ task: "host-chat-iframe", status: "pass" });
   await sidepanel.close();
+  if (esbuildPath) {
+    const { build } = await import(NodePath.resolve(esbuildPath));
+    await build({
+      entryPoints: [NodePath.resolve("agent-native/chrome/control-comparison/extension-probe.ts")],
+      bundle: true,
+      platform: "browser",
+      format: "iife",
+      outfile: NodePath.join(extension, "control-probe.js"),
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(extension, "control-probe.html"),
+      '<html><script src="control-probe.js"></script></html>',
+    );
+    const target = await browser.newPage();
+    await target.goto(authority + "/recording");
+    const targetId = await worker.evaluate(async (url: string) => {
+      const [tab] = await (globalThis as any).chrome.tabs.query({ url: url + "/*" });
+      return tab.id;
+    }, authority);
+    const probe = await browser.newPage();
+    await probe.goto(peer + "control-probe.html");
+    const controlRows = await probe.evaluate(
+      async (args: { tabId: number; origin: string }) =>
+        (globalThis as any).runControlProbe(args.tabId, args.origin),
+      { tabId: targetId, origin: authority },
+    );
+    rows.push(...controlRows);
+    if (
+      (await target.locator("#out").textContent()) !== "clicked" ||
+      (await target.locator("input").inputValue()) !== "QA test typed"
+    )
+      throw new Error("Control effects missing");
+    await probe.close();
+    await target.close();
+  }
   const before = connections;
   const successesBefore = rows.filter((row) => row.task === "pair-and-inventory").length;
   const lifecyclePage = browser.pages()[0] ?? (await browser.newPage());
