@@ -12,12 +12,21 @@ if (!playwrightPath || !browserPath || !evidence)
 await NodeFSP.mkdir(evidence, { recursive: true, mode: 0o700 });
 const profile = NodePath.join(evidence, "profile");
 await NodeFSP.mkdir(profile, { mode: 0o700 });
+const testHome = NodePath.join(evidence, "home");
+await NodeFSP.mkdir(testHome, { mode: 0o700 });
 const extension = NodePath.join(evidence, "extension");
 await NodeFSP.cp(NodePath.resolve("agent-native/chrome/extension/.output/chrome-mv3"), extension, {
   recursive: true,
 });
+const manifestPath = NodePath.join(extension, "manifest.json");
+const manifest = JSON.parse(await NodeFSP.readFile(manifestPath, "utf8"));
+delete manifest.key;
+await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
 const id = Array.from(
-  NodeCrypto.createHash("sha256").update(extension).digest().subarray(0, 16),
+  NodeCrypto.createHash("sha256")
+    .update(await NodeFSP.realpath(extension))
+    .digest()
+    .subarray(0, 16),
   (b) => String.fromCharCode(97 + (b >> 4), 97 + (b & 15)),
 ).join("");
 const server = NodeHttp.createServer((_req, res) => {
@@ -80,10 +89,6 @@ const options = {
       apps: [{ id: "qa", name: "QA test", firstParty: true, path: "/app", capabilities: [] }],
     },
   }),
-  readSelectedTarget: async () => ({
-    status: "ok" as const,
-    value: { tabId, url: `${authority}/`, title: "QA test target", origins: [authority] },
-  }),
 };
 let owner: Awaited<ReturnType<typeof createDesktopBrowserBridge>> extends {
   status: "ok";
@@ -122,7 +127,7 @@ try {
     headless: true,
     env: {
       PATH: process.env.PATH ?? "/usr/bin:/bin",
-      HOME: process.env.HOME!,
+      HOME: testHome,
       TMPDIR: process.env.TMPDIR ?? "/tmp",
     },
     args: [
