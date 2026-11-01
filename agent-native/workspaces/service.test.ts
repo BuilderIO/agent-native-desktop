@@ -335,3 +335,37 @@ NodeTest.test("private file storage replaces data with private permissions", asy
   NodeAssert.equal(await storage.load(), "two");
   NodeAssert.equal((await NodeFs.stat(file)).mode & 0o777, 0o600);
 });
+
+NodeTest.test("a delayed selection cannot restore a removed manifest app", async () => {
+  const f = fixture();
+  f.set(a, { status: "ok", value: id(a) });
+  const started = deferred<void>();
+  const release = deferred<void>();
+  let block = false;
+  let apps = catalog.apps;
+  const storage: AtomicStorage = {
+    load: () => f.storage.load(),
+    async replace(value) {
+      if (block) {
+        started.resolve(undefined);
+        await release.promise;
+      }
+      await f.storage.replace(value);
+    },
+  };
+  const service = await WorkspaceService.open(storage, f.source, {
+    read: async () => ({ status: "ok", value: { apps } }),
+  });
+  await service.putMetadata({ connection: a, label: "A" });
+  await service.refresh(a);
+  block = true;
+  const selection = service.select(a, "crm-2");
+  await started.promise;
+  apps = [];
+  await service.refresh(a);
+  release.resolve(undefined);
+  NodeAssert.equal((await selection).status, "unavailable");
+  NodeAssert.deepEqual(service.snapshot(a).apps, []);
+  NodeAssert.equal(service.snapshot(a).selected, null);
+  service.dispose();
+});

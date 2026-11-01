@@ -146,3 +146,73 @@ NodeTest.test("invalidation settles hung operation without waiting for its resul
   NodeAssert.equal((await pending).status, "revoked");
   trust.close();
 });
+
+NodeTest.test("closing between caller validation and invocation never starts work", async () => {
+  for (let delay = 0; delay < 12; delay++) {
+    let trust: ReturnType<typeof createRuntimeHostTrust>;
+    let closed = false;
+    let enteredAfterClose = false;
+    let reads = 0;
+    const source: TrustedCallerSource = {
+      subscribe: () => () => {},
+      resolve: () => {
+        if (++reads === 1) {
+          let left = delay;
+          const close = () => {
+            if (left-- > 0) queueMicrotask(close);
+            else {
+              closed = true;
+              trust?.close();
+            }
+          };
+          queueMicrotask(close);
+        }
+        return Promise.resolve({ status: "ok", value: context });
+      },
+    };
+    trust = createRuntimeHostTrust({ source, credential: "synthetic", expected: context });
+    if (!trust) throw new Error("Expected valid host trust");
+    await trust.withVerified(async () => {
+      enteredAfterClose = closed;
+      return true;
+    });
+    NodeAssert.equal(enteredAfterClose, false, `Started work after close at boundary ${delay}`);
+    trust.close();
+  }
+});
+
+NodeTest.test("closing during final validation cannot report completed work", async () => {
+  // Later microtasks can revoke an already settled result; these precede the validation continuation.
+  for (let delay = 0; delay < 3; delay++) {
+    let trust: ReturnType<typeof createRuntimeHostTrust>;
+    let closed = false;
+    let reads = 0;
+    const source: TrustedCallerSource = {
+      subscribe: () => () => {},
+      resolve: () => {
+        if (++reads === 2) {
+          let left = delay;
+          const close = () => {
+            if (left-- > 0) queueMicrotask(close);
+            else {
+              closed = true;
+              trust?.close();
+            }
+          };
+          queueMicrotask(close);
+        }
+        return Promise.resolve({ status: "ok", value: context });
+      },
+    };
+    trust = createRuntimeHostTrust({ source, credential: "synthetic", expected: context });
+    if (!trust) throw new Error("Expected valid host trust");
+    const result = await trust.withVerified(async () => "done");
+    if (closed)
+      NodeAssert.notEqual(
+        result.status,
+        "ok",
+        `Reported completion after close at boundary ${delay}`,
+      );
+    trust.close();
+  }
+});

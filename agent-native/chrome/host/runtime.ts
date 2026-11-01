@@ -117,6 +117,12 @@ export function createRuntimeHostTrust(options: RuntimeHostOptions) {
       const run = async (): Promise<Result<T>> => {
         const before = await broker.resolve(invocation);
         if (before.status !== "ok") return before;
+        if (
+          revoked ||
+          !broker.isCurrent(invocation) ||
+          before.value.bridge.revocation !== generation
+        )
+          return { status: "revoked" };
         pinned = before.value.bridge;
         try {
           const pending = operation();
@@ -124,7 +130,12 @@ export function createRuntimeHostTrust(options: RuntimeHostOptions) {
           const value = await Promise.race([pending, cancellation]);
           if (value === cancelled) return { status: "revoked" };
           const after = await broker.resolve(invocation);
-          return after.status === "ok" ? { status: "ok", value } : after;
+          if (after.status !== "ok") return after;
+          return revoked ||
+            !broker.isCurrent(invocation) ||
+            after.value.bridge.revocation !== generation
+            ? { status: "revoked" }
+            : { status: "ok", value };
         } finally {
           pinned = undefined;
         }

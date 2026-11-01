@@ -365,6 +365,7 @@ export class WorkspaceService {
       c = registered.connection;
       const identity = readIdentity(this.identities, c);
       const snapshot = this.snapshot(c);
+      const generation = this.generations.get(key);
       if (identity.status !== "ok") return identity;
       if (!validIdentity(c, identity.value)) return { status: "unauthenticated" };
       if (
@@ -386,6 +387,7 @@ export class WorkspaceService {
         void this.refresh(c);
         return { status: "revoked" };
       }
+      if (this.generations.get(key) !== generation) return { status: "unavailable" };
       this.snapshots.set(key, { ...snapshot, selected: appId });
       this.emit();
       return { status: "ok", value: undefined };

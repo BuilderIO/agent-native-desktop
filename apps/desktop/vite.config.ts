@@ -109,7 +109,10 @@ export default defineConfig({
       entry: ["src/preload.ts"],
       deps: {
         // Sandboxed preloads cannot resolve imports inside ASAR; bundle Clerk's bridge.
-        alwaysBundle: (id) => id === "@clerk/electron" || id.startsWith("@clerk/electron/"),
+        alwaysBundle: (id) =>
+          id === "@agent-native/shell/workspaceBridge" ||
+          id === "@clerk/electron" ||
+          id.startsWith("@clerk/electron/"),
       },
     },
     {
