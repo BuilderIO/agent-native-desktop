@@ -1,5 +1,5 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
 import {
   rankTask,
   executeRecommendation,
@@ -37,32 +37,32 @@ function fake(): Boundaries {
   };
 }
 
-test("only granted candidates reach the ranker and forged IDs cannot escape", async () => {
+NodeTest.test("only granted candidates reach the ranker and forged IDs cannot escape", async () => {
   const boundaries = fake();
   boundaries.grantedIds = async () => ["allowed", "forged"];
   boundaries.rank = async (_ctx, _task, input) => {
-    assert.deepEqual(
+    NodeAssert.deepEqual(
       input.map((item) => item.id),
       ["allowed"],
     );
     return { status: "selected", ids: ["denied", "forged", "allowed", "allowed"] };
   };
   const result = await rankTask(context, "find", [allowed, denied], boundaries);
-  assert.equal(result.ranking, "jev");
-  assert.deepEqual(result.recommendations, [allowed]);
+  NodeAssert.equal(result.ranking, "jev");
+  NodeAssert.deepEqual(result.recommendations, [allowed]);
 });
 
-test("degraded results use only granted BM25 candidates and preserve status", async () => {
+NodeTest.test("degraded results use only granted BM25 candidates and preserve status", async () => {
   for (const status of ["unavailable", "failed", "timed_out"] as const) {
     const boundaries = fake();
     boundaries.rank = async () => ({ status, ids: ["denied"] });
     boundaries.bm25 = () => ["denied", "allowed"];
     const result = await rankTask(context, "find", [allowed, denied], boundaries);
-    assert.deepEqual(result, { ranking: "bm25", status, recommendations: [allowed] });
+    NodeAssert.deepEqual(result, { ranking: "bm25", status, recommendations: [allowed] });
   }
 });
 
-test("missing context and failed grants never reach ranking or fallback", async () => {
+NodeTest.test("missing context and failed grants never reach ranking or fallback", async () => {
   const boundaries = fake();
   boundaries.rank = async () => {
     throw new Error("must not rank");
@@ -70,70 +70,73 @@ test("missing context and failed grants never reach ranking or fallback", async 
   boundaries.bm25 = () => {
     throw new Error("must not fall back");
   };
-  assert.deepEqual((await rankTask(null, "find", [allowed], boundaries)).recommendations, []);
+  NodeAssert.deepEqual((await rankTask(null, "find", [allowed], boundaries)).recommendations, []);
   boundaries.grantedIds = async () => {
     throw new Error("denied");
   };
-  assert.deepEqual(await rankTask(context, "find", [allowed], boundaries), {
+  NodeAssert.deepEqual(await rankTask(context, "find", [allowed], boundaries), {
     ranking: "bm25",
     status: "unavailable",
     recommendations: [],
   });
 });
 
-test("duplicate IDs fail closed and no-match stays a ranked empty result", async () => {
+NodeTest.test("duplicate IDs fail closed and no-match stays a ranked empty result", async () => {
   const boundaries = fake();
-  assert.equal(
+  NodeAssert.equal(
     (await rankTask(context, "find", [allowed, denied, allowed], boundaries)).status,
     "failed",
   );
   boundaries.rank = async () => ({ status: "no-match", ids: [] });
-  assert.deepEqual(await rankTask(context, "find", [allowed], boundaries), {
+  NodeAssert.deepEqual(await rankTask(context, "find", [allowed], boundaries), {
     ranking: "jev",
     status: "no-match",
     recommendations: [],
   });
 });
 
-test("execution invokes current grant check and denies revoked or wrong-workspace access", async () => {
-  const boundaries = fake();
-  let active = true;
-  let called = false;
-  boundaries.executeAuthorized = async (ctx, item, operation) => {
-    if (!active || ctx.workspace !== "a" || item.id !== "allowed") throw new Error("denied");
-    return operation();
-  };
-  const result = await rankTask(context, "find", [allowed], boundaries);
-  active = false;
-  await assert.rejects(
-    executeRecommendation(context, result.recommendations[0]!, boundaries, async () => {
-      called = true;
-    }),
-    /denied/,
-  );
-  active = true;
-  await assert.rejects(
-    executeRecommendation({ ...context, workspace: "b" }, allowed, boundaries, async () => {
-      called = true;
-    }),
-    /denied/,
-  );
-  assert.equal(called, false);
-});
+NodeTest.test(
+  "execution invokes current grant check and denies revoked or wrong-workspace access",
+  async () => {
+    const boundaries = fake();
+    let active = true;
+    let called = false;
+    boundaries.executeAuthorized = async (ctx, item, operation) => {
+      if (!active || ctx.workspace !== "a" || item.id !== "allowed") throw new Error("denied");
+      return operation();
+    };
+    const result = await rankTask(context, "find", [allowed], boundaries);
+    active = false;
+    await NodeAssert.rejects(
+      executeRecommendation(context, result.recommendations[0]!, boundaries, async () => {
+        called = true;
+      }),
+      /denied/,
+    );
+    active = true;
+    await NodeAssert.rejects(
+      executeRecommendation({ ...context, workspace: "b" }, allowed, boundaries, async () => {
+        called = true;
+      }),
+      /denied/,
+    );
+    NodeAssert.equal(called, false);
+  },
+);
 
-test("thrown ranker failure falls back without leaking denied candidates", async () => {
+NodeTest.test("thrown ranker failure falls back without leaking denied candidates", async () => {
   const boundaries = fake();
   boundaries.rank = async () => {
     throw new Error("failure");
   };
-  assert.deepEqual(await rankTask(context, "find", [allowed, denied], boundaries), {
+  NodeAssert.deepEqual(await rankTask(context, "find", [allowed, denied], boundaries), {
     ranking: "bm25",
     status: "failed",
     recommendations: [allowed],
   });
 });
 
-test("a stalled ranker is aborted and degrades to the granted baseline", async () => {
+NodeTest.test("a stalled ranker is aborted and degrades to the granted baseline", async () => {
   const boundaries = fake();
   let aborted = false;
   boundaries.rank = async (_ctx, _task, _candidates, signal) =>
@@ -146,10 +149,10 @@ test("a stalled ranker is aborted and degrades to the granted baseline", async (
         { once: true },
       );
     });
-  assert.deepEqual(await rankTask(context, "find", [allowed, denied], boundaries), {
+  NodeAssert.deepEqual(await rankTask(context, "find", [allowed, denied], boundaries), {
     ranking: "bm25",
     status: "timed_out",
     recommendations: [allowed],
   });
-  assert.equal(aborted, true);
+  NodeAssert.equal(aborted, true);
 });

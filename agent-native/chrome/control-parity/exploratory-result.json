@@ -1,0 +1,118 @@
+{
+  "results": [
+    {
+      "candidate": "reviewed",
+      "task": "identity",
+      "value": {
+        "tabId": 1,
+        "origin": "https://example.test"
+      },
+      "ms": 0.799,
+      "cdpCommands": 2
+    },
+    {
+      "candidate": "nanobrowser",
+      "task": "identity",
+      "value": {
+        "ok": true,
+        "data": {
+          "tabs": [
+            {
+              "tabId": 1,
+              "url": "https://example.test/start",
+              "title": "Fixture",
+              "active": true
+            }
+          ],
+          "activeTabId": 1
+        },
+        "text": "tabs · 1 in session\n* tab 1 · «Fixture» · «https://example.test/start»"
+      },
+      "ms": 2.447,
+      "cdpCommands": 0
+    },
+    {
+      "candidate": "reviewed",
+      "task": "exact-origin veto",
+      "error": "INVALID_COMMAND",
+      "ms": 0.147,
+      "cdpCommands": 0
+    },
+    {
+      "candidate": "nanobrowser",
+      "task": "exact-origin veto",
+      "value": {
+        "ok": false,
+        "error": {
+          "code": "NAVIGATION_FAILED",
+          "message": "The navigation failed: «page.goto is not a function»",
+          "delivered": "unknown",
+          "hint": "The page could not be loaded (the address does not resolve, the connection failed, or the load was aborted). Check the address, or take a snapshot to see where the tab is."
+        },
+        "text": "error NAVIGATION_FAILED (delivery unknown; look before retrying)\nThe navigation failed: «page.goto is not a function»\nThe page could not be loaded (the address does not resolve, the connection failed, or the load was aborted). Check the address, or take a snapshot to see where the tab is."
+      },
+      "ms": 3.838,
+      "cdpCommands": 2
+    },
+    {
+      "candidate": "reviewed",
+      "task": "authenticated lease",
+      "error": "TASK_NOT_ATTACHED",
+      "ms": 0.161,
+      "cdpCommands": 0
+    },
+    {
+      "candidate": "nanobrowser",
+      "task": "authenticated lease",
+      "value": {
+        "ok": true,
+        "data": {
+          "tabs": [
+            {
+              "tabId": 1,
+              "url": "https://example.test/start",
+              "title": "Fixture",
+              "active": true
+            }
+          ],
+          "activeTabId": 1
+        },
+        "text": "tabs · 1 in session\n* tab 1 · «Fixture» · «https://example.test/start»"
+      },
+      "ms": 0.078,
+      "cdpCommands": 0
+    },
+    {
+      "candidate": "reviewed",
+      "task": "stop",
+      "value": {
+        "detached": true
+      },
+      "ms": 0.521,
+      "cdpCommands": 8
+    },
+    {
+      "candidate": "nanobrowser",
+      "task": "stop",
+      "value": {
+        "remaining": []
+      },
+      "ms": 0.133,
+      "cdpCommands": 0
+    }
+  ],
+  "calls": [
+    "Page.enable",
+    "Accessibility.enable",
+    "Page.setInterceptFileChooserDialog",
+    "Fetch.enable",
+    "Runtime.evaluate",
+    "Input.dispatchMouseEvent",
+    "Input.dispatchMouseEvent",
+    "Input.dispatchMouseEvent",
+    "Input.dispatchKeyEvent",
+    "Input.dispatchKeyEvent",
+    "Input.dispatchKeyEvent",
+    "Input.dispatchKeyEvent"
+  ]
+}

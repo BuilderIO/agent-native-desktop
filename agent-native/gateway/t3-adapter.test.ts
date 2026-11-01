@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  EnvironmentId,
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -18,8 +19,11 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makePiAdapterV2 } from "../../packages/provider-pi/src/server/adapter.ts";
-import { createServer } from "node:http";
-import { resolve } from "node:path";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeFS from "node:fs";
+import { RunLeaseBroker } from "./broker.ts";
+import { startGateway } from "./transport.ts";
 
 const layer = Layer.mergeAll(
   NodeServices.layer,
@@ -27,10 +31,10 @@ const layer = Layer.mergeAll(
   McpProviderSessions.layer,
   TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
 );
-it.effect("real T3 Pi adapter reaches synthetic gateway", () =>
+it.live("real T3 Pi adapter reaches synthetic gateway", () =>
   Effect.gen(function* () {
     const requests: any[] = [];
-    const server = createServer(async (req, res) => {
+    const server = NodeHttp.createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
       requests.push(JSON.parse(body));
@@ -52,6 +56,38 @@ it.effect("real T3 Pi adapter reaches synthetic gateway", () =>
     );
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("No loopback address");
+    if (process.env.T3_PROOF_PORT_FILE)
+      NodeFS.writeFileSync(process.env.T3_PROOF_PORT_FILE, String(address.port));
+    const locator = process.env.T3_PROOF_LOCATOR;
+    if (!locator) throw new Error("Missing isolated locator path");
+    const context = {
+      authority: "https://fixture.test",
+      workspaceId: "workspace-proof",
+      accountId: "fixture",
+      accountEpoch: "1",
+      sessionId: "session-proof",
+      runId: "run:proof",
+      target: "builder",
+      revocation: "1",
+    };
+    const broker = new RunLeaseBroker({ current: () => context, subscribe: () => () => {} });
+    const gateway = yield* Effect.acquireRelease(
+      Effect.promise(() =>
+        startGateway(locator, broker, {
+          resolve: async (auth) => (auth === "Bearer session-fixture" ? context : null),
+          forward: async (_context, body, signal) =>
+            fetch(`http://127.0.0.1:${address.port}/messages`, {
+              method: "POST",
+              body: Buffer.from(body),
+              signal,
+            }),
+        }),
+      ),
+      (value) => Effect.promise(() => value.close()),
+    );
+    assert.isTrue(gateway.origin.startsWith("http://127.0.0.1:"));
+    if (process.env.T3_PROOF_BROKER_PORT_FILE)
+      NodeFS.writeFileSync(process.env.T3_PROOF_BROKER_PORT_FILE, new URL(gateway.origin).port);
     const pi = process.env.T3_PROOF_PI_BINARY;
     if (!pi) throw new Error("Missing proof Pi binary");
     const instanceId = ProviderInstanceId.make("pi");
@@ -66,12 +102,22 @@ it.effect("real T3 Pi adapter reaches synthetic gateway", () =>
       settings: {
         enabled: true,
         binaryPath: pi,
-        launchArgs: `--extension ${resolve("agent-native/gateway/provider.ts")}`,
+        launchArgs: `--extension ${NodePath.resolve("agent-native/gateway/provider.ts")}`,
         customModels: [],
       },
-      environment: { ...process.env, T3_PROOF_GATEWAY_URL: `http://127.0.0.1:${address.port}/` },
+      environment: { ...process.env, AN_BUILDER_CONFIG: locator },
     });
     const threadId = ThreadId.make("thread-proof");
+    const sessions = yield* McpProviderSessions.McpProviderSessions;
+    yield* sessions.set({
+      environmentId: EnvironmentId.make("environment-proof"),
+      threadId,
+      providerSessionId: "session-proof",
+      providerInstanceId: instanceId,
+      endpoint: "http://127.0.0.1:1/mcp",
+      authorizationHeader: "Bearer session-fixture",
+      browserToolsAvailable: false,
+    });
     const runtime = yield* adapter.openSession({
       threadId,
       providerSessionId: ProviderSessionId.make("session-proof"),

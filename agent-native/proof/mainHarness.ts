@@ -1,9 +1,9 @@
 import { app, BrowserWindow, globalShortcut } from "electron";
-import * as inspector from "node:inspector";
+import * as NodeInspector from "node:inspector";
 
 const accelerator = "CommandOrControl+Alt+Shift+F11";
 const startedAt = new Date().toISOString();
-let registration: "pending" | "registered" | "failed" | "cleaned" = "pending";
+let registration: "pending" | "registered" | "failed" | "cleaned" | "disabled" = "pending";
 let failure: string | null = null;
 let lastToggle: { source: "os" | "direct"; windowId: number } | null = null;
 let installed = false;
@@ -48,7 +48,7 @@ function inspect() {
     path: process.env.PATH ?? null,
     startedAt,
     processId: process.pid,
-    inspectorUrl: inspector.url() ?? null,
+    inspectorUrl: NodeInspector.url() ?? null,
     shortcut: {
       accelerator,
       registration,
@@ -84,8 +84,20 @@ export function installMainHarness(): void {
   installed = true;
   app.commandLine.appendSwitch("use-mock-keychain");
   app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
-  app.commandLine.appendSwitch("remote-debugging-port", "9419");
-  inspector.open(9418, "127.0.0.1", false);
+  const port = (option: string, fallback: number) => {
+    const value = process.argv
+      .find((argument) => argument.startsWith(`--${option}=`))
+      ?.split("=")[1];
+    if (value === undefined) return fallback;
+    if (!/^[0-9]{4,5}$/.test(value) || Number(value) < 1024 || Number(value) > 65535)
+      throw new Error("Invalid proof port");
+    return Number(value);
+  };
+  app.commandLine.appendSwitch(
+    "remote-debugging-port",
+    String(port("agent-native-cdp-port", 9419)),
+  );
+  NodeInspector.open(port("agent-native-inspector-port", 9418), "127.0.0.1", false);
   Object.defineProperty(globalThis, "__agentNativeProof", {
     configurable: false,
     writable: false,
@@ -94,7 +106,7 @@ export function installMainHarness(): void {
   const cleanup = () => {
     if (registration === "registered") globalShortcut.unregister(accelerator);
     registration = "cleaned";
-    inspector.close();
+    NodeInspector.close();
   };
   app.once("before-quit", cleanup);
   app.once("will-quit", cleanup);
@@ -102,6 +114,10 @@ export function installMainHarness(): void {
     .whenReady()
     .then(() => {
       if (registration === "cleaned") return;
+      if (process.argv.includes("--agent-native-proof-no-shortcut")) {
+        registration = "disabled";
+        return;
+      }
       try {
         if (
           !globalShortcut.register(accelerator, () => {

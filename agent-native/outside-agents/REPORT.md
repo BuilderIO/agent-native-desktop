@@ -5,6 +5,7 @@
 Labs inspected read-only at `c11def21ec6f59c3e5a0d5c226e428d9782f7a7e`. `INVENTORY.md` records the actual search, credential, grants, Jev, plugin generation, execution and evaluation seams. Implemented a standalone task-ranking adapter, not a host integration: typed caller context and statuses, authenticated injected grant and rank boundaries, pre-ranking filtering, output ID intersection and deduplication, bounded ranking with abort, degraded baseline, and an injected execution-time authorization boundary. No discovery tool was added. Untasked search is explicitly the host's existing path. No dependencies, licenses, labs files, shared seams, accounts or credentials were changed or accessed.
 
 Changed paths (all under owned directory):
+
 - `agent-native/outside-agents/adapter.ts`
 - `agent-native/outside-agents/adapter.test.ts`
 - `agent-native/outside-agents/INVENTORY.md`

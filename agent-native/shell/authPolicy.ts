@@ -1,5 +1,9 @@
+import { DESKTOP_WORKSPACES } from "./appProfile.ts";
+
 export const CRM_ORIGIN = "https://beta.crm-2.agent-native.com";
-const POPUP_URL = `${CRM_ORIGIN}/_agent-native/oauth/popup`;
+const authOrigins = new Set(
+  DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+);
 
 type Scope = {
   readonly parentId: number;
@@ -15,7 +19,7 @@ export function registerAppNavigationReporter(
   id: number,
   report: () => void,
 ): () => void {
-  if (!isCrmSession(session)) throw new Error("Unknown app session for navigation feedback");
+  if (!isAuthAppSession(session)) throw new Error("Unknown app session for navigation feedback");
   let reporters = navigationReporters.get(session);
   if (!reporters) navigationReporters.set(session, (reporters = new Map()));
   reporters.set(id, report);
@@ -25,7 +29,7 @@ export function registerAppNavigationReporter(
 }
 
 export function notifyBlockedNavigation(session: object, id: number | undefined): void {
-  if (id === undefined || !isCrmSession(session)) return;
+  if (id === undefined || !isAuthAppSession(session)) return;
   const popup = popups.get(session)?.get(id);
   if (popup?.parentIsValid()) popup.onBlockedNavigation?.();
   else navigationReporters.get(session)?.get(id)?.();
@@ -34,14 +38,18 @@ export function notifyBlockedNavigation(session: object, id: number | undefined)
 export function registerAppSession(session: object, origin: string): void {
   sessions.set(session, origin);
 }
-export function isCrmSession(session: object): boolean {
-  return sessions.get(session) === CRM_ORIGIN;
+export function appAuthOrigin(session: object): string | undefined {
+  const origin = sessions.get(session);
+  return origin !== undefined && authOrigins.has(origin) ? origin : undefined;
 }
-export function isInitialPopupUrl(url: string): boolean {
-  return url === POPUP_URL;
+export function isAuthAppSession(session: object): boolean {
+  return appAuthOrigin(session) !== undefined;
+}
+export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN): boolean {
+  return authOrigins.has(origin) && url === `${origin}/_agent-native/oauth/popup`;
 }
 export function registerAuthPopup(session: object, id: number, scope: Scope): boolean {
-  if (!isCrmSession(session) || id === scope.parentId || !scope.parentIsValid()) return false;
+  if (!isAuthAppSession(session) || id === scope.parentId || !scope.parentIsValid()) return false;
   let entries = popups.get(session);
   if (!entries) popups.set(session, (entries = new Map()));
   if (entries.has(id) || [...entries.values()].some((entry) => entry.parentId === scope.parentId))
@@ -57,7 +65,7 @@ export function allowGoogleNavigation(
   id: number | undefined,
   url: string,
 ): boolean {
-  if (id === undefined || !isCrmSession(session)) return false;
+  if (id === undefined || !isAuthAppSession(session)) return false;
   const scope = popups.get(session)?.get(id);
   if (!scope || !scope.parentIsValid()) return false;
   try {
