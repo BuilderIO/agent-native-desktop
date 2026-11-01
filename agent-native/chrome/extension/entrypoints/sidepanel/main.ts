@@ -1,5 +1,6 @@
 import { readState } from "../../src/view";
 declare const chrome: any;
+void chrome.runtime.sendMessage({ op: "wake-native" }).catch(() => undefined);
 const content = document.querySelector<HTMLElement>("#content")!;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 async function render() {

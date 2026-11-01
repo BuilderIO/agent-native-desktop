@@ -1,6 +1,7 @@
 import { frame, readState } from "../../src/view";
 import { selectedApp, stickyKey } from "../../src/popover-state";
 declare const chrome: any;
+void chrome.runtime.sendMessage({ op: "wake-native" }).catch(() => undefined);
 const content = document.querySelector<HTMLElement>("#content")!;
 const back = document.querySelector<HTMLButtonElement>("#back")!;
 const heading = document.querySelector<HTMLElement>("#heading")!;

@@ -2,6 +2,7 @@
 export function permissionLists() {
   return {
     permissions: [
+      "nativeMessaging",
       "debugger",
       "tabs",
       "sidePanel",
