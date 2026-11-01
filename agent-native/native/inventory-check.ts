@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 if (!process.argv.includes('--assert') || !process.env.NATIVE_SOURCE_REPO) {
-  console.error('Usage: NATIVE_SOURCE_REPO=<repository> node scripts/native-inventory.mjs --assert');
+  console.error('Usage: NATIVE_SOURCE_REPO=<repository> node agent-native/native/inventory-check.ts --assert');
   process.exit(2);
 }
-const inventory = JSON.parse(readFileSync(new URL('../agent-native/native/inventory.json', import.meta.url), 'utf8'));
+const inventory = JSON.parse(readFileSync(new URL('./inventory.json', import.meta.url), 'utf8'));
 const tree = execFileSync('git', ['-C', process.env.NATIVE_SOURCE_REPO, 'ls-tree', '-r', '-z', inventory.commit, '--', 'packages/desktop-app/src/main/extensions', 'packages/desktop-app/native/capture-helper', 'packages/core/src/app-config/native-capabilities.ts', 'packages/core/src/app-config/schema.ts', 'packages/shared-app-config/index.ts'], { encoding: 'utf8' });
 const objects = new Map(tree.split('\0').filter(Boolean).map((line) => {
   const match = /^(\d+) (\w+) ([a-f0-9]+)\t(.*)$/s.exec(line);
