@@ -192,10 +192,14 @@ describe("agent-native runtime IPC", () => {
           ]);
 
           await expect(
-            invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, { sender: { id: 45 }, senderFrame: frame }, {
-              id: prepared.value.id,
-              approve: true,
-            }),
+            invoke(
+              Channels.NATIVE_APPROVALS_DECIDE_CHANNEL,
+              { sender: { id: 45 }, senderFrame: frame },
+              {
+                id: prepared.value.id,
+                approve: true,
+              },
+            ),
           ).rejects.toThrow();
           expect(installedFor).toEqual([]);
 
@@ -216,7 +220,8 @@ describe("agent-native runtime IPC", () => {
         },
         {
           runtime,
-          prepareChromePairing: (root) => preparePairing(root, (context) => installedFor.push(context)),
+          prepareChromePairing: (root) =>
+            preparePairing(root, (context) => installedFor.push(context)),
         },
       );
       runtime.shutdown();
@@ -261,6 +266,7 @@ describe("agent-native runtime IPC", () => {
           expect(rows).toEqual([
             expect.objectContaining({ id: orphan.value.id, capability: "chrome.pair" }),
           ]);
+          if (!Array.isArray(rows)) throw new Error("Expected an approval list");
           expect(rows[0]).not.toHaveProperty("extensionId");
           expect(
             await invoke(Channels.NATIVE_APPROVALS_DECIDE_CHANNEL, valid, {
