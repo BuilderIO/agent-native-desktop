@@ -43,8 +43,10 @@ if args.count==2 && args[1]=="locate" {
     let text="anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(ownTeam)\""
     guard SecRequirementCreateWithString(text as CFString,SecCSFlags(),&requirement)==errSecSuccess,
           SecCodeCheckValidity(code,SecCSFlags(rawValue:kSecCSStrictValidate),requirement)==errSecSuccess else{unavailable()}
+    var staticCode:SecStaticCode?
+    guard SecCodeCopyStaticCode(code,SecCSFlags(),&staticCode)==errSecSuccess,let staticCode else{unavailable()}
     var codePath:CFURL?
-    guard SecCodeCopyPath(code,SecCSFlags(),&codePath)==errSecSuccess,let codePath else{unavailable()}
+    guard SecCodeCopyPath(staticCode,SecCSFlags(),&codePath)==errSecSuccess,let codePath else{unavailable()}
     let actual=(codePath as URL).resolvingSymlinksInPath().standardizedFileURL.path
     let expected=URL(fileURLWithPath:path).resolvingSymlinksInPath().standardizedFileURL.path
     guard actual==expected || actual.hasPrefix(expected+"/Contents/MacOS/") else{unavailable()}
