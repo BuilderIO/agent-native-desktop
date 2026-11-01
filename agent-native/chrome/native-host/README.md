@@ -1,0 +1,11 @@
+# Workspace native relay
+
+The desktop prepares an installation with `prepareNativeHostInstall`. It captures the exact extension, profile and endpoint before requesting `chrome.pair` through the root caller broker. The desktop shell displays the returned extension/profile alongside its one-use approval. Only `pending.install()` can consume that approval; callers cannot replace the captured parameters afterward.
+
+The desktop installer creates a new unique native-host manifest in the selected profile, restricted to the exact extension origin. Bootstrap and launcher files are owner-only, exclusively created, and verified before the native child connects. Failure or post-write identity revocation rolls back only files created by that request. Existing hosts and registrations are preserved.
+
+Initial provisioning travels over that desktop-installed native channel after approval. The extension pins a random per-install key in trusted-context local storage. Each subsequent connection uses fresh challenges and HMAC domain separation in both directions; ordered command and response proofs are bound to that channel. No page or cross-extension message dispatches host operations. Same-user processes are outside the threat model; pages, other extensions and other OS users are in scope.
+
+The native child proxies authenticated root socket commands into the worker's HostBridge. Existing root verification rechecks O24 before and after each operation. Disconnect clears session state, native input termination closes the socket, and a worker restart reauthenticates before receiving fresh workspace state. The key persists across worker restarts but a changed installation key is rejected.
+
+Run the synthetic Chrome proof with `node agent-native/chrome/native-host/proof.ts <installed-playwright-module> <test-browser-binary> <private-evidence-directory>`. It starts an isolated headless profile and real native child, uses the root caller broker and trust adapter with synthetic data, and records the browser/UI/restart/revocation results. It does not sign into an account or prove a manual desktop-shell approval click. The profile is retained privately as evidence; the browser and native child close at completion.

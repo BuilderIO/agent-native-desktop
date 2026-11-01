@@ -10,6 +10,8 @@ NodeTest.test("baseline requires the pinned license and attribution", async () =
   try {
     for (const name of ["baseline.json", "NOTICE", "LICENSE-Nanobrowser"])
       await NodeFSP.cp(NodePath.resolve("agent-native/chrome", name), NodePath.join(dir, name));
+    const baseline = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "baseline.json"), "utf8"));
+    NodeAssert.strict.equal(baseline.chromeDevtoolsMcpVersion, "1.12.0");
     await checkBaseline(dir);
     await NodeFSP.writeFile(NodePath.join(dir, "LICENSE-Nanobrowser"), "altered");
     await NodeAssert.strict.rejects(checkBaseline(dir), /hash mismatch/);

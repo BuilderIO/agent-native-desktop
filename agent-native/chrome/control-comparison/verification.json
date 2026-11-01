@@ -1,0 +1,346 @@
+{
+  "rows": [
+    {
+      "name": "ungranted target",
+      "status": "pass",
+      "ms": 21.53,
+      "detail": true
+    },
+    {
+      "name": "ungranted origin",
+      "status": "pass",
+      "ms": 6.4,
+      "detail": true
+    },
+    {
+      "name": "identity",
+      "status": "pass",
+      "ms": 58.73,
+      "detail": {
+        "tabId": 1,
+        "origin": "http://127.0.0.1:64101"
+      }
+    },
+    {
+      "name": "observe",
+      "status": "pass",
+      "ms": 21,
+      "detail": {
+        "tabId": 1,
+        "observationId": "bff7afb4-edf0-403f-aed7-fb24f9fe3092",
+        "nodes": [
+          {
+            "nodeId": "2",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Fixture",
+            "backendNodeId": 2,
+            "childIds": ["3"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:64101/start"
+              }
+            ]
+          },
+          {
+            "nodeId": "3",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 3,
+            "childIds": ["6"],
+            "properties": []
+          },
+          {
+            "nodeId": "6",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 6,
+            "childIds": ["7", "8", "11", "12"],
+            "properties": []
+          },
+          {
+            "nodeId": "7",
+            "ignored": false,
+            "role": "button",
+            "name": "Press",
+            "backendNodeId": 7,
+            "childIds": ["13"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              }
+            ]
+          },
+          {
+            "nodeId": "8",
+            "ignored": false,
+            "role": "LabelText",
+            "name": "",
+            "backendNodeId": 8,
+            "childIds": ["14", "9"],
+            "properties": []
+          },
+          {
+            "nodeId": "11",
+            "ignored": false,
+            "role": "paragraph",
+            "name": "",
+            "backendNodeId": 11,
+            "childIds": ["15"],
+            "properties": []
+          },
+          {
+            "nodeId": "12",
+            "ignored": true,
+            "role": "none",
+            "backendNodeId": 12,
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "13",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Press",
+            "backendNodeId": 13,
+            "childIds": ["-1000000002"],
+            "properties": []
+          },
+          {
+            "nodeId": "14",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "Input",
+            "backendNodeId": 14,
+            "childIds": ["-1000000003"],
+            "properties": []
+          },
+          {
+            "nodeId": "9",
+            "ignored": false,
+            "role": "textbox",
+            "name": "Input",
+            "backendNodeId": 9,
+            "childIds": ["10"],
+            "properties": [
+              {
+                "name": "invalid",
+                "value": "false"
+              },
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "editable",
+                "value": "plaintext"
+              },
+              {
+                "name": "settable",
+                "value": true
+              },
+              {
+                "name": "multiline",
+                "value": false
+              },
+              {
+                "name": "readonly",
+                "value": false
+              },
+              {
+                "name": "required",
+                "value": false
+              }
+            ]
+          },
+          {
+            "nodeId": "15",
+            "ignored": false,
+            "role": "StaticText",
+            "name": "waiting",
+            "backendNodeId": 15,
+            "childIds": ["-1000000004"],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000002",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Press",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "-1000000003",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "Input",
+            "childIds": [],
+            "properties": []
+          },
+          {
+            "nodeId": "10",
+            "ignored": false,
+            "role": "generic",
+            "name": "",
+            "backendNodeId": 10,
+            "childIds": [],
+            "properties": [
+              {
+                "name": "editable",
+                "value": "plaintext"
+              }
+            ]
+          },
+          {
+            "nodeId": "-1000000004",
+            "ignored": false,
+            "role": "InlineTextBox",
+            "name": "waiting",
+            "childIds": [],
+            "properties": []
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "name": "click",
+      "status": "pass",
+      "ms": 91.51,
+      "detail": "clicked"
+    },
+    {
+      "name": "type",
+      "status": "pass",
+      "ms": 40.17,
+      "detail": "hello"
+    },
+    {
+      "name": "scroll",
+      "status": "pass",
+      "ms": 46.19,
+      "detail": 500
+    },
+    {
+      "name": "direct origin",
+      "status": "pass",
+      "ms": 21.06,
+      "detail": true
+    },
+    {
+      "name": "navigate",
+      "status": "pass",
+      "ms": 44.76,
+      "detail": "http://127.0.0.1:64101/next"
+    },
+    {
+      "name": "bounds",
+      "status": "pass",
+      "ms": 55.63,
+      "detail": {
+        "tabId": 1,
+        "observationId": "a65a5990-872f-4bff-9935-793818411871",
+        "nodes": [
+          {
+            "nodeId": "26",
+            "ignored": false,
+            "role": "RootWebArea",
+            "name": "Fixture",
+            "backendNodeId": 26,
+            "childIds": ["30"],
+            "properties": [
+              {
+                "name": "focusable",
+                "value": true
+              },
+              {
+                "name": "focused",
+                "value": true
+              },
+              {
+                "name": "url",
+                "value": "http://127.0.0.1:64101/next"
+              }
+            ]
+          }
+        ],
+        "truncated": true
+      }
+    },
+    {
+      "name": "no supplied JS",
+      "status": "pass",
+      "ms": 29.95,
+      "detail": true
+    },
+    {
+      "name": "cross-origin frame",
+      "status": "pass",
+      "ms": 309.11,
+      "detail": {
+        "received": 0,
+        "exposed": false
+      }
+    },
+    {
+      "name": "redirect",
+      "status": "pass",
+      "ms": 271.3,
+      "detail": 0
+    },
+    {
+      "name": "background tab",
+      "status": "pass",
+      "ms": 70.16,
+      "detail": {
+        "url": "http://127.0.0.1:64101/background",
+        "origin": "http://127.0.0.1:64101",
+        "active": false,
+        "activeId": 1,
+        "newId": 2
+      }
+    },
+    {
+      "name": "stop",
+      "status": "pass",
+      "ms": 13.18,
+      "detail": {
+        "sessions": 0,
+        "tasks": 0
+      }
+    },
+    {
+      "name": "host authentication",
+      "status": "pass",
+      "ms": 6.5,
+      "detail": [401, 401]
+    },
+    {
+      "name": "task authentication",
+      "status": "pass",
+      "ms": 1.91,
+      "detail": true
+    },
+    {
+      "name": "revocation",
+      "status": "pass",
+      "ms": 0.13,
+      "detail": true
+    }
+  ]
+}

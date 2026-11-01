@@ -8,6 +8,7 @@ export default defineConfig({
     name: "Agent-Native",
     description: "Workspace apps and chat",
     version: "0.0.1",
+    minimum_chrome_version: "116",
     ...permissionLists(),
     optional_host_permissions: ["http://*/*", "https://*/*"],
     content_security_policy: {

@@ -9,6 +9,7 @@ export async function checkBaseline(root: string): Promise<void> {
   );
   if (
     baseline.commit !== "19dc8e8a9be6ed06c0ef9ec7de8d84bf6a88c458" ||
+    baseline.chromeDevtoolsMcpVersion !== "1.12.0" ||
     baseline.licenseFile !== "LICENSE-Nanobrowser" ||
     baseline.licenseSha256 !== "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
   ) {
