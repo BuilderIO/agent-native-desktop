@@ -1,3 +1,4 @@
+import { clipsSurface } from "../../src/surfaces/clips";
 import { inventoryAppKey } from "../../../protocol/inventory";
 import { frame, readState } from "../../src/view";
 import { selectedApp, stickyKey } from "../../src/popover-state";
@@ -67,3 +68,18 @@ await render();
 chrome.storage.onChanged.addListener((changes: Record<string, unknown>, area: string) => {
   if (area === "session" && changes.workspaceState) void render();
 });
+
+const record = document.createElement("button");
+record.textContent = "Record tab";
+record.onclick = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url?.startsWith("http")) {
+    record.textContent = "Open a web page to record";
+    return;
+  }
+  await chrome.tabs.create({
+    url: chrome.runtime.getURL(`${clipsSurface.entry}?tabId=${tab.id}`),
+    active: true,
+  });
+};
+document.querySelector("header")!.append(record);

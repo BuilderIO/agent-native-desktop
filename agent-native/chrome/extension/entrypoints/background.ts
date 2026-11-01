@@ -1,9 +1,26 @@
+import { defineBackground } from "wxt/utils/define-background";
+import { LeaseBoundControl } from "../../control/index";
+import { installCaptureHost } from "../src/capture-host";
 import { HostBridge } from "../src/host";
 import { connectNativeRelay } from "../src/native-relay";
 
 declare const chrome: any;
 export default defineBackground(() => {
+  const control = new LeaseBoundControl();
+  const ready = control.engine.restore().then(() => control.emergencyStopAll());
+  installCaptureHost(control, ready);
+  chrome.debugger.onDetach.addListener((source: { tabId?: number }) => {
+    if (source.tabId !== undefined) void control.engine.handleDebuggerDetach(source.tabId);
+  });
+  chrome.tabs.onUpdated.addListener((tabId: number, change: { url?: string }) => {
+    if (change.url) void control.engine.enforceTabOrigin(tabId, change.url);
+  });
   const bridge = new HostBridge(chrome.storage.session);
+  const revokeState = bridge.revoke.bind(bridge);
+  bridge.revoke = async () => {
+    await control.emergencyStopAll();
+    await revokeState();
+  };
   let active: ReturnType<typeof connectNativeRelay> | undefined;
   let connecting = false;
   const connect = async () => {
