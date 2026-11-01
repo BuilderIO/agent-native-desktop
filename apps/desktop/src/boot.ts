@@ -1,11 +1,11 @@
-// Proof-only preflight runs before either bundled entry is loaded.
+// Profile isolation runs before either bundled entry is loaded.
 const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
 const profileOption = process.argv.find((argument) =>
   argument.startsWith("--agent-native-proof-profile="),
 );
-const profile = profileOption?.split("=")[1] ?? "home";
+const profile = profileOption?.split("=")[1] ?? "daily-driver";
 if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
 const home = path.join(
   os.userInfo().homedir,
@@ -36,6 +36,8 @@ Object.assign(process.env, {
   DO_NOT_TRACK: "1",
 });
 fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
-require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
+if (profileOption || process.argv.includes("--agent-native-verify")) {
+  require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
+}
 require("./compileCache.cjs");
 require("./main.cjs");

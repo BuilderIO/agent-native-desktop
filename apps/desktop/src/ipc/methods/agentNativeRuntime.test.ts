@@ -144,31 +144,29 @@ function makePairingRuntime() {
   });
 }
 
-function preparePairing(
+async function preparePairing(
   runtime: ReturnType<typeof createRootRuntime>,
   onInstall: (context: CallerContext) => void,
-) {
-  return async (): Promise<Result<PendingNativeHostInstall>> => {
-    const requested = await runtime.broker.request("trusted-pairing-credential", "chrome.pair");
-    if (requested.status !== "ok") return requested;
-    return {
-      status: "ok",
-      value: Object.freeze({
-        approval: requested.value,
-        extensionId: "abcdefghijklmnopabcdefghijklmnop",
-        profileRoot: "/private/owned-browser-profile",
-        install: () =>
-          runtime.broker.execute(
-            "trusted-pairing-credential",
-            "chrome.pair",
-            requested.value.id,
-            async (context) => {
-              onInstall(context);
-              return { extensionId: "abcdefghijklmnopabcdefghijklmnop" };
-            },
-          ),
-      }),
-    };
+): Promise<Result<PendingNativeHostInstall>> {
+  const requested = await runtime.broker.request("trusted-pairing-credential", "chrome.pair");
+  if (requested.status !== "ok") return requested;
+  return {
+    status: "ok",
+    value: Object.freeze({
+      approval: requested.value,
+      extensionId: "abcdefghijklmnopabcdefghijklmnop",
+      profileRoot: "/private/owned-browser-profile",
+      install: () =>
+        runtime.broker.execute(
+          "trusted-pairing-credential",
+          "chrome.pair",
+          requested.value.id,
+          async (context) => {
+            onInstall(context);
+            return { extensionId: "abcdefghijklmnopabcdefghijklmnop" };
+          },
+        ),
+    }),
   };
 }
 
