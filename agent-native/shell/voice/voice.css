@@ -1,0 +1,206 @@
+.voice-settings,
+.voice-overlay {
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  color: #1e2429;
+  line-height: 1.45;
+}
+.voice-settings {
+  max-width: 680px;
+  padding: 24px;
+  background: #fff;
+}
+.voice-settings h2,
+.voice-settings h3,
+.voice-settings p {
+  margin: 0;
+}
+.voice-settings__header h2 {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.voice-settings__header p,
+.voice-settings__section > p {
+  color: #525e66;
+  font-size: 14px;
+  margin-top: 6px;
+}
+.voice-settings__section {
+  border: 0;
+  border-top: 1px solid #d8dfe2;
+  padding: 20px 0 0;
+  margin: 24px 0 0;
+  min-width: 0;
+}
+.voice-settings__section legend,
+.voice-settings h3 {
+  font-size: 16px;
+  font-weight: 650;
+  padding: 0;
+}
+.voice-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 14px 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+.voice-choice input {
+  accent-color: #176a5e;
+  margin: 4px 0 0;
+}
+.voice-choice span {
+  display: grid;
+  gap: 2px;
+}
+.voice-choice small {
+  font-size: 13px;
+  color: #525e66;
+}
+.voice-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 16px 0;
+}
+.voice-field input,
+.voice-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #a8b3b7;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e2429;
+  padding: 7px 9px;
+  font: inherit;
+  font-weight: 400;
+}
+.voice-consent {
+  background: #fff5df;
+  border: 1px solid #e4bf79;
+  border-radius: 8px;
+  padding: 0 12px;
+}
+.voice-consent small {
+  color: #614514;
+}
+.voice-error {
+  color: #992f2a !important;
+  font-size: 14px;
+}
+.voice-dictionary {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+.voice-dictionary li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e1e6e8;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.voice-dictionary small {
+  color: #525e66;
+}
+.voice-dictionary__add {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.voice-dictionary__add .voice-field {
+  margin: 16px 0 0;
+}
+.voice-settings button,
+.voice-overlay button {
+  border: 1px solid #a8b3b7;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e2429;
+  min-height: 38px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.voice-settings button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.voice-settings :focus-visible,
+.voice-overlay :focus-visible {
+  outline: 3px solid #178373;
+  outline-offset: 2px;
+}
+.voice-overlay {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(420px, 100%);
+  padding: 12px 15px;
+  border-radius: 12px;
+  background: #202b2b;
+  color: #fff;
+  box-shadow: 0 6px 22px #0003;
+  font-size: 14px;
+}
+.voice-overlay__heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.voice-overlay__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8ed9c3;
+  flex: none;
+}
+.voice-overlay--recording .voice-overlay__dot {
+  background: #ff8e7f;
+}
+.voice-overlay--error .voice-overlay__dot {
+  background: #ffb5a9;
+}
+.voice-overlay p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.voice-overlay__partial {
+  color: #d6e4df;
+}
+.voice-overlay__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.voice-overlay button {
+  min-height: 32px;
+}
+.voice-overlay button:hover,
+.voice-settings button:not(:disabled):hover {
+  background: #e6f2ee;
+}
+@media (max-width: 480px) {
+  .voice-settings {
+    padding: 18px;
+  }
+  .voice-dictionary__add {
+    grid-template-columns: 1fr;
+  }
+  .voice-dictionary__add .voice-field {
+    margin: 6px 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-settings *,
+  .voice-overlay * {
+    scroll-behavior: auto;
+  }
+}

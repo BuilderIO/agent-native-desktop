@@ -12,7 +12,8 @@
     "./appProfile": "./appProfile.ts",
     "./authPolicy": "./authPolicy.ts",
     "./workspaceBridge": "./workspaceBridge.ts",
-    "./workspaceCatalog": "./workspaceCatalog.ts"
+    "./workspaceCatalog": "./workspaceCatalog.ts",
+    "./voice": "./voice/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
