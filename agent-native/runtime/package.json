@@ -8,6 +8,7 @@
     "./root": "./root.ts",
     "./core": "./core.ts",
     "./pairing": "./pairing.ts",
+    "./duplex": "./duplex.ts",
     "./adapters": "./adapters.ts"
   },
   "dependencies": {
