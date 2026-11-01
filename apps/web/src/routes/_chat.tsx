@@ -1,9 +1,17 @@
-import { WorkspaceAppSurface, useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
+import {
+  WorkspaceAppSurface,
+  useWorkspaceApp,
+  useWorkspaceAppMode,
+  resolveWorkspaceApps,
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  openWorkspaceApp,
+} from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -25,6 +33,18 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 };
 
 function ChatRouteLayout() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Host navigation events require a route-lifetime subscription.
+  useEffect(
+    () =>
+      window.desktopBridge?.native.onOpenApp((appId) => {
+        const entry = resolveWorkspaceApps(
+          DESKTOP_WORKSPACES,
+          DESKTOP_ORIGIN_ALLOWLIST,
+        ).entries.find((candidate) => candidate.appId === appId);
+        if (entry) openWorkspaceApp(entry);
+      }),
+    [],
+  );
   const workspaceApp = useWorkspaceApp();
   const appMode = useWorkspaceAppMode();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
