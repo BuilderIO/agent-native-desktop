@@ -16,6 +16,8 @@ import * as Electron from "electron";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -1047,10 +1049,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
   };
   yield* Effect.promise(resolveMissingBackground);
-  const backgroundResolution = setInterval(() => {
-    void resolveMissingBackground().catch(report);
-  }, 1000);
-  backgroundResolution.unref();
+  const backgroundResolution = yield* Effect.promise(resolveMissingBackground).pipe(
+    Effect.repeat(Schedule.spaced("1 second")),
+    Effect.forkScoped,
+  );
   const stopBindings = observeAppSessions((scope, session) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
@@ -1209,7 +1211,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (disposed) return;
     disposed = true;
     stopBindings();
-    clearInterval(backgroundResolution);
+    await Effect.runPromiseWith(context)(Fiber.interrupt(backgroundResolution));
     await menuSession?.dispose();
     calendar?.dispose();
     meetingHost?.dispose();
