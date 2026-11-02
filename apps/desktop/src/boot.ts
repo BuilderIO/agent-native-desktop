@@ -16,12 +16,12 @@ if (isolated) {
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
   for (const key of Object.keys(process.env)) {
-    if (!["PATH", "LANG", "LC_ALL", "TZ"].includes(key)) delete process.env[key];
+    if (!["PATH", "HOME", "LANG", "LC_ALL", "TZ"].includes(key)) delete process.env[key];
   }
   Object.assign(process.env, {
     AGENT_NATIVE_ISOLATED: "1",
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
-    HOME: home,
+    AGENT_NATIVE_PROFILE_ROOT: home,
     T3CODE_HOME: path.join(home, ".t3-proof"),
     XDG_CONFIG_HOME: path.join(home, ".config"),
     XDG_DATA_HOME: path.join(home, ".local", "share"),

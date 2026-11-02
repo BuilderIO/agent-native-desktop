@@ -1,12 +1,4 @@
-// Host wiring for task-mode relevance.
-//
-// The desktop runtime already resolves an authenticated O24 context from a trusted
-// caller source (`@agent-native/runtime/core`). This module binds that credential
-// and source to the ranking adapter so a recommendation is produced against, and
-// revalidated against, the current authenticated context instead of a snapshot the
-// model supplied. It imports no runtime code: the source and result shapes below are
-// structurally compatible with `TrustedCallerSource` and `Result`, so the integrator
-// can pass the real runtime source directly.
+// Caller identity comes from the trusted O24 source, revalidated at each boundary.
 import type { Boundaries, Candidate, CallerContext, Ranking, Result } from "./adapter.ts";
 import { rankTask } from "./adapter.ts";
 
@@ -38,12 +30,48 @@ export class ContextNotCurrent extends Error {
   }
 }
 
+/**
+ * A resolved value is only trusted when it is the full, internally consistent O24
+ * context. Guards the field access in `contextKey` so a malformed `ok` value fails
+ * closed instead of throwing past the boundary or replaying an abbreviated context.
+ */
+function isComplete(context: CallerContext | null | undefined): context is CallerContext {
+  if (!context) return false;
+  const connection = context.connection;
+  const identity = context.identity;
+  if (!connection || !identity) return false;
+  const values = [
+    connection.authority,
+    connection.workspaceId,
+    connection.kind,
+    identity.authority,
+    identity.workspaceId,
+    identity.principalId,
+    identity.epoch,
+    identity.revocation,
+    context.environmentId,
+    context.sessionId,
+    context.threadId,
+    context.runId,
+    context.target,
+    context.generation,
+  ];
+  return (
+    values.every((value) => typeof value === "string" && value.trim().length > 0) &&
+    ["hosted", "local-private"].includes(connection.kind) &&
+    connection.authority === identity.authority &&
+    connection.workspaceId === identity.workspaceId
+  );
+}
+
 /** Every O24 field counts: an abbreviated context must not replay as the full one. */
 export function contextKey(context: CallerContext): string {
   return JSON.stringify([
     context.connection.authority,
     context.connection.workspaceId,
     context.connection.kind,
+    context.identity.authority,
+    context.identity.workspaceId,
     context.identity.principalId,
     context.identity.epoch,
     context.identity.revocation,
@@ -61,8 +89,18 @@ async function revalidate(
   credential: string,
   expected: CallerContext,
 ): Promise<void> {
-  const current = await source.resolve(credential);
-  if (current.status !== "ok" || contextKey(current.value) !== contextKey(expected))
+  let current: Awaited<ReturnType<TrustedContextSource["resolve"]>>;
+  try {
+    current = await source.resolve(credential);
+  } catch {
+    throw new ContextNotCurrent();
+  }
+  if (
+    current.status !== "ok" ||
+    !("value" in current) ||
+    !isComplete(current.value) ||
+    contextKey(current.value) !== contextKey(expected)
+  )
     throw new ContextNotCurrent();
 }
 
@@ -82,9 +120,16 @@ export function createHostBoundaries(options: {
       await revalidate(source, credential, context);
       return ports.grantedIds(context, candidates, signal);
     },
-    rank: (context, task, candidates, signal) => ports.rank(context, task, candidates, signal),
+    rank: async (context, task, candidates, signal) => {
+      await revalidate(source, credential, context);
+      return ports.rank(context, task, candidates, signal);
+    },
     bm25: (task, candidates) => ports.bm25(task, candidates),
-    executeAuthorized: async <T>(context, _candidate, operation) => {
+    executeAuthorized: async <T>(
+      context: CallerContext,
+      _candidate: Candidate,
+      operation: () => Promise<T>,
+    ) => {
       await revalidate(source, credential, context);
       const value = await operation();
       await revalidate(source, credential, context);
@@ -105,13 +150,13 @@ export async function rankForCredential(options: {
   candidates: readonly Candidate[];
   ports: HostPorts;
 }): Promise<Result> {
-  const resolved = await options.source.resolve(options.credential);
-  if (resolved.status !== "ok")
+  let resolved: { status: "ok"; value: CallerContext } | { status: string };
+  try {
+    resolved = await options.source.resolve(options.credential);
+  } catch {
     return { ranking: "bm25", status: "unavailable", recommendations: [] };
-  return rankTask(
-    resolved.value,
-    options.task,
-    options.candidates,
-    createHostBoundaries(options),
-  );
+  }
+  if (resolved.status !== "ok" || !("value" in resolved) || !isComplete(resolved.value))
+    return { ranking: "bm25", status: "unavailable", recommendations: [] };
+  return rankTask(resolved.value, options.task, options.candidates, createHostBoundaries(options));
 }

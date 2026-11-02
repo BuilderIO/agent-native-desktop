@@ -38,6 +38,25 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect(
+    "isolates proof Chromium data without changing the real home or ordinary app data",
+    () =>
+      Effect.gen(function* () {
+        const isolated = yield* makeEnvironment(
+          {},
+          { AGENT_NATIVE_PROFILE_ROOT: "/proof/profile", T3CODE_HOME: "/proof/profile/.t3-proof" },
+        );
+        assert.equal(isolated.homeDirectory, defaultInput.homeDirectory);
+        assert.equal(isolated.appDataDirectory, "/proof/profile/Library/Application Support");
+        assert.equal(isolated.stateDir, "/proof/profile/.t3-proof/userdata");
+        const normal = yield* makeEnvironment({}, { T3CODE_HOME: "/custom/state" });
+        assert.equal(
+          normal.appDataDirectory,
+          defaultInput.homeDirectory + "/Library/Application Support",
+        );
+      }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({
