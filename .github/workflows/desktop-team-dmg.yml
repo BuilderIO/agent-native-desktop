@@ -97,6 +97,18 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain
           rm certificate.p12
 
+      - name: Fetch local speech runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=5700f127e38dd53c4735ea23ef743b4b538eacd4
+          source="$RUNNER_TEMP/transcribe.cpp"
+          git init -q "$source"
+          git -C "$source" fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp.git "$revision"
+          git -C "$source" checkout -q FETCH_HEAD
+          git -C "$source" submodule update -q --init --depth 1 --recursive
+          echo "AGENT_NATIVE_VOICE_RUNTIME_SOURCE=$source" >> "$GITHUB_ENV"
+
       - name: Build DMG
         shell: bash
         env:
