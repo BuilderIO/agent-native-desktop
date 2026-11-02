@@ -293,3 +293,16 @@ it("a stalled optional calendar probe cannot delay capture-permission revocation
     f.host.dispose();
   }
 });
+
+it("permission loss before note navigation cannot become a new monitoring baseline", () => {
+  const f = fixture();
+  try {
+    f.host.observe();
+    f.denyMicrophone();
+    f.switchNote();
+    f.host.refreshOwner();
+    expect(f.revoked).toHaveBeenCalledOnce();
+  } finally {
+    f.host.dispose();
+  }
+});

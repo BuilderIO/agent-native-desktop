@@ -166,6 +166,7 @@ export function createMeetingDesktopHost(options: {
     monitor.unref();
     return {
       owner,
+      permissions,
       current,
       auxiliary,
       preview,
@@ -186,9 +187,16 @@ export function createMeetingDesktopHost(options: {
   function refreshOwner() {
     if (!bound || bound.current()) return;
     const scopeChanged = !sameScope(bound.owner);
-    const keepObserving = observing && !scopeChanged;
+    let permissionsChanged = true;
+    try {
+      permissionsChanged = JSON.stringify(options.capturePermissions()) !== bound.permissions;
+    } catch (error) {
+      options.onError(error);
+    }
+    const revoke = scopeChanged || permissionsChanged;
+    const keepObserving = observing && !revoke;
     invalidate();
-    if (scopeChanged) options.onRevoked();
+    if (revoke) options.onRevoked();
     else if (keepObserving) {
       const owner = options.owner();
       if (owner) {
