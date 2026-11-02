@@ -38,7 +38,7 @@ if (isolated) {
   });
   fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
 } else {
-  process.env.T3CODE_HOME ??= path.join(userHome, ".agent-native");
+  process.env.T3CODE_HOME ??= path.join(userHome, ".agent-native-desktop");
 }
 Object.assign(process.env, {
   AGENT_NATIVE_PROOF_MODE: "1",

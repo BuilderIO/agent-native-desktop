@@ -36,7 +36,7 @@ NodeTest.test("shipped launches keep the real home so the keychain resolves", as
   NodeAssert.equal(env.HOME, undefined);
   NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
   NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
-  NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native");
+  NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
   NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
   NodeAssert.equal(harness, false);
 });
