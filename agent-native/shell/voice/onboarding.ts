@@ -1,0 +1,298 @@
+export type VoiceSetupPermission = "microphone" | "accessibility" | "inputMonitoring";
+export type VoiceSetupPermissions = Record<
+  VoiceSetupPermission,
+  "granted" | "denied" | "unknown" | "unavailable"
+>;
+export type VoiceSetupShortcut = "fn" | "control+space" | "option+space";
+export type VoiceSetupEvent =
+  | { type: "key"; shortcut: VoiceSetupShortcut; phase: "down" | "up" }
+  | { type: "transcript"; attempt: string; text: string }
+  | { type: "error"; attempt: string; message: string };
+export interface VoiceSetupHost {
+  checkPermissions(signal: AbortSignal): Promise<VoiceSetupPermissions>;
+  requestPermission(permission: VoiceSetupPermission, signal: AbortSignal): Promise<void>;
+  registerShortcut(shortcut: VoiceSetupShortcut, signal: AbortSignal): Promise<void>;
+  beginPractice(attempt: string, signal: AbortSignal): Promise<void>;
+  endPractice(attempt: string, signal: AbortSignal): Promise<void>;
+  cancelPractice(attempt: string): Promise<void>;
+  saveCompletion(
+    value: { version: 1; shortcut: VoiceSetupShortcut },
+    signal: AbortSignal,
+  ): Promise<void>;
+  subscribe(listener: (event: VoiceSetupEvent) => void): () => void;
+}
+export type VoiceSetupSnapshot = {
+  step: "welcome" | "microphone" | "accessibility" | "shortcut" | "practice" | "complete";
+  permissions: VoiceSetupPermissions;
+  shortcut: VoiceSetupShortcut;
+  registered: boolean;
+  shortcutTested: boolean;
+  keyHeld: boolean;
+  phase: "ready" | "starting" | "recording" | "transcribing" | "error";
+  transcript: string;
+  busy: boolean;
+  error: string | null;
+};
+const granted = (permissions: VoiceSetupPermissions) =>
+  Object.values(permissions).every((state) => state === "granted");
+
+export class VoiceOnboardingController {
+  private state: VoiceSetupSnapshot = {
+    step: "welcome",
+    permissions: { microphone: "unknown", accessibility: "unknown", inputMonitoring: "unknown" },
+    shortcut: "fn",
+    registered: false,
+    shortcutTested: false,
+    keyHeld: false,
+    phase: "ready",
+    transcript: "",
+    busy: false,
+    error: null,
+  };
+  private listeners = new Set<() => void>();
+  private unsubscribe: (() => void) | undefined;
+  private lifetime = new AbortController();
+  private attempt: string | undefined;
+  private starting: Promise<void> | undefined;
+  private pressSeen = false;
+  private connected = false;
+  private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly host: VoiceSetupHost;
+  constructor(host: VoiceSetupHost) {
+    this.host = host;
+  }
+  getSnapshot = () => this.state;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  private update(patch: Partial<VoiceSetupSnapshot>) {
+    this.state = { ...this.state, ...patch };
+    for (const listener of this.listeners) listener();
+  }
+  connect = () => {
+    if (this.connected) return;
+    this.connected = true;
+    this.lifetime = new AbortController();
+    this.unsubscribe = this.host.subscribe(this.onEvent);
+  };
+  disconnect = () => {
+    this.connected = false;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.lifetime.abort();
+    this.cancel();
+    this.update({ busy: false, registered: false, shortcutTested: false });
+  };
+  private async bounded<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(12000)]);
+    signal.throwIfAborted();
+    let abort = () => {};
+    try {
+      const result = await Promise.race([
+        action(signal),
+        new Promise<never>((_resolve, reject) => {
+          abort = () => reject(new Error("Voice setup timed out or was closed. Try again."));
+          signal.addEventListener("abort", abort, { once: true });
+        }),
+      ]);
+      signal.throwIfAborted();
+      return result;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  private async run(action: () => Promise<void>, clearError = true) {
+    if (!this.connected || this.state.busy) return;
+    const lifetime = this.lifetime;
+    this.update({ busy: true, ...(clearError ? { error: null } : {}) });
+    try {
+      await action();
+    } catch (error) {
+      if (!lifetime.signal.aborted)
+        this.update({
+          error: error instanceof Error ? error.message : "Voice setup failed. Try again.",
+        });
+    } finally {
+      if (!lifetime.signal.aborted) this.update({ busy: false });
+    }
+  }
+  private async check() {
+    const permissions = await this.bounded((signal) => this.host.checkPermissions(signal));
+    this.lifetime.signal.throwIfAborted();
+    this.update({ permissions });
+    if (!granted(permissions) && ["shortcut", "practice", "complete"].includes(this.state.step)) {
+      this.cancel();
+      this.update({
+        step: permissions.microphone !== "granted" ? "microphone" : "accessibility",
+        shortcutTested: false,
+        transcript: "",
+      });
+    }
+  }
+  refreshPermissions = () =>
+    this.run(async () => {
+      try {
+        await this.check();
+      } catch (error) {
+        if (!this.lifetime.signal.aborted) {
+          this.cancel();
+          this.update({
+            permissions: {
+              microphone: "unknown",
+              accessibility: "unknown",
+              inputMonitoring: "unknown",
+            },
+            shortcutTested: false,
+            transcript: "",
+          });
+        }
+        throw error;
+      }
+    }, false);
+  requestPermission = (permission: VoiceSetupPermission) =>
+    this.run(async () => {
+      await this.bounded((signal) => this.host.requestPermission(permission, signal));
+      await this.check();
+    });
+  next = () =>
+    this.run(async () => {
+      const step = this.state.step;
+      await this.check();
+      if (step === "welcome") this.update({ step: "microphone" });
+      else if (step === "microphone" && this.state.permissions.microphone === "granted")
+        this.update({ step: "accessibility" });
+      else if (step === "accessibility" && granted(this.state.permissions))
+        this.update({ step: "shortcut" });
+      else if (
+        step === "shortcut" &&
+        this.state.step === step &&
+        this.state.registered &&
+        this.state.shortcutTested
+      )
+        this.update({ step: "practice" });
+    });
+  back = () => {
+    if (this.state.busy) return;
+    this.cancel();
+    const previous = {
+      microphone: "welcome",
+      accessibility: "microphone",
+      shortcut: "accessibility",
+      practice: "shortcut",
+      complete: "practice",
+      welcome: "welcome",
+    } as const;
+    this.update({ step: previous[this.state.step], error: null });
+  };
+  chooseShortcut = (shortcut: VoiceSetupShortcut) =>
+    this.run(async () => {
+      if (this.state.step !== "shortcut") return;
+      this.pressSeen = false;
+      this.update({
+        shortcut,
+        registered: false,
+        shortcutTested: false,
+        keyHeld: false,
+        transcript: "",
+      });
+      await this.check();
+      if (!granted(this.state.permissions)) return;
+      await this.bounded((signal) => this.host.registerShortcut(shortcut, signal));
+      this.lifetime.signal.throwIfAborted();
+      this.update({ registered: true });
+    });
+  private onEvent = (event: VoiceSetupEvent) => {
+    if (!this.connected) return;
+    if (event.type !== "key") {
+      if (event.attempt !== this.attempt || this.state.step !== "practice") return;
+      if (event.type === "transcript" && this.state.phase === "transcribing") {
+        this.attempt = undefined;
+        clearTimeout(this.transcriptTimer);
+        const transcript = event.text.trim();
+        this.update({
+          transcript,
+          phase: transcript ? "ready" : "error",
+          error: transcript ? null : "No speech was detected. Hold the shortcut and try again.",
+        });
+      } else if (event.type === "error") {
+        this.cancel();
+        this.update({ phase: "error", error: event.message });
+      }
+      return;
+    }
+    if (event.shortcut !== this.state.shortcut || !this.state.registered) return;
+    if (this.state.step === "shortcut") {
+      if (event.phase === "down") this.pressSeen = true;
+      this.update({
+        keyHeld: event.phase === "down",
+        shortcutTested: event.phase === "up" && this.pressSeen ? true : this.state.shortcutTested,
+      });
+      if (event.phase === "up") this.pressSeen = false;
+    } else if (this.state.step === "practice") {
+      if (event.phase === "down" && !this.attempt && !this.state.busy) {
+        const attempt = crypto.randomUUID();
+        this.attempt = attempt;
+        this.update({ keyHeld: true, phase: "starting", transcript: "", error: null });
+        this.starting = this.bounded((signal) => this.host.beginPractice(attempt, signal))
+          .then(() => {
+            if (this.attempt === attempt && this.connected) this.update({ phase: "recording" });
+          })
+          .catch((error: unknown) => {
+            if (this.attempt !== attempt) return;
+            this.cancel();
+            this.update({
+              phase: "error",
+              error: error instanceof Error ? error.message : "Microphone unavailable. Try again.",
+            });
+          });
+      } else if (event.phase === "up" && this.attempt && this.state.keyHeld) {
+        const attempt = this.attempt;
+        this.update({ keyHeld: false });
+        void this.starting?.then(async () => {
+          if (this.attempt !== attempt || !this.connected) return;
+          this.update({ phase: "transcribing" });
+          this.transcriptTimer = setTimeout(() => {
+            if (this.attempt !== attempt) return;
+            this.cancel();
+            this.update({
+              phase: "error",
+              error: "No transcript arrived. Hold the shortcut to try again.",
+            });
+          }, 12000);
+          try {
+            await this.bounded((signal) => this.host.endPractice(attempt, signal));
+          } catch (error) {
+            if (this.attempt !== attempt) return;
+            this.cancel();
+            this.update({
+              phase: "error",
+              error: error instanceof Error ? error.message : "Transcription failed. Try again.",
+            });
+          }
+        });
+      }
+    }
+  };
+  cancel = () => {
+    const attempt = this.attempt;
+    clearTimeout(this.transcriptTimer);
+    this.attempt = undefined;
+    this.pressSeen = false;
+    if (attempt) void this.host.cancelPractice(attempt).catch(() => {});
+    this.update({ keyHeld: false, phase: "ready" });
+  };
+  finish = () =>
+    this.run(async () => {
+      if (this.state.step !== "practice" || !this.state.transcript || this.attempt) return;
+      await this.check();
+      if (!granted(this.state.permissions) || !this.state.shortcutTested) return;
+      await this.bounded((signal) =>
+        this.host.saveCompletion({ version: 1, shortcut: this.state.shortcut }, signal),
+      );
+      this.lifetime.signal.throwIfAborted();
+      this.update({ step: "complete" });
+    });
+}
