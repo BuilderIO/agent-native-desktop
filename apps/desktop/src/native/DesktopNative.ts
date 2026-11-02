@@ -1,4 +1,5 @@
 import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
@@ -124,6 +125,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const voiceOrigin = "https://beta.voice-2.agent-native.com";
   const meetingOrigin = "https://beta.meeting-notes-2.agent-native.com";
   const calendarOrigin = "https://beta.calendar-2.agent-native.com";
+  const clipsOrigin = "https://beta.clips.agent-native.com";
   const fixture = createMeetingHostFixture(args);
   let bindingsReadable = true;
   const bindingStorage = privateFileStorage(
@@ -168,6 +170,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
+  let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
   let error: string | undefined = saved.unreadable
     ? "Native preferences could not be read"
     : undefined;
@@ -278,8 +281,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       clips: path.join(resources, "clipsTemplate.png"),
     },
     openCalendar: () => hostReady && openCalendar(),
-    openClips: () => {
-      if (hostReady) openApp("clips", new URL("/record", "https://beta.clips.agent-native.com"));
+    openClips: (bounds) => {
+      if (hostReady) void recorder?.show(bounds).catch(report);
     },
     meeting: {
       electron: {
@@ -428,6 +431,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     openApp("calendar", target);
   };
+  recorder = yield* Effect.promise(() =>
+    createRecorderHost({
+      stateDir: environment.stateDir,
+      platform: environment.platform,
+      anchor: () => menuBar.inspectItems().clips?.bounds,
+      preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
+      session: () => selectSession(clipsOrigin),
+      openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
+      registerWindow: ElectronWindow.registerAuxiliaryWindow,
+      onError: report,
+    }),
+  );
   const openShell = (target: "chat" | "native-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
@@ -1061,7 +1076,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     resolvingBackground = true;
     let changed = false;
     try {
-      for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin]) {
+      for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin]) {
         if (background.has(origin)) continue;
         try {
           await resolveBackground(origin);
@@ -1084,7 +1099,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
-    if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
+    if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))
+      return;
     const session = routes.session(raw, origin);
     const old = background.get(origin);
     if (old !== session) {
@@ -1094,6 +1110,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         menuSession?.invalidate();
       }
       if (origin === voiceOrigin) voiceOwner.invalidate();
+      if (origin === clipsOrigin) recorder?.invalidate();
       if (origin === calendarOrigin) {
         calendar?.dispose();
         calendar = undefined;
@@ -1252,6 +1269,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     await Effect.runPromiseWith(context)(Fiber.interrupt(backgroundResolution));
     await menuSession?.dispose();
     calendar?.dispose();
+    recorder?.dispose();
     meetingHost?.dispose();
     meetingMenu.enabled = false;
     meetingMenu.visible = false;

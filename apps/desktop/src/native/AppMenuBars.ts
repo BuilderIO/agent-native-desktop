@@ -10,13 +10,18 @@ export function bootAppMenuBars(options: {
   icons: { calendar: string; clips: string };
   preferences?: Partial<MenuBarPreferences>;
   openCalendar(): void;
-  openClips(): void;
+  openClips(bounds?: { x: number; y: number; width: number; height: number }): void;
 }) {
   let preferences = { ...menuBarDefaults, ...options.preferences };
   const meeting = bootMeetingMenuBar({ ...options.meeting, enabled: preferences.meetings });
   type Tray = InstanceType<MeetingOptions["electron"]["Tray"]>;
   let calendar: Tray | undefined;
-  let clips: Tray | undefined;
+  let clips:
+    | (Tray & {
+        on?(event: string, callback: () => void): unknown;
+        popUpContextMenu?(menu: unknown): void;
+      })
+    | undefined;
   let calendarTitle = "";
   let calendarMenu: unknown;
   let disposed = false;
@@ -52,16 +57,17 @@ export function bootAppMenuBars(options: {
       clips = new options.meeting.electron.Tray(options.icons.clips);
       clips.setTitle("");
       clips.setToolTip("Clips");
-      clips.setContextMenu(
-        options.menu.buildFromTemplate([
-          {
-            label: "Start recording…",
-            click: () => {
-              if (!disposed && preferences.clips) options.openClips();
-            },
-          },
-        ]),
-      );
+      const openRecorder = () => {
+        if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
+      };
+      clips.on?.("click", openRecorder);
+      const recordingMenu = options.menu.buildFromTemplate([
+        {
+          label: "Start recording…",
+          click: openRecorder,
+        },
+      ]);
+      clips.on?.("right-click", () => clips?.popUpContextMenu?.(recordingMenu));
     }
   };
   draw();
