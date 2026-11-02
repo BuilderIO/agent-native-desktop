@@ -128,3 +128,27 @@ describe("first-party app sign-in", () => {
     expect(allowGoogleNavigation(session, 1, google, true)).toBe(false);
   });
 });
+
+it("registers the shared Labs session without granting a different origin access", () => {
+  const session = {};
+  registerAppSession(session, "https://labs.agent-native.com");
+  registerAppSession(session, "https://labs.agent-native.com");
+  expect(
+    isInitialPopupUrl(
+      "https://labs.agent-native.com/_agent-native/oauth/popup",
+      "https://labs.agent-native.com",
+    ),
+  ).toBe(true);
+  expect(() => registerAppSession(session, "https://beta.clips.agent-native.com")).toThrow(
+    "different origin",
+  );
+  expect(
+    isInitialPopupUrl(
+      "https://beta.clips.agent-native.com/_agent-native/oauth/popup",
+      "https://labs.agent-native.com",
+    ),
+  ).toBe(false);
+  expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(true);
+  expect(allowGoogleNavigation({}, 2, "https://accounts.google.com/", true)).toBe(false);
+  expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/", true)).toBe(true);
+});

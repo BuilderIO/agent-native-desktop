@@ -4,7 +4,11 @@ import {
   registerAppSession,
   notifyBlockedNavigation,
 } from "@agent-native/shell/authPolicy";
-import { appOriginForProfile, appNavigationAllowed } from "@agent-native/shell/appProfile";
+import {
+  appSessionScope,
+  appOriginForProfile,
+  appNavigationAllowed,
+} from "@agent-native/shell/appProfile";
 import type { Session, WebContents } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import { BrowserWindow, session } from "electron";
@@ -273,7 +277,8 @@ export const make = Effect.gen(function* BrowserSessionMake() {
     persistent = true,
     namespace?: BrowserSessionPartitionNamespace,
   ) {
-    const digest = yield* crypto.digest("SHA-256", encodeScopeForDigest(scope)).pipe(
+    const sessionScope = namespace === "agent-native-app" ? appSessionScope(scope) : scope;
+    const digest = yield* crypto.digest("SHA-256", encodeScopeForDigest(sessionScope)).pipe(
       Effect.mapError(
         (cause) =>
           new BrowserSessionPartitionDerivationError({

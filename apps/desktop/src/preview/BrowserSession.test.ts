@@ -1,3 +1,8 @@
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+} from "@agent-native/shell/appProfile";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -69,6 +74,38 @@ describe("BrowserSession", () => {
       return browserSession;
     });
   });
+
+  it.effect("shares the Labs session across app tabs and keeps other origins isolated", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+      const partitions = [];
+      const appSessions = [];
+      for (const entry of entries) {
+        const scope = JSON.stringify(["local", entry.profileId]);
+        partitions.push(yield* service.getPartition(scope, true, "agent-native-app"));
+        appSessions.push(yield* service.getSession(scope, true, "agent-native-app"));
+      }
+      assert.strictEqual(new Set(partitions.slice(0, 8)).size, 1);
+      assert.strictEqual(new Set(appSessions.slice(0, 8)).size, 1);
+      assert.notStrictEqual(partitions[0], partitions[8]);
+      assert.notStrictEqual(appSessions[0], appSessions[8]);
+      const otherEnvironment = yield* service.getPartition(
+        JSON.stringify(["remote", entries[0]!.profileId]),
+        true,
+        "agent-native-app",
+      );
+      assert.notStrictEqual(otherEnvironment, partitions[0]);
+      assert.notStrictEqual(
+        yield* service.getPartition(
+          JSON.stringify(["local", entries[0]!.profileId]),
+          true,
+          "profile",
+        ),
+        partitions[0],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
 
   it.effect("blocks foreign subframes without closing the authentication window", () =>
     Effect.gen(function* () {

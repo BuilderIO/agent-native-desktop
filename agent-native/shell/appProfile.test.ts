@@ -2,6 +2,8 @@ import { appOriginForProfile, appNavigationAllowed } from "./appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
   CRM_BETA_ORIGIN,
   LOOPBACK_FIXTURE_ORIGIN,
   PROOF_ORIGIN_ALLOWLIST,
@@ -252,4 +254,32 @@ it("uses the registered remote beta host and rejects the legacy deployment alias
   expect(remote).toHaveLength(1);
   expect(new URL(remote.at(0)?.url ?? "").origin).toBe("https://beta.crm-2.agent-native.com");
   expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
+});
+
+it("maps eight Labs apps to catalog paths while isolating Clips", () => {
+  const { entries, rejected } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
+  expect(rejected).toEqual([]);
+  expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
+    "/mail-2",
+    "/calendar-2",
+    "/content-2",
+    "/tasks-2",
+    "/crm-2",
+    "/analytics-2",
+    "/meeting-notes-2",
+    "/voice-2",
+    "/",
+  ]);
+  for (const entry of entries.slice(0, 8)) {
+    expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
+    expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
+  }
+  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(9);
+  expect(entries[8]?.url).toBe("https://beta.clips.agent-native.com/");
+  expect(
+    checkAppOrigin("https://labs.agent-native.com.evil.test", DESKTOP_ORIGIN_ALLOWLIST).ok,
+  ).toBe(false);
+  expect(checkAppOrigin("https://beta.mail-2.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
+    false,
+  );
 });

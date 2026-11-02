@@ -1,10 +1,10 @@
+import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
-  appOriginForProfile,
 } from "@agent-native/shell/appProfile";
 import {
   createAppSessionBindings,
@@ -129,13 +129,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const bindingStorage = privateFileStorage(
     path.join(environment.stateDir, "native-app-sessions.json"),
   );
-  const profileOrigin = (profile: string) => {
-    try {
-      return appOriginForProfile(profile);
-    } catch {
-      return undefined;
-    }
-  };
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const routes = createNativeAppRoutes(catalog);
+  const profileOrigin = routes.originForProfile;
   const bindings = yield* Effect.promise(async () => {
     try {
       return await createAppSessionBindings(bindingStorage, profileOrigin);
@@ -147,7 +143,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       );
     }
   });
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const background = new Map<string, Electron.Session>();
   let menuSession: ReturnType<typeof createMeetingMenuSession> | undefined;
   let menuState: MeetingMenuState = { phase: "loading", events: [] };
@@ -198,14 +193,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
               return false;
             try {
               return (
-                new URL(contents.getURL()).origin === origin &&
-                appAuthOrigin(contents.session) === origin
+                routes.matches(contents.getURL(), origin) &&
+                appAuthOrigin(contents.session) === new URL(routes.entryFor(origin)!.url).origin
               );
             } catch {
               return false;
             }
           })
-          .map((contents) => contents.session),
+          .map((contents) => routes.session(contents.session, origin)),
       ),
     ];
     if (candidates.length > 1)
@@ -252,13 +247,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           !contents.isDestroyed() &&
           contents.getType() === "webview" &&
           contents.hostWebContents === main.webContents &&
-          appAuthOrigin(contents.session) === meetingOrigin,
+          routes.matches(contents.getURL(), meetingOrigin),
       )
       .map((contents) => {
         try {
           const url = new URL(contents.getURL());
-          return url.origin === meetingOrigin
-            ? /^\/meeting\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+          return routes.matches(url.href, meetingOrigin)
+            ? /^\/meeting\/([^/]+)\/?$/.exec(
+                url.pathname.slice(
+                  new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "").length,
+                ),
+              )?.[1]
             : undefined;
         } catch {
           return undefined;
@@ -403,10 +402,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
-  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", target: URL) => {
+  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", requested: URL) => {
+    const target = routes.route(requested);
+    const nativeOrigin = requested.origin;
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
-    pendingPaths.set(target.origin, target.href);
+    pendingPaths.set(nativeOrigin, target.href);
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
     main.showInactive();
     for (const contents of Electron.webContents.getAllWebContents()) {
@@ -414,9 +415,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         !contents.isDestroyed() &&
         contents.getType() === "webview" &&
         contents.hostWebContents === main.webContents &&
-        appAuthOrigin(contents.session) === target.origin
+        appAuthOrigin(contents.session) === target.origin &&
+        routes.matches(contents.getURL(), nativeOrigin)
       ) {
-        pendingPaths.delete(target.origin);
+        pendingPaths.delete(nativeOrigin);
         void contents.loadURL(target.href).catch(report);
         return;
       }
@@ -574,7 +576,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       )
         return false;
       try {
-        return new URL(contents.getURL()).origin === meetingOrigin;
+        return routes.matches(contents.getURL(), meetingOrigin);
       } catch {
         return false;
       }
@@ -1032,18 +1034,20 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     });
   }
   const resolveBackground = async (origin: string) => {
-    const entry = catalog.find((entry) => new URL(entry.url).origin === origin);
+    const entry = routes.entryFor(origin);
     if (!entry) throw new Error("Unknown native app");
     const scope = await resolveBackgroundAppScope(bindings.scope(origin), entry.profileId, () =>
       Effect.runPromiseWith(context)(
         fs.readFileString(path.join(environment.stateDir, "environment-id")),
       ),
     );
-    const owned = await Effect.runPromiseWith(context)(
+    const raw = await Effect.runPromiseWith(context)(
       browserSessions.getSession(scope, true, "agent-native-app"),
     );
+    const owned = routes.session(raw, origin);
     if (disposed) throw new Error("Native host closed");
-    if (appAuthOrigin(owned) !== origin) throw new Error("App session origin mismatch");
+    if (appAuthOrigin(raw) !== new URL(entry.url).origin)
+      throw new Error("App session origin mismatch");
     const selected = background.get(origin);
     if (selected) return selected;
     if (fixture) await fixture.attach(owned, origin);
@@ -1082,9 +1086,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Effect.repeat(Schedule.spaced("1 second")),
     Effect.forkScoped,
   );
-  const stopBindings = observeAppSessions((scope, session) => {
+  const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
+    const session = routes.session(raw, origin);
     const old = background.get(origin);
     if (old !== session) {
       bindingEpoch++;
@@ -1185,12 +1190,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       return;
     let origin: string;
     try {
-      origin = new URL(contents.getURL()).origin;
+      origin =
+        [calendarOrigin, voiceOrigin, meetingOrigin].find((candidate) =>
+          routes.matches(contents.getURL(), candidate),
+        ) ?? new URL(contents.getURL()).origin;
     } catch {
       return;
     }
     const pending = pendingPaths.get(origin);
-    if (pending && appAuthOrigin(contents.session) === origin) {
+    if (pending && routes.matches(contents.getURL(), origin)) {
       pendingPaths.delete(origin);
       if (contents.getURL() !== pending) void contents.loadURL(pending).catch(report);
     }

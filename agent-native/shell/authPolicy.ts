@@ -1,9 +1,10 @@
 import { DESKTOP_WORKSPACES } from "./appProfile.ts";
 
 export const CRM_ORIGIN = "https://beta.crm-2.agent-native.com";
-const authOrigins = new Set(
-  DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
-);
+const authOrigins = new Set([
+  CRM_ORIGIN,
+  ...DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
+]);
 
 type Scope = {
   readonly parentId: number;
@@ -36,6 +37,10 @@ export function notifyBlockedNavigation(session: object, id: number | undefined)
 }
 
 export function registerAppSession(session: object, origin: string): void {
+  const registered = sessions.get(session);
+  if (registered !== undefined && registered !== origin) {
+    throw new Error("Cannot register an app session for a different origin");
+  }
   sessions.set(session, origin);
 }
 /** Includes validated local apps without granting them hosted sign-in privileges. */

@@ -1,0 +1,42 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+} from "@agent-native/shell/appProfile";
+import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import type { Session } from "electron";
+
+describe("native workspace routing", () => {
+  it("routes app actions and cookies to the shared session without mixing app paths", async () => {
+    const routes = createNativeAppRoutes(
+      resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+    );
+    const fetch = vi.fn(async () => new Response("{}"));
+    const get = vi.fn(async () => []);
+    const raw = { fetch, cookies: { get } } as unknown as Session;
+    const origin = "https://beta.calendar-2.agent-native.com";
+    const calendar = routes.session(raw, origin);
+    expect(routes.session(raw, origin)).toBe(calendar);
+    expect(routes.session(raw, "https://beta.meeting-notes-2.agent-native.com")).not.toBe(calendar);
+    await calendar.fetch(`${origin}/_agent-native/actions/list-events?date=1`);
+    expect(fetch).toHaveBeenCalledWith(
+      "https://labs.agent-native.com/calendar-2/_agent-native/actions/list-events?date=1",
+      undefined,
+    );
+    await calendar.cookies.get({ url: origin });
+    expect(get).toHaveBeenCalledWith({ url: "https://labs.agent-native.com/calendar-2/" });
+    expect(() => calendar.fetch("https://evil.example/")).toThrow("crossed its origin");
+    expect(routes.matches("https://labs.agent-native.com/calendar-2/home", origin)).toBe(true);
+    expect(routes.matches("https://labs.agent-native.com/mail-2/home", origin)).toBe(false);
+    expect(routes.matches("https://labs.agent-native.com/calendar-2-evil/home", origin)).toBe(
+      false,
+    );
+    expect(
+      routes.route(new URL("https://beta.meeting-notes-2.agent-native.com/meeting/123")).href,
+    ).toBe("https://labs.agent-native.com/meeting-notes-2/meeting/123");
+    expect(routes.route(new URL("https://beta.clips.agent-native.com/record")).href).toBe(
+      "https://beta.clips.agent-native.com/record",
+    );
+  });
+});
