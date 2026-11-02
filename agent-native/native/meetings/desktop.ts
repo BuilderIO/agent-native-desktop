@@ -415,16 +415,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               assertCurrent(run);
               options.openQuickChat();
             }),
-            submitQuickChat: options.submitQuickChat
-              ? async (prompt) => {
-                  await authorize(run);
-                  assertCurrent(run);
-                  if (!prompt.trim() || prompt.length > 4000)
-                    throw new Error("Invalid quick chat prompt");
-                  await options.submitQuickChat!(prompt);
-                  assertCurrent(run);
+            ...(options.submitQuickChat
+              ? {
+                  submitQuickChat: async (prompt: string) => {
+                    await authorize(run);
+                    assertCurrent(run);
+                    if (!prompt.trim() || prompt.length > 4000)
+                      throw new Error("Invalid quick chat prompt");
+                    await options.submitQuickChat!(prompt);
+                    assertCurrent(run);
+                  },
                 }
-              : undefined,
+              : {}),
           },
         });
         await detection.enable();
@@ -481,7 +483,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         identity: (session) => readMeetingIdentity(session, origin),
         origin,
         now: Date.now,
-        signal: calendarAbort?.signal,
+        ...(calendarAbort ? { signal: calendarAbort.signal } : {}),
       });
       await authorize(run);
       await updateCalendar(meetings, run);

@@ -23,7 +23,7 @@ export async function readMeetingIdentity(
       credentials: "include",
       redirect: "error",
       cache: "no-store",
-      signal,
+      ...(signal ? { signal } : {}),
     });
     if (signal?.aborted) throw new MeetingIdentityRevokedError();
     if (response.status === 401 || response.status === 403) throw new MeetingIdentityRevokedError();

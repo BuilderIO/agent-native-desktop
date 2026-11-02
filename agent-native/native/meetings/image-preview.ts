@@ -1,7 +1,17 @@
 import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
 
+const maxInlinePNGBytes = 480 * 1024;
+
 type Bounds = { x: number; y: number; width: number; height: number };
+type PreviewImage = {
+  isEmpty(): boolean;
+  resize(size: { width: number; height: number; quality: "good" }): PreviewImage;
+  toPNG(): Uint8Array;
+};
 type PreviewWindow = SurfaceWindow & {
+  webContents: SurfaceWindow["webContents"] & {
+    executeJavaScript(script: string): Promise<unknown>;
+  };
   setIgnoreMouseEvents(ignore: boolean, options: { forward: boolean }): void;
   setContentProtection(value: boolean): void;
 };
@@ -10,6 +20,7 @@ export interface MeetingImagePreviewOptions {
   workArea(anchor: Bounds): Bounds;
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
+  nativeImage?: { createFromBuffer(bytes: Buffer): PreviewImage };
 }
 
 /** The host supplies its own captured PNG bytes, never a URL or a filesystem path. */
@@ -31,11 +42,12 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
     window = undefined;
   };
   return {
-    show(png: Uint8Array, anchor: Bounds): Promise<void> {
+    async show(png: Uint8Array, anchor: Bounds): Promise<void> {
       if (!current()) {
         dispose();
         return Promise.resolve();
       }
+      hide();
       const bytes = Buffer.from(png);
       if (
         bytes.length < 33 ||
@@ -58,7 +70,6 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
       )
         return Promise.reject(new Error("Invalid preview dimensions"));
       const version = ++revision;
-      const source = bytes.toString("base64");
       const snapshot = { ...anchor };
       pending = pending
         .catch(() => {})
@@ -85,6 +96,24 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
           }
           const width = Math.max(1, Math.floor(naturalWidth * scale));
           const height = Math.max(1, Math.floor(naturalHeight * scale));
+          let rendered = bytes;
+          if (bytes.length > maxInlinePNGBytes) {
+            const image = options.nativeImage?.createFromBuffer(bytes);
+            if (!image || image.isEmpty())
+              throw new Error("Native image resizing required for this preview");
+            let pixelWidth = width,
+              pixelHeight = height;
+            for (let attempt = 0; attempt < 16; attempt++) {
+              rendered = Buffer.from(
+                image.resize({ width: pixelWidth, height: pixelHeight, quality: "good" }).toPNG(),
+              );
+              if (rendered.length <= maxInlinePNGBytes) break;
+              pixelWidth = Math.max(1, Math.floor(pixelWidth * 0.75));
+              pixelHeight = Math.max(1, Math.floor(pixelHeight * 0.75));
+            }
+            if (rendered.length > maxInlinePNGBytes) throw new Error("Preview image is too large");
+          }
+          const source = rendered.toString("base64");
           const x = right >= left ? snapshot.x + snapshot.width + 8 : snapshot.x - width - 8;
           if (!window || window.isDestroyed()) {
             window = options.createWindow({
@@ -122,7 +151,26 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
             height,
           });
           const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:contain;border-radius:12px}</style><img alt="Note preview" src="data:image/png;base64,${source}">`;
-          await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          try {
+            await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+            if (!current()) {
+              dispose();
+              return;
+            }
+            if (version !== revision || view.isDestroyed()) return;
+            const decoded = await view.webContents.executeJavaScript(
+              "document.querySelector('img').decode().then(() => true, () => false)",
+            );
+            if (decoded !== true) throw new Error("Preview image could not be decoded");
+          } catch {
+            if (!current()) {
+              dispose();
+              return;
+            }
+            if (version !== revision || view.isDestroyed()) return;
+            view.hide();
+            throw new Error("Could not display note preview");
+          }
           if (!current()) {
             dispose();
             return;

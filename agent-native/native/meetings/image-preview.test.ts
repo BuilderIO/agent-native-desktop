@@ -20,7 +20,13 @@ function fixture() {
   let resolveLoad: (() => void) | undefined;
   let delay = false;
   const window = {
-    webContents: { on() {}, setWindowOpenHandler() {} },
+    webContents: {
+      on() {},
+      setWindowOpenHandler() {},
+      async executeJavaScript() {
+        return true;
+      },
+    },
     setFocusable(value: boolean) {
       NodeAssert.equal(value, false);
     },
@@ -142,3 +148,16 @@ NodeTest.test("off-display anchors cannot produce a window wider than the displa
   NodeAssert.ok(f.bounds().x >= -1000);
   NodeAssert.ok(f.bounds().x + f.bounds().width <= 0);
 });
+
+NodeTest.test(
+  "invalid runtime PNG arguments consistently reject through the Promise contract",
+  async () => {
+    const f = fixture();
+    let operation: Promise<void> | undefined;
+    NodeAssert.doesNotThrow(() => {
+      operation = f.preview.show(undefined as unknown as Uint8Array, anchor);
+    });
+    await NodeAssert.rejects(operation!);
+    NodeAssert.deepEqual(f.calls, []);
+  },
+);

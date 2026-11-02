@@ -1,0 +1,846 @@
+import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+
+export type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+
+export type AuxiliaryWindow = SurfaceWindow & {
+  setContentProtection?: ((value: boolean) => void) | undefined;
+  setIgnoreMouseEvents?: ((value: boolean) => void) | undefined;
+};
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type PermissionKind = "microphone" | "system-audio" | "accessibility" | "calendar";
+export type PermissionStatus = "granted" | "denied" | "unknown";
+export type PermissionStatuses = Record<PermissionKind, PermissionStatus>;
+
+export type AuxiliaryKind =
+  | "permissions"
+  | "presence"
+  | "privacy"
+  | "preview"
+  | "accessibility"
+  | "listening"
+  | "status";
+
+export interface PresenceParticipant {
+  name: string;
+}
+
+export interface PresenceState {
+  participants: readonly PresenceParticipant[];
+  allowRequestNotes?: boolean;
+  permissionNeeded?: boolean;
+  /** Host override; otherwise expand when access or notes actions are available. */
+  expanded?: boolean;
+}
+
+export interface NotesRequestResult {
+  success: boolean;
+  error?: string;
+}
+
+export interface PrivacyState {
+  screenSharing: boolean;
+  captureProtected: boolean;
+  message?: string;
+}
+
+export interface PreviewState {
+  title: string;
+  body: string;
+}
+
+export interface AccessibilityState {
+  title: string;
+  body: string;
+  bounds?: Rect;
+}
+
+export interface ListeningState {
+  active: boolean;
+  title?: string;
+}
+
+export interface StatusState {
+  title: string;
+  body: string;
+}
+
+export interface AuxiliaryActions {
+  openPermissionSettings(permission: PermissionKind): void | Promise<void>;
+  recheckPermissions?(): void | Promise<void>;
+  openNotes?(): void | Promise<void>;
+  requestNotes?(): NotesRequestResult | Promise<NotesRequestResult>;
+  snoozePresence?(hours: number): void | Promise<void>;
+  dismissPrivacy?(): void | Promise<void>;
+}
+
+export interface MeetingAuxiliaryOptions {
+  createWindow(options: SurfaceWindowOptions): AuxiliaryWindow;
+  workArea: Rect | (() => Rect);
+  /** Revocation is rechecked when any stored callback fires and when an async action settles. */
+  isOwnerCurrent(): boolean;
+  backgroundProof?: boolean;
+  actions: AuxiliaryActions;
+}
+
+export interface MeetingAuxiliary {
+  showPermissions(statuses: PermissionStatuses, focusPermission?: PermissionKind): Promise<void>;
+  showPresence(state: PresenceState): Promise<void>;
+  showPrivacy(state: PrivacyState): Promise<void>;
+  showPreview(state: PreviewState): Promise<void>;
+  showAccessibility(state: AccessibilityState): Promise<void>;
+  showListening(state: ListeningState): Promise<void>;
+  showStatus(state: StatusState): Promise<void>;
+  hide(kind: AuxiliaryKind): void;
+  revoke(): void;
+  dispose(): void;
+}
+
+const permissionKinds: readonly PermissionKind[] = [
+  "microphone",
+  "system-audio",
+  "accessibility",
+  "calendar",
+];
+const permissionLabels: Record<PermissionKind, string> = {
+  microphone: "Microphone",
+  "system-audio": "System audio",
+  accessibility: "Accessibility",
+  calendar: "Calendar",
+};
+const statusLabels: Record<PermissionStatus, string> = {
+  granted: "Allowed",
+  denied: "Denied",
+  unknown: "Not set",
+};
+const snoozeHours: readonly number[] = [1, 2, 6, 24];
+const dimensions: Record<AuxiliaryKind, { width: number; height: number }> = {
+  permissions: { width: 264, height: 280 },
+  presence: { width: 52, height: 52 },
+  privacy: { width: 440, height: 300 },
+  preview: { width: 360, height: 220 },
+  accessibility: { width: 558, height: 124 },
+  listening: { width: 400, height: 160 },
+  status: { width: 360, height: 200 },
+};
+const expandedPresence = { width: 416, height: 376 };
+const skipRequest = Symbol("skipRequest");
+
+interface RenderSpec {
+  html: string;
+  allowed: readonly string[];
+  bounds: Rect;
+  clickThrough?: boolean;
+  protection?: boolean;
+  run(id: string, arg: string | undefined, live: () => boolean): void;
+}
+
+type RenderBuild = (token: number, window: AuxiliaryWindow) => RenderSpec;
+
+interface Controller {
+  version: number;
+  token: number;
+  window: AuxiliaryWindow;
+  allowed: Set<string>;
+  run(id: string, arg: string | undefined): void;
+}
+
+const styles = `:root{color-scheme:light dark;--surface:#fff;--ink:#26251f;--muted:#6f6d63;--border:#0000001a;--fill:#f1efe7;--accent:#4a5b16;--accent-ink:#fff;--warn:#9c3d18;--good:#2f6b2f}
+@media (prefers-color-scheme:dark){:root{--surface:#302f2c;--ink:#f5f4ef;--muted:#a7a59c;--border:#ffffff1f;--fill:#232220;--accent:#8ea125;--accent-ink:#1c1c17;--warn:#e0906d;--good:#bdd8b5}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:var(--ink);font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{padding:6px}
+.card{display:flex;flex-direction:column;gap:8px;height:100%;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 24px #00000026}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px}.title{margin:0;font-size:13px;font-weight:600}
+.sub{margin:0;color:var(--muted);font-size:11.5px;white-space:pre-wrap;overflow-wrap:anywhere}.error{margin:0;color:var(--warn);font-size:11.5px}
+.list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px;padding:0 8px;border-radius:8px;color:inherit;text-decoration:none}
+a.row{background:var(--fill)}a.row[aria-selected=true]{outline:2px solid var(--accent);outline-offset:-2px}
+.badge{font-size:10px;padding:1px 6px;border-radius:999px;background:var(--fill);color:var(--muted);white-space:nowrap}
+.badge[data-state=granted]{color:var(--good)}.badge[data-state=denied]{color:var(--warn)}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+a.button{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border-radius:8px;background:var(--fill);color:var(--ink);text-decoration:none;font-weight:600;font-size:11.5px}
+a.button.primary{background:var(--accent);color:var(--accent-ink)}a.button:hover{filter:brightness(.96)}a.button:focus-visible,a.icon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.head .icons{display:flex;gap:4px}
+a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--fill);color:var(--muted);text-decoration:none;font-size:13px;line-height:1}
+.people{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}.people li{display:flex;align-items:center;gap:8px;min-height:28px;overflow-wrap:anywhere}
+.avatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:50%;background:var(--fill);color:var(--muted);font-weight:600;font-size:10px}
+.chooser{display:flex;gap:4px;flex-wrap:wrap}.chooser a{min-height:24px;padding:0 8px;font-size:11px}
+.rail{display:flex;flex-direction:column;align-items:center;gap:2px;height:100%;padding:3px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:0 6px 24px #00000026}
+.rail .avatar{width:22px;height:22px}.rail a.expand{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:600;font-size:12px;line-height:1}`;
+
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!,
+  );
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts
+    .slice(0, 2)
+    .map((part) => part[0] ?? "")
+    .join("");
+  return (letters || "?").toUpperCase().slice(0, 2);
+}
+
+function page(inner: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${styles}</style></head><body>${inner}</body></html>`;
+}
+
+function clampToWorkArea(desired: Rect, area: Rect): Rect {
+  const width = Math.min(
+    Math.max(1, Math.round(desired.width)),
+    Math.max(1, Math.round(area.width)),
+  );
+  const height = Math.min(
+    Math.max(1, Math.round(desired.height)),
+    Math.max(1, Math.round(area.height)),
+  );
+  return {
+    x: Math.round(Math.min(Math.max(desired.x, area.x), area.x + area.width - width)),
+    y: Math.round(Math.min(Math.max(desired.y, area.y), area.y + area.height - height)),
+    width,
+    height,
+  };
+}
+
+function anchoredBounds(
+  kind: AuxiliaryKind,
+  area: Rect,
+  placement: "center" | "top" | "bottom" = "center",
+): Rect {
+  const { width, height } = dimensions[kind];
+  const y =
+    placement === "top"
+      ? area.y
+      : placement === "bottom"
+        ? area.y + area.height - height
+        : area.y + Math.round((area.height - height) / 2);
+  return { x: area.x + area.width - width, y, width, height };
+}
+
+function railBounds(state: PresenceState, area: Rect): Rect {
+  const count = state.participants.length;
+  return {
+    x: area.x + area.width - 52,
+    y:
+      area.y + Math.round((area.height - (52 + (count > 0 ? 8 : 0) + Math.min(count, 3) * 24)) / 2),
+    width: 52,
+    height: 52 + (count > 0 ? 8 : 0) + Math.min(count, 3) * 24,
+  };
+}
+
+function expandedBounds(area: Rect): Rect {
+  return {
+    x: area.x + area.width - expandedPresence.width,
+    y: area.y + Math.round((area.height - expandedPresence.height) / 2),
+    width: expandedPresence.width,
+    height: expandedPresence.height,
+  };
+}
+
+/** Strict, local-only action scheme: aux-action://<kind>/<capability>/<action>[/<argument>]. */
+function parseAction(
+  url: string,
+): { kind: string; token: number; id: string; arg?: string } | undefined {
+  const match = /^aux-action:\/\/([a-z-]+)\/(\d+)\/([a-z-]+)(?:\/([A-Za-z0-9-]+))?$/.exec(url);
+  if (!match) return undefined;
+  const kind = match[1];
+  const tokenText = match[2];
+  const id = match[3];
+  if (!kind || !tokenText || !id) return undefined;
+  const token = Number(tokenText);
+  if (!Number.isSafeInteger(token)) return undefined;
+  const arg = match[4];
+  return arg === undefined ? { kind, token, id } : { kind, token, id, arg };
+}
+
+/**
+ * Local auxiliary window manager: background-only, focus-free, escaped local content, torn down
+ * on hide/revoke/dispose. Hosts supply permissions, presence, and capture facts. Every render
+ * embeds a fresh capability token in its action URLs, so a stale href cannot act on a later
+ * snapshot.
+ */
+export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingAuxiliary {
+  let disposed = false;
+  let generation = 0;
+  let renderToken = 0;
+  let presenceToken = 0;
+  let presenceRequestToken: number | undefined;
+  let presenceExpandedOverride: boolean | undefined;
+  let permissionsStatuses: PermissionStatuses = {
+    microphone: "unknown",
+    "system-audio": "unknown",
+    accessibility: "unknown",
+    calendar: "unknown",
+  };
+  let permissionsSelected: PermissionKind | undefined;
+  let presenceState: PresenceState = { participants: [] };
+  let presenceNotice: { pending?: boolean; error?: string; requested?: boolean } = {};
+  const windows = new Map<AuxiliaryKind, AuxiliaryWindow>();
+  const versions = new Map<AuxiliaryKind, number>();
+  const pending = new Map<AuxiliaryKind, Promise<void>>();
+  const controllers = new Map<AuxiliaryKind, Controller>();
+  const tokens = new Map<AuxiliaryKind, number>();
+
+  const current = () => !disposed && options.isOwnerCurrent();
+  const resolveWorkArea = (): Rect =>
+    typeof options.workArea === "function" ? options.workArea() : options.workArea;
+
+  function hide(kind: AuxiliaryKind): void {
+    versions.set(kind, (versions.get(kind) ?? 0) + 1);
+    controllers.delete(kind);
+    const window = windows.get(kind);
+    if (window && !window.isDestroyed()) window.hide();
+  }
+
+  function dispatch(kind: AuxiliaryKind, window: AuxiliaryWindow, url: string): void {
+    if (!current()) {
+      revoke();
+      return;
+    }
+    const controller = controllers.get(kind);
+    if (!controller || controller.window !== window) return;
+    const parsed = parseAction(url);
+    if (!parsed || parsed.kind !== kind) return;
+    const expected = tokens.get(kind);
+    if (expected === undefined || parsed.token !== expected || parsed.token !== controller.token) {
+      return;
+    }
+    if (!controller.allowed.has(parsed.id)) return;
+    controller.run(parsed.id, parsed.arg);
+  }
+
+  function getWindow(kind: AuxiliaryKind): AuxiliaryWindow {
+    const existing = windows.get(kind);
+    if (existing && !existing.isDestroyed()) return existing;
+    const { width, height } = dimensions[kind];
+    const window = options.createWindow({
+      width,
+      height,
+      show: false,
+      frame: false,
+      transparent: true,
+      focusable: false,
+      resizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        webSecurity: true,
+        focusOnNavigation: false,
+      },
+    });
+    window.setFocusable(false);
+    window.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    window.webContents.on("will-navigate", (event, url) => {
+      event.preventDefault();
+      dispatch(kind, window, url);
+    });
+    windows.set(kind, window);
+    return window;
+  }
+
+  function runAction(fn: () => unknown, live: () => boolean, after?: () => void): void {
+    if (!live()) {
+      if (!current()) revoke();
+      return;
+    }
+    let result: unknown;
+    try {
+      result = fn();
+    } catch {
+      if (!current()) revoke();
+      return;
+    }
+    const succeed = () => {
+      if (!current()) {
+        revoke();
+        return;
+      }
+      if (after && live()) after();
+    };
+    const fail = () => {
+      if (!current()) revoke();
+    };
+    if (result && typeof (result as Promise<unknown>).then === "function") {
+      void Promise.resolve(result).then(succeed, fail);
+    } else succeed();
+  }
+
+  function render(kind: AuxiliaryKind, build: RenderBuild): Promise<void> {
+    if (!current()) {
+      revoke();
+      return Promise.resolve();
+    }
+    const version = (versions.get(kind) ?? 0) + 1;
+    versions.set(kind, version);
+    const token = ++renderToken;
+    tokens.set(kind, token);
+    const epoch = generation;
+    const task = (pending.get(kind) ?? Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        if (!current()) {
+          revoke();
+          return;
+        }
+        if (epoch !== generation || versions.get(kind) !== version) return;
+        const window = getWindow(kind);
+        const spec = build(token, window);
+        const live = () =>
+          current() &&
+          controllers.get(kind) === controller &&
+          controllers.get(kind)?.token === token &&
+          versions.get(kind) === version &&
+          !window.isDestroyed();
+        let controller!: Controller;
+        controller = {
+          version,
+          token,
+          window,
+          allowed: new Set(spec.allowed),
+          run(id, arg) {
+            if (!live()) return;
+            if (!spec.allowed.includes(id)) return;
+            spec.run(id, arg, live);
+          },
+        };
+        controllers.set(kind, controller);
+        window.setBounds(clampToWorkArea(spec.bounds, resolveWorkArea()));
+        if (spec.protection !== undefined && typeof window.setContentProtection === "function") {
+          window.setContentProtection(spec.protection);
+        }
+        if (typeof window.setIgnoreMouseEvents === "function") {
+          window.setIgnoreMouseEvents(spec.clickThrough ?? false);
+        }
+        try {
+          await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(spec.html)}`);
+        } catch {
+          if (!current()) {
+            revoke();
+            return;
+          }
+          const stillLive = live();
+          if (stillLive) controllers.delete(kind);
+          if (!stillLive) return;
+          window.hide();
+          throw new Error("Could not display meeting surface");
+        }
+        if (!current()) {
+          revoke();
+          return;
+        }
+        if (!live()) return;
+        if (options.backgroundProof) window.hide();
+        else window.showInactive();
+      });
+    pending.set(kind, task);
+    return task;
+  }
+
+  function presenceLive(token: number): boolean {
+    return current() && token === presenceToken && controllers.has("presence");
+  }
+
+  function settlePresenceRequest(token: number, result: NotesRequestResult | undefined): void {
+    if (presenceRequestToken === token) presenceRequestToken = undefined;
+    if (!current()) {
+      revoke();
+      return;
+    }
+    if (token !== presenceToken) return;
+    presenceNotice =
+      result?.success === true
+        ? { requested: true }
+        : { error: result?.error ?? "Could not request notes. Try again." };
+    void renderPresence().catch(() => {});
+  }
+
+  function requestNotes(): void {
+    if (presenceRequestToken !== undefined || !options.actions.requestNotes) return;
+    const token = presenceToken;
+    presenceRequestToken = token;
+    presenceNotice = { pending: true };
+    void renderPresence().catch(() => {});
+    void Promise.resolve()
+      .then(() => {
+        if (!current()) {
+          if (presenceRequestToken === token) presenceRequestToken = undefined;
+          revoke();
+          return skipRequest;
+        }
+        if (presenceRequestToken !== token || !presenceLive(token)) {
+          if (presenceRequestToken === token) presenceRequestToken = undefined;
+          return skipRequest;
+        }
+        return options.actions.requestNotes!();
+      })
+      .then(
+        (result) => {
+          if (result === skipRequest) return;
+          settlePresenceRequest(token, result);
+        },
+        () => settlePresenceRequest(token, undefined),
+      );
+  }
+
+  function shouldExpandPresence(state: PresenceState): boolean {
+    if (presenceNotice.pending || presenceNotice.requested || presenceNotice.error !== undefined) {
+      return true;
+    }
+    if (presenceExpandedOverride !== undefined) return presenceExpandedOverride;
+    if (state.expanded !== undefined) return state.expanded;
+    return state.permissionNeeded === true || state.allowRequestNotes === true;
+  }
+
+  function renderPresence(): Promise<void> {
+    const state = presenceState;
+    const notice = presenceNotice;
+    const expanded = shouldExpandPresence(state);
+    const area = resolveWorkArea();
+    return render("presence", (token) => {
+      const base = `aux-action://presence/${token}`;
+      const participants = state.participants
+        .map((participant) => (typeof participant.name === "string" ? participant.name : ""))
+        .filter((name) => name.length > 0);
+      if (!expanded) {
+        const avatars = participants
+          .slice(0, 3)
+          .map((name) => `<span class="avatar">${escapeHtml(initials(name))}</span>`)
+          .join("");
+        const html = page(
+          `<div class="rail">${avatars}<a class="expand" href="${base}/expand" aria-label="Expand">+</a></div>`,
+        );
+        return {
+          html,
+          allowed: ["expand"],
+          bounds: railBounds(state, area),
+          clickThrough: false,
+          run(id, _arg, live) {
+            if (id !== "expand") return;
+            if (!live()) return;
+            presenceExpandedOverride = true;
+            void renderPresence().catch(() => {});
+          },
+        };
+      }
+      const allowed: string[] = ["collapse", "dismiss"];
+      const actions: string[] = [];
+      const shown = participants.slice(0, 4);
+      const people = shown.length
+        ? `<ul class="people">${shown
+            .map(
+              (name) =>
+                `<li><span class="avatar">${escapeHtml(initials(name))}</span><span>${escapeHtml(name)}</span></li>`,
+            )
+            .join("")}</ul>`
+        : `<p class="sub">${escapeHtml("Waiting for meeting participants.")}</p>`;
+      const more =
+        participants.length > shown.length
+          ? `<p class="sub">${escapeHtml(`and ${participants.length - shown.length} more`)}</p>`
+          : "";
+      if (state.permissionNeeded) {
+        allowed.push("open");
+        actions.push(
+          `<a class="button primary" href="${base}/open/accessibility">Open accessibility settings</a>`,
+        );
+        if (options.actions.recheckPermissions) {
+          allowed.push("refresh");
+          actions.push(`<a class="button" href="${base}/refresh">Check again</a>`);
+        }
+        if (options.actions.snoozePresence) {
+          allowed.push("snooze");
+          actions.push(
+            `<span class="chooser">${snoozeHours
+              .map((hours) => `<a class="button" href="${base}/snooze/${hours}">${hours}h</a>`)
+              .join("")}</span>`,
+          );
+        }
+      } else {
+        if (state.allowRequestNotes && options.actions.requestNotes && !notice.pending) {
+          allowed.push("request-notes");
+          actions.push(`<a class="button primary" href="${base}/request-notes">Request notes</a>`);
+        }
+        if (options.actions.openNotes) {
+          allowed.push("open-notes");
+          actions.push(`<a class="button" href="${base}/open-notes">Open notes</a>`);
+        }
+      }
+      actions.push(`<a class="button" href="${base}/collapse">Collapse</a>`);
+      const status = notice.pending
+        ? `<p class="sub" role="status">${escapeHtml("Requesting notes\u2026")}</p>`
+        : notice.requested
+          ? `<p class="sub" role="status">${escapeHtml("Notes requested. You can try again if needed.")}</p>`
+          : notice.error !== undefined
+            ? `<p class="error" role="alert">${escapeHtml(notice.error)}</p>`
+            : "";
+      const html = page(
+        `<div class="card"><div class="head"><h1 class="title">${escapeHtml(state.permissionNeeded ? "Access needed" : "In this meeting")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div>${people}${more}${status}<div class="actions">${actions.join("")}</div></div>`,
+      );
+      return {
+        html,
+        allowed,
+        bounds: expandedBounds(area),
+        clickThrough: false,
+        run(id, arg, live) {
+          if (id === "collapse") {
+            if (!live()) return;
+            presenceExpandedOverride = false;
+            void renderPresence().catch(() => {});
+            return;
+          }
+          if (id === "open") {
+            if (arg !== "accessibility") return;
+            runAction(() => options.actions.openPermissionSettings("accessibility"), live);
+            return;
+          }
+          if (id === "refresh") {
+            if (!options.actions.recheckPermissions) return;
+            runAction(() => options.actions.recheckPermissions!(), live);
+            return;
+          }
+          if (id === "request-notes") {
+            if (!options.actions.requestNotes || presenceNotice.pending) return;
+            requestNotes();
+            return;
+          }
+          if (id === "open-notes") {
+            if (!options.actions.openNotes) return;
+            runAction(() => options.actions.openNotes!(), live);
+            return;
+          }
+          if (id === "snooze") {
+            const hours = Number(arg);
+            if (!Number.isInteger(hours) || !snoozeHours.includes(hours)) return;
+            if (!options.actions.snoozePresence) return;
+            runAction(
+              () => options.actions.snoozePresence!(hours),
+              live,
+              () => hide("presence"),
+            );
+            return;
+          }
+          if (id === "dismiss" && live()) hide("presence");
+        },
+      };
+    });
+  }
+
+  function renderPermissions(): Promise<void> {
+    const statuses = permissionsStatuses;
+    const selected = permissionsSelected;
+    return render("permissions", (token) => {
+      const base = `aux-action://permissions/${token}`;
+      const rows = permissionKinds
+        .map((kind, index) => {
+          const status = statuses[kind];
+          const content = `<span>${escapeHtml(permissionLabels[kind])}</span><span class="badge" data-state="${status}">${escapeHtml(statusLabels[status])}</span>`;
+          if (status === "granted") return `<li class="row">${content}</li>`;
+          return `<li><a class="row" href="${base}/select/${index}" aria-selected="${kind === selected}">${content}</a></li>`;
+        })
+        .join("");
+      const allowed: string[] = ["dismiss", "select"];
+      const actions: string[] = [];
+      if (selected !== undefined && statuses[selected] !== "granted") {
+        allowed.push("open");
+        actions.push(
+          `<a class="button primary" href="${base}/open/${selected}">Open ${escapeHtml(permissionLabels[selected])} settings</a>`,
+        );
+      }
+      if (options.actions.recheckPermissions) {
+        allowed.push("refresh");
+        actions.push(`<a class="button" href="${base}/refresh">Check again</a>`);
+      }
+      const html = page(
+        `<div class="card"><div class="head"><h1 class="title">${escapeHtml("Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml("Select a permission, then open settings.")}</p><ul class="list">${rows}</ul><div class="actions">${actions.join("")}</div></div>`,
+      );
+      return {
+        html,
+        allowed,
+        bounds: anchoredBounds("permissions", resolveWorkArea()),
+        clickThrough: false,
+        run(id, arg, live) {
+          if (id === "select") {
+            const index = Number(arg);
+            if (!Number.isInteger(index)) return;
+            const kind = permissionKinds[index];
+            if (!kind || statuses[kind] === "granted") return;
+            if (!live()) return;
+            permissionsSelected = kind;
+            void renderPermissions().catch(() => {});
+            return;
+          }
+          if (id === "open") {
+            if (!selected || arg !== selected || statuses[selected] === "granted") return;
+            runAction(() => options.actions.openPermissionSettings(selected), live);
+            return;
+          }
+          if (id === "refresh") {
+            if (!options.actions.recheckPermissions) return;
+            runAction(() => options.actions.recheckPermissions!(), live);
+            return;
+          }
+          if (id === "dismiss" && live()) hide("permissions");
+        },
+      };
+    });
+  }
+
+  function revoke(): void {
+    if (disposed) return;
+    disposed = true;
+    generation++;
+    controllers.clear();
+    for (const window of windows.values()) {
+      if (!window.isDestroyed()) {
+        window.hide();
+        window.destroy();
+      }
+    }
+    windows.clear();
+  }
+
+  return {
+    showPermissions(statuses, focusPermission) {
+      permissionsStatuses = { ...statuses };
+      const firstOpen = permissionKinds.find((kind) => permissionsStatuses[kind] !== "granted");
+      permissionsSelected =
+        focusPermission && permissionsStatuses[focusPermission] !== "granted"
+          ? focusPermission
+          : firstOpen;
+      if (firstOpen === undefined) {
+        hide("permissions");
+        return Promise.resolve();
+      }
+      return renderPermissions();
+    },
+    showPresence(state) {
+      presenceToken += 1;
+      presenceRequestToken = undefined;
+      presenceExpandedOverride = undefined;
+      presenceNotice = {};
+      presenceState = {
+        participants: state.participants.map((participant) => ({ name: participant.name })),
+        ...(state.allowRequestNotes === undefined
+          ? {}
+          : { allowRequestNotes: state.allowRequestNotes }),
+        ...(state.permissionNeeded === undefined
+          ? {}
+          : { permissionNeeded: state.permissionNeeded }),
+        ...(state.expanded === undefined ? {} : { expanded: state.expanded }),
+      };
+      return renderPresence();
+    },
+    showPrivacy(state) {
+      const snapshot = {
+        screenSharing: state.screenSharing,
+        captureProtected: state.captureProtected,
+        ...(state.message === undefined ? {} : { message: state.message }),
+      };
+      return render("privacy", (token, window) => {
+        const interactive = !!options.actions.dismissPrivacy;
+        const allowed = interactive ? ["dismiss"] : [];
+        const protectionSupported = typeof window.setContentProtection === "function";
+        const protection = protectionSupported
+          ? snapshot.captureProtected
+            ? "Capture protection requested."
+            : "Capture protection off."
+          : "Capture protection unavailable.";
+        const message = snapshot.message
+          ? `<p class="sub">${escapeHtml(snapshot.message)}</p>`
+          : "";
+        const dismiss = interactive
+          ? `<div class="actions"><a class="button" href="aux-action://privacy/${token}/dismiss">Dismiss</a></div>`
+          : "";
+        const html = page(
+          `<div class="card"><h1 class="title">${escapeHtml("Screen privacy")}</h1><p class="sub">${escapeHtml(snapshot.screenSharing ? "Your screen is being shared." : "Screen sharing is off.")}</p>${message}<p class="sub">${escapeHtml(protection)}</p>${dismiss}</div>`,
+        );
+        return {
+          html,
+          allowed,
+          bounds: anchoredBounds("privacy", resolveWorkArea(), "top"),
+          clickThrough: !interactive,
+          protection: snapshot.captureProtected,
+          run(id, _arg, live) {
+            if (id !== "dismiss" || !options.actions.dismissPrivacy) return;
+            runAction(
+              () => options.actions.dismissPrivacy!(),
+              live,
+              () => hide("privacy"),
+            );
+          },
+        };
+      });
+    },
+    showPreview(state) {
+      const snapshot = { title: state.title, body: state.body };
+      return render("preview", () => ({
+        html: page(
+          `<div class="card"><h1 class="title">${escapeHtml(snapshot.title)}</h1><p class="sub">${escapeHtml(snapshot.body)}</p></div>`,
+        ),
+        allowed: [],
+        bounds: anchoredBounds("preview", resolveWorkArea(), "bottom"),
+        clickThrough: true,
+        run() {},
+      }));
+    },
+    showAccessibility(state) {
+      const snapshot = {
+        title: state.title,
+        body: state.body,
+        ...(state.bounds === undefined ? {} : { bounds: { ...state.bounds } }),
+      };
+      return render("accessibility", () => ({
+        html: page(
+          `<div class="card"><h1 class="title">${escapeHtml(snapshot.title)}</h1><p class="sub">${escapeHtml(snapshot.body)}</p></div>`,
+        ),
+        allowed: [],
+        bounds: snapshot.bounds
+          ? { ...snapshot.bounds }
+          : anchoredBounds("accessibility", resolveWorkArea(), "bottom"),
+        clickThrough: true,
+        run() {},
+      }));
+    },
+    showListening(state) {
+      if (!state.active) {
+        hide("listening");
+        return Promise.resolve();
+      }
+      const title = state.title ?? "Listening";
+      return render("listening", () => ({
+        html: page(
+          `<div class="card"><h1 class="title">${escapeHtml(title)}</h1><p class="sub">${escapeHtml("Meeting audio is being captured.")}</p></div>`,
+        ),
+        allowed: [],
+        bounds: anchoredBounds("listening", resolveWorkArea()),
+        clickThrough: true,
+        run() {},
+      }));
+    },
+    showStatus(state) {
+      const snapshot = { title: state.title, body: state.body };
+      return render("status", () => ({
+        html: page(
+          `<div class="card"><h1 class="title">${escapeHtml(snapshot.title)}</h1><p class="sub">${escapeHtml(snapshot.body)}</p></div>`,
+        ),
+        allowed: [],
+        bounds: anchoredBounds("status", resolveWorkArea()),
+        clickThrough: true,
+        run() {},
+      }));
+    },
+    hide,
+    revoke,
+    dispose: revoke,
+  };
+}

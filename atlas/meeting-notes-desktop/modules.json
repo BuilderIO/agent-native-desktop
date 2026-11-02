@@ -4,7 +4,7 @@
   "modules": [
     {
       "path": "agent-native/native/meetings/desktop.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
       "obligation": "Desktop lifecycle, ask/start/end/finalize, owner epoch",
       "proof": "agent-native/native/meetings/desktop.test.ts",
@@ -12,15 +12,15 @@
     },
     {
       "path": "agent-native/native/meetings/electron.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
-      "obligation": "Real tray/window adapter and opt-in corner sampling",
+      "obligation": "Electron lifecycle, optional auxiliary surfaces, listening state and revoke/quit teardown",
       "proof": "agent-native/native/meetings/electron.test.ts",
       "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
     },
     {
       "path": "agent-native/native/meetings/identity.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
       "obligation": "Typed revoked/unavailable identity boundary",
       "proof": "agent-native/native/meetings/identity.test.ts",
@@ -36,7 +36,7 @@
     },
     {
       "path": "agent-native/native/meetings/calendar-source.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
       "obligation": "Authenticated bounded action paging and deduplication",
       "proof": "agent-native/native/meetings/calendar-source.test.ts",
@@ -44,7 +44,7 @@
     },
     {
       "path": "agent-native/native/meetings/flow.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
       "obligation": "New private note, capture, pause/finish/recovery",
       "proof": "agent-native/native/meetings/note-start.test.ts",
@@ -60,9 +60,9 @@
     },
     {
       "path": "agent-native/native/meetings/surfaces.ts",
-      "ownerRound": "desktop-r1",
+      "ownerRound": "desktop-r2",
       "status": "partial",
-      "obligation": "Tray, dock, notices, hot corner and Quick Chat form",
+      "obligation": "Tray/dock/notices/chat with per-render window action capabilities",
       "proof": "agent-native/native/meetings/surfaces.test.ts",
       "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
     },
@@ -96,15 +96,15 @@
       "status": "partial",
       "obligation": "Local captured-image preview, display bounds, click-through and disposal",
       "proof": "agent-native/native/meetings/image-preview.test.ts",
-      "acceptance": "Packaged local-image fixture available. Main host capture source and matched visual reference pending."
+      "acceptance": "Packaged local-image fixture verifies decoding and large-image native resizing; stale loads and owner changes tested. Main host capture source and matched visual reference pending."
     },
     {
       "path": "agent-native/native/meetings/auxiliary.ts",
       "ownerRound": "desktop-r2",
-      "status": "in-progress",
+      "status": "partial",
       "obligation": "Permission guides, presence, privacy and local auxiliary notices",
-      "proof": "agent-native/native/meetings/auxiliary.test.ts",
-      "acceptance": "Implementation and packaged receipt pending; no live or visual acceptance."
+      "proof": "agent-native/native/meetings/auxiliary-boundary.test.ts",
+      "acceptance": "Local packaged fixture covers permission states, rail/card transitions, pending/retry/requested, privacy, accessibility, listening and status. Main host evidence/services and matched visual reference pending."
     },
     {
       "path": "agent-native/native/meetings/permission-spotlight.ts",

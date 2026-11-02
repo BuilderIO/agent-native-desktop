@@ -1,3 +1,8 @@
+import {
+  bootMeetingAuxiliary,
+  type MeetingAuxiliaryOptions,
+  type MeetingAuxiliary,
+} from "./auxiliary.ts";
 import { createMeetingDesktop, type DesktopMeetingOptions } from "./desktop.ts";
 import {
   bootMeetingSurfaces,
@@ -30,14 +35,52 @@ export function bootMeetingDesktopElectron(
     electron: MeetingElectronHost;
     trayIcon: string;
     backgroundProof?: boolean;
+    auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
   const { electron } = options;
   let sampling: ReturnType<typeof setInterval> | undefined;
+  let auxiliary: MeetingAuxiliary | undefined;
+  let terminated = false;
+  function auxiliarySurfaces() {
+    if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
+    auxiliary ??= bootMeetingAuxiliary({
+      ...options.auxiliary,
+      createWindow: (config) => new electron.BrowserWindow(config),
+      workArea: () =>
+        electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
+      ...(options.backgroundProof === undefined
+        ? {}
+        : { backgroundProof: options.backgroundProof }),
+    });
+    return auxiliary;
+  }
+  function clearAuxiliary() {
+    auxiliary?.revoke();
+    auxiliary = undefined;
+  }
   const desktop = createMeetingDesktop({
     ...options,
+    onState(state) {
+      const active = state === "recording" || state === "stopping";
+      if (options.auxiliary && (active || auxiliary)) {
+        void (active ? auxiliarySurfaces() : auxiliary)
+          ?.showListening({ active })
+          .catch((error) => {
+            try {
+              options.onError(
+                error instanceof Error ? error : new Error("Listening notice unavailable"),
+              );
+            } catch {
+              /* Reporting must not reject a lifecycle callback. */
+            }
+          });
+      }
+      options.onState?.(state);
+    },
     onRevoked() {
       stopSampling();
+      clearAuxiliary();
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
@@ -55,7 +98,9 @@ export function bootMeetingDesktopElectron(
         isOwnerCurrent,
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
-        backgroundProof: options.backgroundProof,
+        ...(options.backgroundProof === undefined
+          ? {}
+          : { backgroundProof: options.backgroundProof }),
       });
     },
   });
@@ -65,6 +110,9 @@ export function bootMeetingDesktopElectron(
   }
   return {
     ...desktop,
+    get auxiliary() {
+      return auxiliarySurfaces();
+    },
     /** Off until the user explicitly enables it. Polling never reads another app. */
     setHotCorner(enabled: boolean) {
       stopSampling();
@@ -83,7 +131,9 @@ export function bootMeetingDesktopElectron(
       await desktop.revoke();
     },
     async dispose() {
+      terminated = true;
       stopSampling();
+      clearAuxiliary();
       await desktop.dispose();
     },
   };
@@ -95,3 +145,13 @@ export {
   bootMeetingPermissionSpotlight,
   type MeetingPermissionSpotlightOptions,
 } from "./permission-spotlight.ts";
+
+export {
+  bootMeetingAuxiliary,
+  type MeetingAuxiliary,
+  type MeetingAuxiliaryOptions,
+  type PermissionKind,
+  type PermissionStatuses,
+  type PresenceState,
+  type PrivacyState,
+} from "./auxiliary.ts";

@@ -8,11 +8,11 @@ ownerRound: desktop-r1. Work from the top. A built adapter without packaged wiri
 | 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | desktop-r1 |
 | 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | desktop-r1 |
 | 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | desktop-r1 |
-| 5    | Meeting and reminder notifications                  | missing           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
-| 6    | Active-listening and right-edge dock                | missing           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
-| 7    | Hot corner New Note                                 | missing           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
-| 8    | Quick Chat                                          | missing           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
-| 9    | Permission guides, presence and auxiliary windows   | in progress       | Denied/granted/unknown plus real window receipts                                                                 | desktop-r2 |
+| 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
+| 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
+| 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
+| 8    | Quick Chat                                          | partial           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
+| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | desktop-r2 |
 | 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1 |
 
 ## Measurement
@@ -35,9 +35,9 @@ Scoped checks include complete synthetic microphone+system chunks/finish, denied
 | Quick Chat launcher          | unavailable | Optional input delegates to the shell; root submission wiring and matched reference remain missing     |
 | Menu bar tray                | unavailable | Native menu has no paired style-score reference/export; real menu behavior covered by packaged fixture |
 
-Unavailable is not a pass. No visual fidelity or complete-desktop claim. Permission guides, companion presence, screen-share/privacy indicators, deeper Quick Chat, helper configuration, demo/auxiliary windows and local ASR remain source-atlas obligations. The virtual-camera system extension remains unstarted.
+Unavailable is not a pass. No visual fidelity or complete-desktop claim. Main-host/live wiring for the local guides, presence and privacy surfaces, plus deeper Quick Chat, helper configuration, provider/demo windows and local speech processing remain open obligations. The virtual-camera system extension remains unstarted.
 
-## Desktop-r2 in progress
+## Desktop-r2 local fixture evidence
 
 The image-preview adapter accepts only host-supplied PNG bytes, starts a mouse-transparent window, fits it alongside its anchor and invalidates delayed loads on hide or revocation. The first runtime fixture failed the packaged-app check; the corrected fixture passes with an actual decoded local image, hidden unfocused window and disposal. This is fixture evidence; the main host capture source is not wired.
 
@@ -45,10 +45,33 @@ The image-preview adapter accepts only host-supplied PNG bytes, starts a mouse-t
 | ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Local image preview | unavailable | No paired desktop image-preview capture and matched source image for the scorer. The own-image packaged fixture proves rendering only. |
 
-Permission/presence/privacy adapters remain in progress. No image or native content-protection flag establishes guaranteed exclusion from operating-system capture.
+Permission, presence and privacy adapters have local fixture evidence; their real data sources remain unwired. No image or native content-protection flag establishes guaranteed exclusion from operating-system capture.
 
 Settings spotlight now accepts explicit frontmost-window bounds, clips the cutout to the supplied display and hides when settings are absent or inactive. It never opens Settings or requests access. The existing native settings watcher remains the main host connection. Two lifecycle checks and a real packaged fixture cover the local overlay; no native Settings tracking was run.
 
 | Changed screen       | Style-score | Reason                                                                                                                                 |
 | -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Permission spotlight | unavailable | No paired desktop settings/spotlight reference in the isolated fixture. Bounds are synthetic; no live permission interaction occurred. |
+
+The follow-up adds explicit permission states and a single selected-permission settings action; a compact presence rail with expanded permissions/participant cards; pending, failed and successful notes-request feedback; screen/privacy state; accessibility, active-listening and text/status notices. All text and images are local, callbacks belong to the current account and render, and no permission is requested automatically. The Electron adapter now binds its optional auxiliary API to recording state and revoke/quit teardown.
+
+Private packaged receipts cover the rail, expand/collapse, three-second pending request, retry/success, hidden-action refusal and current source image decode. A large-image invalid-URL failure was reproduced and fixed with bounded native resizing; a corrupt image is rejected. The source-only and fixture labels do not establish live presence, screen-share observation or the main product.
+
+| Changed screen                       | Style-score | Reason                                                                                                        |
+| ------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| Permission guide                     | unavailable | No paired desktop guide capture under matched permission state; original account access excluded in this run. |
+| Presence rail and participant card   | unavailable | No matched desktop presence reference or authenticated participant source in this isolated fixture.           |
+| Presence permission card             | unavailable | No paired desktop accessibility-guide reference under the same permission state.                              |
+| Presence pending/retry/requested     | unavailable | Request service and participants are fixtures; matched reference request states are unavailable.              |
+| Screen/privacy indicator             | unavailable | Host sharing/protection inputs are fixtures; no matched desktop capture or live screen-share proof.           |
+| Accessibility notice                 | unavailable | Native focus rectangle is supplied by the fixture; no permitted live Accessibility/reference capture.         |
+| Separate active-listening notice     | unavailable | Recording state is exercised locally; matched desktop listening reference is unavailable.                     |
+| Text preview and local status notice | unavailable | Generic host-fed local text only; no matched provider card or desktop reference.                              |
+
+## External integration still required
+
+1. Main desktop host and shortcut/menu mounts remain integrator-owned. The local adapter can be merged without signing or account access.
+2. Permission snapshots, native Settings-window watcher/drag helper, focused-window bounds, authenticated participant/request services and observed screen-sharing state must come from their existing host/service owners. No synthetic evidence may be presented as live detection.
+3. Provider notification payloads, answer/citation services and remote demo content require their real service/renderer adapters. The generic status/text card is only a local subset. Child-window parenting and quit-confirmation already use shell-owned window/dialog facilities and need the host policy connection.
+4. Live microphone/system audio, real call/calendar detection and matched reference scoring remain unverified until host wiring and the isolated permission/account check.
+5. The webcam system extension remains unstarted and deferred. No signing operation was performed.

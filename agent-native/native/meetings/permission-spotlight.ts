@@ -25,14 +25,16 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
     disposed = true;
     hide();
     if (window && !window.isDestroyed()) window.destroy();
+    window = undefined;
   };
   const current = () => !disposed && options.isOwnerCurrent();
   return {
-    show(display: Rect, settings: (Rect & { frontmost: boolean }) | null): Promise<void> {
+    async show(display: Rect, settings: (Rect & { frontmost: boolean }) | null): Promise<void> {
       if (!current()) {
         dispose();
         return Promise.resolve();
       }
+      hide();
       if (!settings?.frontmost) {
         hide();
         return Promise.resolve();
@@ -92,7 +94,16 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
           const view = window;
           view.setBounds(frame);
           const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}.cutout{position:absolute;left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px;border-radius:12px;box-shadow:0 0 0 10000px #0007}</style><div class="cutout" aria-hidden="true"></div>`;
-          await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          try {
+            await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          } catch (error) {
+            if (!current()) {
+              dispose();
+              return;
+            }
+            if (version !== revision || view.isDestroyed()) return;
+            throw error;
+          }
           if (!current()) {
             dispose();
             return;
