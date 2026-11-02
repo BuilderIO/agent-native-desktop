@@ -38,6 +38,10 @@ export function notifyBlockedNavigation(session: object, id: number | undefined)
 export function registerAppSession(session: object, origin: string): void {
   sessions.set(session, origin);
 }
+/** Includes validated local apps without granting them hosted sign-in privileges. */
+export function isRegisteredAppSession(session: object): boolean {
+  return sessions.has(session);
+}
 export function appAuthOrigin(session: object): string | undefined {
   const origin = sessions.get(session);
   return origin !== undefined && authOrigins.has(origin) ? origin : undefined;

@@ -1,6 +1,7 @@
 import {
   appAuthOrigin,
   isAuthAppSession,
+  isRegisteredAppSession,
   isInitialPopupUrl,
   registerAuthPopup,
   unregisterAuthPopup,
@@ -614,6 +615,7 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
+      if (isRegisteredAppSession(contents.session)) registerWorkspaceGuest(contents, window);
       const reportAppNavigationError = (
         kind: "blocked" | "preparation" | "timeout" = "blocked",
       ) => {
@@ -626,7 +628,6 @@ export const make = Effect.gen(function* () {
           .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
       };
       if (isAuthAppSession(contents.session)) {
-        registerWorkspaceGuest(contents, window);
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
