@@ -273,7 +273,7 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
     ],
   },
   {
-    workspaceId: "beta",
+    workspaceId: "proof-beta",
     displayName: "Beta",
     apps: [
       {

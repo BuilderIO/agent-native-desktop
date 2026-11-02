@@ -1,3 +1,4 @@
+import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import type { Session } from "electron";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 
@@ -37,6 +38,12 @@ export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
     entryFor,
     route,
     matches,
+    ownsGuest(url: string, origin: string, session: object): boolean {
+      const entry = entryFor(origin);
+      return (
+        !!entry && appAuthOrigin(session) === new URL(entry.url).origin && matches(url, origin)
+      );
+    },
     originForProfile: (profile: string) => {
       const entry = entries.find((candidate) => candidate.profileId === profile);
       return entry?.catalogId ? `https://beta.${entry.catalogId}.agent-native.com` : undefined;

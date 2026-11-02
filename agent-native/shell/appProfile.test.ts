@@ -252,6 +252,7 @@ it("uses the registered remote beta host and rejects the legacy deployment alias
     (entry) => entry.source === "crm-beta",
   );
   expect(remote).toHaveLength(1);
+  expect(appOriginForProfile(remote[0]!.profileId)).toBe(CRM_BETA_ORIGIN);
   expect(new URL(remote.at(0)?.url ?? "").origin).toBe("https://beta.crm-2.agent-native.com");
   expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
 });

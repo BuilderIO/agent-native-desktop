@@ -1,3 +1,4 @@
+import { registerAppSession } from "@agent-native/shell/authPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   DESKTOP_WORKSPACES,
@@ -16,6 +17,19 @@ describe("native workspace routing", () => {
     const get = vi.fn(async () => []);
     const raw = { fetch, cookies: { get } } as unknown as Session;
     const origin = "https://beta.calendar-2.agent-native.com";
+    const legacySession = {};
+    registerAppSession(raw, "https://labs.agent-native.com");
+    registerAppSession(legacySession, "https://beta.clips.agent-native.com");
+    expect(routes.ownsGuest("https://labs.agent-native.com/calendar-2/home", origin, raw)).toBe(
+      true,
+    );
+    expect(routes.ownsGuest("https://labs.agent-native.com/mail-2/home", origin, raw)).toBe(false);
+    expect(
+      routes.ownsGuest("https://labs.agent-native.com/calendar-2/home", origin, legacySession),
+    ).toBe(false);
+    expect(routes.ownsGuest("https://labs.agent-native.com/calendar-2/home", origin, {})).toBe(
+      false,
+    );
     const calendar = routes.session(raw, origin);
     expect(routes.session(raw, origin)).toBe(calendar);
     expect(routes.session(raw, "https://beta.meeting-notes-2.agent-native.com")).not.toBe(calendar);

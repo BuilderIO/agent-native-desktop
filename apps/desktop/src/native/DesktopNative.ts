@@ -192,10 +192,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             )
               return false;
             try {
-              return (
-                routes.matches(contents.getURL(), origin) &&
-                appAuthOrigin(contents.session) === new URL(routes.entryFor(origin)!.url).origin
-              );
+              return routes.ownsGuest(contents.getURL(), origin, contents.session);
             } catch {
               return false;
             }
@@ -247,7 +244,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           !contents.isDestroyed() &&
           contents.getType() === "webview" &&
           contents.hostWebContents === main.webContents &&
-          routes.matches(contents.getURL(), meetingOrigin),
+          routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session),
       )
       .map((contents) => {
         try {
@@ -415,8 +412,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         !contents.isDestroyed() &&
         contents.getType() === "webview" &&
         contents.hostWebContents === main.webContents &&
-        appAuthOrigin(contents.session) === target.origin &&
-        routes.matches(contents.getURL(), nativeOrigin)
+        routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
       ) {
         pendingPaths.delete(nativeOrigin);
         void contents.loadURL(target.href).catch(report);
@@ -572,7 +568,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         contents.isDestroyed() ||
         contents.getType() !== "webview" ||
         contents.hostWebContents !== main.webContents ||
-        appAuthOrigin(contents.session) !== meetingOrigin
+        !routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session)
       )
         return false;
       try {
