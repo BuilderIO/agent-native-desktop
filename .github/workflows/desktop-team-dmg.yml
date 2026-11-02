@@ -121,12 +121,29 @@ jobs:
           [[ "$SIGNED" == "true" ]] && args+=(--signed)
           vp run dist:desktop:artifact "${args[@]}"
 
+      # The app inside is notarized, but an unsigned DMG fails Gatekeeper on a
+      # downloaded copy before the app is ever reached.
+      - name: Sign, notarize and staple the DMG
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "$dmg"
+
       - name: Verify what a teammate receives
         if: steps.signing.outputs.signed == 'true'
         shell: bash
         run: |
           set -euo pipefail
           dmg=$(ls release/*.dmg | head -1)
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
           mount="$RUNNER_TEMP/team-dmg"
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
           app=$(ls -d "$mount"/*.app | head -1)
