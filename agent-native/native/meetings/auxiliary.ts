@@ -94,6 +94,7 @@ export interface MeetingAuxiliaryOptions {
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
   actions: AuxiliaryActions;
+  onHide?(kind: AuxiliaryKind): void;
 }
 
 export interface MeetingAuxiliary {
@@ -348,6 +349,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     controllers.delete(kind);
     const window = windows.get(kind);
     if (window && !window.isDestroyed()) window.hide();
+    options.onHide?.(kind);
   }
 
   function dispatch(kind: AuxiliaryKind, window: AuxiliaryWindow, url: string): void {

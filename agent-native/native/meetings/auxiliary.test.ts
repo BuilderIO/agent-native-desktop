@@ -529,3 +529,31 @@ NodeTest.test("listening toggles and status renders escaped local text", async (
   NodeAssert.match(html, /Body &amp; more/);
   NodeAssert.doesNotMatch(html, /Note <ready>/);
 });
+
+NodeTest.test("permission guide dismissal releases its host watcher", async () => {
+  const windows: FakeWindow[] = [];
+  const hidden: string[] = [];
+  const surface = bootMeetingAuxiliary({
+    createWindow: () => {
+      const window = new FakeWindow();
+      windows.push(window);
+      return window;
+    },
+    workArea: { x: 0, y: 0, width: 900, height: 700 },
+    isOwnerCurrent: () => true,
+    actions: { openPermissionSettings() {} },
+    onHide: (kind: string) => hidden.push(kind),
+  });
+  try {
+    await surface.showPermissions({
+      microphone: "denied",
+      "system-audio": "unknown",
+      accessibility: "granted",
+      calendar: "unknown",
+    });
+    windows[0]!.navigate(href(windows[0]!, "/dismiss"));
+    NodeAssert.deepEqual(hidden, ["permissions"]);
+  } finally {
+    surface.dispose();
+  }
+});
