@@ -100,7 +100,10 @@ export function createVoiceFlow(options: {
             if (session !== options.session()) throw new Error("Voice session changed");
             return { session, key };
           },
-          onError: report,
+          onError(error) {
+            last = undefined;
+            report(error);
+          },
         });
   const enqueue = (work: () => Promise<void>) => {
     queue = queue.then(work).catch(report);
