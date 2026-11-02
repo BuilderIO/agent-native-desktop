@@ -10,6 +10,8 @@ describe("per-app menu bar ownership", () => {
       destroyed = 0;
       menu: unknown;
       readonly icon: string;
+      clicks: (() => void)[] = [];
+      rightClicks: (() => void)[] = [];
       constructor(icon: string) {
         this.icon = icon;
         live.add(this);
@@ -22,6 +24,13 @@ describe("per-app menu bar ownership", () => {
         return this.title;
       }
       setToolTip() {}
+      on(event: string, callback: () => void) {
+        if (event === "click") this.clicks.push(callback);
+        if (event === "right-click") this.rightClicks.push(callback);
+      }
+      popUpContextMenu(menu: unknown) {
+        this.menu = menu;
+      }
       setContextMenu(value: unknown) {
         this.menu = value;
       }
@@ -51,9 +60,14 @@ describe("per-app menu bar ownership", () => {
     });
     expect(bars.preferences()).toEqual({ meetings: true, clips: true, calendar: false });
     expect([...live].map((tray) => tray.icon)).toEqual(["notes", "record"]);
+    all.find((tray) => tray.icon === "record")!.rightClicks[0]!();
     const recordingMenu = all.find((tray) => tray.icon === "record")!.menu as { click(): void }[];
     recordingMenu[0]!.click();
     expect(recordings).toBe(1);
+    const recorder = all.find((tray) => tray.icon === "record")!;
+    expect(recorder.clicks).toHaveLength(1);
+    recorder.clicks[0]!();
+    expect(recordings).toBe(2);
     bars.calendarTray.setTitle("QA event in 5m");
     bars.calendarTray.setContextMenu(["upcoming"]);
     bars.setPreferences({ ...menuBarDefaults, calendar: true });
