@@ -15,7 +15,9 @@ function fixture(options: { newNoteTitle?: string } = {}) {
   };
   let calendarOwner = "";
   const snapshots: unknown[] = [];
-  const views: unknown[] = [];
+  let viewHook: (() => void) | undefined;
+  let openHook: (() => void) | undefined;
+  const views: Parameters<import("./surfaces.ts").MeetingSurfaces["update"]>[0][] = [];
   helper.request = async (method?: string, params?: Record<string, unknown>) => {
     if (method === "meetings.detect.updateCalendar") {
       calendarOwner = String(params?.owner);
@@ -26,7 +28,9 @@ function fixture(options: { newNoteTitle?: string } = {}) {
   helper.stop = async () => {};
   const calls: string[] = [],
     notices: string[] = [];
-  let fetchHook: ((url: string, init?: RequestInit) => Promise<Response> | undefined) | undefined;
+  let fetchHook:
+    | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
+    | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
   const session = {
     fetch: async (url: string, init?: RequestInit) => {
@@ -63,6 +67,7 @@ function fixture(options: { newNoteTitle?: string } = {}) {
         startNew: async () => {
           calls.push("start");
           await startHook?.();
+          options.onRecordingNote?.("qa-recording");
           options.onState("recording");
         },
         stop: async () => {
@@ -83,6 +88,7 @@ function fixture(options: { newNoteTitle?: string } = {}) {
       return {
         update: async (view) => {
           views.push(view);
+          viewHook?.();
         },
         showAskToRecord: async (title: string) => {
           notices.push(title);
@@ -104,6 +110,7 @@ function fixture(options: { newNoteTitle?: string } = {}) {
     },
     openNote: (id) => {
       calls.push(`open:${id}`);
+      openHook?.();
     },
     openNotes: () => {},
     openSettings: () => {},
@@ -134,6 +141,12 @@ function fixture(options: { newNoteTitle?: string } = {}) {
     },
     snapshots,
     views,
+    setViewHook: (hook: () => void) => {
+      viewHook = hook;
+    },
+    setOpenHook: (hook: () => void) => {
+      openHook = hook;
+    },
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
     actions: () => surfaceActions!,
@@ -640,5 +653,86 @@ NodeTest.test("QA calendar actions preserve the configured test title", async ()
   f.actions().openMeeting("event");
   await tick();
   NodeAssert.equal(title, "QA test meeting desktop-r1");
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "live recording reads its own note, retries a failed transcript and clears stale content on revoke",
+  async () => {
+    const f = fixture();
+    let unavailable = true;
+    f.setFetchHook((url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("get-meeting-note")) {
+        NodeAssert.equal(u.searchParams.get("id"), "qa-recording");
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      }
+      if (u.pathname.endsWith("list-transcript-segments"))
+        return unavailable
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              segments: [
+                { documentId: "qa-recording", speaker: "Me", content: "QA test transcript" },
+              ],
+              hasMore: false,
+              nextOffset: null,
+            });
+      return undefined;
+    });
+    let shown!: () => void;
+    const unavailableShown = new Promise<void>((resolve) => {
+      shown = resolve;
+    });
+    f.setViewHook(() => {
+      if (f.views.at(-1)?.liveNote?.phase === "unavailable") shown();
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await unavailableShown;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.ok(f.views.some((v) => v.liveNote?.phase === "unavailable"));
+    unavailable = false;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "QA test transcript");
+    const opened = new Promise<void>((resolve) => f.setOpenHook(resolve));
+    f.actions().openNotes();
+    await opened;
+    NodeAssert.ok(f.calls.includes("open:qa-recording"));
+    await f.desktop.revoke();
+    const count = f.views.length;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.equal(f.views.length, count);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a delayed live transcript cannot redraw after recording ends", async () => {
+  const f = fixture();
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((r) => (release = r)),
+    entered = new Promise<void>((r) => (reached = r));
+  f.setFetchHook(async (url) => {
+    if (url.includes("get-meeting-note"))
+      return Response.json({ note: { id: "qa-recording", title: "QA test" } });
+    if (url.includes("list-transcript-segments")) {
+      reached();
+      await gate;
+      return Response.json({
+        segments: [{ documentId: "qa-recording", speaker: null, content: "stale" }],
+        hasMore: false,
+        nextOffset: null,
+      });
+    }
+    return Response.json({ email: "qa@example.invalid", userId: "one", orgId: "org" });
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await entered;
+  await f.desktop.finish();
+  release();
+  await tick();
+  NodeAssert.equal(f.views.at(-1)?.recording, false);
+  NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
   await f.desktop.dispose();
 });

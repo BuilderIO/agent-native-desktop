@@ -1,19 +1,19 @@
 # Daily-use gaps
 
-ownerRound: menubar-r4. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: overlays-r5. Work from the top. A built adapter without packaged wiring remains partial.
 
-| Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound |
-| ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | menubar-r4 |
-| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | menubar-r4 |
-| 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | desktop-r1 |
-| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r4 |
-| 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
-| 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
-| 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
-| 8    | Quick Chat                                          | partial           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
-| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | menubar-r4 |
-| 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1 |
+| Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound  |
+| ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
+| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | overlays-r5 |
+| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | overlays-r5 |
+| 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | overlays-r5 |
+| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r4  |
+| 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | overlays-r5 |
+| 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | overlays-r5 |
+| 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1  |
+| 8    | Quick Chat                                          | partial           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1  |
+| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | menubar-r4  |
+| 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1  |
 
 ## Measurement
 
@@ -28,7 +28,7 @@ Scoped checks include complete synthetic microphone+system chunks/finish, denied
 | Changed screen               | Style-score | Reason                                                                                                 |
 | ---------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
 | Meeting ask-to-record notice | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Meeting end prompt           | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
+| Meeting end prompt           | unavailable | overlays-r5                                                                                            |
 | Reminder notice              | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
 | Listening right-edge dock    | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
 | Hot corner                   | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
@@ -101,3 +101,35 @@ ownerRound: menubar-r4 for recording without a note, calendar/call routing, tray
 The cold-start check exposed a virtual-backend-slot mismatch and a native-panel fallback window bug. The default scope now uses the local backend’s persisted environment identity; a saved trusted app scope takes precedence, and a missing or malformed identity remains unavailable. Native panels cannot satisfy shell window creation. Controller authorization pins the identity before any flow note read/write.
 
 The native menu/title and filtered permission guide still have no style-score: no matched system-menu export or desktop guide reference under the same permissions is available to the scorer. Screenshots are limited to the menu bar strip. No visual fidelity claim. Real microphone/system audio, actual call detection, conference application selection and the live updater remain unverified. No camera helper or system extension was started.
+
+## Overlay follow-up
+
+ownerRound: overlays-r5 for start-from-no-note, calendar/call prompt, meeting end,
+active-listening rail and live transcript. Existing menu-bar work is retained.
+The recording rail now expands a current-note transcript from the existing
+get-meeting-note/list-transcript-segments actions, with loading, empty,
+unavailable/retry and finish states. Account revocation and stop abort pending
+reads. Cached transcript offsets recover after segment removal. Unchanged
+responses do not reload the widget. Open note targets the recording's note.
+
+The isolated ad-hoc packaged fixture exercises actual native panel windows,
+call/calendar prompt actions, expansion, transcript reads, unavailable/retry,
+collapse, unrelated end refusal, Keep recording, finish retry and teardown.
+Account, detector, capture state and transcript are explicitly synthetic; no live
+media or real service acceptance is implied. The normal host consumes this path
+through its existing desktop adapter; no shared shell change is required.
+
+| Changed screen                      | Style-score | Reason                                                                                         |
+| ----------------------------------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| Call/calendar start prompt          | unavailable | No matched original desktop capture/export; desktop-control tools unavailable in this session. |
+| Live recording rail                 | unavailable | Source-observed dark compact rail only; no matched native-window reference.                    |
+| Expanded live transcript            | unavailable | Packaged rendering measured locally; original account/window capture unavailable.              |
+| Meeting-end and finish-retry prompt | unavailable | No matched original end/retry state under the same permissions.                                |
+
+No fidelity claim. Live microphone, system audio, real call detection and original
+window comparison remain unverified. The initial nine helper-dependent skips were recovered by installing the current
+Rust toolchain and building the unchanged fake-capture helper. The final 86 checks
+pass with zero skips. The packaged fixture uploads six synthetic microphone/system
+chunks, retries finalization once and confirms helper/window teardown. No helper
+implementation or expectation was weakened.
+The camera system extension remains unstarted.

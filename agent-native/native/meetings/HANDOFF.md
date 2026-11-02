@@ -62,3 +62,18 @@ Supply `detectionPermissionGranted` separately from capture permission. Granted 
 The shared host alone resolves the current workspace's app partition, opens settings at the app calendar page, joins approved conference links through its existing external-navigation policy and handles updater/quit policy. The shared host mount is implemented separately from the native adapter. Its normal packaged boot must exercise the real menu and app session; native-only fixtures do not establish that wiring. Real grants and calls remain separate checks. The native system menu cannot receive a style score without a matched reference/export.
 
 The desktop host owns one menu bar item and supplies both feature feeds. Its application-menu New Note uses the same direct-note capture path as the menu bar. Passive detection starts independently of capture grants. A user recording demand from either the menu or a detector notice invokes the permission helper and rechecks the original session and identity. Native panels are registered as auxiliary windows so they cannot become the shell fallback. The background resolver retries within the host scope while the local backend initializes; shutdown interrupts it before disposal. No connected-web-calendar read asks for a native Calendar grant.
+
+## Live recording widget
+
+The existing desktop adapter now consumes the flow's `onRecordingNote` callback,
+so both new-note and existing-note capture populate a recording-bound live rail.
+No shared shell mount is needed. The rail expands a recent transcript, reads only
+through the existing session-authenticated note/transcript actions, and opens the
+recording note. It reads every five seconds while recording, skips unchanged
+renders, aborts on stop/revoke, and exposes unavailable/retry honestly. Transcript
+pages remain bounded and cached offsets recover when segments are removed.
+`refreshLiveNote()` joins an in-flight read and is available for explicit refresh.
+
+Local packaged fixtures use synthetic capture/detection and an isolated account.
+Real capture and comparison with the reference desktop remain separate acceptance
+checks; neither is proved by hidden native panels or local action responses.

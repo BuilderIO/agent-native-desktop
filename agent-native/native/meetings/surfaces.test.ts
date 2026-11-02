@@ -333,3 +333,32 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "recording rail expands the current live transcript and invalidates old controls on finish",
+  async () => {
+    const f = fixture();
+    const state = {
+      upcoming: [],
+      recording: true,
+      liveNote: {
+        title: "QA test call",
+        segments: [{ speaker: "Me", content: "<script>private</script>" }],
+        phase: "ready" as const,
+      },
+    };
+    await f.surfaces.update(state);
+    const dock = f.windows[0]!;
+    dock.navigate(dock.action("transcript"));
+    await f.surfaces.update(state);
+    const html = decodeURIComponent(dock.loads.at(-1)!);
+    NodeAssert.match(html, /QA test call/);
+    NodeAssert.match(html, /&lt;script&gt;private&lt;\/script&gt;/);
+    NodeAssert.match(html, /Live transcript/);
+    const old = dock.action("stop");
+    await f.surfaces.update({ upcoming: [], recording: false });
+    dock.navigate(old);
+    NodeAssert.deepEqual(f.calls, []);
+    f.surfaces.dispose();
+  },
+);

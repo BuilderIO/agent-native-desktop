@@ -1,3 +1,4 @@
+import { readLiveMeetingNote, type LiveMeetingNote } from "./live-note.ts";
 import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
 import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
@@ -55,6 +56,21 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let recordingSource: string | null | undefined = null;
   let recording = false;
   let pendingFinish = false;
+  let recordingNote: string | undefined;
+  let liveNote: LiveMeetingNote | undefined;
+  let liveOffset = 0;
+  let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  let liveAbort: AbortController | undefined;
+  const clearLive = () => {
+    if (liveTimer) clearTimeout(liveTimer);
+    liveTimer = undefined;
+    liveAbort?.abort();
+    liveAbort = undefined;
+    liveWork = undefined;
+    liveNote = undefined;
+    recordingNote = undefined;
+    liveOffset = 0;
+  };
   let captureStarting = false;
   let recordingEpoch = 0;
   let pendingEnd: { notice: DetectionNotice; run: Owner; version: number } | undefined;
@@ -92,10 +108,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const assertCurrent = (run: Owner | undefined) => {
     if (!run || !current(run)) throw new MeetingIdentityRevokedError();
   };
-  const draw = () => surfaces?.update({ upcoming, recording, pendingFinish }).catch(report);
+  const draw = () =>
+    surfaces
+      ?.update({ upcoming, recording, pendingFinish, ...(liveNote ? { liveNote } : {}) })
+      .catch(report);
   const revoke = async () => {
     epoch++;
     recordingEpoch++;
+    clearLive();
     clearPlannedEnd();
     if (calendarTimer) clearInterval(calendarTimer);
     calendarTimer = undefined;
@@ -139,12 +159,82 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       throw error;
     }
   };
+  let liveWork: Promise<void> | undefined;
+  function refreshLiveNote(): Promise<void> {
+    if (liveWork) return liveWork;
+    const work = readLiveNote();
+    liveWork = work;
+    void work
+      .finally(() => {
+        if (liveWork === work) liveWork = undefined;
+      })
+      .catch(report);
+    return work;
+  }
+  async function readLiveNote() {
+    if (liveAbort || !recording || !recordingNote || !flowOwner || !current(flowOwner)) return;
+    if (liveTimer) clearTimeout(liveTimer);
+    liveTimer = undefined;
+    const run = flowOwner,
+      noteId = recordingNote,
+      version = recordingEpoch;
+    const abort = new AbortController();
+    liveAbort = abort;
+    const valid = () =>
+      current(run) &&
+      recording &&
+      recordingNote === noteId &&
+      version === recordingEpoch &&
+      !abort.signal.aborted;
+    try {
+      await authorize(run);
+      if (!valid()) return;
+      const next = await readLiveMeetingNote({
+        origin,
+        noteId,
+        session: run.session,
+        offset: liveOffset,
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
+      });
+      await authorize(run);
+      if (!valid()) return;
+      const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
+      liveNote = next;
+      liveOffset = next.offset;
+      if (changed) await draw();
+    } catch {
+      if (valid()) {
+        liveNote = {
+          title: liveNote?.title ?? "Meeting Notes",
+          segments: [],
+          phase: "unavailable",
+        };
+        await draw();
+      }
+    } finally {
+      if (liveAbort === abort) liveAbort = undefined;
+      if (valid()) {
+        liveTimer = setTimeout(() => {
+          void refreshLiveNote().catch(report);
+        }, 5000);
+        liveTimer.unref();
+      }
+    }
+  }
   const flow = (options.createFlow ?? createMeetingFlow)({
     ...options,
+    onRecordingNote(id) {
+      if (!flowOwner || !current(flowOwner)) return;
+      clearLive();
+      recordingNote = id;
+      liveNote = { title: "Meeting Notes", segments: [], phase: "loading" };
+      options.onRecordingNote?.(id);
+    },
     onRecoveryNeeded() {
       if (flowOwner && current(flowOwner)) {
         pendingFinish = true;
         recording = false;
+        clearLive();
         clearPlannedEnd();
         void draw();
       }
@@ -155,7 +245,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
+      if (state === "stopping") {
+        if (liveTimer) clearTimeout(liveTimer);
+        liveTimer = undefined;
+        liveAbort?.abort();
+        liveAbort = undefined;
+      }
       if (state === "ready" || state === "disabled" || state === "error") {
+        clearLive();
         recordingSource = null;
         pendingEnd = undefined;
         recordingEpoch++;
@@ -163,7 +260,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (state !== "error") pendingFinish = false;
       }
       options.onState?.(state);
-      if (state === "recording") promptEnded();
+      if (state === "recording") {
+        promptEnded();
+        void refreshLiveNote().catch(report);
+      }
       void draw();
     },
   });
@@ -398,7 +498,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             openNotes: safe(async () => {
               await authorize(run);
               assertCurrent(run);
-              options.openNotes();
+              if (recordingNote) options.openNote(recordingNote);
+              else options.openNotes();
             }),
             openSettings: safe(async () => {
               await authorize(run);
@@ -557,6 +658,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     startRecording: () => startRecording(),
     startRecordingNote,
     finish: () => finish(),
+    refreshLiveNote,
     newNote: () => newNote(),
     revoke,
     updateCalendar,
