@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -114,19 +114,37 @@ const companionWarningsQuery = Atom.make(
       window.desktopBridge?.native.companionWarnings() ?? [],
   ),
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
-const voicePreferencesQuery = Atom.make(
-  Effect.tryPromise(
-    async (): Promise<DesktopVoiceResult> =>
-      window.desktopBridge?.native.voicePreferences() ?? { status: "unavailable" },
-  ),
-).pipe(Atom.withLabel("agent-native:voice-preferences"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
-  const [voiceUpdate, setVoice] = useState<DesktopVoiceResult | null>(null);
-  const voiceQuery = useEnvironmentQuery(api?.voicePreferences ? voicePreferencesQuery : null);
-  const voice = voiceUpdate ?? voiceQuery.data;
+  const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
   const [voiceUpdating, setVoiceUpdating] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const voiceReading = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
+  useEffect(() => {
+    let active = true;
+    const refreshVoice = () => {
+      if (!api?.voicePreferences || voiceUpdating || voiceReading.current) return;
+      voiceReading.current = true;
+      void api
+        .voicePreferences()
+        .then((result) => {
+          if (active) setVoice(result);
+        })
+        .catch(() => {
+          if (active) setVoice({ status: "unavailable" });
+        })
+        .finally(() => {
+          voiceReading.current = false;
+        });
+    };
+    refreshVoice();
+    const timer = window.setInterval(refreshVoice, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [api, voiceUpdating]);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
@@ -380,7 +398,7 @@ export function NativeSettings() {
           </fieldset>
         ) : (
           <p>
-            {voice == null && !voiceQuery.error && api?.voicePreferences
+            {voice == null && api?.voicePreferences
               ? "Loading voice settings…"
               : "Sign in to a Voice workspace to change settings."}
           </p>

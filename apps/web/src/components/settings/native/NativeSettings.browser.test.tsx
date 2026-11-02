@@ -1,4 +1,4 @@
-import { render } from "../../../../test/render";
+import { act, fakeTimers, render } from "../../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
 import type { DesktopNativeApproval } from "@t3tools/contracts";
 import { type ReactNode } from "react";
@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   workspaceListener: null as (() => void) | null,
   listApprovals: vi.fn(),
   decide: vi.fn(),
+  voicePreferences: vi.fn(),
+  updateVoicePreferences: vi.fn(),
 }));
 
 vi.mock(import("../settingsLayout"), () => ({
@@ -87,6 +89,8 @@ function installBridge() {
       },
       approvals: { list: state.listApprovals, decide: state.decide },
       native: {
+        voicePreferences: state.voicePreferences,
+        updateVoicePreferences: state.updateVoicePreferences,
         listPermissions: async () => ({ status: "unavailable" }),
         openPermissionHelp: async () => undefined,
         openClips: async () => undefined,
@@ -95,7 +99,10 @@ function installBridge() {
   });
 }
 
-async function setup(approvals: readonly DesktopNativeApproval[] = []) {
+async function setup(
+  approvals: readonly DesktopNativeApproval[] = [],
+  voice: unknown = { status: "unavailable" },
+) {
   state.listWorkspaces.mockReset().mockResolvedValue([{ connection, label: "Design workspace" }]);
   state.snapshot.mockReset().mockResolvedValue({
     status: "ok",
@@ -106,6 +113,8 @@ async function setup(approvals: readonly DesktopNativeApproval[] = []) {
   });
   state.listApprovals.mockReset().mockResolvedValue(approvals);
   state.decide.mockReset().mockResolvedValue({ status: "ok", value: undefined });
+  state.voicePreferences.mockReset().mockResolvedValue(voice);
+  state.updateVoicePreferences.mockReset();
   installBridge();
   return render(
     <RegistryProvider>
@@ -114,6 +123,61 @@ async function setup(approvals: readonly DesktopNativeApproval[] = []) {
     { router: "/settings/native" },
   );
 }
+
+it("renders available voice preferences and writes only the selected preference", async () => {
+  const preferences = {
+    version: 1,
+    mode: "local",
+    modelId: "cohere",
+    allowCloudFallback: false,
+    cleanupEnabled: false,
+    dictionary: [],
+    language: "en",
+  };
+  const changed = { ...preferences, mode: "cloud" };
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  state.updateVoicePreferences.mockResolvedValue({
+    status: "ok",
+    preferences: changed,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  await expect.element(page.getByRole("heading", { name: "Voice settings" })).toBeVisible();
+  await page.getByRole("radio", { name: /Cloud/ }).click();
+  expect(state.updateVoicePreferences).toHaveBeenCalledWith(changed);
+});
+
+it("refreshes the voice session while mounted and clears a signed-out snapshot", async () => {
+  using _timers = fakeTimers();
+  const preferences = {
+    version: 1,
+    mode: "local",
+    modelId: "cohere",
+    allowCloudFallback: false,
+    cleanupEnabled: false,
+    dictionary: [],
+    language: "en",
+  };
+  await using screen = await setup([], {
+    status: "ok",
+    preferences,
+    state: "Voice model downloading",
+    enabled: false,
+  });
+  await act(async () => {});
+  expect(screen.container.textContent).toContain("Voice model downloading");
+  state.voicePreferences.mockResolvedValue({ status: "unavailable" });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.container.textContent).toContain("Sign in to a Voice workspace");
+  expect(screen.container.textContent).not.toContain("Voice model downloading");
+});
 
 it("shows an honest empty approvals state and workspace catalog, then refreshes on invalidation", async () => {
   await using screen = await setup();

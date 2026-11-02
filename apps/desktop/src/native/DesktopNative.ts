@@ -686,7 +686,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const restored = new Set<string>();
   const restoreFor = (contents: Electron.WebContents) => {
     const main = mainWindow();
-    if (disposed || !main || main.isDestroyed() || contents.isDestroyed() || contents.getType() !== "webview" || contents.hostWebContents !== main.webContents) return;
+    if (
+      disposed ||
+      !main ||
+      main.isDestroyed() ||
+      contents.isDestroyed() ||
+      contents.getType() !== "webview" ||
+      contents.hostWebContents !== main.webContents
+    )
+      return;
     let origin: string;
     try {
       origin = new URL(contents.getURL()).origin;

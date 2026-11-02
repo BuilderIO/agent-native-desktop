@@ -134,10 +134,26 @@ describe("native IPC", () => {
           status: "unavailable",
         }),
       );
-      yield* withIpc(undefined, async (invoke) => {
-        expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({ status: "unavailable" });
-        expect(await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences)).toEqual({ status: "unavailable" });
-      }, { ...native, voicePreferences: async () => { throw new Error("No authenticated scope"); }, updateVoicePreferences: async () => { throw new Error("No authenticated scope"); } });
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+            status: "unavailable",
+          });
+          expect(await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences)).toEqual({
+            status: "unavailable",
+          });
+        },
+        {
+          ...native,
+          voicePreferences: async () => {
+            throw new Error("No authenticated scope");
+          },
+          updateVoicePreferences: async () => {
+            throw new Error("No authenticated scope");
+          },
+        },
+      );
     }),
   );
   effectIt.effect("returns unavailable without a registry and unreadable on registry failure", () =>
