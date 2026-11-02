@@ -5,7 +5,7 @@ import {
 } from "@agent-native/shell/authPolicy";
 import { appOriginForProfile, appNavigationAllowed } from "@agent-native/shell/appProfile";
 import type { Session, WebContents } from "electron";
-import { restoreGoogleIdentity } from "./GoogleIdentity.ts";
+import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import { BrowserWindow, session } from "electron";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -314,12 +314,19 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
-            const googleRestored = new Set<number>();
+            const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
               const navigation =
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
               const leavingApp = navigation && !appNavigationAllowed(request.url, appOrigin);
               const contentsId = request.webContentsId;
+              const ownsGuest = () =>
+                allowGoogleNavigation(
+                  browserSession,
+                  contentsId,
+                  "https://accounts.google.com/",
+                  request.resourceType === "mainFrame",
+                );
               const toGoogle =
                 leavingApp &&
                 allowGoogleNavigation(
@@ -328,14 +335,38 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   request.url,
                   request.resourceType === "mainFrame",
                 );
-              // Held until the cookies land, so the first Google page already sees them.
-              if (toGoogle && contentsId !== undefined && !googleRestored.has(contentsId)) {
-                googleRestored.add(contentsId);
-                void restoreGoogleIdentity(browserSession)
-                  .catch((cause) =>
-                    runFork(Effect.logWarning("Unable to restore Google sign-in", cause)),
-                  )
-                  .finally(() => callback({ cancel: false }));
+              // Share one restore throughout a Google redirect chain. Returning to
+              // the app ends the attempt, so a later sign-in sees the latest identity.
+              if (toGoogle && contentsId !== undefined) {
+                let restoring = googleRestores.get(contentsId);
+                if (!restoring) {
+                  const restore: Promise<void> = restoreGoogleIdentity(
+                    browserSession,
+                    () => ownsGuest() && googleRestores.get(contentsId) === restore,
+                  ).catch(() => {
+                    if (googleRestores.get(contentsId) === restore)
+                      googleRestores.delete(contentsId);
+                    runFork(Effect.logWarning("Unable to restore Google sign-in"));
+                  });
+                  googleRestores.set(contentsId, restore);
+                  restoring = restore;
+                }
+                void restoring.then(() => callback({ cancel: !ownsGuest() }));
+                return;
+              }
+              if (
+                request.resourceType === "mainFrame" &&
+                contentsId !== undefined &&
+                request.url !== "about:blank" &&
+                !leavingApp &&
+                googleRestores.has(contentsId)
+              ) {
+                const restoring = googleRestores.get(contentsId);
+                googleRestores.delete(contentsId);
+                void restoring
+                  ?.then(() => saveGoogleIdentity(browserSession, ownsGuest))
+                  .catch(() => runFork(Effect.logWarning("Unable to save Google sign-in")))
+                  .finally(() => callback({ cancel: !ownsGuest() }));
                 return;
               }
               const blocked = leavingApp && !toGoogle;
