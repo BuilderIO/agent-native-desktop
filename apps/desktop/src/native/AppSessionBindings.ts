@@ -80,3 +80,20 @@ export async function createAppSessionBindings(
     },
   };
 }
+
+export async function resolveBackgroundAppScope(
+  selected: string | undefined,
+  profile: string,
+  readEnvironmentId: () => Promise<string>,
+) {
+  if (selected !== undefined) return selected;
+  const environmentId = (await readEnvironmentId()).trim();
+  if (
+    !environmentId ||
+    environmentId === "primary" ||
+    environmentId.length > 1024 ||
+    /[\x00-\x1f]/.test(environmentId)
+  )
+    throw new Error("App environment unavailable");
+  return JSON.stringify([environmentId, profile]);
+}

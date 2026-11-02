@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vite-plus/test";
-import { createAppSessionBindings } from "./AppSessionBindings.ts";
+import { createAppSessionBindings, resolveBackgroundAppScope } from "./AppSessionBindings.ts";
 describe("app session bindings", () => {
   it("reopens the exact selected app scope after restart and invalidates before persistence", async () => {
     let stored: string | null = null;
@@ -49,5 +49,26 @@ it("fails closed on malformed entries instead of silently selecting a default sc
       },
       () => undefined,
     ),
+  ).rejects.toThrow();
+});
+
+it("resolves the real durable environment instead of the virtual backend slot", async () => {
+  expect(
+    await resolveBackgroundAppScope(undefined, "meeting-profile", async () => "qa-environment\n"),
+  ).toBe(JSON.stringify(["qa-environment", "meeting-profile"]));
+  const selected = JSON.stringify(["selected-environment", "meeting-profile"]);
+  expect(
+    await resolveBackgroundAppScope(selected, "meeting-profile", async () => {
+      throw new Error("must not read another environment");
+    }),
+  ).toBe(selected);
+  for (const raw of ["", "primary", "bad\u0000id"])
+    await expect(
+      resolveBackgroundAppScope(undefined, "meeting-profile", async () => raw),
+    ).rejects.toThrow();
+  await expect(
+    resolveBackgroundAppScope(undefined, "meeting-profile", async () => {
+      throw new Error("not initialized");
+    }),
   ).rejects.toThrow();
 });

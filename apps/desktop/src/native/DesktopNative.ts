@@ -1,12 +1,15 @@
 import * as BrowserSession from "../preview/BrowserSession.ts";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
   appOriginForProfile,
 } from "@agent-native/shell/appProfile";
-import { createAppSessionBindings, observeAppSessions } from "./AppSessionBindings.ts";
+import {
+  createAppSessionBindings,
+  observeAppSessions,
+  resolveBackgroundAppScope,
+} from "./AppSessionBindings.ts";
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
 import { createMeetingCaptureAccess } from "./MeetingCaptureAccess.ts";
 import * as Electron from "electron";
@@ -1002,20 +1005,52 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const resolveBackground = async (origin: string) => {
     const entry = catalog.find((entry) => new URL(entry.url).origin === origin);
     if (!entry) throw new Error("Unknown native app");
-    const scope =
-      bindings.scope(origin) ?? JSON.stringify([PRIMARY_LOCAL_ENVIRONMENT_ID, entry.profileId]);
+    const scope = await resolveBackgroundAppScope(bindings.scope(origin), entry.profileId, () =>
+      Effect.runPromiseWith(context)(
+        fs.readFileString(path.join(environment.stateDir, "environment-id")),
+      ),
+    );
     const owned = await Effect.runPromiseWith(context)(
       browserSessions.getSession(scope, true, "agent-native-app"),
     );
+    if (disposed) throw new Error("Native host closed");
     if (appAuthOrigin(owned) !== origin) throw new Error("App session origin mismatch");
+    const selected = background.get(origin);
+    if (selected) return selected;
     if (fixture) await fixture.attach(owned, origin);
+    if (disposed) {
+      fixture?.detach(owned);
+      throw new Error("Native host closed");
+    }
     background.set(origin, owned);
     watchSession(owned, origin);
     return owned;
   };
-  if (bindingsReadable)
-    for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin])
-      yield* Effect.promise(() => resolveBackground(origin));
+  let resolvingBackground = false;
+  const resolveMissingBackground = async () => {
+    if (!bindingsReadable || resolvingBackground || disposed) return;
+    resolvingBackground = true;
+    let changed = false;
+    try {
+      for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin]) {
+        if (background.has(origin)) continue;
+        try {
+          await resolveBackground(origin);
+          changed = true;
+        } catch {
+          // First launch waits for the backend to persist its canonical environment identity.
+        }
+      }
+      if (changed && !disposed) await menuSession?.refresh();
+    } finally {
+      resolvingBackground = false;
+    }
+  };
+  yield* Effect.promise(resolveMissingBackground);
+  const backgroundResolution = setInterval(() => {
+    void resolveMissingBackground().catch(report);
+  }, 1000);
+  backgroundResolution.unref();
   const stopBindings = observeAppSessions((scope, session) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
@@ -1174,6 +1209,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (disposed) return;
     disposed = true;
     stopBindings();
+    clearInterval(backgroundResolution);
     await menuSession?.dispose();
     calendar?.dispose();
     meetingHost?.dispose();
