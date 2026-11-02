@@ -38,6 +38,12 @@ describe("native workspace routing", () => {
       "https://labs.agent-native.com/calendar-2/_agent-native/actions/list-events?date=1",
       undefined,
     );
+    expect(() =>
+      calendar.cookies.set({ url: origin, name: "qa_test", value: "synthetic" }),
+    ).toThrow("cookie writes are unsupported");
+    expect(() => calendar.cookies.remove(origin, "qa_test")).toThrow(
+      "cookie writes are unsupported",
+    );
     await calendar.cookies.get({ url: origin });
     expect(get).toHaveBeenCalledWith({ url: "https://labs.agent-native.com/calendar-2/" });
     expect(() => calendar.fetch("https://evil.example/")).toThrow("crossed its origin");

@@ -62,6 +62,10 @@ export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
       };
       const cookies = new Proxy(raw.cookies, {
         get(target, key) {
+          if (key === "set" || key === "remove")
+            return () => {
+              throw new Error("Native app cookie writes are unsupported");
+            };
           if (key === "get")
             return (filter: Electron.CookiesGetFilter) =>
               target.get(filter.url ? { ...filter, url: scopedUrl(filter.url) } : filter);

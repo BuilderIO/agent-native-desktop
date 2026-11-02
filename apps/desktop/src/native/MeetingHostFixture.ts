@@ -35,7 +35,10 @@ export function createMeetingHostFixture(args: readonly string[]) {
     calendar: "granted",
   };
   const requests: string[] = [];
-  const attached = new WeakSet<Electron.Session>();
+  const attached = new WeakMap<
+    Electron.Session["protocol"],
+    { bases: Set<string>; ready: Promise<void> }
+  >();
   const helpers: Array<
     NodeEvents.EventEmitter & {
       request(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -55,27 +58,52 @@ export function createMeetingHostFixture(args: readonly string[]) {
     async request(kind: string) {
       requests.push(kind);
     },
-    async attach(session: Electron.Session, origin: string) {
-      if (attached.has(session)) return;
-      attached.add(session);
-      await session.protocol.handle("https", async (request) => {
-        const target = new URL(request.url);
-        if (target.origin !== origin)
-          return new Response("Fixture origin blocked", { status: 403 });
-        const body =
-          request.method === "GET" || request.method === "HEAD"
-            ? undefined
-            : await request.arrayBuffer();
-        return net.fetch(new URL(target.pathname + target.search, url).href, {
-          bypassCustomProtocolHandlers: true,
-          method: request.method,
-          headers: {
-            "Content-Type": request.headers.get("Content-Type") ?? "application/json",
-            "X-Agent-Native-CSRF": request.headers.get("X-Agent-Native-CSRF") ?? "",
-          },
-          ...(body === undefined ? {} : { body }),
-        });
-      });
+    async attach(session: Electron.Session, baseUrl: string) {
+      const protocol = session.protocol;
+      const existing = attached.get(protocol);
+      if (existing) {
+        existing.bases.add(baseUrl);
+        await existing.ready;
+        return;
+      }
+      const registration = { bases: new Set([baseUrl]), ready: Promise.resolve() };
+      attached.set(protocol, registration);
+      registration.ready = Promise.resolve().then(() =>
+        protocol.handle("https", async (request) => {
+          const target = new URL(request.url);
+          const base = [...registration.bases]
+            .map((value) => new URL(value))
+            .find((candidate) => {
+              const prefix = candidate.pathname.replace(/\/$/, "");
+              return (
+                target.origin === candidate.origin &&
+                (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`))
+              );
+            });
+          if (!base) return new Response("Fixture origin blocked", { status: 403 });
+          const prefix = base.pathname.replace(/\/$/, "");
+          const route = target.pathname.slice(prefix.length) || "/";
+          const body =
+            request.method === "GET" || request.method === "HEAD"
+              ? undefined
+              : await request.arrayBuffer();
+          return net.fetch(new URL(route + target.search, url).href, {
+            bypassCustomProtocolHandlers: true,
+            method: request.method,
+            headers: {
+              "Content-Type": request.headers.get("Content-Type") ?? "application/json",
+              "X-Agent-Native-CSRF": request.headers.get("X-Agent-Native-CSRF") ?? "",
+            },
+            ...(body === undefined ? {} : { body }),
+          });
+        }),
+      );
+      try {
+        await registration.ready;
+      } catch (error) {
+        if (attached.get(protocol) === registration) attached.delete(protocol);
+        throw error;
+      }
     },
     createDetectionHelper() {
       const helper = Object.assign(new NodeEvents.EventEmitter(), {
@@ -94,7 +122,7 @@ export function createMeetingHostFixture(args: readonly string[]) {
       for (const helper of helpers) helper.emit("meetings.detect.detected", event);
     },
     detach(session: Electron.Session) {
-      session.protocol.unhandle("https");
+      if (attached.delete(session.protocol)) session.protocol.unhandle("https");
     },
   };
 }

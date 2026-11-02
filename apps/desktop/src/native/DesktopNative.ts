@@ -1046,7 +1046,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       throw new Error("App session origin mismatch");
     const selected = background.get(origin);
     if (selected) return selected;
-    if (fixture) await fixture.attach(owned, origin);
+    if (fixture) await fixture.attach(owned, entry.url);
     if (disposed) {
       fixture?.detach(owned);
       throw new Error("Native host closed");
@@ -1102,7 +1102,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       background.set(origin, session);
       watchSession(session, origin);
     }
-    void (fixture?.attach(session, origin) ?? Promise.resolve())
+    void (fixture?.attach(session, routes.entryFor(origin)!.url) ?? Promise.resolve())
       .then(() => bindings.remember(scope))
       .then(() => menuSession?.refresh())
       .catch(() => report(new Error("App session could not be saved")));

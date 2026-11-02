@@ -1,3 +1,4 @@
+import { LABS_ORIGIN } from "@agent-native/shell/appProfile";
 import * as NodeEvents from "node:events";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
@@ -19,7 +20,7 @@ import { createDesktopHostedExecution } from "./HostedNative.ts";
 const scope = { environmentId: "env", sessionId: "session", threadId: "thread", runId: "run" };
 const capability = "computer.observe@1";
 const origin = "https://beta.clips.agent-native.com";
-function fixture() {
+function fixture(appOrigin = origin) {
   const cookies = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     get: () => Promise<any[]>;
   };
@@ -27,7 +28,7 @@ function fixture() {
   cookies.get = async () => [
     {
       name: "session",
-      domain: "beta.clips.agent-native.com",
+      domain: new URL(appOrigin).hostname,
       path: "/",
       value: cookie,
       httpOnly: true,
@@ -42,7 +43,7 @@ function fixture() {
         JSON.stringify({ email: "a@example.test", userId: principal, orgId: "org" }),
     })),
   };
-  registerAppSession(session, origin);
+  registerAppSession(session, appOrigin);
   const mainContents = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     getURL: () => string;
   };
@@ -56,7 +57,7 @@ function fixture() {
       hostWebContents: main.webContents,
       isDestroyed: () => false,
       getType: () => "webview",
-      getURL: () => origin + "/",
+      getURL: () => appOrigin + "/",
     });
     mocks.guests = [guest];
     mainContents.emit("did-attach-webview", {}, guest);
@@ -92,7 +93,7 @@ function fixture() {
     makeSession: () => {
       const next = { ...session, cookies: new NodeEvents.EventEmitter() as typeof cookies };
       next.cookies.get = cookies.get;
-      registerAppSession(next, origin);
+      registerAppSession(next, appOrigin);
       return next;
     },
   };
@@ -209,6 +210,39 @@ it("keeps the latest attached session when an older guest remains visible", asyn
     expect(
       (await f.handle("request", { invocationId: resolved.value.invocationId, capability })).status,
     ).toBe("ok");
+  } finally {
+    f.host.close();
+  }
+});
+
+it("uses the workspace principal endpoint across Labs app paths and denies a foreign page", async () => {
+  const f = fixture(LABS_ORIGIN);
+  try {
+    for (const path of ["/mail-2", "/calendar-2", "/content-2"]) {
+      f.guest.getURL = () => LABS_ORIGIN + path;
+      const result = await f.handle("resolve", scope);
+      expect(result.status).toBe("ok");
+      expect(result.value.context.connection.authority).toBe(LABS_ORIGIN);
+      expect(f.session.fetch).toHaveBeenLastCalledWith(
+        `${LABS_ORIGIN}/_agent-native/auth/session`,
+        expect.any(Object),
+      );
+    }
+    const resolved = await f.handle("resolve", scope);
+    const invocationId = resolved.value.invocationId;
+    const pending = await f.handle("request", { invocationId, capability });
+    expect(pending.status).toBe("ok");
+    expect((await f.host.decide(pending.value.id, true)).status).toBe("ok");
+    f.guest.getURL = () => "https://foreign.example/";
+    await expect(
+      f.handle("execute", {
+        invocationId,
+        capability,
+        approvalId: pending.value.id,
+        input: { kind: "query", text: "Save" },
+      }),
+    ).rejects.toThrow("Native target revoked");
+    expect(mocks.call).not.toHaveBeenCalled();
   } finally {
     f.host.close();
   }
