@@ -4,6 +4,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { DesktopVoicePreferencesSchema } from "@t3tools/contracts";
 import {
   appPermissions,
   PermissionStateAdapter,
@@ -47,6 +48,17 @@ const List = Schema.Union([
   }),
   Schema.Struct({ status: Schema.Literal("unreadable") }),
 ]);
+const VoiceResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    preferences: DesktopVoicePreferencesSchema,
+    state: Schema.String,
+    enabled: Schema.Boolean,
+    error: Schema.optional(Schema.String),
+  }),
+]);
+const decodeVoicePreferences = Schema.decodeUnknownSync(DesktopVoicePreferencesSchema);
 
 export interface TrustedNativeRegistry {
   list(): Promise<readonly { id: string; name: string; manifest: NativeManifest }[]>;
@@ -80,6 +92,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    voicePreferences?(): Promise<unknown>;
+    updateVoicePreferences?(input: unknown): Promise<unknown>;
+    voiceStatus?(): { state: string; enabled: boolean; error?: string };
   },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
@@ -102,6 +117,45 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
     openSettings: (url) => Electron.shell.openExternal(url),
   });
+  const voiceResult = async (input?: typeof DesktopVoicePreferencesSchema.Type) => {
+    if (!native?.voicePreferences || !native.updateVoicePreferences || !native.voiceStatus)
+      return { status: "unavailable" as const };
+    try {
+      const preferences = input
+        ? await native.updateVoicePreferences(input)
+        : await native.voicePreferences();
+      const validated = decodeVoicePreferences(preferences);
+      return { status: "ok" as const, preferences: validated, ...native.voiceStatus() };
+    } catch {
+      return { status: "unavailable" as const };
+    }
+  };
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_PREFERENCES_CHANNEL,
+      payload: Schema.Undefined,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voicePreferences")(function* (_, event) {
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult());
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_UPDATE_CHANNEL,
+      payload: DesktopVoicePreferencesSchema,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceUpdate")(function* (preferences, event) {
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult(preferences));
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_COMPANION_WARNINGS_CHANNEL,

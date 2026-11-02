@@ -25,6 +25,11 @@ export function createDesktopHostedExecution(options: {
   stateDir: string;
 }) {
   let generation = 0;
+  let computerGeneration = 0;
+  let binding:
+    | { main: Electron.BrowserWindow; session: Electron.Session; authority: string }
+    | undefined;
+  let mainCleanup: (() => void) | undefined;
   const watched = new Map<Electron.Session, () => void>();
   const contents = new Map<Electron.WebContents, () => void>();
   let closed = false;
@@ -46,10 +51,78 @@ export function createDesktopHostedExecution(options: {
     computer?.close();
     computer = undefined;
   };
-  const target = async (): Promise<Result<HostedTarget>> => {
-    const main = options.getWindow();
-    if (closed || !main || main.isDestroyed()) return { status: "unavailable" };
-    const candidates = Electron.webContents.getAllWebContents().filter((w) => {
+  const closeComputer = () => {
+    computerGeneration++;
+    computer?.close();
+    computer = undefined;
+  };
+  const bindGuest = (main: Electron.BrowserWindow, guest: Electron.WebContents) => {
+    if (
+      guest.isDestroyed() ||
+      guest.getType() !== "webview" ||
+      guest.hostWebContents !== main.webContents
+    )
+      return;
+    const authority = appAuthOrigin(guest.session);
+    if (!authority || !authority.startsWith("https://")) return;
+    if (
+      binding &&
+      (binding.main !== main ||
+        binding.session !== guest.session ||
+        binding.authority !== authority)
+    )
+      invalidate();
+    if (
+      !binding ||
+      binding.main !== main ||
+      binding.session !== guest.session ||
+      binding.authority !== authority
+    )
+      binding = { main, session: guest.session, authority };
+    if (!watched.has(guest.session)) {
+      const session = guest.session;
+      const change = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly && binding?.session === session) invalidate();
+      };
+      session.cookies.on("changed", change);
+      watched.set(session, () => session.cookies.off("changed", change));
+    }
+    if (!contents.has(guest)) {
+      const destroyed = () => {
+        closeComputer();
+        contents.delete(guest);
+      };
+      guest.once("destroyed", destroyed);
+      contents.set(guest, () => guest.off("destroyed", destroyed));
+    }
+  };
+  const observeMain = (main: Electron.BrowserWindow) => {
+    if (binding && binding.main !== main) {
+      invalidate();
+      binding = undefined;
+    }
+    if (observedMain === main) return;
+    mainCleanup?.();
+    observedMain = main;
+    const attached = (_event: Electron.Event, guest: Electron.WebContents) =>
+      bindGuest(main, guest);
+    const destroyed = () => {
+      if (observedMain === main) {
+        invalidate();
+        binding = undefined;
+        observedMain = undefined;
+      }
+    };
+    main.webContents.on("did-attach-webview", attached);
+    main.webContents.once("destroyed", destroyed);
+    mainCleanup = () => {
+      main.webContents.off("did-attach-webview", attached);
+      main.webContents.off("destroyed", destroyed);
+    };
+  };
+  let observedMain: Electron.BrowserWindow | undefined;
+  const liveGuest = (main: Electron.BrowserWindow) =>
+    Electron.webContents.getAllWebContents().filter((w) => {
       if (w.isDestroyed() || w.getType() !== "webview" || w.hostWebContents !== main.webContents)
         return false;
       try {
@@ -58,32 +131,31 @@ export function createDesktopHostedExecution(options: {
         return false;
       }
     });
-    if (candidates.length !== 1) return { status: "unavailable" };
-    const guest = candidates[0]!;
-    const authority = appAuthOrigin(guest.session)!;
-    if (!authority.startsWith("https://")) return { status: "unauthenticated" };
-    if (!watched.has(guest.session)) {
-      const change = (_event: Electron.Event, cookie: Electron.Cookie) => {
-        if (cookie.httpOnly) invalidate();
-      };
-      guest.session.cookies.on("changed", change);
-      watched.set(guest.session, () => guest.session.cookies.off("changed", change));
+  const target = async (): Promise<Result<HostedTarget>> => {
+    const main = options.getWindow();
+    if (closed || !main || main.isDestroyed()) {
+      if (binding) {
+        invalidate();
+        binding = undefined;
+      }
+      return { status: "unavailable" };
     }
-    if (!contents.has(guest)) {
-      guest.once("destroyed", invalidate);
-      contents.set(guest, () => guest.off("destroyed", invalidate));
-    }
+    observeMain(main);
+    const candidates = liveGuest(main);
+    if (candidates.length > 1) return { status: "unavailable" };
+    // Once attachment establishes a binding, an older still-visible guest cannot replace it.
+    if (!binding && candidates.length === 1) bindGuest(main, candidates[0]!);
+    const current = binding;
+    if (!current || current.main !== main) return { status: "unavailable" };
+    const { session, authority } = current;
     const before = generation;
     try {
-      const response = await guest.session.fetch(
-        new URL("/_agent-native/auth/session", authority).href,
-        {
-          credentials: "include",
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.timeout(5000),
-        },
-      );
+      const response = await session.fetch(new URL("/_agent-native/auth/session", authority).href, {
+        credentials: "include",
+        redirect: "error",
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
       if (!response.ok) return { status: "unauthenticated" };
       const text = await response.text();
       if (text.length > 65536) return { status: "invalid" };
@@ -92,7 +164,7 @@ export function createDesktopHostedExecution(options: {
         return { status: "unauthenticated" };
       if (value.orgId !== null && value.orgId !== undefined && !id(value.orgId))
         return { status: "invalid" };
-      const cookies = await guest.session.cookies.get({ url: authority });
+      const cookies = await session.cookies.get({ url: authority });
       const epoch = NodeCrypto.createHash("sha256")
         .update(
           JSON.stringify(
@@ -105,10 +177,10 @@ export function createDesktopHostedExecution(options: {
         .digest("hex");
       if (
         closed ||
-        guest.isDestroyed() ||
         before !== generation ||
-        guest.hostWebContents !== main.webContents ||
-        new URL(guest.getURL()).origin !== authority
+        options.getWindow() !== main ||
+        main.isDestroyed() ||
+        binding !== current
       )
         return { status: "revoked" };
       const principalId = String(value.userId ?? value.authUserId);
@@ -153,8 +225,21 @@ export function createDesktopHostedExecution(options: {
     },
     async policy(context, _operation, signal) {
       const current = await target();
+      const main = options.getWindow();
+      const guests = main && !main.isDestroyed() ? liveGuest(main) : [];
       if (
         signal.aborted ||
+        !main ||
+        !binding ||
+        guests.length !== 1 ||
+        guests[0]!.session !== binding.session ||
+        (() => {
+          try {
+            return new URL(main.webContents.getURL()).hash.startsWith("#/settings");
+          } catch {
+            return true;
+          }
+        })() ||
         current.status !== "ok" ||
         context.target !== "desktop" ||
         context.identity.principalId !== current.value.principalId ||
@@ -164,7 +249,7 @@ export function createDesktopHostedExecution(options: {
         context.connection.workspaceId !== current.value.workspaceId
       )
         throw new Error("Native target revoked");
-      return { app: targetKey, scopeVersion: context.generation };
+      return { app: targetKey, scopeVersion: `${context.generation}:${computerGeneration}` };
     },
   });
   const companion = createCompanionIngress({
@@ -327,6 +412,7 @@ export function createDesktopHostedExecution(options: {
     close() {
       if (closed) return;
       closed = true;
+      mainCleanup?.();
       for (const stop of watched.values()) stop();
       for (const stop of contents.values()) stop();
       computer?.close();

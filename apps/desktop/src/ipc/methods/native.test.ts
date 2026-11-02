@@ -42,6 +42,9 @@ function withIpc(
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    voicePreferences?(): Promise<unknown>;
+    updateVoicePreferences?(input: unknown): Promise<unknown>;
+    voiceStatus?(): { state: string; enabled: boolean; error?: string };
   },
 ) {
   return Effect.scoped(
@@ -73,6 +76,86 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect("guards voice preferences by the main frame and rejects invalid inputs", () =>
+    Effect.gen(function* () {
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
+      };
+      const update = vi.fn(async (value: unknown) => value);
+      const native = {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => null,
+        requestInputMonitoringAccess: async () => {},
+        voicePreferences: async () => preferences,
+        updateVoicePreferences: update,
+        voiceStatus: () => ({ state: "Voice disabled", enabled: false }),
+      };
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+            status: "ok",
+            preferences,
+            state: "Voice disabled",
+            enabled: false,
+          });
+          await expect(
+            invoke(
+              Channels.NATIVE_VOICE_UPDATE_CHANNEL,
+              { ...valid, senderFrame: otherFrame },
+              preferences,
+            ),
+          ).rejects.toBeDefined();
+          await expect(
+            invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, {
+              ...preferences,
+              mode: "invalid",
+            }),
+          ).rejects.toBeDefined();
+          expect(update).not.toHaveBeenCalled();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, {
+              ...preferences,
+              mode: "cloud",
+            }),
+          ).toMatchObject({ status: "ok", preferences: { mode: "cloud" } });
+        },
+        native,
+      );
+      yield* withIpc(undefined, async (invoke) =>
+        expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+          status: "unavailable",
+        }),
+      );
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+            status: "unavailable",
+          });
+          expect(await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences)).toEqual({
+            status: "unavailable",
+          });
+        },
+        {
+          ...native,
+          voicePreferences: async () => {
+            throw new Error("No authenticated scope");
+          },
+          updateVoicePreferences: async () => {
+            throw new Error("No authenticated scope");
+          },
+        },
+      );
+    }),
+  );
   effectIt.effect("returns unavailable without a registry and unreadable on registry failure", () =>
     Effect.gen(function* () {
       yield* withIpc(undefined, async (invoke) =>

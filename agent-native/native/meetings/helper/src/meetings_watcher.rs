@@ -477,6 +477,22 @@ impl ScheduledWatcher {
             .inner
             .lock()
             .unwrap_or_else(|error| error.into_inner());
+        let unchanged: std::collections::HashSet<String> = meetings
+            .iter()
+            .filter(|next| {
+                state.cached_meetings.iter().any(|previous| {
+                    previous.id == next.id
+                        && previous.scheduled_start == next.scheduled_start
+                        && previous.scheduled_end == next.scheduled_end
+                        && previous.title == next.title
+                        && previous.join_url == next.join_url
+                        && previous.platform == next.platform
+                        && previous.source == next.source
+                })
+            })
+            .map(|meeting| meeting.id.clone())
+            .collect();
+        state.notified.retain(|id, _| unchanged.contains(id));
         state.fetch_generation += 1;
         state.cached_meetings = meetings;
     }
@@ -1455,5 +1471,43 @@ mod tests {
 
         let started_at = Utc.with_ymd_and_hms(2026, 7, 22, 19, 10, 0).unwrap();
         assert!(find_matching_calendar_meeting(&meetings, "zoom", started_at).is_none());
+    }
+}
+
+#[cfg(all(test, not(feature = "tauri-host")))]
+mod scheduled_update_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn refresh_preserves_unchanged_and_reissues_changed_or_readded_events() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let item = MeetingItem {
+            id: "one".into(),
+            title: Some("First".into()),
+            scheduled_start: Some("2026-11-01T12:00:00Z".into()),
+            scheduled_end: Some("2026-11-01T13:00:00Z".into()),
+            join_url: Some("https://example.invalid/one".into()),
+            platform: None,
+            source: None,
+        };
+        let watcher = ScheduledWatcher::default();
+        watcher.update(vec![item.clone()]);
+        assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![item.clone()]);
+        assert!(watcher.due(now).is_empty());
+        let mut changed = item.clone();
+        changed.title = Some("Changed".into());
+        watcher.update(vec![changed.clone()]);
+        assert_eq!(watcher.due(now).len(), 1);
+        changed.scheduled_end = Some("2026-11-01T13:30:00Z".into());
+        watcher.update(vec![changed.clone()]);
+        assert_eq!(watcher.due(now).len(), 1);
+        changed.join_url = Some("https://example.invalid/two".into());
+        watcher.update(vec![changed.clone()]);
+        assert_eq!(watcher.due(now).len(), 1);
+        watcher.update(vec![]);
+        watcher.update(vec![changed]);
+        assert_eq!(watcher.due(now).len(), 1);
     }
 }

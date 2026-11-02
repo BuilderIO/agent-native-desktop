@@ -56,3 +56,12 @@ it("reports corrupt preferences without overwriting them", async () => {
   await expect(store.save(defaultPreferences())).rejects.toThrow();
   expect(await NodeFSP.readFile(file, "utf8")).toBe("bad json");
 });
+
+it("refuses an empty workspace or account scope", () => {
+  expect(() =>
+    createPreferencesStore("unused", { workspaceId: "", accountId: "account" }),
+  ).toThrow();
+  expect(() =>
+    createPreferencesStore("unused", { workspaceId: "workspace", accountId: " " }),
+  ).toThrow();
+});

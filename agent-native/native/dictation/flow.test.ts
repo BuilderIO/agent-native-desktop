@@ -12,7 +12,12 @@ const mock = vi.hoisted(() => ({
   captureStop: vi.fn().mockResolvedValue(undefined),
   helperStop: vi.fn(),
 }));
-vi.mock("node:fs/promises", () => ({ mkdir: mock.mkdir, rm: mock.rm, readFile: mock.readFile }));
+vi.mock("node:fs/promises", () => ({
+  mkdir: mock.mkdir,
+  rm: mock.rm,
+  readFile: mock.readFile,
+  realpath: async (value: string) => value,
+}));
 vi.mock("./paste.ts", () => ({
   capturePasteTarget: mock.captureTarget,
   pasteTranscript: mock.paste,
@@ -51,6 +56,7 @@ function deferred<T>() {
 function fixture(
   mode: "local" | "cloud" = "cloud",
   localTranscriber?: { transcribe(path: string, signal: AbortSignal): Promise<string> },
+  preRoll = false,
 ) {
   const states: string[] = [];
   const session: VoiceSession = {
@@ -65,6 +71,7 @@ function fixture(
     shortcutHelper: "helper",
     captureHelper: "capture",
     stateDir: "/test",
+    preRoll,
     ...(mode === "cloud"
       ? {
           preferences: () => ({
@@ -320,5 +327,53 @@ it("cancel during initial session lookup prevents late microphone startup", asyn
   pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
   await down;
   expect(mock.captureRequest).not.toHaveBeenCalled();
+  await f.flow.dispose();
+});
+
+it("marks immediately and unmarks when cancelled during the subsequent identity lookup", async () => {
+  const f = fixture("cloud", undefined, true);
+  await f.flow.enable();
+  const pending = deferred<Response>();
+  const checking = deferred<void>();
+  vi.mocked(f.session.fetch).mockImplementationOnce(() => {
+    checking.resolve();
+    return pending.promise;
+  });
+  const down = f.flow.down();
+  expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.mark", {});
+  await checking.promise;
+  await f.flow.cancel();
+  pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
+  await down;
+  expect(mock.captureRequest).toHaveBeenCalledWith("capture.voice.unmark", {});
+  expect(mock.captureRequest.mock.calls.some(([method]) => method === "capture.voice.start")).toBe(
+    false,
+  );
+  await f.flow.dispose();
+});
+
+it("handles mark rejection immediately while another start is queued", async () => {
+  const f = fixture("cloud", undefined, true);
+  await f.flow.enable();
+  const pending = deferred<Response>();
+  const checking = deferred<void>();
+  vi.mocked(f.session.fetch).mockImplementationOnce(() => {
+    checking.resolve();
+    return pending.promise;
+  });
+  const first = f.flow.down();
+  await checking.promise;
+  mock.captureRequest.mockImplementation(async (method: string) => {
+    if (method === "capture.voice.mark") throw new Error("mark failed");
+  });
+  const second = f.flow.down();
+  await Promise.resolve();
+  await f.flow.cancel();
+  pending.resolve(Response.json({ email: "a@example.test", orgId: "one" }));
+  await Promise.all([first, second]);
+  expect(f.states).toContain("error");
+  expect(mock.captureRequest.mock.calls.some(([method]) => method === "capture.voice.start")).toBe(
+    false,
+  );
   await f.flow.dispose();
 });

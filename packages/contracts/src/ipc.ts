@@ -1119,6 +1119,41 @@ export type DesktopBrowserControlState =
       readonly extensionStatus: "connected" | "read-only" | "unavailable";
     };
 
+export const DesktopVoicePreferencesSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  mode: Schema.Literals(["local", "cloud"]),
+  modelId: Schema.Literals([
+    "unified-en",
+    "parakeet-v3",
+    "nemotron-streaming",
+    "moonshine-medium",
+    "cohere",
+    "granite",
+    "whisper-turbo",
+    "apple",
+  ]),
+  allowCloudFallback: Schema.Boolean,
+  cleanupEnabled: Schema.Boolean,
+  dictionary: Schema.Array(
+    Schema.Struct({
+      spoken: Schema.String,
+      replacement: Schema.String,
+      appId: Schema.optional(Schema.String),
+    }),
+  ),
+  language: Schema.String,
+});
+export type DesktopVoicePreferences = typeof DesktopVoicePreferencesSchema.Type;
+export type DesktopVoiceResult =
+  | { readonly status: "unavailable" }
+  | {
+      readonly status: "ok";
+      readonly preferences: DesktopVoicePreferences;
+      readonly state: string;
+      readonly enabled: boolean;
+      readonly error?: string;
+    };
+
 export interface DesktopBridge {
   scopedBrowserControl: {
     getState: () => Promise<DesktopBrowserControlState>;
@@ -1144,12 +1179,16 @@ export interface DesktopBridge {
     decide: (id: string, approve: boolean) => Promise<DesktopNativeDecision>;
   };
   native: {
+    voicePreferences: () => Promise<DesktopVoiceResult>;
+    updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
     onOpenApp: (
-      listener: (appId: "calendar" | "voice" | "meeting-notes" | "clips") => void,
+      listener: (
+        appId: "calendar" | "voice" | "meeting-notes" | "clips" | "chat" | "native-settings",
+      ) => void,
     ) => () => void;
   };
   getAppBranding: () => DesktopAppBranding | null;

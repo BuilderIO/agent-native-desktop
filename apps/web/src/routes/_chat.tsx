@@ -6,6 +6,7 @@ import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   openWorkspaceApp,
+  closeWorkspaceApp,
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -53,13 +54,20 @@ function ChatRouteLayout() {
   useEffect(
     () =>
       window.desktopBridge?.native.onOpenApp((appId) => {
+        if (appId === "native-settings") {
+          void navigate({ to: "/settings/native" });
+          return;
+        }
         const entry = resolveWorkspaceApps(
           DESKTOP_WORKSPACES,
           DESKTOP_ORIGIN_ALLOWLIST,
         ).entries.find((candidate) => candidate.appId === appId);
-        if (!entry) return;
-        openWorkspaceApp(entry);
-        if (modalOpen) {
+        if (appId === "chat") closeWorkspaceApp();
+        else {
+          if (!entry) return;
+          openWorkspaceApp(entry);
+        }
+        if (modalOpen || appId === "chat") {
           if (shownTarget?.kind === "server")
             void navigate({
               to: "/$environmentId/$threadId",
