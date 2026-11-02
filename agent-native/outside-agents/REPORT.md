@@ -25,6 +25,29 @@ Changed paths (all under owned directory):
 4. At each actual action, app open, and resource-read dispatch, use current authenticated authority and recheck workspace, account epoch, run, target, revocation and grant immediately with dispatch. Bind `executeAuthorized` to that guard; the callback alone cannot provide atomicity across independent services. Existing `resolveGrantedDispatchMcpApp` is a relevant app guard, not proof that all kinds are covered. Test cancellation/logout, stale grant, account switch and cross-workspace races in the real host. Do not trust recommendation fields as authorization.
 5. Update existing `agent-mcp-metadata.ts` instructions for optional task only after host wiring; run labs connector and tool-search behavioral tests. OA3 mixed-kind accuracy and per-host proof remain separate. Do not change plugin hosted default until its deployment dependency is satisfied.
 
+## Follow-up slice: full O24 caller context and host bridge
+
+The adapter's caller context was replaced with the full O24 `CallerContext` shape
+(connection, identity, environment, session, thread, run, target, generation) so it can
+never be mistaken for an authorization boundary over an abbreviated authority/workspace
+snapshot. `complete()` now validates every field, requires the hosted/local-private kind,
+and requires connection and identity to agree on authority and workspace. An abbreviated
+context is rejected before any grant or rank.
+
+`host.ts` adds the host entry point and boundary wiring: `rankForCredential` resolves the
+credential through a `TrustedContextSource` (structurally `TrustedCallerSource`) and
+`createHostBoundaries` revalidates that source before grant/rank and again around
+execution, failing closed with `ContextNotCurrent`. No runtime dependency is imported, so
+the integrator can pass the real runtime source directly.
+
+Changed paths: `agent-native/outside-agents/{adapter.ts,adapter.test.ts,host.ts,host.test.ts,DESIGN-OA7.md,HANDOFF.md,REPORT.md}`.
+
+Verification: `node --test agent-native/outside-agents/adapter.test.ts agent-native/outside-agents/host.test.ts agent-native/outside-agents/host-receipts.test.ts`
+— exit 0, 16 tests pass. `host.test.ts` was written first against the old adapter and
+failed with `unavailable` and `Authenticated caller context unavailable`; it passes after
+the context change. No live Jev call, real target host, provider credential or account was
+used. `DESIGN-OA7.md` is a design only and does not ship before OA3.
+
 ## Limitations
 
 No host invokes this adapter yet; no claim of integrated OA1, host authorization, app opening, rank quality or working real Jev. Injected boundaries must validate the entire caller context and guarantee execution-time authorization; TypeScript cannot enforce that. `callable`, `reason` and `use` are host-supplied and require accurate derivation; no host-specific use mapping is implemented. A grant failure returns no fallback because unfiltered fallback would leak data. A genuine Jev `no-match` returns an empty ranked result. Baseline is injected, not an implementation of BM25, and synchronous baseline/candidate construction cannot be preempted by this adapter. Deadline uses wall-clock and abort is cooperative for external calls. Current tests do not prove these host-level properties. No citation verifier was created: the track's prescribed `.mjs` conflicts with the execution contract's no-mjs-source rule; inventory cites inspected locations instead.

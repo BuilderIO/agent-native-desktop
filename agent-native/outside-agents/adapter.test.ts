@@ -9,13 +9,20 @@ import {
 } from "./adapter.ts";
 
 const context: CallerContext = {
-  authority: "auth",
-  workspace: "a",
-  accountEpoch: "1",
-  session: "s",
-  run: "r",
+  connection: { authority: "https://example.com", workspaceId: "a", kind: "hosted" },
+  identity: {
+    authority: "https://example.com",
+    workspaceId: "a",
+    principalId: "p",
+    epoch: "1",
+    revocation: "1",
+  },
+  environmentId: "e",
+  sessionId: "s",
+  threadId: "t",
+  runId: "r",
   target: "t",
-  revocation: "1",
+  generation: "g",
 };
 const candidate = (id: string, kind: Candidate["kind"] = "tool"): Candidate => ({
   id,
@@ -102,7 +109,8 @@ NodeTest.test(
     let active = true;
     let called = false;
     boundaries.executeAuthorized = async (ctx, item, operation) => {
-      if (!active || ctx.workspace !== "a" || item.id !== "allowed") throw new Error("denied");
+      if (!active || ctx.connection.workspaceId !== "a" || item.id !== "allowed")
+        throw new Error("denied");
       return operation();
     };
     const result = await rankTask(context, "find", [allowed], boundaries);
@@ -115,9 +123,18 @@ NodeTest.test(
     );
     active = true;
     await NodeAssert.rejects(
-      executeRecommendation({ ...context, workspace: "b" }, allowed, boundaries, async () => {
-        called = true;
-      }),
+      executeRecommendation(
+        {
+          ...context,
+          connection: { ...context.connection, workspaceId: "b" },
+          identity: { ...context.identity, workspaceId: "b" },
+        },
+        allowed,
+        boundaries,
+        async () => {
+          called = true;
+        },
+      ),
       /denied/,
     );
     NodeAssert.equal(called, false);
@@ -133,6 +150,30 @@ NodeTest.test("thrown ranker failure falls back without leaking denied candidate
     ranking: "bm25",
     status: "failed",
     recommendations: [allowed],
+  });
+});
+
+NodeTest.test("an abbreviated caller context is rejected before grant or rank", async () => {
+  const boundaries = fake();
+  boundaries.grantedIds = async () => {
+    throw new Error("must not grant");
+  };
+  boundaries.rank = async () => {
+    throw new Error("must not rank");
+  };
+  const abbreviated = {
+    authority: "https://example.com",
+    workspace: "a",
+    accountEpoch: "1",
+    session: "s",
+    run: "r",
+    target: "t",
+    revocation: "1",
+  } as unknown as CallerContext;
+  NodeAssert.deepEqual(await rankTask(abbreviated, "find", [allowed], boundaries), {
+    ranking: "bm25",
+    status: "unavailable",
+    recommendations: [],
   });
 });
 

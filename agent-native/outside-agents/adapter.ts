@@ -10,15 +10,29 @@ export type Candidate = {
   callable: boolean;
   reason: string;
 };
-// This object must be built by the authenticated host, never from model arguments.
+// The full authenticated O24 context, structurally identical to `CallerContext` in
+// `@agent-native/runtime/core` (connection, identity, environment, session, thread, run,
+// target and generation). It must be produced by the host from a verified credential,
+// never from model arguments. An abbreviated context is rejected below.
 export type CallerContext = {
-  authority: string;
-  workspace: string;
-  accountEpoch: string;
-  session: string;
-  run: string;
+  connection: {
+    authority: string;
+    workspaceId: string;
+    kind: "hosted" | "local-private";
+  };
+  identity: {
+    authority: string;
+    workspaceId: string;
+    principalId: string;
+    epoch: string;
+    revocation: string;
+  };
+  environmentId: string;
+  sessionId: string;
+  threadId: string;
+  runId: string;
   target: string;
-  revocation: string;
+  generation: string;
 };
 export type Ranking = { status: Status; ids: readonly string[] };
 export type Boundaries = {
@@ -45,17 +59,28 @@ export type Boundaries = {
 export type Result = { ranking: "jev" | "bm25"; status: Status; recommendations: Candidate[] };
 
 function complete(context: CallerContext | null | undefined): context is CallerContext {
+  if (!context) return false;
+  const values = [
+    context.connection?.authority,
+    context.connection?.workspaceId,
+    context.connection?.kind,
+    context.identity?.authority,
+    context.identity?.workspaceId,
+    context.identity?.principalId,
+    context.identity?.epoch,
+    context.identity?.revocation,
+    context.environmentId,
+    context.sessionId,
+    context.threadId,
+    context.runId,
+    context.target,
+    context.generation,
+  ];
   return (
-    !!context &&
-    [
-      context.authority,
-      context.workspace,
-      context.accountEpoch,
-      context.session,
-      context.run,
-      context.target,
-      context.revocation,
-    ].every((value) => typeof value === "string" && value.trim().length > 0)
+    values.every((value) => typeof value === "string" && value.trim().length > 0) &&
+    ["hosted", "local-private"].includes(context.connection.kind) &&
+    context.connection.authority === context.identity.authority &&
+    context.connection.workspaceId === context.identity.workspaceId
   );
 }
 function select(ids: readonly string[], candidates: readonly Candidate[]): Candidate[] {
