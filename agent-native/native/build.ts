@@ -2,11 +2,17 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { buildLocalVoiceResources } from "./build-local-voice.ts";
 import { extensionPublicKey } from "../chrome/installation.ts";
 const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const output = process.argv[2];
 if (!output) throw new Error("A macOS output directory is required");
 await NodeFSP.mkdir(output, { recursive: true, mode: 0o700 });
+await buildLocalVoiceResources({
+  source: process.env.AGENT_NATIVE_VOICE_RUNTIME_SOURCE,
+  output,
+  builderScript: NodePath.join(root, "agent-native/native/dictation/local-helper/build.ts"),
+});
 const extensionRoot = NodePath.join(root, "agent-native/chrome/extension");
 NodeChildProcess.execFileSync(NodePath.join(extensionRoot, "node_modules/.bin/wxt"), ["build"], {
   cwd: extensionRoot,

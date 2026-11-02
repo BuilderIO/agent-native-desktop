@@ -8,11 +8,13 @@ import type {
   DesktopWorkspaceMetadata,
   NativePermission,
   NativePermissionList,
+  DesktopVoiceResult,
 } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
 import { BrowserControlSettings } from "@agent-native/shell/settings/browserControl";
+import { VoiceSettings } from "@agent-native/shell/voice";
 
 type CatalogState =
   | { readonly status: "loading" }
@@ -112,8 +114,19 @@ const companionWarningsQuery = Atom.make(
       window.desktopBridge?.native.companionWarnings() ?? [],
   ),
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
+const voicePreferencesQuery = Atom.make(
+  Effect.tryPromise(
+    async (): Promise<DesktopVoiceResult> =>
+      window.desktopBridge?.native.voicePreferences() ?? { status: "unavailable" },
+  ),
+).pipe(Atom.withLabel("agent-native:voice-preferences"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
+  const [voiceUpdate, setVoice] = useState<DesktopVoiceResult | null>(null);
+  const voiceQuery = useEnvironmentQuery(api?.voicePreferences ? voicePreferencesQuery : null);
+  const voice = voiceUpdate ?? voiceQuery.data;
+  const [voiceUpdating, setVoiceUpdating] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
@@ -333,6 +346,46 @@ export function NativeSettings() {
           host={window.desktopBridge?.scopedBrowserControl}
         />
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
+      </SettingsSection>
+      <SettingsSection title="Voice">
+        {voice?.status === "ok" ? (
+          <fieldset disabled={voiceUpdating}>
+            <VoiceSettings
+              preferences={{
+                ...voice.preferences,
+                dictionary: voice.preferences.dictionary.map(({ spoken, replacement, appId }) => ({
+                  spoken,
+                  replacement,
+                  ...(appId === undefined ? {} : { appId }),
+                })),
+              }}
+              {...(voice.error ? { localError: voice.error } : {})}
+              onChange={(preferences) => {
+                setVoiceUpdating(true);
+                setVoiceError(null);
+                void api
+                  ?.updateVoicePreferences(preferences)
+                  .then((result) => {
+                    if (result.status === "ok") setVoice(result);
+                    else
+                      setVoiceError(
+                        "Voice settings are unavailable. Check your workspace sign-in.",
+                      );
+                  })
+                  .catch(() => setVoiceError("Could not update voice settings."))
+                  .finally(() => setVoiceUpdating(false));
+              }}
+            />
+            <p role="status">{voice.state}</p>
+          </fieldset>
+        ) : (
+          <p>
+            {voice == null && !voiceQuery.error && api?.voicePreferences
+              ? "Loading voice settings…"
+              : "Sign in to a Voice workspace to change settings."}
+          </p>
+        )}
+        {voiceError && <p role="alert">{voiceError}</p>}
       </SettingsSection>
       <SettingsSection title="Clips">
         {companionWarnings.data?.includes("files-retained") && (
