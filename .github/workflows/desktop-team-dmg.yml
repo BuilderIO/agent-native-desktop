@@ -37,6 +37,14 @@ jobs:
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      # Sits outside the pnpm workspace with its own lockfile.
+      - name: Install Chrome extension dependencies
+        working-directory: agent-native/chrome/extension
+        shell: bash
+        run: vp exec pnpm install --ignore-workspace --frozen-lockfile
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
