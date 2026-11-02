@@ -1,0 +1,339 @@
+import { useEffect, useId, useSyncExternalStore } from "react";
+import { IconMicrophone, IconKeyboard, IconCheck, IconArrowRight } from "@tabler/icons-react";
+import { VoiceOverlay } from "./VoiceOverlay";
+import type {
+  VoiceOnboardingController,
+  VoiceSetupPermission,
+  VoiceSetupShortcut,
+} from "./onboarding";
+import "./voice.css";
+
+const steps = [
+  "welcome",
+  "microphone",
+  "accessibility",
+  "shortcut",
+  "practice",
+  "complete",
+] as const;
+const shortcutLabels: Record<VoiceSetupShortcut, string> = {
+  fn: "Fn",
+  "control+space": "Control + Space",
+  "option+space": "Option + Space",
+};
+const headings = {
+  welcome: "Speak your next sentence.",
+  microphone: "Let your voice in.",
+  accessibility: "Write where you work.",
+  shortcut: "Make it a habit.",
+  practice: "Try your first dictation.",
+  complete: "Your voice is ready.",
+};
+export function VoiceOnboarding({
+  controller,
+  onClose,
+}: {
+  controller: VoiceOnboardingController;
+  onClose(): void;
+}) {
+  const state = useSyncExternalStore(
+    controller.subscribe,
+    controller.getSnapshot,
+    controller.getSnapshot,
+  );
+  const id = useId();
+  useEffect(() => {
+    controller.connect();
+    const refresh = () => {
+      void controller.refreshPermissions();
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    const timer = window.setInterval(() => {
+      if (["microphone", "accessibility"].includes(controller.getSnapshot().step)) refresh();
+    }, 2000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      controller.disconnect();
+    };
+  }, [controller]);
+  const index = steps.indexOf(state.step);
+  const permission = (key: VoiceSetupPermission, label: string, explanation: string) => (
+    <div className="voice-setup__permission">
+      <div>
+        <strong>{label}</strong>
+        <p>{explanation}</p>
+        <span role="status">
+          {state.permissions[key] === "granted"
+            ? "Allowed"
+            : state.permissions[key] === "unknown"
+              ? "Not checked or not yet allowed"
+              : state.permissions[key] === "unavailable"
+                ? "Unavailable on this device"
+                : "Not allowed"}
+        </span>
+      </div>
+      {state.permissions[key] === "granted" ? (
+        <IconCheck aria-label={`${label} allowed`} size={24} />
+      ) : (
+        <button
+          type="button"
+          disabled={state.busy}
+          onClick={() => {
+            void controller.requestPermission(key);
+          }}
+        >
+          Allow {label.toLowerCase()}
+        </button>
+      )}
+    </div>
+  );
+  const canContinue =
+    state.step === "welcome" ||
+    (state.step === "microphone" && state.permissions.microphone === "granted") ||
+    (state.step === "accessibility" &&
+      state.permissions.accessibility === "granted" &&
+      state.permissions.inputMonitoring === "granted") ||
+    (state.step === "shortcut" && state.shortcutTested && state.registered);
+  return (
+    <section className="voice-setup" aria-labelledby={`${id}-heading`}>
+      <aside className="voice-setup__rail">
+        <span className="voice-setup__brand">
+          <IconMicrophone size={22} aria-hidden="true" /> Voice
+        </span>
+        <ol aria-label="Dictation setup progress">
+          {steps.slice(0, 5).map((step, position) => (
+            <li key={step} aria-current={step === state.step ? "step" : undefined}>
+              <span aria-hidden="true">
+                {position < index ? <IconCheck size={16} /> : position + 1}
+              </span>
+              {["Welcome", "Microphone", "Permissions", "Shortcut", "Try it"][position]}
+            </li>
+          ))}
+        </ol>
+        <p>
+          Hold. Speak. Release.
+          <br />
+          Your words, wherever you write.
+        </p>
+      </aside>
+      <div className="voice-setup__main">
+        <div className="voice-setup__top">
+          <span>Dictation setup · {Math.min(index + 1, 5)} of 5</span>
+          <button type="button" onClick={onClose}>
+            {state.step === "complete" ? "Close" : "Set up later"}
+          </button>
+        </div>
+        <div className="voice-setup__content">
+          <h1 id={`${id}-heading`}>{headings[state.step]}</h1>
+          {state.step === "welcome" && (
+            <>
+              <p>
+                Turn a thought into text without reaching for the keyboard. Let’s set up your
+                microphone, choose a shortcut, and write a sentence together.
+              </p>
+              <div className="voice-setup__demo">
+                <IconMicrophone size={32} aria-hidden="true" />
+                <p>“Let’s meet tomorrow to share our ideas.”</p>
+                <span>Hold your shortcut to speak. Release to write.</span>
+              </div>
+              <p className="voice-setup__fine">
+                Local mode keeps audio on this Mac. Cloud transcription and cleanup are separate
+                choices in Voice settings.
+              </p>
+            </>
+          )}
+          {state.step === "microphone" && (
+            <>
+              <p>Dictation needs microphone access to hear you while you hold the shortcut.</p>
+              {permission(
+                "microphone",
+                "Microphone",
+                "Allow this app in macOS System Settings → Privacy & Security → Microphone.",
+              )}
+              <p className="voice-setup__fine">
+                Return here after allowing access. We check the actual permission automatically.
+              </p>
+            </>
+          )}
+          {state.step === "accessibility" && (
+            <>
+              <p>
+                Allow text insertion and your global shortcut so dictation works beyond this window.
+              </p>
+              {permission(
+                "accessibility",
+                "Accessibility",
+                "Lets the desktop helper insert your words into the focused text field.",
+              )}
+              {permission(
+                "inputMonitoring",
+                "Input Monitoring",
+                "Lets the desktop helper detect your shortcut, including Fn.",
+              )}
+              <p className="voice-setup__fine">
+                Enable the isolated desktop app and its helper if macOS lists both. Screen Recording
+                is not needed for dictation.
+              </p>
+            </>
+          )}
+          {state.step === "shortcut" && (
+            <>
+              <p>
+                Choose a shortcut, then hold and release it once. This checks the global shortcut,
+                even outside this window.
+              </p>
+              <label className="voice-field" htmlFor={`${id}-shortcut`}>
+                Hold-to-talk shortcut
+                <select
+                  id={`${id}-shortcut`}
+                  value={state.shortcut}
+                  disabled={state.busy}
+                  onChange={(event) => {
+                    void controller.chooseShortcut(event.target.value as VoiceSetupShortcut);
+                  }}
+                >
+                  {Object.entries(shortcutLabels).map(([key, label]) => (
+                    <option value={key} key={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={state.busy}
+                onClick={() => {
+                  void controller.chooseShortcut(state.shortcut);
+                }}
+              >
+                {state.registered ? "Register again" : "Register shortcut"}
+              </button>
+              <div
+                className={`voice-setup__key ${state.keyHeld ? "voice-setup__key--held" : ""}`}
+                role="status"
+              >
+                <IconKeyboard size={28} aria-hidden="true" />
+                <kbd>{shortcutLabels[state.shortcut]}</kbd>
+                <span>
+                  {state.shortcutTested
+                    ? "Shortcut checked. You’re ready to try it."
+                    : state.keyHeld
+                      ? "Key detected. Now release it."
+                      : state.registered
+                        ? "Hold and release your shortcut."
+                        : "Register your shortcut to test it."}
+                </span>
+              </div>
+            </>
+          )}
+          {state.step === "practice" && (
+            <>
+              <p>
+                Hold <kbd>{shortcutLabels[state.shortcut]}</kbd> and say a sentence. Release the key
+                to see your words below.
+              </p>
+              <blockquote>
+                Try saying: “A quick note: the next step is ready for review.”
+              </blockquote>
+              <label className="voice-field" htmlFor={`${id}-sample`}>
+                Your first dictation
+                <textarea
+                  id={`${id}-sample`}
+                  readOnly
+                  value={state.transcript}
+                  placeholder="Your dictated words will appear here…"
+                  rows={5}
+                />
+              </label>
+              <p className="voice-setup__fine">
+                This practice stays in this window. It won’t paste into another app.
+              </p>
+              {state.phase !== "ready" && (
+                <div className="voice-setup__floating">
+                  <VoiceOverlay
+                    phase={state.phase}
+                    error={state.error}
+                    onCancel={controller.cancel}
+                  />
+                </div>
+              )}
+              {state.transcript && (
+                <p className="voice-setup__success" role="status">
+                  <IconCheck size={18} aria-hidden="true" /> You wrote that with your voice.
+                </p>
+              )}
+            </>
+          )}
+          {state.step === "complete" && (
+            <>
+              <p>
+                Click a text field in any app, hold <kbd>{shortcutLabels[state.shortcut]}</kbd>,
+                speak, then release. The dictation bar shows when you’re listening and processing.
+              </p>
+              <p>You can change your shortcut, model, and dictionary in Voice settings.</p>
+            </>
+          )}
+          {state.preparing && (
+            <p role="status">
+              Preparing your speech engine. The first use may download the selected local model.
+              Keep this window open, or choose Set up later to cancel.
+            </p>
+          )}
+          {state.error && (
+            <p className="voice-error" role="alert">
+              {state.error}
+            </p>
+          )}
+        </div>
+        <footer className="voice-setup__footer">
+          {state.step !== "welcome" && state.step !== "complete" && (
+            <button type="button" disabled={state.busy} onClick={controller.back}>
+              Back
+            </button>
+          )}
+          {["microphone", "accessibility"].includes(state.step) && (
+            <button
+              type="button"
+              disabled={state.busy}
+              onClick={() => {
+                void controller.refreshPermissions();
+              }}
+            >
+              Check again
+            </button>
+          )}
+          <button
+            className="voice-setup__primary"
+            type="button"
+            disabled={
+              state.busy ||
+              (state.step === "practice"
+                ? !state.transcript || state.phase !== "ready"
+                : state.step !== "complete" && !canContinue)
+            }
+            onClick={() => {
+              if (state.step === "complete") onClose();
+              else if (state.step === "practice") void controller.finish();
+              else void controller.next();
+            }}
+          >
+            {state.preparing
+              ? "Preparing speech…"
+              : state.busy
+                ? "Checking…"
+                : state.step === "welcome"
+                  ? "Set up dictation"
+                  : state.step === "practice"
+                    ? "Finish setup"
+                    : state.step === "complete"
+                      ? "Start writing"
+                      : "Continue"}
+            <IconArrowRight size={18} aria-hidden="true" />
+          </button>
+        </footer>
+      </div>
+    </section>
+  );
+}

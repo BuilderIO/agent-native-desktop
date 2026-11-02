@@ -7,3 +7,13 @@ export type {
 } from "./VoiceSettings";
 export { VoiceOverlay } from "./VoiceOverlay";
 export type { VoiceOverlayProps } from "./VoiceOverlay";
+export { VoiceOnboarding } from "./VoiceOnboarding";
+export { VoiceOnboardingController } from "./onboarding";
+export type {
+  VoiceSetupHost,
+  VoiceSetupEvent,
+  VoiceSetupSnapshot,
+  VoiceSetupPermission,
+  VoiceSetupPermissions,
+  VoiceSetupShortcut,
+} from "./onboarding";

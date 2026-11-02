@@ -57,6 +57,7 @@ function fixture(
   mode: "local" | "cloud" = "cloud",
   localTranscriber?: { transcribe(path: string, signal: AbortSignal): Promise<string> },
   preRoll = false,
+  transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>,
 ) {
   const states: string[] = [];
   const session: VoiceSession = {
@@ -72,6 +73,7 @@ function fixture(
     captureHelper: "capture",
     stateDir: "/test",
     preRoll,
+    ...(transcriptSink ? { transcriptSink } : {}),
     ...(mode === "cloud"
       ? {
           preferences: () => ({
@@ -375,5 +377,44 @@ it("handles mark rejection immediately while another start is queued", async () 
   expect(mock.captureRequest.mock.calls.some(([method]) => method === "capture.voice.start")).toBe(
     false,
   );
+  await f.flow.dispose();
+});
+
+it("guided practice delivers local text without capturing a target or pasting", async () => {
+  const sink = vi.fn(async () => {});
+  const f = fixture("local", { transcribe: async () => "Practice words" }, false, sink);
+  await f.flow.enable();
+  await f.flow.down();
+  await f.flow.up();
+  expect(sink).toHaveBeenCalledWith("Practice words", expect.any(AbortSignal));
+  expect(mock.captureTarget).not.toHaveBeenCalled();
+  expect(mock.paste).not.toHaveBeenCalled();
+  expect(mock.rm).toHaveBeenCalledOnce();
+  await f.flow.dispose();
+});
+it("guided practice refuses delivery after account changes during recognition", async () => {
+  const recognized = deferred<string>();
+  const recognizing = deferred<void>();
+  const sink = vi.fn(async () => {});
+  const f = fixture(
+    "local",
+    {
+      transcribe: async () => {
+        recognizing.resolve();
+        return recognized.promise;
+      },
+    },
+    false,
+    sink,
+  );
+  await f.flow.enable();
+  await f.flow.down();
+  const released = f.flow.up();
+  await recognizing.promise;
+  f.setSession({ fetch: async () => Response.json({ email: "b@example.test", orgId: "two" }) });
+  recognized.resolve("Private words");
+  await released;
+  expect(sink).not.toHaveBeenCalled();
+  expect(mock.paste).not.toHaveBeenCalled();
   await f.flow.dispose();
 });

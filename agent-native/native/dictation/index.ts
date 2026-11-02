@@ -3,3 +3,5 @@ export { createVoiceRuntime } from "./runtime.ts";
 export { createLocalVoiceEngine } from "./local.ts";
 export { createVoiceModelStore, voiceModelArtifacts } from "./models.ts";
 export { createPreferencesStore, defaultPreferences, type Preferences } from "./preferences.ts";
+export { createVoiceSetupHost } from "./setup.ts";
+export { createVoiceSetupStore } from "./setup-store.ts";

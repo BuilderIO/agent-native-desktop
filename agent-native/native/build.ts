@@ -34,6 +34,7 @@ NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
     NodePath.join(swift, "PastePlan.swift"),
+    NodePath.join(swift, "HotkeyPlan.swift"),
     NodePath.join(swift, "main.swift"),
     "-O",
     "-o",

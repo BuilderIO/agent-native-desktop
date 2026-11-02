@@ -124,3 +124,18 @@ it("rejects pending requests on process exit", async () => {
   await expect(pending).rejects.toThrow("disconnected");
   helper.stop();
 });
+
+it("forwards the supported hold chords and rejects unknown native key names", async () => {
+  const child = new FakeChild();
+  const helper = new NativeExtensionHelper("unused", { spawn: () => child.asChild() });
+  helper.start();
+  const ready = NodeEvents.once(helper, "state");
+  child.respond(0, true);
+  await ready;
+  const down = vi.fn();
+  helper.on("hotkeyDown", down);
+  for (const hotkey of ["fn", "control+space", "option+space", "command+q"])
+    child.stdout.write(JSON.stringify({ event: "hotkeyDown", hotkey }) + "\n");
+  expect(down.mock.calls).toEqual([["fn"], ["control+space"], ["option+space"]]);
+  helper.stop();
+});
