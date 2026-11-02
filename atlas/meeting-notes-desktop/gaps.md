@@ -75,3 +75,9 @@ Private packaged receipts cover the rail, expand/collapse, three-second pending 
 3. Provider notification payloads, answer/citation services and remote demo content require their real service/renderer adapters. The generic status/text card is only a local subset. Child-window parenting and quit-confirmation already use shell-owned window/dialog facilities and need the host policy connection.
 4. Live microphone/system audio, real call/calendar detection and matched reference scoring remain unverified until host wiring and the isolated permission/account check.
 5. The webcam system extension remains unstarted and deferred. No signing operation was performed.
+
+## Latest source-only follow-up
+
+The presence card now uses the inspected dark palette, larger permission typography and pill action, compact participant rail, a reminder chooser and own monogram artwork. Passive windows now use non-activating native panels on macOS, hide from Mission Control, remain on fullscreen workspaces without changing process activation, and use the appropriate floating/notification/guide level. These final rendering/native configuration changes are source-observed and statically checked only.
+
+The preceding packaged receipts cover the earlier local revision. The final bundle was blocked before it started when disk fell below the 15 GiB floor. No packaged pass or visual claim applies to this latest follow-up. Resume the isolated package capture after space is reclaimed, then verify current source hashes, panel/workspace flags and scroll/hit-target bounds. The presence permission/participant/rail screens, listening/status/privacy windows, local image preview and spotlight remain unscored for the reference reasons above; the latest local capture is additionally blocked by disk.

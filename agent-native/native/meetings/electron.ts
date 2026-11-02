@@ -35,6 +35,7 @@ export function bootMeetingDesktopElectron(
     electron: MeetingElectronHost;
     trayIcon: string;
     backgroundProof?: boolean;
+    platform?: string;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -46,6 +47,7 @@ export function bootMeetingDesktopElectron(
     if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
     auxiliary ??= bootMeetingAuxiliary({
       ...options.auxiliary,
+      ...(options.platform === undefined ? {} : { platform: options.platform }),
       createWindow: (config) => new electron.BrowserWindow(config),
       workArea: () =>
         electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
@@ -87,6 +89,7 @@ export function bootMeetingDesktopElectron(
       const tray = new electron.Tray(options.trayIcon);
       tray.setToolTip("Meeting Notes");
       return bootMeetingSurfaces({
+        ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),
         tray: {
           setTitle: (title) => tray.setTitle(title),

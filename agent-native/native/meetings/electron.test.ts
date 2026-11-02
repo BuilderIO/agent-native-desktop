@@ -81,6 +81,7 @@ NodeTest.test(
     const desktop = bootMeetingDesktopElectron({
       electron,
       trayIcon: "fixture-icon",
+      platform: "darwin",
       auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
       executable: "",
       calendarPolling: false,

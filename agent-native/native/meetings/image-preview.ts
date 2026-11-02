@@ -1,4 +1,9 @@
-import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+import {
+  configureMeetingPanel,
+  meetingPanelOptions,
+  type SurfaceWindow,
+  type SurfaceWindowOptions,
+} from "./surfaces.ts";
 
 const maxInlinePNGBytes = 480 * 1024;
 
@@ -16,6 +21,7 @@ type PreviewWindow = SurfaceWindow & {
   setContentProtection(value: boolean): void;
 };
 export interface MeetingImagePreviewOptions {
+  platform?: string;
   createWindow(options: SurfaceWindowOptions): PreviewWindow;
   workArea(anchor: Bounds): Bounds;
   isOwnerCurrent(): boolean;
@@ -117,6 +123,7 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
           const x = right >= left ? snapshot.x + snapshot.width + 8 : snapshot.x - width - 8;
           if (!window || window.isDestroyed()) {
             window = options.createWindow({
+              ...meetingPanelOptions(options.platform),
               width: 1,
               height: 1,
               show: false,
@@ -127,6 +134,7 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
               skipTaskbar: true,
               alwaysOnTop: true,
               webPreferences: {
+                devTools: false,
                 nodeIntegration: false,
                 contextIsolation: true,
                 sandbox: true,
@@ -134,6 +142,7 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
                 focusOnNavigation: false,
               },
             });
+            configureMeetingPanel(window, "floating", options.platform);
             window.setFocusable(false);
             window.setIgnoreMouseEvents(true, { forward: true });
             window.setContentProtection(true);

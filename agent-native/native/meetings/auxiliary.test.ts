@@ -143,6 +143,7 @@ function fixture(
         },
       };
   const auxiliary = bootMeetingAuxiliary({
+    platform: "darwin",
     createWindow(windowOptions) {
       optionsSeen.push(windowOptions);
       const window = new FakeWindow(options.capabilities ?? true);

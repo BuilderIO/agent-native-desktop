@@ -8,6 +8,11 @@ export interface SurfaceWindow {
     setWindowOpenHandler?(handler: () => { action: "deny" }): void;
   };
   setFocusable(value: boolean): void;
+  setAlwaysOnTop?(value: boolean, level?: "floating" | "screen-saver" | "pop-up-menu"): void;
+  setVisibleOnAllWorkspaces?(
+    value: boolean,
+    options: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean },
+  ): void;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
   showInactive(): void;
   hide(): void;
@@ -16,6 +21,17 @@ export interface SurfaceWindow {
   destroy(): void;
 }
 export interface SurfaceWindowOptions {
+  type?: "panel";
+  hiddenInMissionControl?: boolean;
+  roundedCorners?: false;
+  hasShadow?: false;
+  movable?: false;
+  minimizable?: false;
+  maximizable?: false;
+  fullscreenable?: false;
+  backgroundColor?: "#00000000";
+  acceptFirstMouse?: boolean;
+  enableLargerThanScreen?: boolean;
   width: number;
   height: number;
   show: false;
@@ -26,6 +42,7 @@ export interface SurfaceWindowOptions {
   skipTaskbar: true;
   alwaysOnTop: true;
   webPreferences: {
+    devTools?: false;
     nodeIntegration: false;
     contextIsolation: true;
     sandbox: true;
@@ -33,6 +50,31 @@ export interface SurfaceWindowOptions {
     focusOnNavigation: false;
   };
 }
+export const meetingPanelOptions = (platform?: string) =>
+  ({
+    ...(platform === "darwin" ? { type: "panel" as const, hiddenInMissionControl: true } : {}),
+    roundedCorners: false,
+    hasShadow: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: "#00000000",
+  }) as const;
+
+export function configureMeetingPanel(
+  window: SurfaceWindow,
+  level: "floating" | "screen-saver" | "pop-up-menu",
+  platform?: string,
+) {
+  if (platform !== "darwin") return;
+  window.setAlwaysOnTop?.(true, level);
+  window.setVisibleOnAllWorkspaces?.(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true,
+  });
+}
+
 export interface MeetingItem {
   id: string;
   title: string;
@@ -54,6 +96,7 @@ export interface MenuEntry {
   type?: "separator";
 }
 export interface MeetingSurfacesOptions {
+  platform?: string;
   createWindow(options: SurfaceWindowOptions): SurfaceWindow;
   tray: {
     setTitle(title: string): void;
@@ -162,6 +205,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (old && !old.isDestroyed()) return old;
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
+      ...meetingPanelOptions(options.platform),
       width,
       height,
       show: false,
@@ -172,6 +216,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       skipTaskbar: true,
       alwaysOnTop: true,
       webPreferences: {
+        devTools: false,
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
@@ -179,6 +224,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         focusOnNavigation: false,
       },
     });
+    configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
     w.setFocusable(kind === "quick" && !!options.actions.submitQuickChat);
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     w.webContents.on("will-navigate", (event, url) => {

@@ -48,3 +48,5 @@ The same `meeting-desktop-electron` entry exports `bootMeetingAuxiliary`, `bootM
 - Accessibility, listening and local status notices consume trusted host snapshots. The accessibility rectangle can follow the existing native focus observer once permissions are granted; fixture coordinates prove placement only.
 
 Permission drag-to-Settings continues to use the existing native permission helper. A local instruction card/spotlight alone does not implement drag export. Notification-provider payloads, answer/citation services, remote demo content, parented child-window policy and quit confirmation remain shell-owned integration work; local text notices do not prove those flows. No webcam helper or system extension is started.
+
+The host must pass its injected `HostProcess.Platform` value as `platform` to the Electron adapter and standalone preview/spotlight factories. On macOS this enables panel windows, fullscreen-workspace visibility and the appropriate window level without changing process activation. An omitted platform retains the portable window configuration. This follow-up has static source/tests only until the disk-blocked packaged capture is rerun.

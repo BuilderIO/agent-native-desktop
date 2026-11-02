@@ -1,10 +1,16 @@
-import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+import {
+  configureMeetingPanel,
+  meetingPanelOptions,
+  type SurfaceWindow,
+  type SurfaceWindowOptions,
+} from "./surfaces.ts";
 
 type Rect = { x: number; y: number; width: number; height: number };
 type SpotlightWindow = SurfaceWindow & {
   setIgnoreMouseEvents(ignore: boolean, options: { forward: boolean }): void;
 };
 export interface MeetingPermissionSpotlightOptions {
+  platform?: string;
   createWindow(options: SurfaceWindowOptions): SpotlightWindow;
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -69,6 +75,8 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
           if (version !== revision) return;
           if (!window || window.isDestroyed()) {
             window = options.createWindow({
+              ...meetingPanelOptions(options.platform),
+              enableLargerThanScreen: true,
               width: 1,
               height: 1,
               show: false,
@@ -79,6 +87,7 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
               skipTaskbar: true,
               alwaysOnTop: true,
               webPreferences: {
+                devTools: false,
                 nodeIntegration: false,
                 contextIsolation: true,
                 sandbox: true,
@@ -86,6 +95,7 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
                 focusOnNavigation: false,
               },
             });
+            configureMeetingPanel(window, "pop-up-menu", options.platform);
             window.setFocusable(false);
             window.setIgnoreMouseEvents(true, { forward: true });
             window.webContents.on("will-navigate", (event) => event.preventDefault());

@@ -76,6 +76,7 @@ function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) 
     }
   }
   const surfaces = bootMeetingSurfaces({
+    platform: "darwin",
     createWindow(options) {
       optionsSeen.push(options);
       const w = new FakeWindow();
@@ -143,6 +144,8 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
+        o.type === "panel" &&
+        o.hiddenInMissionControl === true &&
         !o.focusable &&
         !o.webPreferences.nodeIntegration &&
         o.webPreferences.sandbox &&

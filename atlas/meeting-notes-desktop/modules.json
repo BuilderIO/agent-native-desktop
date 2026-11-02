@@ -64,7 +64,7 @@
       "status": "partial",
       "obligation": "Tray/dock/notices/chat with per-render window action capabilities",
       "proof": "agent-native/native/meetings/surfaces.test.ts",
-      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance. Latest native-panel/visual follow-up requires a new packaged receipt; build blocked by disk below15GiB. No visual acceptance."
     },
     {
       "path": "agent-native/native/meetings/helper/src/meetings.rs",
@@ -96,7 +96,7 @@
       "status": "partial",
       "obligation": "Local captured-image preview, display bounds, click-through and disposal",
       "proof": "agent-native/native/meetings/image-preview.test.ts",
-      "acceptance": "Packaged local-image fixture verifies decoding and large-image native resizing; stale loads and owner changes tested. Main host capture source and matched visual reference pending."
+      "acceptance": "Packaged local-image fixture verifies decoding and large-image native resizing; stale loads and owner changes tested. Main host capture source and matched visual reference pending. Latest native-panel/visual follow-up requires a new packaged receipt; build blocked by disk below15GiB. No visual acceptance."
     },
     {
       "path": "agent-native/native/meetings/auxiliary.ts",
@@ -104,7 +104,7 @@
       "status": "partial",
       "obligation": "Permission guides, presence, privacy and local auxiliary notices",
       "proof": "agent-native/native/meetings/auxiliary-boundary.test.ts",
-      "acceptance": "Local packaged fixture covers permission states, rail/card transitions, pending/retry/requested, privacy, accessibility, listening and status. Main host evidence/services and matched visual reference pending."
+      "acceptance": "Local packaged fixture covers permission states, rail/card transitions, pending/retry/requested, privacy, accessibility, listening and status. Main host evidence/services and matched visual reference pending. Latest native-panel/visual follow-up requires a new packaged receipt; build blocked by disk below15GiB. No visual acceptance."
     },
     {
       "path": "agent-native/native/meetings/permission-spotlight.ts",
@@ -112,7 +112,7 @@
       "status": "partial",
       "obligation": "Mouse-transparent settings spotlight with display clipping and revocation",
       "proof": "agent-native/native/meetings/permission-spotlight.test.ts",
-      "acceptance": "Fixture settings bounds only. Existing native watcher connection and matched visual reference pending."
+      "acceptance": "Fixture settings bounds only. Existing native watcher connection and matched visual reference pending. Latest native-panel/visual follow-up requires a new packaged receipt; build blocked by disk below15GiB. No visual acceptance."
     }
   ]
 }
