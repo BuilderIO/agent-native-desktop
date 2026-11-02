@@ -23,6 +23,7 @@ async function fixture() {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "warm-voice-"));
   dirs.push(stateDir);
   const session = {};
+  let currentSession = session;
   const identity = vi.fn(async () => ({ session, key: "user" }));
   const request = vi.fn(
     async (
@@ -37,11 +38,23 @@ async function fixture() {
     executable: "helper",
     stateDir,
     identity,
+    currentSession: () => currentSession,
     createCapture,
     onError: vi.fn(),
   });
   captures.push(warm);
-  return { warm, identity, request, stop, createCapture, stateDir, session };
+  return {
+    warm,
+    identity,
+    request,
+    stop,
+    createCapture,
+    stateDir,
+    session,
+    setSession: (value: object) => {
+      currentSession = value;
+    },
+  };
 }
 
 it("arms once with a real output root and reuses the capture host", async () => {
@@ -148,4 +161,49 @@ it("does not close a replacement host when an old identity check finishes late",
   stale.resolve({ session, key: "user" });
   await firstOutcome;
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("marks on the authenticated host without another identity lookup", async () => {
+  const { warm, identity, request } = await fixture();
+  await warm.enable();
+  identity.mockClear();
+  const marking = warm.mark();
+  expect(request).toHaveBeenCalledWith("capture.voice.mark", {});
+  expect(identity).not.toHaveBeenCalled();
+  await marking;
+  await warm.unmark();
+  expect(request).toHaveBeenCalledWith("capture.voice.unmark", {});
+});
+
+it("refuses a mark from a changed session and closes the old host", async () => {
+  const { warm, setSession, request, stop } = await fixture();
+  await warm.enable();
+  setSession({});
+  await expect(warm.mark()).rejects.toThrow("Voice session changed");
+  expect(request).not.toHaveBeenCalledWith("capture.voice.mark", {});
+  expect(request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("preserves the microphone permission error when disarming after a failed arm also fails", async () => {
+  const { warm, request, stop } = await fixture();
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.arm") throw new Error("microphone permission denied");
+    if (method === "capture.voice.disarm") throw new Error("voice not armed");
+  });
+  await expect(warm.enable()).rejects.toThrow("microphone permission denied");
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("preserves the identity error if disarm fails during validation", async () => {
+  const { warm, identity, request, stop } = await fixture();
+  await warm.enable();
+  identity.mockRejectedValueOnce(new Error("identity unavailable"));
+  request.mockImplementation(async (method) => {
+    if (method === "capture.voice.disarm") throw new Error("disarm failed");
+  });
+  await expect(warm.port.request("capture.audio.start", {})).rejects.toThrow(
+    "identity unavailable",
+  );
+  expect(stop).toHaveBeenCalledOnce();
 });
