@@ -5,6 +5,7 @@ import {
 } from "@agent-native/shell/authPolicy";
 import { appOriginForProfile, appNavigationAllowed } from "@agent-native/shell/appProfile";
 import type { Session, WebContents } from "electron";
+import { restoreGoogleIdentity } from "./GoogleIdentity.ts";
 import { BrowserWindow, session } from "electron";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -313,13 +314,31 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
+            const googleRestored = new Set<number>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
               const navigation =
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
-              const blocked =
-                navigation &&
-                !appNavigationAllowed(request.url, appOrigin) &&
-                !allowGoogleNavigation(browserSession, request.webContentsId, request.url);
+              const leavingApp = navigation && !appNavigationAllowed(request.url, appOrigin);
+              const contentsId = request.webContentsId;
+              const toGoogle =
+                leavingApp &&
+                allowGoogleNavigation(
+                  browserSession,
+                  contentsId,
+                  request.url,
+                  request.resourceType === "mainFrame",
+                );
+              // Held until the cookies land, so the first Google page already sees them.
+              if (toGoogle && contentsId !== undefined && !googleRestored.has(contentsId)) {
+                googleRestored.add(contentsId);
+                void restoreGoogleIdentity(browserSession)
+                  .catch((cause) =>
+                    runFork(Effect.logWarning("Unable to restore Google sign-in", cause)),
+                  )
+                  .finally(() => callback({ cancel: false }));
+                return;
+              }
+              const blocked = leavingApp && !toGoogle;
               callback({ cancel: blocked });
               if (blocked && request.resourceType === "mainFrame")
                 notifyBlockedNavigation(

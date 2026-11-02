@@ -64,10 +64,15 @@ export function allowGoogleNavigation(
   session: object,
   id: number | undefined,
   url: string,
+  mainFrame: boolean,
 ): boolean {
   if (id === undefined || !isAuthAppSession(session)) return false;
   const scope = popups.get(session)?.get(id);
-  if (!scope || !scope.parentIsValid()) return false;
+  // Apps connect providers such as Gmail with a same-window redirect, not a popup.
+  const allowed = scope
+    ? scope.parentIsValid()
+    : mainFrame && navigationReporters.get(session)?.has(id) === true;
+  if (!allowed) return false;
   try {
     const parsed = new URL(url);
     return (

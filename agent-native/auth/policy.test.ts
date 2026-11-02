@@ -57,10 +57,10 @@ describe("CRM authentication popup policy", () => {
     expect(registerAuthPopup(session, 2, scope)).toBe(true);
     expect(registerAuthPopup(session, 3, scope)).toBe(false);
     const google = "https://accounts.google.com/o/oauth2/auth";
-    expect(allowGoogleNavigation(session, 2, google)).toBe(true);
-    expect(allowGoogleNavigation(session, 1, google)).toBe(false);
-    expect(allowGoogleNavigation(session, undefined, google)).toBe(false);
-    expect(allowGoogleNavigation(other, 2, google)).toBe(false);
+    expect(allowGoogleNavigation(session, 2, google, true)).toBe(true);
+    expect(allowGoogleNavigation(session, 1, google, true)).toBe(false);
+    expect(allowGoogleNavigation(session, undefined, google, true)).toBe(false);
+    expect(allowGoogleNavigation(other, 2, google, true)).toBe(false);
     for (const url of [
       "http://accounts.google.com/",
       "https://accounts.google.com:444/",
@@ -68,13 +68,13 @@ describe("CRM authentication popup policy", () => {
       "https://user@accounts.google.com/",
       "https://example.com/",
     ]) {
-      expect(allowGoogleNavigation(session, 2, url)).toBe(false);
+      expect(allowGoogleNavigation(session, 2, url, true)).toBe(false);
     }
     parentValid = false;
-    expect(allowGoogleNavigation(session, 2, google)).toBe(false);
+    expect(allowGoogleNavigation(session, 2, google, true)).toBe(false);
     parentValid = true;
     unregisterAuthPopup(session, 2);
-    expect(allowGoogleNavigation(session, 2, google)).toBe(false);
+    expect(allowGoogleNavigation(session, 2, google, true)).toBe(false);
   });
   it("accepts only the exact popup entry URL", () => {
     expect(isInitialPopupUrl(`${CRM_ORIGIN}/_agent-native/oauth/popup`)).toBe(true);
@@ -108,10 +108,23 @@ describe("first-party app sign-in", () => {
         false,
       );
       expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(true);
-      expect(allowGoogleNavigation(session, 1, "https://accounts.google.com/")).toBe(false);
-      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/")).toBe(true);
+      expect(allowGoogleNavigation(session, 1, "https://accounts.google.com/", true)).toBe(false);
+      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/", true)).toBe(true);
       unregisterAuthPopup(session, 2);
-      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/")).toBe(false);
+      expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/", true)).toBe(false);
     },
   );
+
+  it("lets an attached app guest redirect its main frame to Google to connect a provider", () => {
+    const session = {};
+    const google = "https://accounts.google.com/o/oauth2/auth";
+    registerAppSession(session, CRM_ORIGIN);
+    const detach = registerAppNavigationReporter(session, 1, () => {});
+    expect(allowGoogleNavigation(session, 1, google, true)).toBe(true);
+    expect(allowGoogleNavigation(session, 1, google, false)).toBe(false);
+    expect(allowGoogleNavigation(session, 1, "https://evil.example/", true)).toBe(false);
+    expect(allowGoogleNavigation(session, 9, google, true)).toBe(false);
+    detach();
+    expect(allowGoogleNavigation(session, 1, google, true)).toBe(false);
+  });
 });
