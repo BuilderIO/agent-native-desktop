@@ -271,3 +271,53 @@ NodeTest.test("hung identity expires and a later refresh can recover", async (t)
   NodeAssert.equal(states.at(-1), "ready");
   await host.dispose();
 });
+
+NodeTest.test(
+  "calendar click cannot adopt a replacement account when the note helper reads identity",
+  async () => {
+    let account = "A",
+      calls = 0,
+      armed = false,
+      writes = 0;
+    const event = {
+      id: "qa-shared-event",
+      title: "QA test",
+      scheduledStart: new Date(now).toISOString(),
+      scheduledEnd: new Date(now + 60000).toISOString(),
+    };
+    const session = {
+      fetch: async () => {
+        writes++;
+        return Response.json({ note: { id: "qa-note" } });
+      },
+    };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: async () => {
+        if (armed && ++calls === 2) account = "B";
+        return account;
+      },
+      readCalendar: async () => ({
+        events: [event],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "denied",
+        enable: async () => {},
+        revoke: async () => {},
+        updateCalendar: async () => {},
+      },
+      publish() {},
+      openNote() {},
+      onError() {},
+    });
+    await host.refresh();
+    armed = true;
+    await NodeAssert.rejects(host.openMeeting(event, false));
+    NodeAssert.equal(writes, 0);
+    await host.dispose();
+  },
+);

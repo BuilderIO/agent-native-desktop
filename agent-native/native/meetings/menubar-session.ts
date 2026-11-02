@@ -260,7 +260,11 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       }
       const id = await openCalendarMeetingNote({
         session: options.session,
-        identity,
+        identity: async (session) => {
+          const authorized = await valid(run);
+          if (session !== authorized.session) throw new MeetingIdentityRevokedError();
+          return authorized.identity;
+        },
         origin: options.origin,
         eventId: event.id,
         endAfter: current.endAfter,
