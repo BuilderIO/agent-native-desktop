@@ -1,4 +1,5 @@
 import type { BrowserWindow, WebContents } from "electron";
+import type * as NodeEvents from "node:events";
 
 const guests = new Map<WebContents, BrowserWindow>();
 const pending = new WeakMap<WebContents, Promise<boolean>>();
@@ -11,9 +12,12 @@ export function registerWorkspaceGuest(guest: WebContents, owner: BrowserWindow)
   // ignores the page's false result. Keep the native veto; never override it via
   // will-prevent-unload.preventDefault(), which would discard the page instead.
   // See electron_api_web_contents.cc::BeforeUnloadFired in the pinned runtime.
-  guest.on("-before-unload-fired", (event: Electron.Event, proceed: boolean) => {
-    if (!proceed) event.preventDefault();
-  });
+  (guest as unknown as NodeEvents.EventEmitter).on(
+    "-before-unload-fired",
+    (event: Electron.Event, proceed: boolean) => {
+      if (!proceed) event.preventDefault();
+    },
+  );
   guest.once("destroyed", () => guests.delete(guest));
 }
 
