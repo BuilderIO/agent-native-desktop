@@ -42,6 +42,19 @@ describe("Google identity", () => {
     expect(details).not.toHaveProperty("domain");
   });
 
+  it("copies Google's host-only cookies and leaves the app's own behind", async () => {
+    const lsid = { ...domainCookie, name: "LSID", domain: "accounts.google.com", hostOnly: true };
+    const appCookie = { ...domainCookie, name: "an_session", domain: "beta.example.com" };
+    const lookalike = { ...domainCookie, name: "x", domain: "notgoogle.com" };
+    const copied: string[] = [];
+    const from = fakeSession([domainCookie, lsid, appCookie, lookalike], async () => {});
+    const to = fakeSession([], async (details) => {
+      copied.push(details.name ?? "");
+    });
+    await copyGoogleCookies(from, to);
+    expect(copied).toEqual(["SID", "LSID"]);
+  });
+
   it("reports cookies that did not copy", async () => {
     const from = fakeSession([domainCookie, domainCookie], async () => {});
     const to = fakeSession([], async (details) => {

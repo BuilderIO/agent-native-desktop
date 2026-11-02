@@ -21,7 +21,11 @@ export function googleCookieDetails(cookie: Cookie): CookiesSetDetails {
 }
 
 export async function copyGoogleCookies(from: Session, to: Session): Promise<void> {
-  const cookies = await from.cookies.get({ domain: "google.com" });
+  // A domain filter drops accounts.google.com's host-only cookies, and without
+  // LSID Google falls back to its password challenge.
+  const cookies = (await from.cookies.get({})).filter((cookie) =>
+    /(^|\.)google\.com$/.test(cookie.domain ?? ""),
+  );
   const results = await Promise.allSettled(
     cookies.map((cookie) => to.cookies.set(googleCookieDetails(cookie))),
   );
