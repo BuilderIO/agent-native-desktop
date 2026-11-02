@@ -377,11 +377,15 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               }
               const blocked = leavingApp && !toGoogle;
               callback({ cancel: blocked });
-              if (blocked && request.resourceType === "mainFrame")
+              if (blocked && request.resourceType === "mainFrame") {
+                // Host only: the path and query of a sign-in URL can carry tokens.
+                const host = URL.canParse(request.url) ? new URL(request.url).host : "unparsable";
+                runFork(Effect.logWarning(`Blocked app navigation to ${host}`));
                 notifyBlockedNavigation(
                   browserSession,
                   request.webContentsId ?? request.webContents?.id,
                 );
+              }
             });
           }
           // Like Chrome, clipboard reads ask once per origin; both answers last for the session.

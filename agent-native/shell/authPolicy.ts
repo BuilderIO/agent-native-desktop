@@ -69,6 +69,9 @@ export function registerAuthPopup(session: object, id: number, scope: Scope): bo
 export function unregisterAuthPopup(session: object, id: number): void {
   popups.get(session)?.delete(id);
 }
+// Google's own sign-in chain: after a challenge such as 2-Step Verification it sets the session on
+// accounts.youtube.com and can show follow-up prompts on gds.google.com before returning to the app.
+const GOOGLE_SIGN_IN_HOSTS = new Set(["accounts.google.com", "accounts.youtube.com", "gds.google.com"]);
 export function allowGoogleNavigation(
   session: object,
   id: number | undefined,
@@ -86,7 +89,7 @@ export function allowGoogleNavigation(
     const parsed = new URL(url);
     return (
       parsed.protocol === "https:" &&
-      parsed.host === "accounts.google.com" &&
+      GOOGLE_SIGN_IN_HOSTS.has(parsed.host) &&
       !parsed.username &&
       !parsed.password
     );
