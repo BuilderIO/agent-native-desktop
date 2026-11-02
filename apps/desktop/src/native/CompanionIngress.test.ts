@@ -111,4 +111,18 @@ describe("companion return navigation", () => {
     ).rejects.toThrow("Ambiguous");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
+  it("rechecks guest ownership after asynchronous account validation", async () => {
+    const f = fixture();
+    f.web.send.mockImplementation(() => {
+      state.guests = [f.guest];
+    });
+    f.options.isCurrent.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
+      Object.assign(f.guest, { hostWebContents: fixture().web });
+      return true;
+    });
+    await expect(
+      insertCompanionReturn(f.options, context, clip, new AbortController().signal),
+    ).rejects.toThrow("scope revoked");
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
 });

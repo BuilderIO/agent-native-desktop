@@ -49,7 +49,7 @@ export async function readMeetingCalendar<S extends Session>(options: {
       credentials: "include",
       redirect: "error",
       cache: "no-store",
-      signal: options.signal,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     await valid();
     check();

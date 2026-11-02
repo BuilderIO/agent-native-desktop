@@ -6,7 +6,7 @@ import { createMeetingDesktop } from "./desktop.ts";
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
 };
-function fixture() {
+function fixture(options: { newNoteTitle?: string } = {}) {
   let account = "one",
     permitted = true;
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
@@ -26,11 +26,11 @@ function fixture() {
   helper.stop = async () => {};
   const calls: string[] = [],
     notices: string[] = [];
-  let fetchHook: ((url: string) => Promise<Response> | undefined) | undefined;
+  let fetchHook: ((url: string, init?: RequestInit) => Promise<Response> | undefined) | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
   const session = {
-    fetch: async (url: string) => {
-      const response = fetchHook?.(url);
+    fetch: async (url: string, init?: RequestInit) => {
+      const response = fetchHook?.(url, init);
       return (
         response ?? Response.json({ email: "qa@example.invalid", userId: account, orgId: "org" })
       );
@@ -47,6 +47,7 @@ function fixture() {
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
   const desktop = createMeetingDesktop({
+    ...options,
     executable: "fixture",
     calendarPolling: false,
     stateDir: "",
@@ -620,5 +621,24 @@ NodeTest.test("replacement owner does not inherit an old parked operation", asyn
   await NodeAssert.rejects(old, /session changed/i);
   NodeAssert.equal(f.ownerCheck(), true);
   await f.desktop.finish();
+  await f.desktop.dispose();
+});
+
+NodeTest.test("QA calendar actions preserve the configured test title", async () => {
+  const f = fixture({ newNoteTitle: "QA test meeting desktop-r1" });
+  let title = "";
+  await f.desktop.enable();
+  f.setFetchHook((url, init) => {
+    if (url.includes("list-meeting-calendar-events")) return Promise.resolve(calendarResponse());
+    if (url.includes("create-meeting-note")) {
+      title = JSON.parse(init!.body as string).title;
+      return Promise.resolve(Response.json({ note: { id: "own-qa" } }));
+    }
+    return undefined;
+  });
+  await f.desktop.refreshCalendar();
+  f.actions().openMeeting("event");
+  await tick();
+  NodeAssert.equal(title, "QA test meeting desktop-r1");
   await f.desktop.dispose();
 });

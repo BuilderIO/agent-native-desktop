@@ -55,7 +55,9 @@ export function bootMeetingDesktopElectron(
         isOwnerCurrent,
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
-        backgroundProof: options.backgroundProof,
+        ...(options.backgroundProof !== undefined
+          ? { backgroundProof: options.backgroundProof }
+          : {}),
       });
     },
   });

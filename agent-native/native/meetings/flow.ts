@@ -64,7 +64,7 @@ export function createMeetingFlow(options: {
   };
   const pause = async (run: Owner) => {
     if (run.poll) clearInterval(run.poll);
-    run.poll = undefined;
+    delete run.poll;
     await run.recording.suspend();
     await run.host.stop();
     if (owner === run && !run.abort.signal.aborted) options.onRecoveryNeeded?.();

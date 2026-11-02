@@ -190,12 +190,15 @@ export async function insertCompanionReturn(
     main.webContents.send("desktop:native-open-app", "clips");
     check();
   });
+  const current = await options.isCurrent(owner);
   if (
+    !current ||
     signal.aborted ||
     options.getWindow() !== main ||
     main.isDestroyed() ||
     guest.isDestroyed() ||
-    !(await options.isCurrent(owner))
+    guest.hostWebContents !== main.webContents ||
+    new URL(guest.getURL()).origin !== origin
   )
     throw new Error("Companion scope revoked");
   await guest.loadURL(clip.url);
