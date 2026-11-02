@@ -1,0 +1,139 @@
+import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+
+type Bounds = { x: number; y: number; width: number; height: number };
+type PreviewWindow = SurfaceWindow & {
+  setIgnoreMouseEvents(ignore: boolean, options: { forward: boolean }): void;
+  setContentProtection(value: boolean): void;
+};
+export interface MeetingImagePreviewOptions {
+  createWindow(options: SurfaceWindowOptions): PreviewWindow;
+  workArea(anchor: Bounds): Bounds;
+  isOwnerCurrent(): boolean;
+  backgroundProof?: boolean;
+}
+
+/** The host supplies its own captured PNG bytes, never a URL or a filesystem path. */
+export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
+  let window: PreviewWindow | undefined;
+  let disposed = false;
+  let revision = 0;
+  let pending = Promise.resolve();
+  const current = () => !disposed && options.isOwnerCurrent();
+  const hide = () => {
+    revision++;
+    if (window && !window.isDestroyed()) window.hide();
+  };
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    hide();
+    if (window && !window.isDestroyed()) window.destroy();
+    window = undefined;
+  };
+  return {
+    show(png: Uint8Array, anchor: Bounds): Promise<void> {
+      if (!current()) {
+        dispose();
+        return Promise.resolve();
+      }
+      const bytes = Buffer.from(png);
+      if (
+        bytes.length < 33 ||
+        bytes.length > 10 * 1024 * 1024 ||
+        !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+        bytes.readUInt32BE(8) !== 13 ||
+        bytes.toString("ascii", 12, 16) !== "IHDR"
+      )
+        return Promise.reject(new Error("A local PNG preview is required"));
+      const naturalWidth = bytes.readUInt32BE(16);
+      const naturalHeight = bytes.readUInt32BE(20);
+      if (
+        naturalWidth < 1 ||
+        naturalWidth > 8192 ||
+        naturalHeight < 1 ||
+        naturalHeight > 8192 ||
+        !Object.values(anchor).every(Number.isFinite) ||
+        anchor.width < 0 ||
+        anchor.height < 0
+      )
+        return Promise.reject(new Error("Invalid preview dimensions"));
+      const version = ++revision;
+      const source = bytes.toString("base64");
+      const snapshot = { ...anchor };
+      pending = pending
+        .catch(() => {})
+        .then(async () => {
+          if (!current()) {
+            dispose();
+            return;
+          }
+          if (version !== revision) return;
+          const area = options.workArea(snapshot);
+          if (!Object.values(area).every(Number.isFinite) || area.width < 1 || area.height < 1)
+            throw new Error("Preview display is unavailable");
+          const right = Math.max(0, area.x + area.width - snapshot.x - snapshot.width - 8);
+          const left = Math.max(0, snapshot.x - area.x - 8);
+          const scale = Math.min(
+            1,
+            Math.max(right, left) / naturalWidth,
+            area.height / naturalHeight,
+          );
+          if (scale <= 0) {
+            hide();
+            return;
+          }
+          const width = Math.max(1, Math.floor(naturalWidth * scale));
+          const height = Math.max(1, Math.floor(naturalHeight * scale));
+          const x = right >= left ? snapshot.x + snapshot.width + 8 : snapshot.x - width - 8;
+          if (!window || window.isDestroyed()) {
+            window = options.createWindow({
+              width: 1,
+              height: 1,
+              show: false,
+              frame: false,
+              transparent: true,
+              focusable: false,
+              resizable: false,
+              skipTaskbar: true,
+              alwaysOnTop: true,
+              webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true,
+                sandbox: true,
+                webSecurity: true,
+                focusOnNavigation: false,
+              },
+            });
+            window.setFocusable(false);
+            window.setIgnoreMouseEvents(true, { forward: true });
+            window.setContentProtection(true);
+            window.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+            window.webContents.on("will-navigate", (event) => event.preventDefault());
+          }
+          const view = window;
+          view.setBounds({
+            x: Math.max(area.x, Math.min(x, area.x + area.width - width)),
+            y: Math.max(
+              area.y,
+              Math.min(snapshot.y + snapshot.height - height, area.y + area.height - height),
+            ),
+            width,
+            height,
+          });
+          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:contain;border-radius:12px}</style><img alt="Note preview" src="data:image/png;base64,${source}">`;
+          await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          if (!current()) {
+            dispose();
+            return;
+          }
+          if (version !== revision || view.isDestroyed()) return;
+          if (options.backgroundProof) view.hide();
+          else view.showInactive();
+        });
+      return pending;
+    },
+    hide,
+    revoke: dispose,
+    dispose,
+  };
+}

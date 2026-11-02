@@ -88,3 +88,5 @@ export function bootMeetingDesktopElectron(
     },
   };
 }
+
+export { bootMeetingImagePreview, type MeetingImagePreviewOptions } from "./image-preview.ts";
