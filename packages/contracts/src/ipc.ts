@@ -1179,6 +1179,7 @@ export interface DesktopBridge {
     decide: (id: string, approve: boolean) => Promise<DesktopNativeDecision>;
   };
   native: {
+    closeWorkspaceApps: () => Promise<boolean>;
     voicePreferences: () => Promise<DesktopVoiceResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;

@@ -76,6 +76,21 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
+    withIpc(undefined, async (invoke) => {
+      expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);
+      for (const event of [
+        { sender: { id: 7 } },
+        { sender: { id: 8 }, senderFrame: frame },
+        { sender: { id: 7 }, senderFrame: otherFrame },
+      ]) {
+        await expect(invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, event)).rejects.toThrow();
+      }
+      await expect(
+        invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid, { guestId: 9 }),
+      ).rejects.toThrow();
+    }),
+  );
   effectIt.effect("guards voice preferences by the main frame and rejects invalid inputs", () =>
     Effect.gen(function* () {
       const preferences = {

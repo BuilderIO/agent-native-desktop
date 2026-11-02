@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as Electron from "electron";
+import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
 
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 
@@ -625,6 +626,7 @@ export const make = Effect.gen(function* () {
           .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
       };
       if (isAuthAppSession(contents.session)) {
+        registerWorkspaceGuest(contents, window);
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
@@ -854,6 +856,7 @@ export const make = Effect.gen(function* () {
     window.on("close", () => {
       runFork(flushBoundsPersist);
     });
+    protectWorkspaceWindowClose(window);
 
     if (environment.platform === "darwin") {
       // Mouse drivers can deliver Back/Forward as macOS swipe gestures instead of buttons.

@@ -14,6 +14,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
+import { closeWorkspaceGuests } from "../../window/WorkspaceAppClose.ts";
 
 const Permission = Schema.Literals([
   "screen-recording",
@@ -231,6 +232,17 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* Effect.tryPromise(() =>
           Electron.shell.openExternal("clips://open", { activate: false }),
         );
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.WORKSPACE_APPS_CLOSE_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.Boolean,
+      handler: Effect.fn("desktop.ipc.native.closeWorkspaceApps")(function* (_, event) {
+        const owner = yield* trustedSender(event);
+        return yield* Effect.promise(() => closeWorkspaceGuests(owner));
       }),
     }),
   );

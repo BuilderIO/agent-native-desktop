@@ -46,13 +46,33 @@ function setSelected(entry: ShellAppEntry | null) {
   selected = entry;
   listeners.forEach((listener) => listener());
 }
-export function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = "fullPage") {
+let selectionRequest = 0;
+async function allowAppClose(): Promise<boolean> {
+  if (!(globalThis as typeof globalThis & { desktopBridge?: unknown }).desktopBridge) return true;
+  const native = (
+    globalThis as typeof globalThis & {
+      desktopBridge?: { native?: { closeWorkspaceApps?: () => Promise<boolean> } };
+    }
+  ).desktopBridge?.native;
+  try {
+    return (await native?.closeWorkspaceApps?.()) === true;
+  } catch {
+    return false;
+  }
+}
+export async function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = "fullPage") {
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
+  const request = ++selectionRequest;
+  if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
+    if (!(await allowAppClose()) || request !== selectionRequest) return;
+  }
   setWorkspaceAppMode(mode);
   setSelected(validated);
 }
-export function closeWorkspaceApp() {
+export async function closeWorkspaceApp() {
+  const request = ++selectionRequest;
+  if (selected && (!(await allowAppClose()) || request !== selectionRequest)) return;
   setSelected(null);
 }
 subscribeWorkspaceApps(() => {
@@ -130,13 +150,25 @@ export function WorkspaceAppSurface({
       }
     };
     const navigated = () => setViewError(null);
+    const closeBlocked = (event: Event) => {
+      const detail = (event as CustomEvent<{ guestId: number }>).detail;
+      const id = (guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId();
+      if (detail?.guestId === id)
+        setViewError({
+          key,
+          message:
+            "The app has unsaved changes or is not responding. Save your changes before closing.",
+        });
+    };
     guest.addEventListener("did-fail-load", failed);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
+    window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     return () => {
       guest.removeEventListener("did-fail-load", failed);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
+      window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
   }, [key, current?.partition]);
   const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
@@ -148,7 +180,6 @@ export function WorkspaceAppSurface({
           <button
             type="button"
             aria-label={modeLabel}
-            title={modeLabel}
             onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
             className={headerButton}
           >
@@ -161,7 +192,6 @@ export function WorkspaceAppSurface({
           <button
             type="button"
             aria-label="Close app"
-            title="Close app"
             onClick={closeWorkspaceApp}
             className={headerButton}
           >
