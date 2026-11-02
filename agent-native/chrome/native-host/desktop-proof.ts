@@ -167,12 +167,27 @@ try {
     return tabs.find((t: any) => t.url === url + "/")?.id;
   }, authority);
   if (!Number.isSafeInteger(tabId)) throw new Error("Target not found");
+  await worker.evaluate(async (id: number) => {
+    await (globalThis as any).chrome.tabs.update(id, { active: true });
+  }, tabId);
+  await wait(() =>
+    worker.evaluate(
+      async ({ id, url }: { id: number; url: string }) => {
+        const tabs = await (globalThis as any).chrome.tabs.query({
+          active: true,
+          lastFocusedWindow: true,
+        });
+        return tabs.length === 1 && tabs[0].id === id && tabs[0].url === url + "/";
+      },
+      { id: tabId, url: authority },
+    ),
+  );
   if ((await owner.requestControl()).status !== "unavailable")
     throw new Error("Control enabled by default");
   row("default-off-refuses-control");
   await owner.setEnabled(true);
   const request = await owner.requestControl();
-  if (request.status !== "ok") throw new Error("Root control method unavailable");
+  if (request.status !== "ok") throw new Error(`Root control request failed: ${request.status}`);
   const details = owner.approvalTarget(request.value.id);
   if (details?.tabId !== tabId || details.origins[0] !== authority)
     throw new Error("Approval target mismatch");
