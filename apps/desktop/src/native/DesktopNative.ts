@@ -1193,8 +1193,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     } catch {
       return;
     }
+    if (!routes.ownsGuest(contents.getURL(), origin, contents.session)) return;
     const pending = pendingPaths.get(origin);
-    if (pending && routes.matches(contents.getURL(), origin)) {
+    if (pending) {
       pendingPaths.delete(origin);
       if (contents.getURL() !== pending) void contents.loadURL(pending).catch(report);
     }
