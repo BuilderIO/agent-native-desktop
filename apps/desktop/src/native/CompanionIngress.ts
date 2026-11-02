@@ -4,18 +4,19 @@ import * as Electron from "electron";
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import type * as NodeStream from "node:stream";
-import { createCompanionReturn } from "@agent-native/native/companion";
+import { createCompanionReturn, type ReturnedClip } from "@agent-native/native/companion";
 import type { CallerContext } from "@agent-native/runtime/core";
 
 import { companionWarnings } from "./CompanionWarnings.ts";
 const origin = "https://beta.clips.agent-native.com";
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
-export function createCompanionIngress(options: {
+interface CompanionIngressOptions {
   resourcesPath: string;
   getWindow(): Electron.BrowserWindow | null;
   isCurrent(context: CallerContext): Promise<boolean>;
-}) {
+}
+export function createCompanionIngress(options: CompanionIngressOptions) {
   const helper = NodePath.join(options.resourcesPath, "native/agent-native-companion-identity");
   const identity = async (args: string[]) => {
     const text = await new Promise<string>((resolve, reject) =>
@@ -106,31 +107,96 @@ export function createCompanionIngress(options: {
           throw error;
         }
       },
-      async insert(owner, clip) {
-        if (signal.aborted || !(await options.isCurrent(owner)))
-          throw new Error("Companion scope revoked");
-        const main = options.getWindow();
-        if (!main || main.isDestroyed()) throw new Error("Desktop unavailable");
-        const candidates = Electron.webContents.getAllWebContents().filter((guest) => {
-          if (
-            guest.isDestroyed() ||
-            guest.getType() !== "webview" ||
-            guest.hostWebContents !== main.webContents
-          )
-            return false;
-          try {
-            return new URL(guest.getURL()).origin === origin;
-          } catch {
-            return false;
-          }
-        });
-        if (candidates.length !== 1)
-          throw new Error("Open the authenticated Clips workspace first");
-        if (signal.aborted || !(await options.isCurrent(owner)))
-          throw new Error("Companion scope revoked");
-        main.webContents.send("desktop:native-open-app", "clips");
-        await candidates[0]!.loadURL(clip.url);
-      },
+      insert: (owner, clip) => insertCompanionReturn(options, owner, clip, signal),
     })(context, signal);
   };
+}
+
+export async function insertCompanionReturn(
+  options: CompanionIngressOptions,
+  owner: CallerContext,
+  clip: ReturnedClip,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted || !(await options.isCurrent(owner)))
+    throw new Error("Companion scope revoked");
+  const main = options.getWindow();
+  if (!main || main.isDestroyed()) throw new Error("Desktop unavailable");
+  const guest = await new Promise<Electron.WebContents>((resolve, reject) => {
+    const observed = new Set<Electron.WebContents>();
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", cancelled);
+      main.webContents.off("did-attach-webview", attached);
+      main.webContents.off("destroyed", cancelled);
+      for (const view of observed) {
+        view.off("did-navigate", check);
+        view.off("did-finish-load", check);
+        view.off("destroyed", check);
+      }
+    };
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(message));
+    };
+    const cancelled = () => fail("Companion scope revoked");
+    const check = () => {
+      if (settled) return;
+      if (signal.aborted || options.getWindow() !== main || main.isDestroyed()) {
+        cancelled();
+        return;
+      }
+      const candidates = Electron.webContents.getAllWebContents().filter((view) => {
+        if (
+          view.isDestroyed() ||
+          view.getType() !== "webview" ||
+          view.hostWebContents !== main.webContents
+        )
+          return false;
+        watch(view);
+        try {
+          return new URL(view.getURL()).origin === origin;
+        } catch {
+          return false;
+        }
+      });
+      if (candidates.length > 1) fail("Ambiguous Clips workspace");
+      else if (candidates.length === 1) {
+        settled = true;
+        cleanup();
+        resolve(candidates[0]!);
+      }
+    };
+    const watch = (view: Electron.WebContents) => {
+      if (observed.has(view)) return;
+      observed.add(view);
+      view.on("did-navigate", check);
+      view.on("did-finish-load", check);
+      view.on("destroyed", check);
+    };
+    const attached = (_event: Electron.Event, view: Electron.WebContents) => {
+      watch(view);
+      check();
+    };
+    const timeout = setTimeout(() => fail("Clips workspace did not open"), 10000);
+    timeout.unref();
+    signal.addEventListener("abort", cancelled, { once: true });
+    main.webContents.on("did-attach-webview", attached);
+    main.webContents.once("destroyed", cancelled);
+    // Settings removes the guest. Ask the shell to mount it before waiting for navigation.
+    main.webContents.send("desktop:native-open-app", "clips");
+    check();
+  });
+  if (
+    signal.aborted ||
+    options.getWindow() !== main ||
+    main.isDestroyed() ||
+    guest.isDestroyed() ||
+    !(await options.isCurrent(owner))
+  )
+    throw new Error("Companion scope revoked");
+  await guest.loadURL(clip.url);
 }
