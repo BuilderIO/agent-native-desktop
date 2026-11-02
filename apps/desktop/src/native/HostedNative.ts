@@ -143,7 +143,8 @@ export function createDesktopHostedExecution(options: {
     observeMain(main);
     const candidates = liveGuest(main);
     if (candidates.length > 1) return { status: "unavailable" };
-    if (candidates.length === 1) bindGuest(main, candidates[0]!);
+    // Once attachment establishes a binding, an older still-visible guest cannot replace it.
+    if (!binding && candidates.length === 1) bindGuest(main, candidates[0]!);
     const current = binding;
     if (!current || current.main !== main) return { status: "unavailable" };
     const { session, authority } = current;

@@ -190,3 +190,26 @@ it("revokes immediately on a different registered session and ignores the old se
     f.host.close();
   }
 });
+it("keeps the latest attached session when an older guest remains visible", async () => {
+  const f = fixture();
+  try {
+    expect((await f.handle("resolve", scope)).value.context.identity.principalId).toBe("user");
+    const next = f.makeSession();
+    next.fetch = vi.fn(async () => ({
+      ok: true,
+      text: async () =>
+        JSON.stringify({ email: "b@example.test", userId: "new-user", orgId: "org" }),
+    }));
+    const guest = f.attach(next);
+    guest.getURL = () => "about:blank";
+    mocks.guests = [f.guest, guest];
+    const resolved = await f.handle("resolve", scope);
+    expect(resolved.status).toBe("ok");
+    expect(resolved.value.context.identity.principalId).toBe("new-user");
+    expect(
+      (await f.handle("request", { invocationId: resolved.value.invocationId, capability })).status,
+    ).toBe("ok");
+  } finally {
+    f.host.close();
+  }
+});
