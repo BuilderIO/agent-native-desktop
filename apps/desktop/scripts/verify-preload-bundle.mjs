@@ -108,6 +108,8 @@ const executeBundle = (source, sandboxModules) => {
     {
       process: sandboxProcess,
       require: requireSandboxModule,
+      // A sandboxed preload runs with the page's window; only listener registration happens at load.
+      window: { addEventListener: () => undefined, removeEventListener: () => undefined },
     },
     {
       filename: "desktop-preload.cjs",

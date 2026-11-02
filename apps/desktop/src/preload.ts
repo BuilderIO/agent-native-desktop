@@ -1,6 +1,3 @@
-import * as Schema from "effect/Schema";
-import * as Option from "effect/Option";
-import { DesktopVoiceSetupEventSchema } from "@t3tools/contracts";
 import { createWorkspaceBridge } from "@agent-native/shell/workspaceBridge";
 import type {
   DesktopBridge,
@@ -15,8 +12,6 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
-
-const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventSchema);
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -133,10 +128,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     abortVoiceSetup: (abortOperationId) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { abortOperationId }),
     onVoiceSetupEvent: (listener) => {
-      const handler = (_event: Electron.IpcRendererEvent, value: unknown) => {
-        const decoded = decodeVoiceSetupEvent(value);
-        if (Option.isSome(decoded)) listener(decoded.value);
-      };
+      // The sandboxed preload can require only "electron"; the window decodes the event (NativeSettings).
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown) =>
+        listener(value as Parameters<typeof listener>[0]);
       ipcRenderer.on(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
       return () =>
         ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);

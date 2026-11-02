@@ -15,6 +15,19 @@ const validPreload = `
 `;
 
 describe("desktop preload bundle verifier", () => {
+  it("rejects a preload that requires a package the sandbox cannot load", () => {
+    assert.throws(
+      () => verifyPreloadBundle(`const Schema = require("effect/Schema");\n${validPreload}`),
+      /unsupported sandbox imports: effect\/Schema/,
+    );
+  });
+
+  it("accepts a preload that registers a window listener at load", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(`${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`),
+    );
+  });
+
   it("rejects required API names that only appear in strings", () => {
     assert.throws(
       () =>

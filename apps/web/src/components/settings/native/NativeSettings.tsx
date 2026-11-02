@@ -3,6 +3,8 @@ import { MenuBarSettings } from "./MenuBarSettings";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";
 import type {
   DesktopNativeApproval,
@@ -12,6 +14,7 @@ import type {
   NativePermissionList,
   DesktopVoiceResult,
 } from "@t3tools/contracts";
+import { DesktopVoiceSetupEventSchema } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
@@ -22,6 +25,8 @@ import {
   VoiceOnboardingController,
   createVoiceSetupClient,
 } from "@agent-native/shell/voice";
+
+const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventSchema);
 
 type CatalogState =
   | { readonly status: "loading" }
@@ -128,7 +133,14 @@ export function NativeSettings() {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [setupClient] = useState(() =>
     typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
-      ? createVoiceSetupClient(api)
+      ? createVoiceSetupClient({
+          ...api,
+          onVoiceSetupEvent: (listener) =>
+            api.onVoiceSetupEvent((event) => {
+              const decoded = decodeVoiceSetupEvent(event);
+              if (Option.isSome(decoded)) listener(decoded.value);
+            }),
+        })
       : null,
   );
   const [setupController, setSetupController] = useState<VoiceOnboardingController | null>(null);
