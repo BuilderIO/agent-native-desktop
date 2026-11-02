@@ -70,6 +70,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (environment.platform !== "darwin") return;
+  const nativeElectron = {
+    ...Electron,
+    BrowserWindow: class extends Electron.BrowserWindow {
+      constructor(options: Electron.BrowserWindowConstructorOptions) {
+        super(options);
+        ElectronWindow.registerAuxiliaryWindow(this);
+      }
+    },
+  };
   const resources = path.join(environment.resourcesPath, "native");
   const inputHelper = path.join(resources, "agent-native-input-helper");
   const captureHelper = path.join(resources, "agent-native-capture-helper");
@@ -305,7 +314,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     backgroundProof: args.includes("--agent-native-background-proof"),
     createWindow(options) {
       const area = Electron.screen.getPrimaryDisplay().workArea;
-      overlayWindow = new Electron.BrowserWindow({
+      overlayWindow = new nativeElectron.BrowserWindow({
         ...options,
         x: Math.round(area.x + (area.width - options.width) / 2),
         y: area.y + area.height - options.height - 24,
@@ -405,7 +414,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const meetingPermissionGranted = async () =>
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
-    electron: Electron as unknown as Parameters<typeof bootMeetingDesktopElectron>[0]["electron"],
+    electron: nativeElectron as unknown as Parameters<
+      typeof bootMeetingDesktopElectron
+    >[0]["electron"],
     trayIcon,
     trayFeed: menuBar.meetingTray,
     calendarPolling: false,
@@ -497,7 +508,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     selectSession(calendarOrigin);
     calendar = bootCalendarForSession({
-      electron: Electron,
+      electron: nativeElectron,
       platform: environment.platform,
       icon: trayIcon,
       trayFeed: menuBar.calendarTray,
@@ -540,7 +551,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     return guests.length === 1 ? guests[0] : undefined;
   };
   meetingHost = createMeetingDesktopHost({
-    electron: Electron,
+    electron: nativeElectron,
     permissionKinds: ["microphone", "system-audio", "accessibility"],
     platform: environment.platform,
     backgroundProof: args.includes("--agent-native-background-proof"),
@@ -880,7 +891,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (Electron.globalShortcut.isRegistered(shortcut))
             throw new Error("Fixture shortcut already registered");
           const fixture = bootCalendarForSession({
-            electron: Electron,
+            electron: nativeElectron,
             platform: environment.platform,
             icon: trayIcon,
             trayFeed: menuBar.calendarTray,

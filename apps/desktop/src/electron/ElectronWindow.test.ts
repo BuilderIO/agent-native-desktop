@@ -179,3 +179,13 @@ describe("ElectronWindow", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 });
+
+it.effect("excludes native panels registered outside the shell factory", () =>
+  Effect.gen(function* () {
+    const host = yield* ElectronWindow.ElectronWindow;
+    const panel = { isDestroyed: () => false } as unknown as Electron.BrowserWindow;
+    ElectronWindow.registerAuxiliaryWindow(panel);
+    getAllWindowsMock.mockReturnValue([panel]);
+    assert.isTrue((yield* host.currentMainOrFirst)._tag === "None");
+  }).pipe(Effect.provide(layerTest)),
+);
