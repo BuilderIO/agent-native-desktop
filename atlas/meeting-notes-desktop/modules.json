@@ -89,6 +89,30 @@
       "obligation": "Scheduled reminder refresh semantics",
       "proof": "agent-native/native/meetings/helper/src/meetings_watcher.rs",
       "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/image-preview.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Local captured-image preview, display bounds, click-through and disposal",
+      "proof": "agent-native/native/meetings/image-preview.test.ts",
+      "acceptance": "Packaged local-image fixture available. Main host capture source and matched visual reference pending."
+    },
+    {
+      "path": "agent-native/native/meetings/auxiliary.ts",
+      "ownerRound": "desktop-r2",
+      "status": "in-progress",
+      "obligation": "Permission guides, presence, privacy and local auxiliary notices",
+      "proof": "agent-native/native/meetings/auxiliary.test.ts",
+      "acceptance": "Implementation and packaged receipt pending; no live or visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/permission-spotlight.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Mouse-transparent settings spotlight with display clipping and revocation",
+      "proof": "agent-native/native/meetings/permission-spotlight.test.ts",
+      "acceptance": "Fixture settings bounds only. Existing native watcher connection and matched visual reference pending."
     }
   ]
 }

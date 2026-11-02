@@ -12,7 +12,7 @@ ownerRound: desktop-r1. Work from the top. A built adapter without packaged wiri
 | 6    | Active-listening and right-edge dock                | missing           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
 | 7    | Hot corner New Note                                 | missing           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
 | 8    | Quick Chat                                          | missing           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
-| 9    | Permission guides, presence and auxiliary windows   | missing           | Denied/granted/unknown plus real window receipts                                                                 | desktop-r1 |
+| 9    | Permission guides, presence and auxiliary windows   | in progress       | Denied/granted/unknown plus real window receipts                                                                 | desktop-r2 |
 | 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1 |
 
 ## Measurement
@@ -36,3 +36,19 @@ Scoped checks include complete synthetic microphone+system chunks/finish, denied
 | Menu bar tray                | unavailable | Native menu has no paired style-score reference/export; real menu behavior covered by packaged fixture |
 
 Unavailable is not a pass. No visual fidelity or complete-desktop claim. Permission guides, companion presence, screen-share/privacy indicators, deeper Quick Chat, helper configuration, demo/auxiliary windows and local ASR remain source-atlas obligations. The virtual-camera system extension remains unstarted.
+
+## Desktop-r2 in progress
+
+The image-preview adapter accepts only host-supplied PNG bytes, starts a mouse-transparent window, fits it alongside its anchor and invalidates delayed loads on hide or revocation. The first runtime fixture failed the packaged-app check; the corrected fixture passes with an actual decoded local image, hidden unfocused window and disposal. This is fixture evidence; the main host capture source is not wired.
+
+| Changed screen      | Style-score | Reason                                                                                                                                 |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Local image preview | unavailable | No paired desktop image-preview capture and matched source image for the scorer. The own-image packaged fixture proves rendering only. |
+
+Permission/presence/privacy adapters remain in progress. No image or native content-protection flag establishes guaranteed exclusion from operating-system capture.
+
+Settings spotlight now accepts explicit frontmost-window bounds, clips the cutout to the supplied display and hides when settings are absent or inactive. It never opens Settings or requests access. The existing native settings watcher remains the main host connection. Two lifecycle checks and a real packaged fixture cover the local overlay; no native Settings tracking was run.
+
+| Changed screen       | Style-score | Reason                                                                                                                                 |
+| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Permission spotlight | unavailable | No paired desktop settings/spotlight reference in the isolated fixture. Bounds are synthetic; no live permission interaction occurred. |

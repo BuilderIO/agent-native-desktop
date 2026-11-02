@@ -76,6 +76,7 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
           const scale = Math.min(
             1,
             Math.max(right, left) / naturalWidth,
+            area.width / naturalWidth,
             area.height / naturalHeight,
           );
           if (scale <= 0) {

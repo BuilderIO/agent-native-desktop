@@ -132,3 +132,13 @@ NodeTest.test(
     NodeAssert.match(f.html(), /iVBOR/);
   },
 );
+
+NodeTest.test("off-display anchors cannot produce a window wider than the display", async () => {
+  const f = fixture();
+  const image = png();
+  image.writeUInt32BE(8000, 16);
+  await f.preview.show(image, { ...anchor, x: -10000 });
+  NodeAssert.ok(f.bounds().width <= 1000);
+  NodeAssert.ok(f.bounds().x >= -1000);
+  NodeAssert.ok(f.bounds().x + f.bounds().width <= 0);
+});

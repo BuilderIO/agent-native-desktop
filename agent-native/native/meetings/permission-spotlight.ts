@@ -1,0 +1,110 @@
+import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+
+type Rect = { x: number; y: number; width: number; height: number };
+type SpotlightWindow = SurfaceWindow & {
+  setIgnoreMouseEvents(ignore: boolean, options: { forward: boolean }): void;
+};
+export interface MeetingPermissionSpotlightOptions {
+  createWindow(options: SurfaceWindowOptions): SpotlightWindow;
+  isOwnerCurrent(): boolean;
+  backgroundProof?: boolean;
+}
+
+/** Settings bounds come from the existing native settings-window watcher. */
+export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlightOptions) {
+  let window: SpotlightWindow | undefined;
+  let revision = 0;
+  let disposed = false;
+  let pending = Promise.resolve();
+  const hide = () => {
+    revision++;
+    if (window && !window.isDestroyed()) window.hide();
+  };
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    hide();
+    if (window && !window.isDestroyed()) window.destroy();
+  };
+  const current = () => !disposed && options.isOwnerCurrent();
+  return {
+    show(display: Rect, settings: (Rect & { frontmost: boolean }) | null): Promise<void> {
+      if (!current()) {
+        dispose();
+        return Promise.resolve();
+      }
+      if (!settings?.frontmost) {
+        hide();
+        return Promise.resolve();
+      }
+      if (
+        ![...Object.values(display), settings.x, settings.y, settings.width, settings.height].every(
+          Number.isFinite,
+        ) ||
+        display.width < 1 ||
+        display.height < 1 ||
+        settings.width < 1 ||
+        settings.height < 1
+      )
+        return Promise.reject(new Error("Invalid permission spotlight bounds"));
+      const frame = { ...display };
+      const left = Math.max(0, settings.x - frame.x);
+      const top = Math.max(0, settings.y - frame.y);
+      const right = Math.min(frame.width, settings.x + settings.width - frame.x);
+      const bottom = Math.min(frame.height, settings.y + settings.height - frame.y);
+      if (right <= left || bottom <= top) {
+        hide();
+        return Promise.resolve();
+      }
+      const version = ++revision;
+      pending = pending
+        .catch(() => {})
+        .then(async () => {
+          if (!current()) {
+            dispose();
+            return;
+          }
+          if (version !== revision) return;
+          if (!window || window.isDestroyed()) {
+            window = options.createWindow({
+              width: 1,
+              height: 1,
+              show: false,
+              frame: false,
+              transparent: true,
+              focusable: false,
+              resizable: false,
+              skipTaskbar: true,
+              alwaysOnTop: true,
+              webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true,
+                sandbox: true,
+                webSecurity: true,
+                focusOnNavigation: false,
+              },
+            });
+            window.setFocusable(false);
+            window.setIgnoreMouseEvents(true, { forward: true });
+            window.webContents.on("will-navigate", (event) => event.preventDefault());
+            window.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+          }
+          const view = window;
+          view.setBounds(frame);
+          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}.cutout{position:absolute;left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px;border-radius:12px;box-shadow:0 0 0 10000px #0007}</style><div class="cutout" aria-hidden="true"></div>`;
+          await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+          if (!current()) {
+            dispose();
+            return;
+          }
+          if (version !== revision || view.isDestroyed()) return;
+          if (options.backgroundProof) view.hide();
+          else view.showInactive();
+        });
+      return pending;
+    },
+    hide,
+    revoke: dispose,
+    dispose,
+  };
+}
