@@ -183,11 +183,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (matches.length !== 1) throw new Error("Open one meeting note before recording");
     return matches[0]!;
   };
-  const icon = Electron.nativeImage
-    .createFromPath(path.join(resources, "tray.png"))
-    .resize({ width: 18, height: 18 });
-  icon.setTemplateImage(true);
-  const tray = new Electron.Tray(icon);
+  // macOS paints a template image from alpha alone, so this must stay the bare glyph.
+  const trayIcon = path.join(resources, "trayTemplate.png");
+  const tray = new Electron.Tray(trayIcon);
   const report = (failure: unknown) => {
     error = failure instanceof Error ? failure.message : "Native operation failed";
     draw();
@@ -254,9 +252,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
   });
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
-  const calendarIcon = path.join(environment.stateDir, "native-calendar-tray.png");
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
-  yield* fs.writeFile(calendarIcon, icon.toPNG(), { mode: 0o600 });
   const pendingPaths = new Map<string, string>();
   const openApp = (appId: "calendar" | "voice" | "meeting-notes", target: URL) => {
     const main = mainWindow();
@@ -297,7 +293,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.systemPreferences.isTrustedAccessibilityClient(false);
   meeting = bootMeetingDesktopElectron({
     electron: Electron as unknown as Parameters<typeof bootMeetingDesktopElectron>[0]["electron"],
-    trayIcon: calendarIcon,
+    trayIcon,
     platform: environment.platform,
     executable: captureHelper,
     stateDir: environment.stateDir,
@@ -358,7 +354,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     calendar = bootCalendarForSession({
       electron: Electron,
       platform: environment.platform,
-      icon: calendarIcon,
+      icon: trayIcon,
       origin: calendarOrigin,
       session: () => selectSession(calendarOrigin),
       openCalendar,
@@ -683,7 +679,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           const fixture = bootCalendarForSession({
             electron: Electron,
             platform: environment.platform,
-            icon: calendarIcon,
+            icon: trayIcon,
             origin: url.origin,
             session: () => session,
             openCalendar: () => {},

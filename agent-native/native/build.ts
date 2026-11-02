@@ -104,10 +104,11 @@ await NodeFSP.copyFile(
   NodePath.join(NodePath.dirname(manifest), "target/release/agent-native-capture-helper"),
   NodePath.join(output, "agent-native-capture-helper"),
 );
-await NodeFSP.copyFile(
-  NodePath.join(root, "agent-native/brand/assets/favicon.png"),
-  NodePath.join(output, "tray.png"),
-);
+for (const file of ["trayTemplate.png", "trayTemplate@2x.png"])
+  await NodeFSP.copyFile(
+    NodePath.join(root, "agent-native/brand/assets", file),
+    NodePath.join(output, file),
+  );
 for (const file of [
   "agent-native-input-helper",
   "agent-native-capture-helper",
