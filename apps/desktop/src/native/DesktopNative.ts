@@ -1,3 +1,4 @@
+import { createVoiceActivation } from "./VoiceActivation.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
 import { PermissionStateAdapter } from "@agent-native/native/server";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
@@ -182,6 +183,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let stopVoiceSetupEvents = () => {};
   const voiceSetupEvents = new Set<(event: DesktopVoiceSetupEvent) => void>();
   let voiceSetupRequired = false;
+  let cancelVoiceActivation = () => {};
   const closeVoiceSetup = async () => {
     voiceSetupHost = undefined;
     stopVoiceSetupEvents();
@@ -481,6 +483,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
     },
     suspendNormal: async () => {
+      cancelVoiceActivation();
       await voiceOwner.suspend();
       voice = undefined;
       enabled = false;
@@ -500,6 +503,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (disposed || !voiceSetupOwner) return { status: "unavailable" };
       signal.throwIfAborted();
       if (command.type === "open") {
+        cancelVoiceActivation();
+        await voiceOwner.suspend();
         const result = await voiceSetupOwner.open(signal);
         stopVoiceSetupEvents();
         voiceSetupHost = result.host;
@@ -864,19 +869,30 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.Menu.setApplicationMenu(applicationMenu);
   }
   const readyInput = () => voiceInput.helper.ready();
-  const ensureVoiceSetup = async () => {
-    const identity = await voiceOwner.authorize(new AbortController().signal);
-    const completion = await createVoiceSetupStore(
-      path.join(environment.stateDir, "voice-setup"),
-      identity.scope,
-    ).load();
-    voiceSetupRequired = completion === null;
-    if (!completion) openShell("native-settings");
-    return completion;
-  };
+  const voiceActivation = createVoiceActivation({
+    authorize: (signal) => voiceOwner.authorize(signal),
+    completion: (scope) =>
+      createVoiceSetupStore(path.join(environment.stateDir, "voice-setup"), scope).load(),
+    runtime: (key) => voiceOwner.get(key),
+    retire: (runtime) => voiceOwner.retire(runtime),
+    needsSetup: () => {
+      voiceSetupRequired = true;
+      openShell("native-settings");
+    },
+    enabled: (runtime) => {
+      voice = runtime;
+      enabled = true;
+      wantsVoice = true;
+      persist();
+      error = undefined;
+      draw();
+    },
+  });
+  cancelVoiceActivation = () => voiceActivation.cancel();
   const enableVoice = async () => {
     if (enabled) {
-      voiceOwner.invalidate();
+      voiceActivation.cancel();
+      await voiceOwner.suspend();
       voice = undefined;
       enabled = false;
       wantsVoice = false;
@@ -884,27 +900,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
       return;
     }
-    await closeVoiceSetup();
-    if (!(await ensureVoiceSetup())) return;
-    const runtime = await voiceOwner.get();
-    voice = runtime;
-    if (
-      Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" &&
-      !(await Electron.systemPreferences.askForMediaAccess("microphone"))
-    )
-      throw new Error("Allow microphone access in System Settings");
-    await readyInput();
-    if (!Electron.systemPreferences.isTrustedAccessibilityClient(false))
-      await voiceInput.helper.request("requestAccessibility");
-    if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
-      await voiceInput.helper.request("requestInputMonitoring");
-    await runtime.enable();
-    if (voice !== runtime) throw new Error("Voice session changed");
-    enabled = true;
-    wantsVoice = true;
-    persist();
-    error = undefined;
-    draw();
+    await voiceActivation.enable(async (_runtime, signal) => {
+      await closeVoiceSetup();
+      signal.throwIfAborted();
+      if (
+        Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" &&
+        !(await Electron.systemPreferences.askForMediaAccess("microphone"))
+      )
+        throw new Error("Allow microphone access in System Settings");
+      signal.throwIfAborted();
+      await readyInput();
+      signal.throwIfAborted();
+      if (!Electron.systemPreferences.isTrustedAccessibilityClient(false))
+        await voiceInput.helper.request("requestAccessibility");
+      signal.throwIfAborted();
+      if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
+        await voiceInput.helper.request("requestInputMonitoring");
+      signal.throwIfAborted();
+    });
   };
   let voiceSetup: Promise<void> | undefined;
   const toggleVoice = () => {
@@ -1390,26 +1403,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     if (origin === voiceOrigin && wantsVoice) {
       restored.add(origin);
-      void (async () => {
-        if (!(await ensureVoiceSetup()) || disposed) return;
-        if (
-          Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
-          !Electron.systemPreferences.isTrustedAccessibilityClient(false)
-        )
-          throw new Error("Enable voice after granting its system permissions");
-        await readyInput();
-        if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
-          throw new Error("Enable voice after granting Input Monitoring");
-        const runtime = await voiceOwner.get();
-        voice = runtime;
-        await runtime.enable();
-        if (voice !== runtime) throw new Error("Voice session changed");
-        enabled = true;
-        draw();
-      })().catch((failure) => {
-        restored.delete(origin);
-        report(failure);
-      });
+      void voiceActivation
+        .enable(async (_runtime, signal) => {
+          if (disposed) throw new Error("Voice unavailable");
+          if (
+            Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
+            !Electron.systemPreferences.isTrustedAccessibilityClient(false)
+          )
+            throw new Error("Enable voice after granting its system permissions");
+          await readyInput();
+          signal.throwIfAborted();
+          if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
+            throw new Error("Enable voice after granting Input Monitoring");
+          signal.throwIfAborted();
+        })
+        .catch((failure) => {
+          restored.delete(origin);
+          report(failure);
+        });
     }
   };
   const restoredListeners = new Map<Electron.WebContents, () => void>();
@@ -1428,6 +1439,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    cancelVoiceActivation();
     stopBindings();
     await Effect.runPromiseWith(context)(Fiber.interrupt(backgroundResolution));
     await menuSession?.dispose();
