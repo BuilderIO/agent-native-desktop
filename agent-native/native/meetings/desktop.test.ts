@@ -43,6 +43,7 @@ function fixture() {
   let flowState: ((state: "ready" | "recording") => void) | undefined;
   let cancelHook: (() => Promise<void>) | undefined;
   let startHook: (() => Promise<void>) | undefined;
+  let stopHook: (() => Promise<void>) | undefined;
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
   const desktop = createMeetingDesktop({
@@ -65,6 +66,7 @@ function fixture() {
         },
         stop: async () => {
           calls.push("stop");
+          await stopHook?.();
           options.onState("ready");
         },
         cancel: async () => {
@@ -123,6 +125,9 @@ function fixture() {
     calls,
     notices,
     prompts,
+    setStopHook: (hook: typeof stopHook) => {
+      stopHook = hook;
+    },
     setChatHook: (hook: typeof chatHook) => {
       chatHook = hook;
     },
@@ -333,14 +338,19 @@ NodeTest.test("scheduled calendar end prompts for its active recording", async (
   await f.desktop.dispose();
 });
 
-NodeTest.test("disconnect revokes surfaces and permits a new enable", async () => {
+// oracle-change: detector unavailability is not account revocation; healthy audio must survive.
+NodeTest.test("disconnect preserves recording and permits detection retry", async () => {
   const f = fixture();
   await f.desktop.enable();
+  await f.desktop.startRecording();
   f.helper.emit("disconnected");
   await tick();
-  NodeAssert.equal(f.ownerCheck(), false);
-  await f.desktop.enable();
   NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  NodeAssert.equal(f.calls.includes("revoke"), false);
+  await f.desktop.enable();
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((x) => x === "stop").length, 1);
   await f.desktop.dispose();
 });
 
@@ -503,13 +513,13 @@ NodeTest.test(
     const prompt = "  A+B & café?  ";
     await submit(prompt);
     NodeAssert.deepEqual(f.prompts, [prompt]);
-    await NodeAssert.rejects(submit("   "), /invalid/i);
-    await NodeAssert.rejects(submit("x".repeat(4001)), /invalid/i);
+    await NodeAssert.rejects(async () => submit("   "), /invalid/i);
+    await NodeAssert.rejects(async () => submit("x".repeat(4001)), /invalid/i);
     NodeAssert.equal(f.prompts.length, 1);
     f.setChatHook(async () => {
       throw new Error("provider failed");
     });
-    await NodeAssert.rejects(submit("valid"), /provider failed/);
+    await NodeAssert.rejects(async () => submit("valid"), /provider failed/);
     await f.desktop.dispose();
   },
 );
@@ -520,7 +530,95 @@ NodeTest.test("stale surface cannot submit quick chat for replacement owner", as
   await f.desktop.revoke();
   f.switchAccount();
   await f.desktop.enable();
-  await NodeAssert.rejects(submit("old account"), /session changed/i);
+  await NodeAssert.rejects(async () => submit("old account"), /session changed/i);
   NodeAssert.deepEqual(f.prompts, []);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("failed finish exposes retry and keeps the same capture owner", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setStopHook(async () => {
+    throw new Error("finish unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.finish(), /finish unavailable/);
+  NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, true);
+  await NodeAssert.rejects(f.desktop.startRecording(), /Retry finishing/);
+  f.setStopHook(undefined);
+  await f.desktop.finish();
+  NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, false);
+  NodeAssert.equal(f.calls.filter((x) => x === "start").length, 1);
+  await f.desktop.dispose();
+});
+NodeTest.test("failed recording start restores an unexpired ask notice", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  f.setStartHook(async () => {
+    throw new Error("start unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  NodeAssert.equal(f.notices.length, 2);
+  f.setStartHook(undefined);
+  await f.desktop.startRecording();
+  await f.desktop.finish();
+  await f.desktop.dispose();
+});
+NodeTest.test("new-note creation never swallows a requested stop", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  const b = barrier<Response>();
+  f.setFetchHook((url) => (url.includes("create-meeting-note") ? b.wait() : undefined));
+  const creating = f.desktop.newNote();
+  await b.entered;
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((x) => x === "stop").length, 1);
+  b.resolve(Response.json({ note: { id: "draft" } }));
+  await creating;
+  await f.desktop.dispose();
+});
+
+NodeTest.test("temporary identity outage never revokes or discards active capture", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setFetchHook((url) =>
+    url.includes("auth/session")
+      ? Promise.resolve(new Response("unavailable", { status: 503 }))
+      : undefined,
+  );
+  await NodeAssert.rejects(f.desktop.finish(), /identity unavailable/i);
+  NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  f.setFetchHook(undefined);
+  await f.desktop.enable();
+  await f.desktop.finish();
+  await f.desktop.dispose();
+});
+
+NodeTest.test("replacement owner does not inherit an old parked operation", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const b = barrier<boolean>();
+  f.setPermissionHook(() => b.wait());
+  const old = f.desktop.startRecording();
+  await b.entered;
+  await f.desktop.revoke();
+  f.switchAccount();
+  f.setPermissionHook(undefined);
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  NodeAssert.equal(f.calls.filter((x) => x === "start").length, 1);
+  b.resolve(true);
+  await NodeAssert.rejects(old, /session changed/i);
+  NodeAssert.equal(f.ownerCheck(), true);
+  await f.desktop.finish();
   await f.desktop.dispose();
 });

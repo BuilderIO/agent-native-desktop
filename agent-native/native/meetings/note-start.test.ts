@@ -3,6 +3,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { CaptureHelperHost } from "./host.ts";
+import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
+import { MeetingIdentityRevokedError } from "./identity.ts";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 import { createMeetingFlow } from "./flow.ts";
@@ -214,6 +216,517 @@ NodeTest.test(
       await flow.stop();
       NodeAssert.deepEqual(tracks, new Set(["microphone", "system"]));
       NodeAssert.equal(finished, true);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "failed finish retries the same finalized recording without duplicate chunks",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-retry-"));
+    const chunks = new Set<string>();
+    const recordingIds = new Set<string>();
+    let finishes = 0;
+    const session = {
+      async fetch(url: string, init?: RequestInit) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session") return identity();
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/api/meeting-recording") {
+          const form = init!.body as FormData;
+          NodeAssert.equal(form.get("documentId"), "note");
+          const key = `${form.get("track")}:${form.get("seq")}`;
+          NodeAssert.equal(chunks.has(key), false);
+          chunks.add(key);
+          recordingIds.add(String(form.get("clientRecordingId")));
+          return Response.json({ ok: true });
+        }
+        NodeAssert.equal(route, "/_agent-native/actions/finish-meeting-recording");
+        const body = JSON.parse(init!.body as string);
+        NodeAssert.equal(body.documentId, "note");
+        recordingIds.add(body.clientRecordingId);
+        finishes++;
+        return finishes === 1
+          ? new Response("failure", { status: 500 })
+          : Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe, stateDir) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    });
+    try {
+      await flow.startNew();
+      await NodeAssert.rejects(flow.stop());
+      await flow.stop();
+      NodeAssert.equal(finishes, 2);
+      NodeAssert.equal(chunks.size, 6);
+      NodeAssert.equal(recordingIds.size, 1);
+      NodeAssert.equal(
+        (await NodeFSP.readdir(directory, { recursive: true })).some((name) =>
+          /\.(wav|part)$/.test(name),
+        ),
+        false,
+      );
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "disposing an authorized active recording finishes it",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-dispose-"));
+    let finishes = 0;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session") return identity();
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
+        return Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe, stateDir) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    });
+    try {
+      await flow.startNew();
+      await flow.dispose();
+      NodeAssert.equal(finishes, 1);
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "failed disposal preserves journal for same account recovery",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-dispose-retry-"),
+    );
+    let finishes = 0,
+      fail = true;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session") return identity();
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording") {
+          finishes++;
+          if (fail) return new Response("failure", { status: 500 });
+        }
+        return Response.json({ status: "completed" });
+      },
+    };
+    const options = {
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe: string, stateDir: string) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    };
+    const first = createMeetingFlow(options);
+    try {
+      await first.startNew();
+      await first.dispose();
+      NodeAssert.ok(
+        (await NodeFSP.readdir(directory, { recursive: true })).some((name) =>
+          name.endsWith(".json"),
+        ),
+      );
+      fail = false;
+      const second = createMeetingFlow(options);
+      try {
+        await second.startNew();
+        NodeAssert.ok(finishes >= 2);
+        await second.stop();
+      } finally {
+        await second.dispose();
+      }
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "account change before disposal discards audio without finishing",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-dispose-switch-"),
+    );
+    let account = "a",
+      finishes = 0;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session")
+          return Response.json({ email: "a@example.invalid", userId: account, orgId: "org" });
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
+        return Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe, stateDir) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    });
+    try {
+      await flow.startNew();
+      account = "b";
+      await flow.dispose();
+      NodeAssert.equal(finishes, 0);
+      NodeAssert.equal(
+        (await NodeFSP.readdir(directory, { recursive: true })).some((name) =>
+          /\.(wav|part|json)$/.test(name),
+        ),
+        false,
+      );
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "suspension aborts an in-flight recovery and leaves no retry",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "meeting-recovery-abort-"),
+    );
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session") return identity();
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording")
+          return new Response("failed", { status: 500 });
+        return Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe, stateDir) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    });
+    try {
+      await flow.startNew();
+      await flow.dispose();
+      const parent = new AbortController();
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let calls = 0,
+        reports = 0;
+      const bound = {
+        get valid() {
+          return !parent.signal.aborted;
+        },
+        assertValid() {
+          parent.signal.throwIfAborted();
+        },
+        fetch: async (_url: string, init: RequestInit) => {
+          calls++;
+          entered();
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal!.addEventListener("abort", () => reject(new Error("aborted")), {
+              once: true,
+            });
+          });
+        },
+      };
+      const context = {
+        app: { id: "meeting-notes-2" },
+        scope: JSON.stringify(["a", "org"]),
+        baseUrl: origin,
+      };
+      const recording = new MeetingChunkRecording(
+        { call: async () => ({ status: "ok" }) },
+        () => context,
+        bound.fetch,
+        directory,
+        () => {
+          reports++;
+        },
+        async () => {},
+        async () => bound,
+      );
+      const recovery = recording.recover();
+      const rejected = NodeAssert.rejects(recovery);
+      await started;
+      parent.abort();
+      await recording.suspend();
+      await rejected;
+      NodeAssert.equal(calls, 1);
+      NodeAssert.equal(reports, 0);
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "post-start account change stops the helper without retrying uploads",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-post-start-"));
+    let account = "a",
+      uploads = 0,
+      errors = 0;
+    let child: NodeChildProcess.ChildProcess | undefined;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session")
+          return Response.json({ email: "a@example.invalid", userId: account, orgId: "org" });
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        uploads++;
+        return Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: (state) => {
+        if (state === "error") errors++;
+      },
+      createHost: (exe, stateDir) => {
+        const host = new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) => {
+            child = NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            });
+            return child;
+          },
+        });
+        const request = host.request.bind(host);
+        host.request = async (method, params, revalidate) => {
+          const result = await request(method, params, revalidate);
+          if (method === "capture.audio.start") account = "b";
+          return result;
+        };
+        return host;
+      },
+    });
+    try {
+      await NodeAssert.rejects(flow.startNew(), MeetingIdentityRevokedError);
+      NodeAssert.ok(child && (child.exitCode !== null || child.signalCode !== null));
+      NodeAssert.equal(uploads, 0);
+      NodeAssert.equal(errors, 1);
+      await flow.dispose();
+      NodeAssert.equal(uploads, 0);
+    } finally {
+      await flow.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "offline disposal preserves audio for same-account recovery",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-offline-"));
+    let offline = false,
+      finishes = 0;
+    let child: NodeChildProcess.ChildProcess | undefined;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session") {
+          if (offline) throw new TypeError("offline");
+          return identity();
+        }
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
+        return Response.json({ status: "completed" });
+      },
+    };
+    const options = {
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      createHost: (exe: string, stateDir: string) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) => {
+            child = NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            });
+            return child;
+          },
+        }),
+    };
+    const first = createMeetingFlow(options);
+    try {
+      await first.startNew();
+      offline = true;
+      await first.dispose();
+      NodeAssert.ok(child && (child.exitCode !== null || child.signalCode !== null));
+      const files = await NodeFSP.readdir(directory, { recursive: true });
+      NodeAssert.ok(files.some((name) => name.endsWith(".wav")));
+      NodeAssert.ok(files.some((name) => name.endsWith(".json")));
+      NodeAssert.equal(finishes, 0);
+      offline = false;
+      const second = createMeetingFlow(options);
+      try {
+        await second.startNew();
+        NodeAssert.equal(finishes, 1);
+        await second.stop();
+      } finally {
+        await second.dispose();
+      }
+    } finally {
+      await first.dispose();
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+NodeTest.test(
+  "temporary auth failure pauses capture and explicit stop retries",
+  { skip: !process.env.MEETING_FAKE_HELPER },
+  async () => {
+    const executable = process.env.MEETING_FAKE_HELPER!;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-auth-pause-"));
+    let unavailable = false,
+      finishes = 0,
+      recoveryNeeded = 0;
+    const session = {
+      async fetch(url: string) {
+        const route = new URL(url).pathname;
+        if (route === "/_agent-native/auth/session")
+          return unavailable ? new Response("offline", { status: 503 }) : identity();
+        if (route === "/_agent-native/actions/create-meeting-note")
+          return Response.json({ note: { id: "note" } });
+        if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
+        return Response.json({ status: "completed" });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable,
+      stateDir: directory,
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      onState: () => {},
+      onRecoveryNeeded: () => {
+        recoveryNeeded++;
+      },
+      createHost: (exe, stateDir) =>
+        new CaptureHelperHost(exe, stateDir, {
+          spawn: (socket, token) =>
+            NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
+              env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
+              stdio: "ignore",
+            }),
+        }),
+    });
+    try {
+      await flow.startNew();
+      unavailable = true;
+      await NodeAssert.rejects(flow.stop());
+      NodeAssert.equal(recoveryNeeded, 1);
+      NodeAssert.equal(finishes, 0);
+      NodeAssert.ok(
+        (await NodeFSP.readdir(directory, { recursive: true })).some((name) =>
+          name.endsWith(".wav"),
+        ),
+      );
+      unavailable = false;
+      await flow.stop();
+      NodeAssert.equal(finishes, 1);
     } finally {
       await flow.dispose();
       await NodeFSP.rm(directory, { recursive: true, force: true });

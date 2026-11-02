@@ -454,6 +454,35 @@ export class MeetingChunkRecording {
     }
   }
 
+  /** Stop local capture and background work while retaining recoverable audio. */
+  async suspend(): Promise<void> {
+    this.epoch++;
+    this.cancelling = true;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    try {
+      if (this.starting) await this.starting.catch(() => {});
+      const active = this.active;
+      if (active) {
+        active.running = false;
+        if (active.timer) clearTimeout(active.timer);
+        active.timer = null;
+        active.abort.abort();
+        if (this.stopping) await this.stopping.catch(() => {});
+        if (active.worker) await active.worker.catch(() => {});
+        if (!active.finalized) await this.stopNative(active);
+        await active.store.discover(true);
+        active.store.manifest.interrupted = true;
+        active.store.manifest.finalized = true;
+        await active.store.save();
+        if (this.active === active) this.active = null;
+      }
+      if (this.recovering) await this.recovering.catch(() => {});
+    } finally {
+      this.cancelling = false;
+    }
+  }
+
   discard(): Promise<void> {
     if (this.discarding) return this.discarding;
     const owner =
@@ -580,6 +609,8 @@ export class MeetingChunkRecording {
         throw new Error("Meeting recording server changed");
       const owned: Owned = { ...context };
       if (this.bindSession) owned.session = await this.bindSession(context);
+      if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+      this.validate(owned);
       const active: Active = {
         context: owned,
         store,

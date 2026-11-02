@@ -277,3 +277,23 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+NodeTest.test("pending finish offers retry and blocks recording until cleared", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: false });
+  const oldStart = f.menu().find((x) => x.label === "Start recording new note")!.click!;
+  await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
+  NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, false);
+  NodeAssert.ok(!f.menu().some((x) => x.label === "Stop recording"));
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Finishing needs a retry/);
+  oldStart();
+  f.menu().find((x) => x.label === "Start recording new note")!.click!();
+  f.menu().find((x) => x.label === "Retry finishing")!.click!();
+  f.windows[0]!.navigate("meeting-action://stop");
+  NodeAssert.deepEqual(f.calls, ["stop", "stop"]);
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, true);
+  NodeAssert.ok(!f.menu().some((x) => x.label === "Retry finishing"));
+  oldStart();
+  NodeAssert.deepEqual(f.calls, ["stop", "stop", "start"]);
+  f.surfaces.dispose();
+});

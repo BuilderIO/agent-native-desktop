@@ -278,3 +278,184 @@ NodeTest.test("oversized calendar snapshots are rejected before helper RPC", asy
   NodeAssert.equal(f.helper.calls.length, before);
   await f.adapter.dispose();
 });
+NodeTest.test("helper failures are unavailable and identity failures revoke", async () => {
+  const helper = new Helper();
+  let identity = "a";
+  let failUpdate = false;
+  const request = helper.request.bind(helper);
+  helper.request = async (method, params, check) => {
+    if (failUpdate && method === "meetings.detect.updateCalendar")
+      throw new Error("private RPC failure");
+    return request(method, params, check);
+  };
+  const session = {};
+  const reasons: string[] = [];
+  const errors: string[] = [];
+  const d = createMeetingDetection({
+    session: () => session,
+    identity: async () => identity,
+    permissionGranted: async () => true,
+    createHelper: () => helper,
+    onNotice: () => {},
+    onEnd: () => {},
+    onClear: (reason) => reasons.push(reason!),
+    onError: (error) => errors.push(error.message),
+  });
+  await d.enable();
+  failUpdate = true;
+  await NodeAssert.rejects(d.updateCalendar([]));
+  NodeAssert.deepEqual(reasons, ["unavailable"]);
+  NodeAssert.equal(errors.length, 1);
+  NodeAssert.equal(identity, "a");
+  failUpdate = false;
+  await d.enable();
+  identity = "b";
+  await NodeAssert.rejects(d.updateCalendar([]));
+  NodeAssert.deepEqual(reasons, ["unavailable", "revoked"]);
+  await d.dispose();
+});
+NodeTest.test("disconnect reports unavailable and stop errors are reported safely", async () => {
+  const helper = new Helper();
+  helper.stop = async () => {
+    throw new Error("private stop failure");
+  };
+  const session = {};
+  const reasons: string[] = [];
+  const errors: string[] = [];
+  const d = createMeetingDetection({
+    session: () => session,
+    identity: async () => "a",
+    permissionGranted: async () => true,
+    createHelper: () => helper,
+    onNotice: () => {},
+    onEnd: () => {},
+    onClear: (reason) => reasons.push(reason!),
+    onError: (error) => errors.push(error.message),
+  });
+  await d.enable();
+  helper.emit("disconnected");
+  await tick();
+  NodeAssert.deepEqual(reasons, ["unavailable"]);
+  NodeAssert.equal(errors.length, 2);
+  NodeAssert.ok(errors.every((e) => !e.includes("private")));
+  await d.dispose();
+});
+NodeTest.test(
+  "identity changes during successful RPC revoke rather than mark helper unavailable",
+  async () => {
+    const helper = new Helper();
+    let identity = "a";
+    const request = helper.request.bind(helper);
+    helper.request = async (method, params, check) => {
+      const result = await request(method, params, check);
+      if (method === "meetings.detect.updateCalendar") identity = "b";
+      return result;
+    };
+    const session = {};
+    const reasons: string[] = [];
+    const d = createMeetingDetection({
+      session: () => session,
+      identity: async () => identity,
+      permissionGranted: async () => true,
+      createHelper: () => helper,
+      onNotice: () => {},
+      onEnd: () => {},
+      onClear: (reason) => reasons.push(reason),
+    });
+    await d.enable();
+    await NodeAssert.rejects(d.updateCalendar([]));
+    NodeAssert.deepEqual(reasons, ["revoked"]);
+    await d.dispose();
+  },
+);
+NodeTest.test(
+  "abstention expires a pending notice and allows a future detection without ending",
+  async () => {
+    const helper = new Helper();
+    const session = {};
+    const notices: DetectionNotice[] = [];
+    const ends: DetectionNotice[] = [];
+    const abstentions: Record<string, unknown>[] = [];
+    const d = createMeetingDetection({
+      session: () => session,
+      identity: async () => "a",
+      permissionGranted: async () => true,
+      createHelper: () => helper,
+      onNotice: (n) => notices.push(n),
+      onEnd: (e) => ends.push(e),
+      onAbstain: (e) => abstentions.push(e),
+      onClear: () => {},
+    });
+    await d.enable();
+    const call = { source: "native", platform: "call" };
+    helper.emit("meetings.detect.detected", call);
+    await tick();
+    helper.emit("meetings.detect.abstained", call);
+    await tick();
+    await NodeAssert.rejects(notices[0].authorize());
+    NodeAssert.equal(ends.length, 0);
+    NodeAssert.equal(abstentions.length, 1);
+    helper.emit("meetings.detect.detected", call);
+    await tick();
+    NodeAssert.equal(notices.length, 2);
+    await d.dispose();
+  },
+);
+NodeTest.test("clear callback failure is reported and helper still stops", async () => {
+  const helper = new Helper();
+  const session = {};
+  const errors: string[] = [];
+  const d = createMeetingDetection({
+    session: () => session,
+    identity: async () => "a",
+    permissionGranted: async () => true,
+    createHelper: () => helper,
+    onNotice: () => {},
+    onEnd: () => {},
+    onClear: () => {
+      throw new Error("private");
+    },
+    onError: (e) => errors.push(e.message),
+  });
+  await d.enable();
+  helper.emit("disconnected");
+  await tick();
+  NodeAssert.ok(helper.calls.includes("host.stop"));
+  NodeAssert.ok(errors.includes("Meeting detection callback failed"));
+  await d.dispose();
+});
+NodeTest.test(
+  "transient identity lookup failures mark unavailable; changed identities revoke",
+  async () => {
+    const helper = new Helper();
+    let mode = "ok";
+    const session = {};
+    const reasons: string[] = [];
+    const notices: DetectionNotice[] = [];
+    const d = createMeetingDetection({
+      session: () => session,
+      identity: async () => {
+        if (mode === "fail") throw new Error("503");
+        return mode;
+      },
+      permissionGranted: async () => true,
+      createHelper: () => helper,
+      onNotice: (n) => notices.push(n),
+      onEnd: () => {},
+      onClear: (r) => reasons.push(r),
+      onError: () => {},
+    });
+    await d.enable();
+    helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    mode = "fail";
+    await NodeAssert.rejects(notices[0].authorize());
+    NodeAssert.deepEqual(reasons, ["unavailable"]);
+    mode = "ok";
+    await d.enable();
+    mode = "other";
+    await NodeAssert.rejects(d.updateCalendar([]));
+    NodeAssert.deepEqual(reasons, ["unavailable", "revoked"]);
+    await d.dispose();
+  },
+);

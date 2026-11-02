@@ -100,6 +100,14 @@ NodeTest.test(
     await Promise.resolve();
     NodeAssert.equal(samples, stoppedAt);
     NodeAssert.equal(destroyed, 1);
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
     await desktop.dispose();
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
   },
 );

@@ -1,9 +1,12 @@
 import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
+import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
+const MeetingOwnerChangedError = MeetingIdentityRevokedError;
+
 type Owner = {
   session: VoiceSession;
   identity: string;
@@ -21,6 +24,7 @@ export function createMeetingFlow(options: {
   selectedNoteId(): string | null;
   onState(state: MeetingState, message?: string): void;
   onNoteCreated?: (noteId: string) => void;
+  onRecoveryNeeded?: () => void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
@@ -34,23 +38,36 @@ export function createMeetingFlow(options: {
     options.onState("error", error instanceof Error ? error.message : "Meeting capture failed");
   const synchronousCheck = (run: Owner) => {
     if (disposed || run.abort.signal.aborted || owner !== run || options.session() !== run.session)
-      throw new Error("Meeting session changed");
+      throw new MeetingOwnerChangedError();
   };
   const validate = async (run: Owner) => {
     synchronousCheck(run);
-    if ((await sessionIdentity(run.session, origin)) !== run.identity)
-      throw new Error("Meeting account changed");
+    const identity = await readMeetingIdentity(run.session, origin, run.abort.signal);
+    if (identity !== run.identity) throw new MeetingOwnerChangedError();
     synchronousCheck(run);
   };
   const cleanup = async (run: Owner, discard: boolean) => {
     if (run.poll) clearInterval(run.poll);
-    run.abort.abort();
     try {
-      if (discard) await run.recording.discard();
+      if (discard) {
+        run.abort.abort();
+        await run.recording.discard();
+      } else {
+        run.abort.abort();
+        await run.recording.suspend();
+      }
     } finally {
+      run.abort.abort();
       await run.host.stop();
       if (owner === run) owner = undefined;
     }
+  };
+  const pause = async (run: Owner) => {
+    if (run.poll) clearInterval(run.poll);
+    run.poll = undefined;
+    await run.recording.suspend();
+    await run.host.stop();
+    if (owner === run && !run.abort.signal.aborted) options.onRecoveryNeeded?.();
   };
   const cancel = async () => {
     epoch++;
@@ -163,12 +180,13 @@ export function createMeetingFlow(options: {
         run.poll = setInterval(() => {
           void validate(run).catch((error) => {
             if (owner !== run || run.abort.signal.aborted) return;
-            run.abort.abort();
-            void cleanup(run, true).then(() => report(error), report);
+            const work =
+              error instanceof MeetingOwnerChangedError ? cleanup(run, true) : pause(run);
+            void work.then(() => report(error), report);
           });
         }, 1000);
       } catch (error) {
-        await cleanup(run, false);
+        await cleanup(run, error instanceof MeetingOwnerChangedError);
         throw error;
       }
     } catch (error) {
@@ -187,11 +205,17 @@ export function createMeetingFlow(options: {
       await run.recording.stop();
       await validate(run);
       options.onState("ready");
+      await cleanup(run, false);
     } catch (error) {
+      try {
+        await validate(run);
+        await run.host.stop();
+      } catch (validationError) {
+        if (validationError instanceof MeetingOwnerChangedError) await cleanup(run, true);
+        else await pause(run);
+      }
       report(error);
       throw error;
-    } finally {
-      await cleanup(run, false);
     }
   };
   return {
@@ -200,8 +224,25 @@ export function createMeetingFlow(options: {
     stop,
     cancel,
     async dispose() {
+      if (disposed) return;
+      const run = owner;
+      if (run) {
+        try {
+          await validate(run);
+          await stop();
+        } catch {
+          if (owner === run) {
+            try {
+              await validate(run);
+              await cleanup(run, false);
+            } catch (validationError) {
+              await cleanup(run, validationError instanceof MeetingOwnerChangedError);
+            }
+          }
+        }
+      }
       disposed = true;
-      await cancel();
+      epoch++;
       options.onState("disabled");
     },
   };

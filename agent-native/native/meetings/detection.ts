@@ -1,5 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 import { CaptureHelperHost } from "./host.ts";
+import { MeetingIdentityRevokedError, MeetingIdentityUnavailableError } from "./identity.ts";
 
 type Helper = {
   request(
@@ -61,7 +62,8 @@ export function createMeetingDetection<Session>(options: {
   createHelper(): Helper;
   onNotice(notice: DetectionNotice): void;
   onEnd(notice: DetectionNotice): void;
-  onClear(): void;
+  onAbstain?(event: Event): void;
+  onClear(reason: "revoked" | "unavailable"): void;
   onError?(error: Error): void;
 }) {
   let generation = 0,
@@ -74,34 +76,69 @@ export function createMeetingDetection<Session>(options: {
   const active = new Map<string, number>();
   const check = (o: Owner<Session>) => {
     if (disposed || owner !== o || generation !== o.generation || options.session() !== o.session)
-      throw new Error("Meeting session changed");
+      throw new MeetingIdentityRevokedError();
   };
   const valid = async (o: Owner<Session>) => {
     check(o);
-    const identity = await options.identity(o.session);
+    let identity: string;
+    try {
+      identity = await options.identity(o.session);
+    } catch (error) {
+      check(o);
+      if (error instanceof MeetingIdentityRevokedError) throw error;
+      throw new MeetingIdentityUnavailableError();
+    }
     check(o);
-    if (!identity || identity !== o.identity) throw new Error("Meeting session changed");
+    if (!identity || identity !== o.identity) throw new MeetingIdentityRevokedError();
   };
-  const clear = () => {
+  const report = (message: string) => {
+    const error = new Error(message);
+    try {
+      if (options.onError) options.onError(error);
+      else process.emitWarning(error);
+    } catch {
+      process.emitWarning(error);
+    }
+  };
+  const clear = (reason: "revoked" | "unavailable") => {
     seen.clear();
     active.clear();
     calendar.clear();
-    options.onClear();
+    try {
+      options.onClear(reason);
+    } catch {
+      report("Meeting detection callback failed");
+    }
   };
   const detach = (o: Owner<Session>) => {
     o.helper.removeListener("meetings.detect.detected", detected);
     o.helper.removeListener("meetings.detect.ended", ended);
+    o.helper.removeListener("meetings.detect.abstained", abstained);
     o.helper.removeListener("disconnected", disconnected);
   };
-  const invalidate = (o: Owner<Session>) => {
+  const invalidate = (o: Owner<Session>, reason: "revoked" | "unavailable" = "revoked") => {
     if (owner !== o) return;
     owner = undefined;
     generation++;
     detach(o);
-    clear();
-    void o.helper.stop().catch(() => {});
+    clear(reason);
+    if (reason === "unavailable") report("Meeting detection helper unavailable");
+    void o.helper.stop().catch(() => report("Meeting detection helper cleanup failed"));
   };
-  const dispatch = (event: unknown, isEnd: boolean) => {
+  const invalidateIdentity = (o: Owner<Session>, error: unknown) => {
+    invalidate(o, error instanceof MeetingIdentityRevokedError ? "revoked" : "unavailable");
+  };
+  const helperFailed = async (o: Owner<Session>) => {
+    if (owner !== o) return;
+    try {
+      await valid(o);
+    } catch (error) {
+      invalidateIdentity(o, error);
+      return;
+    }
+    invalidate(o, "unavailable");
+  };
+  const dispatch = (event: unknown, kind: "detected" | "ended" | "abstained") => {
     const o = owner;
     if (!o || !event || typeof event !== "object") return;
     const e = event as Event;
@@ -115,12 +152,18 @@ export function createMeetingDetection<Session>(options: {
     void (async () => {
       try {
         await valid(o);
-      } catch {
-        invalidate(o);
+      } catch (error) {
+        invalidateIdentity(o, error);
         return;
       }
       if (e.source === "calendar" && calendar.get(key) !== entry) return;
-      if (isEnd) {
+      if (kind === "abstained") {
+        if (!active.delete(key)) return;
+        seen.delete(key);
+        options.onAbstain?.(e);
+        return;
+      }
+      if (kind === "ended") {
         const token = active.get(key);
         if (token === undefined) return;
         active.delete(key);
@@ -131,7 +174,7 @@ export function createMeetingDetection<Session>(options: {
             try {
               await valid(o);
             } catch (error) {
-              invalidate(o);
+              invalidateIdentity(o, error);
               throw error;
             }
           },
@@ -154,7 +197,7 @@ export function createMeetingDetection<Session>(options: {
           try {
             await valid(o);
           } catch (error) {
-            invalidate(o);
+            invalidateIdentity(o, error);
             throw error;
           }
           if (e.source === "calendar" ? calendar.get(key) !== entry : active.get(key) !== token)
@@ -171,10 +214,11 @@ export function createMeetingDetection<Session>(options: {
       }
     });
   };
-  const detected = (event: unknown) => dispatch(event, false);
-  const ended = (event: unknown) => dispatch(event, true);
+  const detected = (event: unknown) => dispatch(event, "detected");
+  const ended = (event: unknown) => dispatch(event, "ended");
+  const abstained = (event: unknown) => dispatch(event, "abstained");
   const disconnected = () => {
-    if (owner) invalidate(owner);
+    if (owner) invalidate(owner, "unavailable");
   };
   const disable = async () => {
     generation++;
@@ -182,7 +226,7 @@ export function createMeetingDetection<Session>(options: {
     owner = undefined;
     if (!o) return;
     detach(o);
-    clear();
+    clear("revoked");
     await o.helper.stop();
   };
   return {
@@ -221,16 +265,30 @@ export function createMeetingDetection<Session>(options: {
         owner = o;
         o.helper.on("meetings.detect.detected", detected);
         o.helper.on("meetings.detect.ended", ended);
+        o.helper.on("meetings.detect.abstained", abstained);
         o.helper.on("disconnected", disconnected);
         try {
           await valid(o);
-          const result = await o.helper.request("meetings.detect.start", {}, () => check(o));
-          await valid(o);
-          if (!result || typeof result !== "object" || (result as Event).started !== true)
-            throw new Error("Meeting detection unavailable");
         } catch (error) {
-          invalidate(o);
+          invalidateIdentity(o, error);
           throw error;
+        }
+        let result: unknown;
+        try {
+          result = await o.helper.request("meetings.detect.start", {}, () => check(o));
+        } catch (error) {
+          await helperFailed(o);
+          throw error;
+        }
+        try {
+          await valid(o);
+        } catch (error) {
+          invalidateIdentity(o, error);
+          throw error;
+        }
+        if (!result || typeof result !== "object" || (result as Event).started !== true) {
+          invalidate(o, "unavailable");
+          throw new Error("Meeting detection unavailable");
         }
       })();
       enabling = work;
@@ -260,12 +318,22 @@ export function createMeetingDetection<Session>(options: {
       calendar = next;
       try {
         await valid(o);
+      } catch (error) {
+        invalidateIdentity(o, error);
+        throw error;
+      }
+      try {
         await o.helper.request("meetings.detect.updateCalendar", { owner: o.id, meetings }, () =>
           check(o),
         );
+      } catch (error) {
+        await helperFailed(o);
+        throw error;
+      }
+      try {
         await valid(o);
       } catch (error) {
-        invalidate(o);
+        invalidateIdentity(o, error);
         throw error;
       }
     },

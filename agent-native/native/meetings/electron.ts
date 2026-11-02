@@ -36,6 +36,10 @@ export function bootMeetingDesktopElectron(
   let sampling: ReturnType<typeof setInterval> | undefined;
   const desktop = createMeetingDesktop({
     ...options,
+    onRevoked() {
+      stopSampling();
+      options.onRevoked?.();
+    },
     createSurfaces({ actions, isOwnerCurrent }) {
       const tray = new electron.Tray(options.trayIcon);
       tray.setToolTip("Meeting Notes");
@@ -55,17 +59,17 @@ export function bootMeetingDesktopElectron(
       });
     },
   });
-  const stopSampling = () => {
+  function stopSampling() {
     if (sampling) clearInterval(sampling);
     sampling = undefined;
-  };
+  }
   return {
     ...desktop,
     /** Off until the user explicitly enables it. Polling never reads another app. */
     setHotCorner(enabled: boolean) {
       stopSampling();
       desktop.enableHotCorner(enabled);
-      if (enabled) {
+      if (enabled && desktop.isEnabled()) {
         sampling = setInterval(() => {
           void desktop
             .sampleCorner(electron.screen.getCursorScreenPoint(), Date.now())

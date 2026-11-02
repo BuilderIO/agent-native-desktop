@@ -1,5 +1,6 @@
 import { readMeetingCalendar } from "./calendar-source.ts";
-import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
+import type { VoiceSession } from "../dictation/flow.ts";
+import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
 import { createMeetingFlow, type MeetingState } from "./flow.ts";
 import {
   createMeetingDetection,
@@ -27,6 +28,7 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   submitQuickChat?(prompt: string): void | Promise<void>;
   onError(error: Error): void;
   onState?(state: MeetingState): void;
+  onRevoked?(): void;
   /** Defaults on; tests may supply their own calendar snapshots. */
   calendarPolling?: boolean;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
@@ -50,6 +52,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let pendingNotice: DetectionNotice | undefined;
   let recordingSource: string | null | undefined = null;
   let recording = false;
+  let pendingFinish = false;
   let captureStarting = false;
   let recordingEpoch = 0;
   let pendingEnd: { notice: DetectionNotice; run: Owner; version: number } | undefined;
@@ -60,12 +63,17 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let upcoming: MeetingItem[] = [];
   let enabling: Promise<void> | undefined;
-  let operation: Promise<void> | undefined;
+  const operations = new Map<string, Promise<void>>();
   let calendarTimer: ReturnType<typeof setInterval> | undefined;
   let calendarAbort: AbortController | undefined;
   let refreshing: Promise<void> | undefined;
-  const report = (error: unknown) =>
-    options.onError(error instanceof Error ? error : new Error("Meeting operation failed"));
+  const report = (error: unknown) => {
+    try {
+      options.onError(error instanceof Error ? error : new Error("Meeting operation failed"));
+    } catch {
+      process.emitWarning("Meeting error reporting is unavailable");
+    }
+  };
   const current = (run: Owner | undefined = owner): run is Owner => {
     try {
       return (
@@ -80,9 +88,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     }
   };
   const assertCurrent = (run: Owner | undefined) => {
-    if (!run || !current(run)) throw new Error("Meeting session changed");
+    if (!run || !current(run)) throw new MeetingIdentityRevokedError();
   };
-  const draw = () => surfaces?.update({ upcoming, recording }).catch(report);
+  const draw = () => surfaces?.update({ upcoming, recording, pendingFinish }).catch(report);
   const revoke = async () => {
     epoch++;
     recordingEpoch++;
@@ -92,15 +100,23 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     calendarAbort?.abort();
     calendarAbort = undefined;
     refreshing = undefined;
+    operations.clear();
+    captureStarting = false;
     owner = undefined;
     flowOwner = undefined;
     pendingNotice = undefined;
     pendingEnd = undefined;
     recordingSource = null;
     recording = false;
+    pendingFinish = false;
     upcoming = [];
     surfaces?.revoke();
     surfaces = undefined;
+    try {
+      options.onRevoked?.();
+    } catch (error) {
+      report(error);
+    }
     // Invalidate synchronously before either asynchronous helper cleanup starts.
     const cleanup = Promise.all([detection.disable(), flow.cancel()]).then(() => {});
     revoking = cleanup;
@@ -112,28 +128,37 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const authorize = async (run = owner) => {
     try {
-      if (!current(run)) throw new Error("Meeting session changed");
-      const identity = await sessionIdentity(run.session, origin);
-      if (!current(run) || identity !== run.identity) throw new Error("Meeting session changed");
+      if (!current(run)) throw new MeetingIdentityRevokedError();
+      const identity = await readMeetingIdentity(run.session, origin);
+      if (!current(run) || identity !== run.identity) throw new MeetingIdentityRevokedError();
       return run;
     } catch (error) {
-      if (owner === run) await revoke();
+      if (owner === run && error instanceof MeetingIdentityRevokedError) await revoke();
       throw error;
     }
   };
   const flow = (options.createFlow ?? createMeetingFlow)({
     ...options,
+    onRecoveryNeeded() {
+      if (flowOwner && current(flowOwner)) {
+        pendingFinish = true;
+        recording = false;
+        clearPlannedEnd();
+        void draw();
+      }
+    },
     onNoteCreated: (id) => {
       if (flowOwner && current(flowOwner)) options.openNote(id);
     },
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
-      if (state === "ready" || state === "disabled") {
+      if (state === "ready" || state === "disabled" || state === "error") {
         recordingSource = null;
         pendingEnd = undefined;
         recordingEpoch++;
         clearPlannedEnd();
+        if (state !== "error") pendingFinish = false;
       }
       options.onState?.(state);
       if (state === "recording") promptEnded();
@@ -142,7 +167,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   });
   const detection = createMeetingDetection({
     session: options.session,
-    identity: (session) => sessionIdentity(session, origin),
+    identity: (session) => readMeetingIdentity(session, origin),
     permissionGranted: options.permissionGranted,
     onError: report,
     createHelper:
@@ -169,10 +194,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (recording) promptEnded();
       }
     },
-    onClear() {
+    onAbstain(event) {
+      if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
+        pendingNotice = undefined;
+        surfaces?.hideNotice();
+      }
+    },
+    onClear(reason) {
       pendingNotice = undefined;
       surfaces?.hideNotice();
-      if (owner && !detection.owner()) void revoke().catch(report);
+      if (reason === "revoked" && owner && !detection.owner()) void revoke().catch(report);
     },
   });
   function promptEnded() {
@@ -185,21 +216,33 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (current(ended.run) && recording && ended.version === recordingEpoch)
           return surfaces?.showEndPrompt("The call ended. Finish recording?");
       })
-      .catch(report);
+      .catch((error) => {
+        if (current(ended.run) && ended.version === recordingEpoch) report(error);
+      });
   }
-  const single = (action: () => Promise<void>) => {
-    if (operation) return operation;
+  const single = (
+    kind: "start" | "finish" | "new-note",
+    action: () => Promise<void>,
+  ): Promise<void> => {
+    const same = operations.get(kind);
+    if (same) return same;
+    const otherCapture = operations.get(kind === "start" ? "finish" : "start");
+    if (kind !== "new-note" && otherCapture) {
+      if (kind === "finish") return otherCapture.then(() => single(kind, action));
+      return Promise.reject(new Error("A meeting capture operation is already in progress"));
+    }
     const work = action();
-    operation = work;
+    operations.set(kind, work);
     void work
       .finally(() => {
-        if (operation === work) operation = undefined;
+        if (operations.get(kind) === work) operations.delete(kind);
       })
       .catch(() => {});
     return work;
   };
   const startRecording = (expected = owner) =>
-    single(async () => {
+    single("start", async () => {
+      if (pendingFinish) throw new Error("Retry finishing the previous recording first");
       const run = await authorize(expected);
       const notice = pendingNotice;
       if (!(await options.permissionGranted()))
@@ -210,6 +253,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       assertCurrent(run);
       if (notice && notice !== pendingNotice) throw new Error("Meeting notice expired");
       recordingEpoch++;
+      const version = recordingEpoch;
       recordingSource = notice ? sourceKey(notice.event) : null;
       pendingNotice = undefined;
       surfaces?.hideNotice();
@@ -247,21 +291,48 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           }
         }
       } catch (error) {
-        recordingSource = null;
+        if (current(run) && version === recordingEpoch) recordingSource = null;
+        // A failed attempt remains actionable, without automatically repeating a write.
+        if (notice && current(run)) {
+          try {
+            await notice.authorize();
+            assertCurrent(run);
+            pendingNotice = notice;
+            const meeting = notice.event.meeting as { title?: unknown } | undefined;
+            await surfaces?.showAskToRecord(
+              typeof meeting?.title === "string"
+                ? meeting.title
+                : "Recording could not start. Try again?",
+            );
+          } catch {
+            /* An ended or revoked notice must not return. */
+          }
+        }
         throw error;
       } finally {
-        captureStarting = false;
+        if (current(run) && flowOwner === run) captureStarting = false;
       }
     });
   const finish = (expected = owner) =>
-    single(async () => {
+    single("finish", async () => {
       const run = await authorize(expected);
       assertCurrent(run);
-      await flow.stop();
-      surfaces?.hideNotice();
+      try {
+        await flow.stop();
+        pendingFinish = false;
+        surfaces?.hideNotice();
+      } catch (error) {
+        if (current(run)) {
+          recording = false;
+          pendingFinish = true;
+          clearPlannedEnd();
+          await draw();
+        }
+        throw error;
+      }
     });
   const newNote = (expected = owner, title = options.newNoteTitle?.slice(0, 500) ?? "") =>
-    single(async () => {
+    single("new-note", async () => {
       const run = await authorize(expected);
       assertCurrent(run);
       const response = await run.session.fetch(
@@ -292,20 +363,24 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (revoking) await revoking;
     if (disposed) throw new Error("Meeting desktop disposed");
     if (owner) {
-      await authorize();
+      const run = await authorize();
+      if (!detection.owner()) {
+        await detection.enable();
+        await authorize(run);
+      }
       return;
     }
     if (enabling) return enabling;
     const token = epoch;
     const work = (async () => {
       const session = options.session();
-      const identity = await sessionIdentity(session, origin);
+      const identity = await readMeetingIdentity(session, origin);
       if (disposed || token !== epoch || options.session() !== session)
-        throw new Error("Meeting session changed");
+        throw new MeetingIdentityRevokedError();
       if (!(await options.permissionGranted()))
         throw new Error("Meeting detection permission required");
       if (disposed || token !== epoch || options.session() !== session)
-        throw new Error("Meeting session changed");
+        throw new MeetingIdentityRevokedError();
       const run = { session, identity, epoch: token };
       owner = run;
       try {
@@ -332,6 +407,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               // using the accessible event title instead of opening a wrong record.
               const event = upcoming.find((item) => item.id === id);
               if (event) void newNote(run, event.title.slice(0, 500)).catch(report);
+              else if (current(run))
+                report(new Error("This meeting changed. Refresh the calendar."));
             },
             openQuickChat: safe(async () => {
               await authorize(run);
@@ -401,7 +478,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const run = await authorize(expected);
       const meetings = await readMeetingCalendar({
         session: options.session,
-        identity: (session) => sessionIdentity(session, origin),
+        identity: (session) => readMeetingIdentity(session, origin),
         origin,
         now: Date.now,
         signal: calendarAbort?.signal,
@@ -428,6 +505,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   return {
     enable,
+    isEnabled: () => current(),
     startRecording: () => startRecording(),
     finish: () => finish(),
     newNote: () => newNote(),
@@ -447,9 +525,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     async dispose() {
       if (disposed) return;
+      // Stop/finalize while the flow still has its authenticated owner. Revocation
+      // deliberately discards, and is reserved for a real account boundary.
       disposed = true;
-      await revoke();
-      await Promise.all([detection.dispose(), flow.dispose()]);
+      try {
+        await flow.dispose();
+      } finally {
+        await revoke();
+        await detection.dispose();
+      }
     },
   };
 }

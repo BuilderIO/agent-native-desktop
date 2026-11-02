@@ -106,3 +106,29 @@ NodeTest.test("rejects data exceeding bounded pagination", async () => {
   );
   NodeAssert.equal(count, 20);
 });
+NodeTest.test("later duplicate rows replace older rows before ended filtering", async () => {
+  let page = 0;
+  const session = {
+    fetch: async () => {
+      page++;
+      return Response.json(
+        page === 1
+          ? { events: [row("same")], hasMore: true }
+          : {
+              events: [row("same", "2025-01-01T00:00:00Z", "2025-01-01T01:00:00Z"), row("other")],
+              hasMore: false,
+            },
+      );
+    },
+  };
+  const result = await readMeetingCalendar({
+    session: () => session,
+    identity: async () => "a",
+    origin: "https://example.invalid",
+    now: () => now,
+  });
+  NodeAssert.deepEqual(
+    result.map((e) => e.id),
+    ["other"],
+  );
+});

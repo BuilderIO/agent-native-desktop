@@ -37,7 +37,7 @@ export async function readMeetingCalendar<S extends Session>(options: {
   };
   const now = options.now();
   if (!Number.isFinite(now)) throw new CalendarUnavailableError("Invalid calendar time");
-  const meetings: CalendarMeeting[] = [];
+  const meetings = new Map<string, CalendarMeeting>();
   for (let page = 0; page < 20; page++) {
     await valid();
     check();
@@ -82,16 +82,16 @@ export async function readMeetingCalendar<S extends Session>(options: {
         end = Date.parse(e.endTime);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end < start)
         throw new CalendarUnavailableError("Invalid calendar event time");
-      if (end > now)
-        meetings.push({
-          id: e.id,
-          title: e.title,
-          scheduledStart: e.startTime,
-          scheduledEnd: e.endTime,
-        });
+      meetings.set(e.id, {
+        id: e.id,
+        title: e.title,
+        scheduledStart: e.startTime,
+        scheduledEnd: e.endTime,
+      });
     }
     if (!data.hasMore)
-      return meetings
+      return [...meetings.values()]
+        .filter((meeting) => Date.parse(meeting.scheduledEnd) > now)
         .sort(
           (a, b) =>
             Date.parse(a.scheduledStart) - Date.parse(b.scheduledStart) || a.id.localeCompare(b.id),

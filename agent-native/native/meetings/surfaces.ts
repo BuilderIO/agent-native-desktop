@@ -68,7 +68,11 @@ export interface MeetingSurfacesOptions {
   backgroundProof?: boolean;
 }
 export interface MeetingSurfaces {
-  update(state: { upcoming: MeetingItem[]; recording: boolean }): Promise<void>;
+  update(state: {
+    upcoming: MeetingItem[];
+    recording: boolean;
+    pendingFinish?: boolean;
+  }): Promise<void>;
   showAskToRecord(title: string): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -121,6 +125,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let cornerEnabled = false,
     cornerInside = false,
     lastCorner = -Infinity;
+  let pendingFinish = false;
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
@@ -133,7 +138,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   };
   const actions: Record<string, () => void> = {
     new: () => options.actions.newNote(),
-    start: () => options.actions.startRecording(),
+    start: () => {
+      if (!pendingFinish) options.actions.startRecording();
+    },
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
@@ -314,16 +321,22 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         revoke();
         return;
       }
+      pendingFinish = !!state.pendingFinish;
       options.tray.setTitle(state.upcoming[0]?.title ?? "");
       const entries: MenuEntry[] = [
         { label: "New Note", click: invoke(() => options.actions.newNote()) },
         {
           label: "Start recording new note",
-          click: invoke(() => options.actions.startRecording()),
+          enabled: !pendingFinish,
+          click: invoke(() => {
+            if (!pendingFinish) options.actions.startRecording();
+          }),
         },
-        ...(state.recording
-          ? [{ label: "Stop recording", click: invoke(() => options.actions.stopRecording()) }]
-          : []),
+        ...(pendingFinish
+          ? [{ label: "Retry finishing", click: invoke(() => options.actions.stopRecording()) }]
+          : state.recording
+            ? [{ label: "Stop recording", click: invoke(() => options.actions.stopRecording()) }]
+            : []),
         ...state.upcoming.map((item) => ({
           label: item.title,
           click: invoke(() => options.actions.openMeeting(item.id)),
@@ -334,13 +347,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       options.tray.setContextMenu(entries);
       await render(
         "dock",
-        state.recording ? "Listening" : "Meeting Notes",
-        state.recording
-          ? [["stop", "Stop"]]
-          : [
-              ["new", "New Note"],
-              ["quick", "Quick Chat"],
-            ],
+        pendingFinish ? "Finishing needs a retry" : state.recording ? "Listening" : "Meeting Notes",
+        pendingFinish
+          ? [["stop", "Retry finishing"]]
+          : state.recording
+            ? [["stop", "Stop"]]
+            : [
+                ["new", "New Note"],
+                ["quick", "Quick Chat"],
+              ],
       );
     },
     showAskToRecord: (title) =>
