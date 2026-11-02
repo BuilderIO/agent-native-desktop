@@ -42,6 +42,12 @@ function withIpc(
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    menuBarPreferences?(): { meetings: boolean; clips: boolean; calendar: boolean };
+    updateMenuBarPreferences?(input: {
+      meetings: boolean;
+      clips: boolean;
+      calendar: boolean;
+    }): Promise<{ meetings: boolean; clips: boolean; calendar: boolean }>;
     voicePreferences?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
     voiceStatus?(): { state: string; enabled: boolean; error?: string };
@@ -103,7 +109,11 @@ describe("native IPC", () => {
         language: "en",
       };
       const update = vi.fn(async (value: unknown) => value);
+      const menuBar = { meetings: true, clips: true, calendar: false };
+      const updateMenuBar = vi.fn(async (value: typeof menuBar) => value);
       const native = {
+        menuBarPreferences: () => menuBar,
+        updateMenuBarPreferences: updateMenuBar,
         calendarStatus: async () => null,
         requestCalendarAccess: async () => {},
         inputMonitoringStatus: async () => null,
@@ -115,6 +125,26 @@ describe("native IPC", () => {
       yield* withIpc(
         undefined,
         async (invoke) => {
+          expect(await invoke(Channels.NATIVE_MENU_BAR_GET_CHANNEL, valid)).toEqual(menuBar);
+          for (const event of [
+            { sender: { id: 8 }, senderFrame: frame },
+            { ...valid, senderFrame: otherFrame },
+          ]) {
+            await expect(
+              invoke(Channels.NATIVE_MENU_BAR_SET_CHANNEL, event, menuBar),
+            ).rejects.toBeDefined();
+            await expect(invoke(Channels.NATIVE_MENU_BAR_GET_CHANNEL, event)).rejects.toBeDefined();
+          }
+          await expect(
+            invoke(Channels.NATIVE_MENU_BAR_SET_CHANNEL, valid, { ...menuBar, clips: "true" }),
+          ).rejects.toBeDefined();
+          expect(updateMenuBar).not.toHaveBeenCalled();
+          expect(
+            await invoke(Channels.NATIVE_MENU_BAR_SET_CHANNEL, valid, {
+              ...menuBar,
+              calendar: true,
+            }),
+          ).toEqual({ ...menuBar, calendar: true });
           expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
             status: "ok",
             preferences,

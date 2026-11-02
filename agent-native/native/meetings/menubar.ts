@@ -205,9 +205,10 @@ export function bootMeetingMenuBar(options: {
   };
   onError(error: Error): void;
   schedule?: boolean;
+  enabled?: boolean;
 }) {
-  const tray = new options.electron.Tray(options.icon);
-  tray.setToolTip("Agent-Native");
+  let tray: Tray | undefined;
+  let enabled = options.enabled !== false;
   let disposed = false,
     revision = 0;
   let state: MeetingMenuState = { phase: "loading", events: [] };
@@ -236,6 +237,15 @@ export function bootMeetingMenuBar(options: {
   function draw() {
     if (disposed) return;
     revision++;
+    if (!enabled) {
+      tray?.destroy();
+      tray = undefined;
+      return;
+    }
+    if (!tray) {
+      tray = new options.electron.Tray(options.icon);
+      tray.setToolTip("Meeting Notes");
+    }
     const model = meetingMenuModel(state, {
       now: options.now?.() ?? Date.now(),
       ...(options.internalOnly ? { internalOnly: options.internalOnly() } : {}),
@@ -329,12 +339,16 @@ export function bootMeetingMenuBar(options: {
   draw();
   return {
     inspect: () => {
-      const destroyed = disposed || tray.isDestroyed?.() === true;
+      const destroyed = disposed || !tray || tray.isDestroyed?.() === true;
       return {
-        title: destroyed ? null : (tray.getTitle?.() ?? null),
-        bounds: destroyed ? null : (tray.getBounds?.() ?? null),
+        title: destroyed ? null : (tray?.getTitle?.() ?? null),
+        bounds: destroyed ? null : (tray?.getBounds?.() ?? null),
         destroyed,
       };
+    },
+    setEnabled(value: boolean) {
+      enabled = value;
+      draw();
     },
     meetingTray: feed(),
     calendarTray: feed(),
@@ -355,7 +369,7 @@ export function bootMeetingMenuBar(options: {
       disposed = true;
       revision++;
       if (timer) clearInterval(timer);
-      tray.destroy();
+      tray?.destroy();
     },
   };
 }

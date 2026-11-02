@@ -59,6 +59,11 @@ const VoiceResult = Schema.Union([
     error: Schema.optional(Schema.String),
   }),
 ]);
+const MenuBarPreferences = Schema.Struct({
+  meetings: Schema.Boolean,
+  clips: Schema.Boolean,
+  calendar: Schema.Boolean,
+});
 const decodeVoicePreferences = Schema.decodeUnknownSync(DesktopVoicePreferencesSchema);
 
 export interface TrustedNativeRegistry {
@@ -93,6 +98,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    menuBarPreferences?(): typeof MenuBarPreferences.Type;
+    updateMenuBarPreferences?(
+      input: typeof MenuBarPreferences.Type,
+    ): Promise<typeof MenuBarPreferences.Type>;
     voicePreferences?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
     voiceStatus?(): { state: string; enabled: boolean; error?: string };
@@ -131,6 +140,33 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       return { status: "unavailable" as const };
     }
   };
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_MENU_BAR_GET_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.NullOr(MenuBarPreferences),
+      handler: Effect.fn("desktop.ipc.native.menuBarGet")(function* (_, event) {
+        yield* trustedSender(event);
+        return native?.menuBarPreferences?.() ?? null;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_MENU_BAR_SET_CHANNEL,
+      payload: MenuBarPreferences,
+      result: Schema.NullOr(MenuBarPreferences),
+      handler: Effect.fn("desktop.ipc.native.menuBarSet")(function* (preferences, event) {
+        yield* trustedSender(event);
+        if (!native?.updateMenuBarPreferences) return null;
+        const result = yield* Effect.tryPromise(() =>
+          native.updateMenuBarPreferences!(preferences),
+        );
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_VOICE_PREFERENCES_CHANNEL,

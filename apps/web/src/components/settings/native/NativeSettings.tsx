@@ -1,3 +1,4 @@
+import { MenuBarSettings } from "./MenuBarSettings";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
@@ -174,7 +175,9 @@ export function NativeSettings() {
     setPendingDecision(id);
     setApprovalError(null);
     try {
-      const result = await bridge.approvals.decide(id, approve);
+      const result = await bridge.approvals
+        .decide(id, approve)
+        .finally(() => setPendingDecision(null));
       if (result.status !== "ok") {
         setApprovalError(decisionMessage(result.status));
         return;
@@ -182,8 +185,6 @@ export function NativeSettings() {
       approvalQuery.refresh();
     } catch {
       setApprovalError("Could not update this approval. Refresh and try again.");
-    } finally {
-      setPendingDecision(null);
     }
   };
   const addLocal = async () => {
@@ -196,9 +197,8 @@ export function NativeSettings() {
         setWorkspaceError("Workspace is not running. Start dev, then retry.");
     } catch {
       setWorkspaceError("Could not connect the workspace.");
-    } finally {
-      setConnectingLocal(false);
     }
+    setConnectingLocal(false);
   };
   const workspaceLabels = new Map(
     catalog.status === "ok"
@@ -209,6 +209,7 @@ export function NativeSettings() {
     catalog.status === "ok" ? catalog.rows.flatMap((row) => row.snapshot.apps) : [];
   return (
     <SettingsPageContainer>
+      <MenuBarSettings />
       <SettingsSection
         title="Workspaces"
         id="native-workspaces"

@@ -1182,6 +1182,16 @@ export interface DesktopBridge {
   appShortcuts: AppShortcutsBridge;
   native: {
     closeWorkspaceApps: () => Promise<boolean>;
+    menuBarPreferences: () => Promise<{
+      meetings: boolean;
+      clips: boolean;
+      calendar: boolean;
+    } | null>;
+    updateMenuBarPreferences: (preferences: {
+      meetings: boolean;
+      clips: boolean;
+      calendar: boolean;
+    }) => Promise<{ meetings: boolean; clips: boolean; calendar: boolean } | null>;
     voicePreferences: () => Promise<DesktopVoiceResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;

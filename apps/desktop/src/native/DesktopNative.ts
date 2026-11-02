@@ -1,3 +1,4 @@
+import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   DESKTOP_WORKSPACES,
@@ -39,7 +40,6 @@ import { createStatusOverlay } from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import {
   bootMeetingDesktopElectron,
-  bootMeetingMenuBar,
   createMeetingMenuSession,
   meetingProviderIcon,
   readMeetingIdentity,
@@ -51,6 +51,9 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
     voice: Schema.optional(Schema.Boolean),
+    menuBar: Schema.optional(
+      Schema.Struct({ meetings: Schema.Boolean, clips: Schema.Boolean, calendar: Schema.Boolean }),
+    ),
     calendar: Schema.optional(Schema.Boolean),
     reminders: Schema.optional(Schema.Boolean),
     startAtLogin: Schema.optional(Schema.Boolean),
@@ -102,6 +105,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const saved = yield* decodeNativePreferences(stored.raw ?? "{}").pipe(
     Effect.map((fields) => ({
+      menuBar: fields.menuBar ?? menuBarDefaults,
       voice: fields.voice === true,
       calendar: fields.calendar === true,
       reminders: fields.reminders === true,
@@ -109,6 +113,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: stored.unreadable,
     })),
     Effect.orElseSucceed(() => ({
+      menuBar: menuBarDefaults,
       voice: false,
       calendar: false,
       reminders: false,
@@ -165,7 +170,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let reminders = saved.reminders;
   let startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
   let wantsVoice = saved.voice;
-  let wantsCalendar = saved.calendar;
+  let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let error: string | undefined = saved.unreadable
@@ -228,7 +233,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         menuSession?.invalidate();
         void menuSession?.refresh().catch(report);
       }
-      if (origin === calendarOrigin && background.get(origin) === session) calendar?.logout();
+      if (origin === calendarOrigin && background.get(origin) === session) {
+        calendar?.dispose();
+        calendar = undefined;
+        calendarEnabled = false;
+      }
     };
     session.cookies.on("changed", changed);
     watched.set(session, changed);
@@ -260,54 +269,70 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     return matches[0]!;
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
-  const trayIcon = path.join(resources, "trayTemplate.png");
+  const trayIcon = path.join(resources, "meetingsTemplate.png");
   let hostReady = false;
-  const menuBar = bootMeetingMenuBar({
-    electron: {
-      Tray: Electron.Tray,
-      Menu: {
-        buildFromTemplate(entries) {
-          trayMenu = Electron.Menu.buildFromTemplate(
-            entries as Electron.MenuItemConstructorOptions[],
-          );
-          return trayMenu;
+  const menuBar = bootAppMenuBars({
+    menu: {
+      buildFromTemplate: (entries) =>
+        Electron.Menu.buildFromTemplate(entries as Electron.MenuItemConstructorOptions[]),
+    },
+    preferences: saved.menuBar,
+    icons: {
+      calendar: path.join(resources, "calendarTemplate.png"),
+      clips: path.join(resources, "clipsTemplate.png"),
+    },
+    openCalendar: () => hostReady && openCalendar(),
+    openClips: () => {
+      if (hostReady) openApp("clips", new URL("/record", "https://beta.clips.agent-native.com"));
+    },
+    meeting: {
+      electron: {
+        Tray: Electron.Tray,
+        Menu: {
+          buildFromTemplate(entries) {
+            trayMenu = Electron.Menu.buildFromTemplate(
+              entries as Electron.MenuItemConstructorOptions[],
+            );
+            return trayMenu;
+          },
         },
       },
-    },
-    icon: trayIcon,
-    version: Electron.app.getVersion(),
-    internalOnly: () => {
-      const displays = Electron.screen.getAllDisplays();
-      return (
-        displays.some((display) => display.internal) &&
-        displays.every((display) => display.internal)
-      );
-    },
-    providerIcon: (provider) => meetingProviderIcon(Electron.nativeImage, provider),
-    actions: {
-      open: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
-      login: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
-      newNote: () => {
-        if (hostReady) return (lastMenuAction = newMeetingNote());
+      icon: trayIcon,
+      version: Electron.app.getVersion(),
+      internalOnly: () => {
+        const displays = Electron.screen.getAllDisplays();
+        return (
+          displays.some((display) => display.internal) &&
+          displays.every((display) => display.internal)
+        );
       },
-      settings: () =>
-        hostReady && openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
-      quit: () => {
-        if (hostReady) Electron.app.quit();
+      providerIcon: (provider) => meetingProviderIcon(Electron.nativeImage, provider),
+      actions: {
+        open: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+        login: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+        newNote: () => {
+          if (hostReady) return (lastMenuAction = newMeetingNote());
+        },
+        settings: () =>
+          hostReady && openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
+        quit: () => {
+          if (hostReady) Electron.app.quit();
+        },
+        retry: () => {
+          if (hostReady) return menuSession?.refresh();
+        },
+        fixPermissions: () => {
+          if (hostReady)
+            return (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve());
+        },
+        openMeeting: (event, join) => {
+          if (hostReady)
+            return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
+        },
       },
-      retry: () => {
-        if (hostReady) return menuSession?.refresh();
+      onError: () => {
+        if (hostReady) report(new Error("Meeting menu action unavailable"));
       },
-      fixPermissions: () => {
-        if (hostReady) return (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve());
-      },
-      openMeeting: (event, join) => {
-        if (hostReady)
-          return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
-      },
-    },
-    onError: () => {
-      if (hostReady) report(new Error("Meeting menu action unavailable"));
     },
   });
   const report = (failure: unknown) => {
@@ -378,7 +403,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
-  const openApp = (appId: "calendar" | "voice" | "meeting-notes", target: URL) => {
+  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", target: URL) => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     pendingPaths.set(target.origin, target.href);
@@ -493,6 +518,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     void preferences
       .replace(
         encodeNativePreferences({
+          menuBar: menuBar.preferences(),
           voice: wantsVoice,
           calendar: wantsCalendar,
           reminders,
@@ -724,6 +750,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         inspect: () => ({ state, meetingState, enabled, calendarEnabled, helpersPackaged: true }),
         menu: () => ({
           native: menuBar.inspect(),
+          items: menuBar.inspectItems(),
           phase: menuState.phase,
           rows: trayMenu?.items.map((item) => ({
             id: item.id,
@@ -1043,6 +1070,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           // First launch waits for the backend to persist its canonical environment identity.
         }
       }
+      if (!disposed && wantsCalendar && !calendar && background.has(calendarOrigin))
+        enableCalendar();
       if (changed && !disposed) await menuSession?.refresh();
     } finally {
       resolvingBackground = false;
@@ -1064,7 +1093,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         menuSession?.invalidate();
       }
       if (origin === voiceOrigin) voiceOwner.invalidate();
-      if (origin === calendarOrigin) calendar?.logout();
+      if (origin === calendarOrigin) {
+        calendar?.dispose();
+        calendar = undefined;
+        calendarEnabled = false;
+      }
       background.set(origin, session);
       watchSession(session, origin);
     }
@@ -1162,7 +1195,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (contents.getURL() !== pending) void contents.loadURL(pending).catch(report);
     }
     if (restored.has(origin)) return;
-    if (origin === calendarOrigin && wantsCalendar) {
+    if (origin === calendarOrigin && wantsCalendar && !calendar) {
       restored.add(origin);
       try {
         enableCalendar();
@@ -1238,6 +1271,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
+    menuBarPreferences: () => menuBar.preferences(),
+    updateMenuBarPreferences: async (input: ReturnType<typeof menuBar.preferences>) => {
+      await preferences.replace(
+        encodeNativePreferences({
+          voice: wantsVoice,
+          calendar: wantsCalendar || input.calendar,
+          reminders,
+          startAtLogin,
+          menuBar: input,
+        }),
+      );
+      menuBar.setPreferences(input);
+      if (input.calendar && !calendar) {
+        wantsCalendar = true;
+        void resolveMissingBackground().catch(report);
+      }
+      return menuBar.preferences();
+    },
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
     updateVoicePreferences: async (input: unknown) => {
       const runtime = await voiceOwner.get();

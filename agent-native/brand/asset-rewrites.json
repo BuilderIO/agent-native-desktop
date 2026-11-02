@@ -1,0 +1,22 @@
+{
+  "menuBar": [
+    {
+      "item": "meetings",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
+      "files": ["meetingsTemplate.png", "meetingsTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    },
+    {
+      "item": "calendar",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/calendar-event",
+      "files": ["calendarTemplate.png", "calendarTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    },
+    {
+      "item": "clips",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/player-record",
+      "files": ["clipsTemplate.png", "clipsTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    }
+  ]
+}
