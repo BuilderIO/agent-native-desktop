@@ -88,7 +88,7 @@ NodeTest.test("account changes invalidate notices and acceptance, disconnect cle
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
   await tick();
   f.setIdentity("b");
-  await NodeAssert.rejects(f.notices[0].authorize());
+  await NodeAssert.rejects(f.notices[0]!.authorize());
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "other" });
   await tick();
   NodeAssert.equal(f.notices.length, 1);
@@ -144,12 +144,12 @@ NodeTest.test("native and browser identities remain independent across end event
   });
   await tick();
   NodeAssert.equal(f.ends.length, 1);
-  await f.notices[0].authorize();
-  await NodeAssert.rejects(f.notices[1].authorize());
+  await f.notices[0]!.authorize();
+  await NodeAssert.rejects(f.notices[1]!.authorize());
   f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
   await tick();
   NodeAssert.equal(f.ends.length, 2);
-  await NodeAssert.rejects(f.notices[0].authorize());
+  await NodeAssert.rejects(f.notices[0]!.authorize());
   await f.adapter.dispose();
 });
 NodeTest.test(
@@ -165,10 +165,11 @@ NodeTest.test(
     });
     await tick();
     await f.adapter.updateCalendar([]);
-    await NodeAssert.rejects(f.notices[0].authorize());
+    await NodeAssert.rejects(f.notices[0]!.authorize());
     f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
     await tick();
     const notice = f.notices[1];
+    NodeAssert.ok(notice);
     f.helper.emit("disconnected");
     NodeAssert.equal(f.adapter.owner(), undefined);
     await NodeAssert.rejects(notice.authorize());
@@ -235,6 +236,7 @@ NodeTest.test(
     await tick();
     NodeAssert.equal(f.notices.length, 1);
     const first = f.notices[0];
+    NodeAssert.ok(first);
     await f.adapter.updateCalendar([{ ...item }]);
     await first.authorize();
     emit(item);
@@ -249,19 +251,19 @@ NodeTest.test(
     emit(changed);
     await tick();
     NodeAssert.equal(f.notices.length, 2);
-    await f.notices[1].authorize();
+    await f.notices[1]!.authorize();
     const moved = {
       ...changed,
       scheduledStart: "2026-11-01T12:10:00Z",
       scheduledEnd: "2026-11-01T13:10:00Z",
     };
     await f.adapter.updateCalendar([moved]);
-    await NodeAssert.rejects(f.notices[1].authorize());
+    await NodeAssert.rejects(f.notices[1]!.authorize());
     emit(moved);
     await tick();
     NodeAssert.equal(f.notices.length, 3);
     await f.adapter.updateCalendar([]);
-    await NodeAssert.rejects(f.notices[2].authorize());
+    await NodeAssert.rejects(f.notices[2]!.authorize());
     emit(moved);
     await tick();
     NodeAssert.equal(f.notices.length, 3);
@@ -392,7 +394,7 @@ NodeTest.test(
     await tick();
     helper.emit("meetings.detect.abstained", call);
     await tick();
-    await NodeAssert.rejects(notices[0].authorize());
+    await NodeAssert.rejects(notices[0]!.authorize());
     NodeAssert.equal(ends.length, 0);
     NodeAssert.equal(abstentions.length, 1);
     helper.emit("meetings.detect.detected", call);
@@ -449,7 +451,7 @@ NodeTest.test(
     helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
     await tick();
     mode = "fail";
-    await NodeAssert.rejects(notices[0].authorize());
+    await NodeAssert.rejects(notices[0]!.authorize());
     NodeAssert.deepEqual(reasons, ["unavailable"]);
     mode = "ok";
     await d.enable();

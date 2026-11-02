@@ -406,7 +406,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               // A calendar event id is never a document id. Create a private note
               // using the accessible event title instead of opening a wrong record.
               const event = upcoming.find((item) => item.id === id);
-              if (event) void newNote(run, options.newNoteTitle ?? event.title.slice(0, 500)).catch(report);
+              if (event)
+                void newNote(run, options.newNoteTitle ?? event.title.slice(0, 500)).catch(report);
               else if (current(run))
                 report(new Error("This meeting changed. Refresh the calendar."));
             },
@@ -416,14 +417,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               options.openQuickChat();
             }),
             ...(options.submitQuickChat
-              ? { submitQuickChat: async (prompt: string) => {
-                  await authorize(run);
-                  assertCurrent(run);
-                  if (!prompt.trim() || prompt.length > 4000)
-                    throw new Error("Invalid quick chat prompt");
-                  await options.submitQuickChat!(prompt);
-                  assertCurrent(run);
-                } }
+              ? {
+                  submitQuickChat: async (prompt: string) => {
+                    await authorize(run);
+                    assertCurrent(run);
+                    if (!prompt.trim() || prompt.length > 4000)
+                      throw new Error("Invalid quick chat prompt");
+                    await options.submitQuickChat!(prompt);
+                    assertCurrent(run);
+                  },
+                }
               : {}),
           },
         });

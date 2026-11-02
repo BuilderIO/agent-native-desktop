@@ -44,6 +44,9 @@ NodeTest.test(
       result.map((e) => e.id),
       ["first", "later"],
     );
+    NodeAssert.ok(urls[0]);
+    NodeAssert.ok(urls[1]);
+    NodeAssert.ok(inits[0]);
     NodeAssert.equal(
       new URL(urls[0]).pathname,
       "/_agent-native/actions/list-meeting-calendar-events",

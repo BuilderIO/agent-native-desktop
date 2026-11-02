@@ -20,12 +20,17 @@ export function googleCookieDetails(cookie: Cookie): CookiesSetDetails {
   };
 }
 
-export async function copyGoogleCookies(from: Session, to: Session): Promise<void> {
+export async function copyGoogleCookies(
+  from: Session,
+  to: Session,
+  isCurrent: () => boolean = () => true,
+): Promise<void> {
   // A domain filter drops accounts.google.com's host-only cookies, and without
   // LSID Google falls back to its password challenge.
   const cookies = (await from.cookies.get({})).filter((cookie) =>
     /(^|\.)google\.com$/.test(cookie.domain ?? ""),
   );
+  if (!isCurrent()) return;
   const results = await Promise.allSettled(
     cookies.map((cookie) => to.cookies.set(googleCookieDetails(cookie))),
   );
@@ -33,8 +38,8 @@ export async function copyGoogleCookies(from: Session, to: Session): Promise<voi
   if (failed > 0) throw new Error(`${failed} of ${cookies.length} Google cookies did not copy`);
 }
 
-export const restoreGoogleIdentity = (appSession: Session) =>
-  copyGoogleCookies(session.fromPartition(IDENTITY_PARTITION), appSession);
+export const restoreGoogleIdentity = (appSession: Session, isCurrent?: () => boolean) =>
+  copyGoogleCookies(session.fromPartition(IDENTITY_PARTITION), appSession, isCurrent);
 
-export const saveGoogleIdentity = (appSession: Session) =>
-  copyGoogleCookies(appSession, session.fromPartition(IDENTITY_PARTITION));
+export const saveGoogleIdentity = (appSession: Session, isCurrent?: () => boolean) =>
+  copyGoogleCookies(appSession, session.fromPartition(IDENTITY_PARTITION), isCurrent);

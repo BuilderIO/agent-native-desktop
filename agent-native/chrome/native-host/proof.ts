@@ -22,18 +22,23 @@ const delayedStart = process.env.CHROME_PROOF_STARTUP_DELAY === "1";
 const forcedWorkerStop = process.env.CHROME_PROOF_FORCE_WORKER_STOP === "1";
 const pregrant = process.env.CHROME_PROOF_CAPTURE_PREGRANT === "1";
 const manifestPath = NodePath.join(extension, "manifest.json");
-const originalManifest = await NodeFSP.readFile(manifestPath, "utf8");
+const manifest = JSON.parse(await NodeFSP.readFile(manifestPath, "utf8"));
+// The synthetic fixture is keyless so Chrome derives its unpacked identity from the
+// evidence path, matching the path-derived id below. Shipping builds pin a manifest key.
+delete manifest.key;
 if (pregrant) {
-  const manifest = JSON.parse(originalManifest);
   manifest.permissions.push("tabCapture");
   manifest.optional_permissions = manifest.optional_permissions.filter(
     (p: string) => p !== "tabCapture",
   );
   manifest.host_permissions = ["http://127.0.0.1/*"];
-  await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
 }
+await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
 const id = Array.from(
-  NodeCrypto.createHash("sha256").update(extension).digest().subarray(0, 16),
+  NodeCrypto.createHash("sha256")
+    .update(await NodeFSP.realpath(extension))
+    .digest()
+    .subarray(0, 16),
   (b) => String.fromCharCode(97 + (b >> 4), 97 + (b & 15)),
 ).join("");
 const peer = `chrome-extension://${id}/`;
@@ -159,6 +164,7 @@ try {
       "--enable-usermedia-screen-capturing",
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
+      "--use-mock-keychain",
       "--no-first-run",
       "--disable-default-apps",
     ],

@@ -33,17 +33,35 @@ NodeTest.test(
         destroyed++;
       }
     }
+    const windows: Window[] = [];
+    let flowState: ((state: "recording" | "ready") => void) | undefined;
     class Window {
+      constructor() {
+        windows.push(this);
+      }
+      html = "";
+      hidden = true;
+      destroyed = false;
       webContents = { on() {}, setWindowOpenHandler() {} };
       setFocusable() {}
       setBounds() {}
-      showInactive() {}
-      hide() {}
-      async loadURL() {}
-      isDestroyed() {
-        return false;
+      showInactive() {
+        this.hidden = false;
       }
-      destroy() {}
+      hide() {
+        this.hidden = true;
+      }
+      setContentProtection() {}
+      setIgnoreMouseEvents() {}
+      async loadURL(url: string) {
+        this.html = decodeURIComponent(url.slice(url.indexOf(",") + 1));
+      }
+      isDestroyed() {
+        return this.destroyed;
+      }
+      destroy() {
+        this.destroyed = true;
+      }
     }
     const electron = {
       Tray,
@@ -63,6 +81,8 @@ NodeTest.test(
     const desktop = bootMeetingDesktopElectron({
       electron,
       trayIcon: "fixture-icon",
+      platform: "darwin",
+      auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
       executable: "",
       calendarPolling: false,
       stateDir: "",
@@ -71,13 +91,16 @@ NodeTest.test(
       selectedNoteId: () => null,
       permissionGranted: async () => true,
       createDetectionHelper: () => helper,
-      createFlow: () => ({
-        start: async () => {},
-        startNew: async () => {},
-        stop: async () => {},
-        cancel: async () => {},
-        dispose: async () => {},
-      }),
+      createFlow: (options) => {
+        flowState = options.onState;
+        return {
+          start: async () => {},
+          startNew: async () => {},
+          stop: async () => {},
+          cancel: async () => {},
+          dispose: async () => {},
+        };
+      },
       openNote: () => {},
       openNotes: () => {},
       openSettings: () => {},
@@ -86,7 +109,25 @@ NodeTest.test(
         throw error;
       },
     });
+    const permissionSurface = desktop.auxiliary;
+    await permissionSurface.showPermissions({
+      microphone: "denied",
+      "system-audio": "unknown",
+      accessibility: "granted",
+      calendar: "granted",
+    });
+    NodeAssert.equal(windows.length, 1);
+    NodeAssert.match(windows[0]!.html, /Denied/);
     await desktop.enable();
+    await desktop.startRecording();
+    flowState?.("recording");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));
+    NodeAssert.ok(listening);
+    NodeAssert.equal(listening.hidden, false);
+    flowState?.("ready");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    NodeAssert.equal(listening.hidden, true);
     NodeAssert.equal(trays, 1);
     NodeAssert.ok(menus > 0);
     const initialSamples = samples;
@@ -100,11 +141,19 @@ NodeTest.test(
     await Promise.resolve();
     NodeAssert.equal(samples, stoppedAt);
     NodeAssert.equal(destroyed, 1);
+    NodeAssert.equal(
+      windows.every((w) => w.destroyed),
+      true,
+    );
+    const count = windows.length;
+    await permissionSurface.showStatus({ title: "Stale", body: "Must remain closed" });
+    NodeAssert.equal(windows.length, count);
     desktop.setHotCorner(true);
     t.mock.timers.tick(250);
     await Promise.resolve();
     NodeAssert.equal(samples, stoppedAt);
     await desktop.dispose();
+    NodeAssert.throws(() => desktop.auxiliary, /unavailable/);
     desktop.setHotCorner(true);
     t.mock.timers.tick(250);
     await Promise.resolve();

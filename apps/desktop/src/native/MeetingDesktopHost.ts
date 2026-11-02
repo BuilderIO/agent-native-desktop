@@ -1,0 +1,241 @@
+// @effect-diagnostics globalTimers:off -- Read permission changes only while owned native surfaces exist.
+import type * as Electron from "electron";
+import {
+  bootMeetingAuxiliary,
+  bootMeetingImagePreview,
+  bootMeetingPermissionSpotlight,
+  type PermissionKind,
+  type PermissionStatuses,
+} from "@agent-native/native/meeting-desktop-electron";
+import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
+
+type Rect = Electron.Rectangle;
+type Owner = {
+  contents: Pick<Electron.WebContents, "capturePage">;
+  key: string;
+  scope: object;
+  parent?: Electron.BrowserWindow;
+};
+
+export function createMeetingDesktopHost(options: {
+  electron: Pick<typeof Electron, "BrowserWindow" | "nativeImage" | "screen">;
+  platform: string;
+  backgroundProof: boolean;
+  owner(): Owner | undefined;
+  permissions(): Promise<PermissionStatuses>;
+  capturePermissions(): Omit<PermissionStatuses, "calendar">;
+  openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
+  closePermissionSettings(): void;
+  watchSettings(changed: (value: SettingsWindow) => void, unavailable: () => void): () => void;
+  openNotes(): void;
+  onRevoked(): void;
+  onError(error: unknown): void;
+}) {
+  let closed = false;
+  let generation = 0;
+  let observing = false;
+  let bound: ReturnType<typeof bind> | undefined;
+  const sameOwner = (owner: Owner) => {
+    const current = options.owner();
+    return (
+      !closed &&
+      current?.contents === owner.contents &&
+      current.key === owner.key &&
+      current.scope === owner.scope &&
+      current.parent === owner.parent
+    );
+  };
+  const sameScope = (owner: Owner) => {
+    const current = options.owner();
+    return !closed && current?.scope === owner.scope && current.parent === owner.parent;
+  };
+  function invalidate() {
+    generation++;
+    observing = false;
+    const old = bound;
+    bound = undefined;
+    old?.dispose();
+  }
+  function bind(owner: Owner) {
+    const expected = generation;
+    const current = () => expected === generation && sameOwner(owner);
+    let settingsGeneration = 0;
+    let stopWatch: (() => void) | undefined;
+    let spotlightDeadline: ReturnType<typeof setTimeout> | undefined;
+    const stopSettings = () => {
+      settingsGeneration++;
+      options.closePermissionSettings();
+      stopWatch?.();
+      stopWatch = undefined;
+      if (spotlightDeadline) clearTimeout(spotlightDeadline);
+      spotlightDeadline = undefined;
+      spotlight.hide();
+    };
+    const spotlight = bootMeetingPermissionSpotlight({
+      platform: options.platform,
+      backgroundProof: options.backgroundProof,
+      createWindow: (config) =>
+        new options.electron.BrowserWindow({
+          ...config,
+          ...(owner.parent ? { parent: owner.parent } : {}),
+        }),
+      isOwnerCurrent: current,
+    });
+    const preview = bootMeetingImagePreview({
+      platform: options.platform,
+      backgroundProof: options.backgroundProof,
+      createWindow: (config) =>
+        new options.electron.BrowserWindow({
+          ...config,
+          ...(owner.parent ? { parent: owner.parent } : {}),
+        }),
+      nativeImage: options.electron.nativeImage,
+      workArea: (anchor) => options.electron.screen.getDisplayMatching(anchor).workArea,
+      isOwnerCurrent: current,
+    });
+    const auxiliary = bootMeetingAuxiliary({
+      platform: options.platform,
+      backgroundProof: options.backgroundProof,
+      createWindow: (config) =>
+        new options.electron.BrowserWindow({
+          ...config,
+          ...(owner.parent ? { parent: owner.parent } : {}),
+        }),
+      workArea: () =>
+        options.electron.screen.getDisplayNearestPoint(
+          options.electron.screen.getCursorScreenPoint(),
+        ).workArea,
+      isOwnerCurrent: current,
+      onHide: (kind) => {
+        if (kind === "permissions") stopSettings();
+      },
+      actions: {
+        async openPermissionSettings(kind) {
+          if (!current()) return;
+          stopSettings();
+          const request = settingsGeneration;
+          const valid = () => current() && request === settingsGeneration;
+          await options.openPermissionSettings(kind, valid);
+          if (!valid()) return;
+          const stop = options.watchSettings((settings) => {
+            if (!valid()) {
+              stopSettings();
+              return;
+            }
+            if (!settings?.frontmost) {
+              spotlight.hide();
+              return;
+            }
+            const display = options.electron.screen.getDisplayMatching(settings).bounds;
+            void spotlight.show(display, settings).catch(options.onError);
+          }, stopSettings);
+          if (!valid()) {
+            stop();
+            return;
+          }
+          stopWatch = stop;
+          spotlightDeadline = setTimeout(stopSettings, 120000);
+          spotlightDeadline.unref();
+        },
+        async recheckPermissions() {
+          const statuses = await options.permissions();
+          if (current()) await auxiliary.showPermissions(statuses);
+        },
+        openNotes: () => {
+          if (current()) options.openNotes();
+        },
+      },
+    });
+    const permissions = JSON.stringify(options.capturePermissions());
+    const monitor = setInterval(() => {
+      if (!current()) {
+        refreshOwner();
+        return;
+      }
+      try {
+        if (JSON.stringify(options.capturePermissions()) !== permissions) {
+          invalidate();
+          options.onRevoked();
+        }
+      } catch (error) {
+        invalidate();
+        options.onRevoked();
+        options.onError(error);
+      }
+    }, 2000);
+    monitor.unref();
+    return {
+      owner,
+      permissions,
+      current,
+      auxiliary,
+      preview,
+      async showPermissions() {
+        const statuses = await options.permissions();
+        if (!current()) return;
+        await auxiliary.showPermissions(statuses);
+      },
+      dispose() {
+        clearInterval(monitor);
+        stopSettings();
+        auxiliary.dispose();
+        preview.dispose();
+        spotlight.dispose();
+      },
+    };
+  }
+  function refreshOwner() {
+    if (!bound || bound.current()) return;
+    const scopeChanged = !sameScope(bound.owner);
+    let permissionsChanged = true;
+    try {
+      permissionsChanged = JSON.stringify(options.capturePermissions()) !== bound.permissions;
+    } catch (error) {
+      options.onError(error);
+    }
+    const revoke = scopeChanged || permissionsChanged;
+    const keepObserving = observing && !revoke;
+    invalidate();
+    if (revoke) options.onRevoked();
+    else if (keepObserving) {
+      const owner = options.owner();
+      if (owner) {
+        observing = true;
+        bound = bind(owner);
+      }
+    }
+  }
+  function get() {
+    const owner = options.owner();
+    if (closed || !owner) {
+      invalidate();
+      throw new Error("Open Meeting Notes first");
+    }
+    refreshOwner();
+    bound ??= bind(owner);
+    return bound;
+  }
+  return {
+    invalidate,
+    observe: () => {
+      get();
+      observing = true;
+    },
+    refreshOwner,
+    showPermissions: () => get().showPermissions(),
+    async showPreview(anchor: Rect) {
+      const run = get();
+      const image = await run.owner.contents.capturePage();
+      if (run.current()) await run.preview.show(image.toPNG(), anchor);
+    },
+    async setListening(active: boolean) {
+      if (!active && !bound) return;
+      const run = active ? get() : bound;
+      await run?.auxiliary.showListening({ active });
+    },
+    dispose() {
+      closed = true;
+      invalidate();
+    },
+  };
+}

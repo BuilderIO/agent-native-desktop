@@ -1,9 +1,17 @@
 import type { Cookie, CookiesSetDetails, Session } from "electron";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { it as effectIt } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { session } from "electron";
+import { CRM_ORIGIN, registerAppNavigationReporter } from "@agent-native/shell/authPolicy";
 
-vi.mock("electron", () => ({ session: { fromPartition: vi.fn() } }));
+vi.mock("electron", () => ({ BrowserWindow: {}, session: { fromPartition: vi.fn() } }));
 
 import { copyGoogleCookies, googleCookieDetails } from "./GoogleIdentity.ts";
+import * as BrowserSession from "./BrowserSession.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 
 const domainCookie: Cookie = {
   name: "SID",
@@ -20,6 +28,79 @@ const domainCookie: Cookie = {
 
 const fakeSession = (cookies: Cookie[], set: (details: CookiesSetDetails) => Promise<void>) =>
   ({ cookies: { get: async () => cookies, set } }) as unknown as Session;
+
+function navigationFixture() {
+  const dialog = Layer.succeed(ElectronDialog.ElectronDialog, {
+    pickFolder: () => Effect.die("unused"),
+    pickFiles: () => Effect.die("unused"),
+    showMessageBox: () => Effect.die("unused"),
+    showErrorBox: () => Effect.void,
+  });
+  return Effect.gen(function* () {
+    let handler: (
+      request: Electron.OnBeforeRequestListenerDetails,
+      callback: (response: Electron.CallbackResponse) => void,
+    ) => void = () => {
+      throw new Error("Request handler was not installed");
+    };
+    const sharedCookies: Cookie[] = [];
+    const appCookies: Cookie[] = [];
+    const put = (cookies: Cookie[], details: CookiesSetDetails) => {
+      const index = cookies.findIndex((cookie) => cookie.name === details.name);
+      const value = { ...domainCookie, ...details } as Cookie;
+      if (index < 0) cookies.push(value);
+      else cookies[index] = value;
+    };
+    const shared = fakeSession(sharedCookies, async (details) => put(sharedCookies, details));
+    const app = {
+      cookies: {
+        get: vi.fn(async () => appCookies),
+        set: vi.fn(async (details: CookiesSetDetails) => put(appCookies, details)),
+      },
+      webRequest: {
+        onBeforeRequest: (listener: typeof handler) => {
+          handler = listener;
+        },
+      },
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
+    } as unknown as Session;
+    vi.mocked(session.fromPartition).mockImplementation((partition) =>
+      partition === "persist:agent-native-google-identity" ? shared : app,
+    );
+    const service = yield* BrowserSession.make;
+    yield* service.getSession(
+      JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+      true,
+      "agent-native-app",
+    );
+    const detach = registerAppNavigationReporter(app, 10, () => {});
+    const request = (
+      url = "https://accounts.google.com/o/oauth2/auth",
+      responded: (response: Electron.CallbackResponse) => void = () => {},
+    ) =>
+      new Promise<Electron.CallbackResponse>((resolve) =>
+        handler(
+          {
+            resourceType: "mainFrame",
+            webContentsId: 10,
+            url,
+          } as Electron.OnBeforeRequestListenerDetails,
+          (response) => {
+            responded(response);
+            resolve(response);
+          },
+        ),
+      );
+    return { sharedCookies, appCookies, app, request, detach };
+  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, dialog)));
+}
+
+function withNavigationFixture(
+  body: (fixture: Effect.Success<ReturnType<typeof navigationFixture>>) => Promise<void>,
+) {
+  return Effect.flatMap(navigationFixture(), (fixture) => Effect.promise(() => body(fixture)));
+}
 
 describe("Google identity", () => {
   it("keeps a domain cookie on the domain", () => {
@@ -62,4 +143,92 @@ describe("Google identity", () => {
     });
     await expect(copyGoogleCookies(from, to)).rejects.toThrow("2 of 2");
   });
+
+  effectIt.effect(
+    "refreshes a guest's identity on a later attempt after another app signs in",
+    () =>
+      withNavigationFixture(async (fixture) => {
+        try {
+          await fixture.request();
+          await fixture.request(CRM_ORIGIN);
+          fixture.sharedCookies.push(domainCookie);
+          await fixture.request();
+          expect(fixture.appCookies.map((cookie) => cookie.name)).toEqual(["SID"]);
+        } finally {
+          fixture.detach();
+        }
+      }),
+  );
+
+  effectIt.effect("retries a restore that failed on the same guest", () =>
+    withNavigationFixture(async (fixture) => {
+      try {
+        fixture.sharedCookies.push(domainCookie);
+        vi.mocked(fixture.app.cookies.set).mockRejectedValueOnce(new Error("synthetic refusal"));
+        await fixture.request();
+        expect(fixture.appCookies).toEqual([]);
+        await fixture.request();
+        expect(fixture.appCookies.map((cookie) => cookie.name)).toEqual(["SID"]);
+      } finally {
+        fixture.detach();
+      }
+    }),
+  );
+
+  effectIt.effect("saves a same-window Google identity when the guest returns to its app", () =>
+    withNavigationFixture(async (fixture) => {
+      try {
+        fixture.sharedCookies.push(domainCookie);
+        await fixture.request();
+        fixture.appCookies[0] = { ...domainCookie, value: "synthetic refreshed identity" };
+        await fixture.request("https://accounts.google.com/another-login-step");
+        expect(fixture.appCookies[0]?.value).toBe("synthetic refreshed identity");
+        await fixture.request(CRM_ORIGIN);
+        expect(fixture.sharedCookies.map((cookie) => cookie.name)).toEqual(["SID"]);
+        expect(fixture.sharedCookies[0]?.value).toBe("synthetic refreshed identity");
+      } finally {
+        fixture.detach();
+      }
+    }),
+  );
+
+  effectIt.effect("rechecks the guest registration after a deferred restore", () =>
+    withNavigationFixture(async (fixture) => {
+      let release!: (cookies: Cookie[]) => void;
+      const read = new Promise<Cookie[]>((resolve) => {
+        release = resolve;
+      });
+      const shared = vi.mocked(session.fromPartition)("persist:agent-native-google-identity");
+      vi.spyOn(shared.cookies, "get").mockReturnValueOnce(read);
+      const navigation = fixture.request();
+      fixture.detach();
+      release([domainCookie]);
+      expect(await navigation).toEqual({ cancel: true });
+      expect(fixture.appCookies).toEqual([]);
+    }),
+  );
+
+  effectIt.effect("holds overlapping navigations until their shared restore completes", () =>
+    withNavigationFixture(async (fixture) => {
+      let release!: (cookies: Cookie[]) => void;
+      const read = new Promise<Cookie[]>((resolve) => {
+        release = resolve;
+      });
+      const shared = vi.mocked(session.fromPartition)("persist:agent-native-google-identity");
+      const get = vi.spyOn(shared.cookies, "get").mockReturnValueOnce(read);
+      const responded = vi.fn();
+      const first = fixture.request(undefined, responded);
+      const second = fixture.request(undefined, responded);
+      try {
+        expect(responded).not.toHaveBeenCalled();
+        expect(get).toHaveBeenCalledOnce();
+      } finally {
+        release([domainCookie]);
+        await Promise.all([first, second]);
+        fixture.detach();
+      }
+      expect(responded).toHaveBeenCalledTimes(2);
+      expect(fixture.appCookies.map((cookie) => cookie.name)).toEqual(["SID"]);
+    }),
+  );
 });
