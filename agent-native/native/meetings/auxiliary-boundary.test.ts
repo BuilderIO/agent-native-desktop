@@ -147,43 +147,96 @@ NodeTest.test(
 );
 
 NodeTest.test("closing a pending request cannot resurrect its presence card", async () => {
-  let complete!: (result: {success:boolean}) => void;
-  const f = fixture({requestNotes: () => new Promise(resolve => {complete = resolve;})});
-  await f.aux.showPresence({participants:[{name:"QA test"}],allowRequestNotes:true,contextId:"qa-call"});
-  f.click(f.href("request-notes")); await tick();
+  let complete!: (result: { success: boolean }) => void;
+  const f = fixture({
+    requestNotes: () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+  });
+  await f.aux.showPresence({
+    participants: [{ name: "QA test" }],
+    allowRequestNotes: true,
+    contextId: "qa-call",
+  });
+  f.click(f.href("request-notes"));
+  await tick();
   f.click(f.href("dismiss"));
-  complete({success:true}); await tick();
+  complete({ success: true });
+  await tick();
   NodeAssert.equal(f.visible(), false);
 });
-NodeTest.test("collapse stays collapsed through pending and completed request feedback", async () => {
-  let complete!: (result: {success:boolean}) => void;
-  const f = fixture({requestNotes: () => new Promise(resolve => {complete = resolve;})});
-  await f.aux.showPresence({participants:[{name:"QA test"}],allowRequestNotes:true,contextId:"qa-call"});
-  f.click(f.href("request-notes")); await tick();
-  f.click(f.href("collapse")); await tick();
-  NodeAssert.match(f.html(), /class="rail"/);
-  complete({success:true}); await tick();
-  NodeAssert.match(f.html(), /class="rail"/);
-});
-NodeTest.test("same-call presence refresh preserves the pending request and blocks a second write", async () => {
-  let complete!: (result: {success:boolean}) => void;
-  let requests = 0;
-  const f = fixture({requestNotes: () => { requests++; return new Promise(resolve => {complete = resolve;}); }});
-  const state = {participants:[{name:"QA test"}],allowRequestNotes:true,contextId:"qa-call"};
-  await f.aux.showPresence(state);
-  f.click(f.href("request-notes")); await tick();
-  await f.aux.showPresence({...state,participants:[{name:"QA test"},{name:"QA test other"}]});
-  NodeAssert.match(f.html(), /Requesting notes/);
-  NodeAssert.doesNotMatch(f.html(), /href="[^"]*request-notes/);
-  NodeAssert.equal(requests, 1);
-  complete({success:true}); await tick();
-});
-NodeTest.test("eligibility revoked in the request microtask gap cannot invoke the host write", async () => {
-  const f = fixture();
-  const state = {participants:[{name:"QA test"}],allowRequestNotes:true,contextId:"qa-call"};
-  await f.aux.showPresence(state); f.click(f.href("request-notes"));
-  await f.aux.showPresence({...state,allowRequestNotes:false});
-  await tick();
-  NodeAssert.deepEqual(f.calls, []);
-  NodeAssert.doesNotMatch(f.html(), /Requesting notes/);
-});
+NodeTest.test(
+  "collapse stays collapsed through pending and completed request feedback",
+  async () => {
+    let complete!: (result: { success: boolean }) => void;
+    const f = fixture({
+      requestNotes: () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    });
+    await f.aux.showPresence({
+      participants: [{ name: "QA test" }],
+      allowRequestNotes: true,
+      contextId: "qa-call",
+    });
+    f.click(f.href("request-notes"));
+    await tick();
+    f.click(f.href("collapse"));
+    await tick();
+    NodeAssert.match(f.html(), /class="rail"/);
+    complete({ success: true });
+    await tick();
+    NodeAssert.match(f.html(), /class="rail"/);
+  },
+);
+NodeTest.test(
+  "same-call presence refresh preserves the pending request and blocks a second write",
+  async () => {
+    let complete!: (result: { success: boolean }) => void;
+    let requests = 0;
+    const f = fixture({
+      requestNotes: () => {
+        requests++;
+        return new Promise((resolve) => {
+          complete = resolve;
+        });
+      },
+    });
+    const state = {
+      participants: [{ name: "QA test" }],
+      allowRequestNotes: true,
+      contextId: "qa-call",
+    };
+    await f.aux.showPresence(state);
+    f.click(f.href("request-notes"));
+    await tick();
+    await f.aux.showPresence({
+      ...state,
+      participants: [{ name: "QA test" }, { name: "QA test other" }],
+    });
+    NodeAssert.match(f.html(), /Requesting notes/);
+    NodeAssert.doesNotMatch(f.html(), /href="[^"]*request-notes/);
+    NodeAssert.equal(requests, 1);
+    complete({ success: true });
+    await tick();
+  },
+);
+NodeTest.test(
+  "eligibility revoked in the request microtask gap cannot invoke the host write",
+  async () => {
+    const f = fixture();
+    const state = {
+      participants: [{ name: "QA test" }],
+      allowRequestNotes: true,
+      contextId: "qa-call",
+    };
+    await f.aux.showPresence(state);
+    f.click(f.href("request-notes"));
+    await f.aux.showPresence({ ...state, allowRequestNotes: false });
+    await tick();
+    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.doesNotMatch(f.html(), /Requesting notes/);
+  },
+);

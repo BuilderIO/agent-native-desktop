@@ -32,6 +32,7 @@ export interface PresenceParticipant {
 }
 
 export interface PresenceState {
+  contextId?: string;
   participants: readonly PresenceParticipant[];
   allowRequestNotes?: boolean;
   permissionNeeded?: boolean;
@@ -75,7 +76,7 @@ export interface AuxiliaryActions {
   openPermissionSettings(permission: PermissionKind): void | Promise<void>;
   recheckPermissions?(): void | Promise<void>;
   openNotes?(): void | Promise<void>;
-  requestNotes?(): NotesRequestResult | Promise<NotesRequestResult>;
+  requestNotes?(contextId?: string): NotesRequestResult | Promise<NotesRequestResult>;
   snoozePresence?(hours: number): void | Promise<void>;
   dismissPrivacy?(): void | Promise<void>;
 }
@@ -294,6 +295,12 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     typeof options.workArea === "function" ? options.workArea() : options.workArea;
 
   function hide(kind: AuxiliaryKind): void {
+    if (kind === "presence") {
+      presenceToken++;
+      presenceRequestToken = undefined;
+      presenceNotice = {};
+      presenceExpandedOverride = undefined;
+    }
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     controllers.delete(kind);
     const window = windows.get(kind);
@@ -457,7 +464,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       revoke();
       return;
     }
-    if (token !== presenceToken) return;
+    if (!presenceLive(token)) return;
     presenceNotice =
       result?.success === true
         ? { requested: true }
@@ -468,6 +475,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   function requestNotes(): void {
     if (presenceRequestToken !== undefined || !options.actions.requestNotes) return;
     const token = presenceToken;
+    const contextId = presenceState.contextId;
     presenceRequestToken = token;
     presenceNotice = { pending: true };
     void renderPresence().catch(() => {});
@@ -478,11 +486,21 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           revoke();
           return skipRequest;
         }
-        if (presenceRequestToken !== token || !presenceLive(token)) {
-          if (presenceRequestToken === token) presenceRequestToken = undefined;
+        if (
+          presenceRequestToken !== token ||
+          !presenceLive(token) ||
+          !presenceState.allowRequestNotes ||
+          presenceState.permissionNeeded ||
+          presenceState.participants.length === 0
+        ) {
+          if (presenceRequestToken === token) {
+            presenceRequestToken = undefined;
+            presenceNotice = {};
+            if (presenceLive(token)) void renderPresence().catch(() => {});
+          }
           return skipRequest;
         }
-        return options.actions.requestNotes!();
+        return options.actions.requestNotes!(contextId);
       })
       .then(
         (result) => {
@@ -494,10 +512,10 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   function shouldExpandPresence(state: PresenceState): boolean {
+    if (presenceExpandedOverride !== undefined) return presenceExpandedOverride;
     if (presenceNotice.pending || presenceNotice.requested || presenceNotice.error !== undefined) {
       return true;
     }
-    if (presenceExpandedOverride !== undefined) return presenceExpandedOverride;
     if (state.expanded !== undefined) return state.expanded;
     return state.permissionNeeded === true || state.allowRequestNotes === true;
   }
@@ -566,7 +584,12 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           );
         }
       } else {
-        if (state.allowRequestNotes && options.actions.requestNotes && !notice.pending) {
+        if (
+          participants.length > 0 &&
+          state.allowRequestNotes &&
+          options.actions.requestNotes &&
+          !notice.pending
+        ) {
           allowed.push("request-notes");
           actions.push(`<a class="button primary" href="${base}/request-notes">Request notes</a>`);
         }
@@ -724,11 +747,8 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       return renderPermissions();
     },
     showPresence(state) {
-      presenceToken += 1;
-      presenceRequestToken = undefined;
-      presenceExpandedOverride = undefined;
-      presenceNotice = {};
-      presenceState = {
+      const snapshot: PresenceState = {
+        ...(state.contextId === undefined ? {} : { contextId: state.contextId }),
         participants: state.participants.map((participant) => ({ name: participant.name })),
         ...(state.allowRequestNotes === undefined
           ? {}
@@ -738,6 +758,15 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           : { permissionNeeded: state.permissionNeeded }),
         ...(state.expanded === undefined ? {} : { expanded: state.expanded }),
       };
+      const sameContext =
+        snapshot.contextId !== undefined && snapshot.contextId === presenceState.contextId;
+      if (!sameContext && JSON.stringify(snapshot) !== JSON.stringify(presenceState)) {
+        presenceToken++;
+        presenceRequestToken = undefined;
+        presenceExpandedOverride = undefined;
+        presenceNotice = {};
+      }
+      presenceState = snapshot;
       return renderPresence();
     },
     showPrivacy(state) {
