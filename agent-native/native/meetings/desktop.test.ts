@@ -1,0 +1,624 @@
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeEvents from "node:events";
+import { createMeetingDesktop } from "./desktop.ts";
+
+const tick = async () => {
+  for (let i = 0; i < 32; i++) await Promise.resolve();
+};
+function fixture() {
+  let account = "one",
+    permitted = true;
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: () => Promise<unknown>;
+    stop: () => Promise<void>;
+  };
+  let calendarOwner = "";
+  const snapshots: unknown[] = [];
+  const views: unknown[] = [];
+  helper.request = async (method?: string, params?: Record<string, unknown>) => {
+    if (method === "meetings.detect.updateCalendar") {
+      calendarOwner = String(params?.owner);
+      snapshots.push(params?.meetings);
+    }
+    return { started: true };
+  };
+  helper.stop = async () => {};
+  const calls: string[] = [],
+    notices: string[] = [];
+  let fetchHook: ((url: string) => Promise<Response> | undefined) | undefined;
+  let permissionHook: (() => Promise<boolean>) | undefined;
+  const session = {
+    fetch: async (url: string) => {
+      const response = fetchHook?.(url);
+      return (
+        response ?? Response.json({ email: "qa@example.invalid", userId: account, orgId: "org" })
+      );
+    },
+  };
+  let ownerCheck = () => true;
+  let surfaceActions:
+    | Parameters<Parameters<typeof createMeetingDesktop>[0]["createSurfaces"]>[0]["actions"]
+    | undefined;
+  let flowState: ((state: "ready" | "recording") => void) | undefined;
+  let cancelHook: (() => Promise<void>) | undefined;
+  let startHook: (() => Promise<void>) | undefined;
+  let stopHook: (() => Promise<void>) | undefined;
+  let chatHook: ((prompt: string) => Promise<void>) | undefined;
+  const prompts: string[] = [];
+  const desktop = createMeetingDesktop({
+    executable: "fixture",
+    calendarPolling: false,
+    stateDir: "",
+    origin: "http://fixture.invalid",
+    session: () => session,
+    selectedNoteId: () => null,
+    permissionGranted: async () => (permissionHook ? permissionHook() : permitted),
+    createDetectionHelper: () => helper,
+    createFlow: (options) => {
+      flowState = options.onState;
+      return {
+        start: async () => {},
+        startNew: async () => {
+          calls.push("start");
+          await startHook?.();
+          options.onState("recording");
+        },
+        stop: async () => {
+          calls.push("stop");
+          await stopHook?.();
+          options.onState("ready");
+        },
+        cancel: async () => {
+          calls.push("cancel");
+          await cancelHook?.();
+        },
+        dispose: async () => {},
+      };
+    },
+    createSurfaces: (options) => {
+      ownerCheck = options.isOwnerCurrent;
+      surfaceActions = options.actions;
+      return {
+        update: async (view) => {
+          views.push(view);
+        },
+        showAskToRecord: async (title: string) => {
+          notices.push(title);
+        },
+        showEndPrompt: async () => {
+          notices.push("end");
+        },
+        showReminder: async () => {},
+        showQuickChat: async () => {},
+        showHotCorner: async () => {},
+        hideNotice() {},
+        revoke() {
+          calls.push("revoke");
+        },
+        dispose() {},
+        enableHotCorner() {},
+        sampleCorner: async () => {},
+      };
+    },
+    openNote: (id) => {
+      calls.push(`open:${id}`);
+    },
+    openNotes: () => {},
+    openSettings: () => {},
+    openQuickChat: () => {},
+    submitQuickChat: async (prompt) => {
+      prompts.push(prompt);
+      await chatHook?.(prompt);
+    },
+    onError: () => {},
+  });
+  return {
+    desktop,
+    helper,
+    setFetchHook: (hook: typeof fetchHook) => {
+      fetchHook = hook;
+    },
+    setPermissionHook: (hook: typeof permissionHook) => {
+      permissionHook = hook;
+    },
+    calls,
+    notices,
+    prompts,
+    setStopHook: (hook: typeof stopHook) => {
+      stopHook = hook;
+    },
+    setChatHook: (hook: typeof chatHook) => {
+      chatHook = hook;
+    },
+    snapshots,
+    views,
+    ownerCheck: () => ownerCheck(),
+    calendarOwner: () => calendarOwner,
+    actions: () => surfaceActions!,
+    flowState: (state: "ready" | "recording") => flowState!(state),
+    setStartHook: (hook: typeof startHook) => {
+      startHook = hook;
+    },
+    setCancelHook: (hook: typeof cancelHook) => {
+      cancelHook = hook;
+    },
+    switchAccount: () => {
+      account = "two";
+    },
+    deny: () => {
+      permitted = false;
+    },
+  };
+}
+NodeTest.test(
+  "call detection asks first and matching end prompts once after explicit start",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", {
+      source: "native",
+      platform: "call",
+      evidence: "strong",
+    });
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    NodeAssert.equal(f.notices.length, 1);
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "other" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.notices.filter((x) => x === "end").length, 1);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((x) => x === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "account switch rejects stored notice and revokes surfaces without recording",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    f.switchAccount();
+    await NodeAssert.rejects(f.desktop.startRecording(), /session changed/i);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    NodeAssert.equal(f.ownerCheck(), false);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("denied permission never enables detection", async () => {
+  const f = fixture();
+  f.deny();
+  await NodeAssert.rejects(f.desktop.enable(), /permission/i);
+  await f.desktop.dispose();
+});
+
+function barrier<T>() {
+  let resolve!: (value: T) => void;
+  let enter!: () => void;
+  const entered = new Promise<void>((r) => {
+    enter = r;
+  });
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return {
+    entered,
+    resolve,
+    wait: () => {
+      enter();
+      return promise;
+    },
+  };
+}
+const auth = (userId = "one") =>
+  Response.json({ email: "qa@example.invalid", userId, orgId: "org" });
+
+NodeTest.test("old note creation cannot open after re-enable", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const b = barrier<Response>();
+  f.setFetchHook((url) => (url.includes("create-meeting-note") ? b.wait() : undefined));
+  const work = f.desktop.newNote();
+  await b.entered;
+  await f.desktop.revoke();
+  f.switchAccount();
+  await f.desktop.enable();
+  b.resolve(Response.json({ note: { id: "old" } }));
+  await work.catch(() => {});
+  NodeAssert.equal(f.calls.includes("open:old"), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("old start action cannot start after re-enable", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const b = barrier<boolean>();
+  f.setPermissionHook(() => b.wait());
+  const work = f.desktop.startRecording();
+  await b.entered;
+  f.setPermissionHook(undefined);
+  await f.desktop.revoke();
+  f.switchAccount();
+  await f.desktop.enable();
+  b.resolve(true);
+  await work.catch(() => {});
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("stale authorization failure cannot revoke a replacement owner", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const b = barrier<Response>();
+  let once = true;
+  f.setFetchHook((url) => {
+    if (once && url.includes("auth/session")) {
+      once = false;
+      return b.wait();
+    }
+  });
+  const work = f.desktop.showQuickChat();
+  await b.entered;
+  await f.desktop.revoke();
+  f.switchAccount();
+  await f.desktop.enable();
+  b.resolve(auth());
+  await work.catch(() => {});
+  NodeAssert.equal(f.ownerCheck(), true);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("old end authorization cannot prompt for a replacement recording", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  await f.desktop.startRecording();
+  const b = barrier<Response>();
+  let count = 0;
+  f.setFetchHook((url) => {
+    if (url.includes("auth/session") && ++count === 2) return b.wait();
+  });
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await b.entered;
+  await f.desktop.finish();
+  await f.desktop.startRecording();
+  b.resolve(auth());
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("ended notice cannot start after its authorization was delayed", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  const b = barrier<Response>();
+  let count = 0;
+  f.setFetchHook((url) => {
+    if (url.includes("auth/session") && ++count === 3) return b.wait();
+  });
+  const work = f.desktop.startRecording();
+  await b.entered;
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await tick();
+  b.resolve(auth());
+  await work.catch(() => {});
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("scheduled calendar end prompts for its active recording", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    id: "m",
+    title: "Meeting",
+    scheduled_start: "1999-12-31T23:00:00.000Z",
+    scheduled_end: "2000-01-01T00:00:00.000Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  await f.desktop.startRecording();
+  t.mock.timers.tick(1);
+  await tick();
+  NodeAssert.equal(f.notices.filter((notice) => notice === "end").length, 1);
+  await f.desktop.dispose();
+});
+
+// oracle-change: detector unavailability is not account revocation; healthy audio must survive.
+NodeTest.test("disconnect preserves recording and permits detection retry", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.helper.emit("disconnected");
+  await tick();
+  NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  NodeAssert.equal(f.calls.includes("revoke"), false);
+  await f.desktop.enable();
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((x) => x === "stop").length, 1);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("browser and native signals on same platform do not end each other", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  await f.desktop.startRecording();
+  f.helper.emit("meetings.detect.ended", { source: "browser", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), false);
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), true);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("old cleanup state is ignored and enable waits for cancellation", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  const b = barrier<void>();
+  f.setCancelHook(() => b.wait());
+  const revoking = f.desktop.revoke();
+  await b.entered;
+  const enabling = f.desktop.enable();
+  await tick();
+  NodeAssert.equal(f.ownerCheck(), false);
+  f.flowState("ready");
+  b.resolve();
+  await revoking;
+  await enabling;
+  NodeAssert.equal(f.ownerCheck(), true);
+  f.setCancelHook(undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("stored old surface action cannot create under replacement owner", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const old = f.actions();
+  await f.desktop.revoke();
+  f.switchAccount();
+  await f.desktop.enable();
+  old.startRecording();
+  await tick();
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+
+const calendarRow = {
+  id: "event",
+  title: "Upcoming",
+  startTime: "2099-01-01T00:00:00.000Z",
+  endTime: "2099-01-01T01:00:00.000Z",
+};
+const calendarResponse = () => Response.json({ events: [calendarRow], hasMore: false });
+NodeTest.test(
+  "calendar refresh forwards action rows to detection and upcoming surface",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.setFetchHook((url) =>
+      url.includes("list-meeting-calendar-events")
+        ? Promise.resolve(calendarResponse())
+        : undefined,
+    );
+    await f.desktop.refreshCalendar();
+    NodeAssert.deepEqual(f.snapshots.at(-1), [
+      {
+        id: "event",
+        title: "Upcoming",
+        scheduledStart: calendarRow.startTime,
+        scheduledEnd: calendarRow.endTime,
+      },
+    ]);
+    NodeAssert.deepEqual((f.views.at(-1) as { upcoming: unknown[] }).upcoming, [
+      { id: "event", title: "Upcoming", startAt: calendarRow.startTime },
+    ]);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "old calendar refresh cannot replace or clear a replacement account snapshot",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const b = barrier<Response>();
+    f.setFetchHook((url) => (url.includes("list-meeting-calendar-events") ? b.wait() : undefined));
+    const old = f.desktop.refreshCalendar();
+    await b.entered;
+    await f.desktop.revoke();
+    f.switchAccount();
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        id: "new",
+        title: "New",
+        scheduledStart: "2099-01-01T00:00:00.000Z",
+        scheduledEnd: "2099-01-01T01:00:00.000Z",
+      },
+    ]);
+    b.resolve(calendarResponse());
+    await old.catch(() => {});
+    NodeAssert.equal((f.snapshots.at(-1) as { id: string }[])[0]?.id, "new");
+    NodeAssert.equal((f.views.at(-1) as { upcoming: { id: string }[] }).upcoming[0]?.id, "new");
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "stale calendar surface action cannot open a note in replacement account",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.setFetchHook((url) =>
+      url.includes("list-meeting-calendar-events")
+        ? Promise.resolve(calendarResponse())
+        : undefined,
+    );
+    await f.desktop.refreshCalendar();
+    const oldActions = f.actions();
+    await f.desktop.revoke();
+    f.switchAccount();
+    await f.desktop.enable();
+    oldActions.openMeeting("event");
+    await tick();
+    NodeAssert.equal(f.calls.includes("open:event"), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "call ending during recording startup still prompts after capture starts",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    const b = barrier<void>();
+    f.setStartHook(() => b.wait());
+    const starting = f.desktop.startRecording();
+    await b.entered;
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    b.resolve();
+    await starting;
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), true);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "quick chat forwards exact text, rejects invalid input, and propagates provider errors",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const submit = f.actions().submitQuickChat!;
+    const prompt = "  A+B & café?  ";
+    await submit(prompt);
+    NodeAssert.deepEqual(f.prompts, [prompt]);
+    await NodeAssert.rejects(async () => submit("   "), /invalid/i);
+    await NodeAssert.rejects(async () => submit("x".repeat(4001)), /invalid/i);
+    NodeAssert.equal(f.prompts.length, 1);
+    f.setChatHook(async () => {
+      throw new Error("provider failed");
+    });
+    await NodeAssert.rejects(async () => submit("valid"), /provider failed/);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("stale surface cannot submit quick chat for replacement owner", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const submit = f.actions().submitQuickChat!;
+  await f.desktop.revoke();
+  f.switchAccount();
+  await f.desktop.enable();
+  await NodeAssert.rejects(async () => submit("old account"), /session changed/i);
+  NodeAssert.deepEqual(f.prompts, []);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("failed finish exposes retry and keeps the same capture owner", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setStopHook(async () => {
+    throw new Error("finish unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.finish(), /finish unavailable/);
+  NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, true);
+  await NodeAssert.rejects(f.desktop.startRecording(), /Retry finishing/);
+  f.setStopHook(undefined);
+  await f.desktop.finish();
+  NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, false);
+  NodeAssert.equal(f.calls.filter((x) => x === "start").length, 1);
+  await f.desktop.dispose();
+});
+NodeTest.test("failed recording start restores an unexpired ask notice", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  f.setStartHook(async () => {
+    throw new Error("start unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  NodeAssert.equal(f.notices.length, 2);
+  f.setStartHook(undefined);
+  await f.desktop.startRecording();
+  await f.desktop.finish();
+  await f.desktop.dispose();
+});
+NodeTest.test("new-note creation never swallows a requested stop", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  const b = barrier<Response>();
+  f.setFetchHook((url) => (url.includes("create-meeting-note") ? b.wait() : undefined));
+  const creating = f.desktop.newNote();
+  await b.entered;
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((x) => x === "stop").length, 1);
+  b.resolve(Response.json({ note: { id: "draft" } }));
+  await creating;
+  await f.desktop.dispose();
+});
+
+NodeTest.test("temporary identity outage never revokes or discards active capture", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setFetchHook((url) =>
+    url.includes("auth/session")
+      ? Promise.resolve(new Response("unavailable", { status: 503 }))
+      : undefined,
+  );
+  await NodeAssert.rejects(f.desktop.finish(), /identity unavailable/i);
+  NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  NodeAssert.equal(f.ownerCheck(), true);
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+  f.setFetchHook(undefined);
+  await f.desktop.enable();
+  await f.desktop.finish();
+  await f.desktop.dispose();
+});
+
+NodeTest.test("replacement owner does not inherit an old parked operation", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const b = barrier<boolean>();
+  f.setPermissionHook(() => b.wait());
+  const old = f.desktop.startRecording();
+  await b.entered;
+  await f.desktop.revoke();
+  f.switchAccount();
+  f.setPermissionHook(undefined);
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  NodeAssert.equal(f.calls.filter((x) => x === "start").length, 1);
+  b.resolve(true);
+  await NodeAssert.rejects(old, /session changed/i);
+  NodeAssert.equal(f.ownerCheck(), true);
+  await f.desktop.finish();
+  await f.desktop.dispose();
+});
