@@ -546,6 +546,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Object.defineProperty(globalThis, "__agentNativeNative", {
       value: {
         inspect: () => ({ state, meetingState, enabled, calendarEnabled, helpersPackaged: true }),
+        async testMeetingSurfaces() {
+          if (!args.includes("--agent-native-background-proof") || !meetingHost)
+            throw new Error("Hidden proof mode required");
+          await meetingHost.showPermissions();
+          const area = Electron.screen.getPrimaryDisplay().workArea;
+          await meetingHost.showPreview({
+            x: area.x + 24,
+            y: area.y + 24,
+            width: 240,
+            height: 180,
+          });
+        },
+        revokeMeetingSurfaces() {
+          meetingHost?.invalidate();
+        },
         async testOverlay() {
           if (!args.includes("--agent-native-background-proof"))
             throw new Error("Hidden proof mode required");
