@@ -1,18 +1,18 @@
 # Daily-use gaps
 
-ownerRound: menubar-r3. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: menubar-r4. Work from the top. A built adapter without packaged wiring remains partial.
 
 | Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound |
 | ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | menubar-r3 |
-| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | menubar-r3 |
+| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | menubar-r4 |
+| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | menubar-r4 |
 | 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | desktop-r1 |
-| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r3 |
+| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r4 |
 | 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
 | 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
 | 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
 | 8    | Quick Chat                                          | partial           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
-| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | desktop-r2 |
+| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | menubar-r4 |
 | 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1 |
 
 ## Measurement
@@ -70,7 +70,7 @@ Private packaged receipts cover the rail, expand/collapse, three-second pending 
 
 ## External integration still required
 
-1. Main desktop host and shortcut/menu mounts remain integrator-owned. The local adapter can be merged without signing or account access.
+1. The shared desktop menu, session resolver and first-demand grant flow are installed. The signed build still receives this branch through the orchestrator; live permissions and service checks remain separate.
 2. Permission snapshots, native Settings-window watcher/drag helper, focused-window bounds, authenticated participant/request services and observed screen-sharing state must come from their existing host/service owners. No synthetic evidence may be presented as live detection.
 3. Provider notification payloads, answer/citation services and remote demo content require their real service/renderer adapters. The generic status/text card is only a local subset. Child-window parenting and quit-confirmation already use shell-owned window/dialog facilities and need the host policy connection.
 4. Live microphone/system audio, real call/calendar detection and matched reference scoring remain unverified until host wiring and the isolated permission/account check.
@@ -86,10 +86,18 @@ Disk temporarily blocked the bundle below the 15 GiB floor. After space recovere
 
 The unified tray owner accepts authenticated meeting snapshots and separate feature feeds. It derives the current/next title, minute-boundary updates, local-day groups, the imminent meeting handoff and highlighted conference action. Provider artwork comes from Tabler Icons. The connected reader uses the same action and provider-state contract as the home panel; incomplete, disconnected, unavailable and signed-out states remain visible. Default detection is independent of opening the panel or toggling a menu. Capture access is separate from passive detection. Calendar-linked capture verifies note access through the app action without consulting an open pane; New Note capture retries retain a successfully created note.
 
-Main desktop ownership/session/permission mounts remain integrator-owned. The current production-host seam has not been changed by this track, so these adapters remain partial. The private-stage updater is unavailable and says team-managed rather than contacting an update feed. Personal-event preferences, provider metadata tie-break inputs and native provider-app opening need host/service support where the current action does not expose them.
+The shared desktop now mounts the unified owner, routes both feature adapters into it, and keeps Voice in its submenu. Background app sessions use saved trusted scopes or the local backend’s durable environment identity, never the virtual backend slot. Native panels register as auxiliary windows so automatic detection cannot suppress shell creation. First-demand capture grants and the denial guide share account/session ownership. Live capture, call and matched-reference acceptance remain partial. The private-stage updater is unavailable and says team-managed rather than contacting an update feed. Personal-event preferences, provider metadata tie-break inputs and native provider-app opening need host/service support where the current action does not expose them.
 
 | Changed screen                         | Style-score | Reason                                                                                                                                                                               |
 | -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Menu bar title and native meeting menu | unavailable | Native system-menu widgets have no matched renderer reference/export for the scorer; original desktop/account was not launched. Fixture readback does not establish visual fidelity. |
 
 The title is enabled per the requested behavior; inspected source normally gates it behind a preference/remote flag. No title-default or complete-desktop claim is inferred from that difference.
+
+## Shared host menu round
+
+ownerRound: menubar-r4 for recording without a note, calendar/call routing, tray ownership and the filtered permission guide. The normal packaged desktop boot now runs the mounted host with a single owner and non-owning Calendar/Meeting feeds. Local fixture receipts cover seventeen menu/session states, real note opening and calendar settings navigation, denied-grant retry without a duplicate note, direct-note recording and highlighted conference recording, both synthetic audio tracks, detector notice first-use permission demand, scope replacement and cold restart. These are current host receipts, not native-module-only fixtures.
+
+The cold-start check exposed a virtual-backend-slot mismatch and a native-panel fallback window bug. The default scope now uses the local backend’s persisted environment identity; a saved trusted app scope takes precedence, and a missing or malformed identity remains unavailable. Native panels cannot satisfy shell window creation. Controller authorization pins the identity before any flow note read/write.
+
+The native menu/title and filtered permission guide still have no style-score: no matched system-menu export or desktop guide reference under the same permissions is available to the scorer. Screenshots are limited to the menu bar strip. No visual fidelity claim. Real microphone/system audio, actual call detection, conference application selection and the live updater remain unverified. No camera helper or system extension was started.
