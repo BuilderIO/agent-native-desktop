@@ -93,6 +93,7 @@ export function createVoiceFlow(options: {
       : createWarmVoiceCapture({
           executable: options.captureHelper,
           stateDir: options.stateDir,
+          currentSession: options.session,
           ...(options.createCapture ? { createCapture: options.createCapture } : {}),
           async identity() {
             const session = options.session();
@@ -159,6 +160,7 @@ export function createVoiceFlow(options: {
       previous.cancelled = true;
       await cancelPaste(helper, previous.id).catch(() => helper.stop());
     }
+    await warm?.unmark().catch(report);
     const owner = run;
     if (owner) await cleanup(owner);
   };
@@ -327,7 +329,22 @@ export function createVoiceFlow(options: {
   };
   const enqueueStart = () => {
     const expected = epoch;
-    return enqueue(() => start(expected));
+    const marked =
+      enabled && !closing && options.canStart?.() !== false && warm
+        ? warm.mark().then(
+            () => undefined,
+            (error: unknown) => ({ error }),
+          )
+        : Promise.resolve(undefined);
+    return enqueue(async () => {
+      const failure = await marked;
+      try {
+        if (failure) throw failure.error;
+        await start(expected);
+      } finally {
+        if (!run) await warm?.unmark();
+      }
+    });
   };
   const pasteLast = async (expectedEpoch: number) => {
     if (!last || run || replay || closing || !enabled || epoch !== expectedEpoch) return;

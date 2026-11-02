@@ -198,8 +198,12 @@ mod voice_arm_guard_tests {
             stop_error: None,
             _lease: None,
         })));
+        let mark = voice_mark(&state, &other).unwrap_err();
+        let unmark = voice_unmark(&state, &other).unwrap_err();
         let stop = voice_stop(&state, &other).unwrap_err();
         let disarm = voice_disarm(&state, &other).unwrap_err();
+        assert_eq!(mark["message"], "capture belongs to another connection");
+        assert_eq!(unmark["message"], "capture belongs to another connection");
         assert_eq!(stop["message"], "capture belongs to another connection");
         assert_eq!(disarm["message"], "capture belongs to another connection");
         assert!(state.lock().unwrap().is_some());
@@ -241,6 +245,8 @@ fn dispatch(
         "capture.audio.start" => start_audio(state, writer, &request, owner, fake_capture),
         "capture.audio.stop" => stop_audio(state, owner),
         "capture.voice.arm" => guard_voice_arm(fake_capture, || voice_arm(state, owner, &request)),
+        "capture.voice.mark" => voice_mark(state, owner),
+        "capture.voice.unmark" => voice_unmark(state, owner),
         "capture.voice.start" => voice_start(state, owner, &request),
         "capture.voice.stop" => voice_stop(state, owner),
         "capture.voice.disarm" => voice_disarm(state, owner),
@@ -505,7 +511,13 @@ fn stop_audio(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
 
 #[cfg(target_os = "macos")]
 fn voice_error(message: impl ToString) -> Value {
-    json!({"code":-32000,"message":message.to_string()})
+    let message = message.to_string();
+    let code = if message == "voice-preroll-overflow" {
+        -32005
+    } else {
+        -32000
+    };
+    json!({"code":code,"message":message})
 }
 #[cfg(target_os = "macos")]
 fn voice_arm(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, Value> {
@@ -547,6 +559,24 @@ fn with_voice<T>(
         .as_mut()
         .ok_or_else(|| voice_error("audio capture active"))?;
     f(voice).map_err(voice_error)
+}
+#[cfg(target_os = "macos")]
+fn voice_mark(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    with_voice(state, owner, |voice| voice.mark())?;
+    Ok(json!({"marked":true}))
+}
+#[cfg(target_os = "macos")]
+fn voice_unmark(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    with_voice(state, owner, |voice| voice.unmark())?;
+    Ok(json!({"marked":false}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_mark(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"audio capture requires macOS"}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_unmark(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"audio capture requires macOS"}))
 }
 #[cfg(target_os = "macos")]
 fn voice_start(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, Value> {

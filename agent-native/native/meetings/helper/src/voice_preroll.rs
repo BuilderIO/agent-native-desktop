@@ -5,6 +5,9 @@ use std::collections::VecDeque;
 pub(crate) struct PreRoll {
     samples: VecDeque<f32>,
     capacity: usize,
+    pending_limit: usize,
+    marked: bool,
+    overflow: bool,
     armed: bool,
     recording: bool,
 }
@@ -14,6 +17,9 @@ impl PreRoll {
         Self {
             samples: VecDeque::new(),
             capacity: sample_rate.saturating_mul(3) / 10,
+            pending_limit: sample_rate.saturating_mul(10),
+            marked: false,
+            overflow: false,
             armed: false,
             recording: false,
         }
@@ -34,6 +40,17 @@ impl PreRoll {
         if !self.armed || self.recording || self.capacity == 0 {
             return;
         }
+        if self.marked {
+            if self.overflow {
+                return;
+            }
+            if input.len() > self.pending_limit.saturating_sub(self.samples.len()) {
+                self.overflow = true;
+                return;
+            }
+            self.samples.extend(input.iter().copied());
+            return;
+        }
         for &sample in input {
             if self.samples.len() == self.capacity {
                 if let Some(value) = self.samples.front_mut() {
@@ -45,11 +62,37 @@ impl PreRoll {
         }
     }
 
+    pub(crate) fn mark(&mut self) -> Result<(), &'static str> {
+        if !self.armed {
+            return Err("voice is not armed");
+        }
+        if !self.recording && !self.marked {
+            self.marked = true;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unmark(&mut self) -> Result<(), &'static str> {
+        if !self.armed {
+            return Err("voice is not armed");
+        }
+        if !self.recording && self.marked {
+            self.clear();
+            self.marked = false;
+            self.overflow = false;
+        }
+        Ok(())
+    }
+
     pub(crate) fn start(&mut self) -> Result<Vec<f32>, &'static str> {
         if !self.armed || self.recording {
             return Err("voice is not ready to record");
         }
+        if self.overflow {
+            return Err("voice-preroll-overflow");
+        }
         self.recording = true;
+        self.marked = false;
         let out = self.samples.iter().copied().collect();
         self.clear();
         Ok(out)
@@ -66,6 +109,8 @@ impl PreRoll {
     pub(crate) fn disarm(&mut self) {
         self.armed = false;
         self.recording = false;
+        self.marked = false;
+        self.overflow = false;
         self.clear();
     }
 
@@ -87,6 +132,49 @@ impl Drop for PreRoll {
 mod tests {
     use super::PreRoll;
 
+    #[test]
+    fn marked_audio_survives_long_auth_delay_without_disk() {
+        let mut ring = PreRoll::new(48_000);
+        ring.arm(true).unwrap();
+        ring.push(&vec![0.25; 14_400]);
+        ring.mark().unwrap();
+        ring.push(&vec![0.5; 48_000]);
+        ring.mark().unwrap();
+        let output = ring.start().unwrap();
+        assert_eq!(output.len(), 62_400);
+        assert!(output[..14_400].iter().all(|v| *v == 0.25));
+        assert!(output[14_400..].iter().all(|v| *v == 0.5));
+        ring.mark().unwrap();
+        assert!(ring.recording);
+    }
+    #[test]
+    fn marked_overflow_fails_without_truncation_and_unmark_resets() {
+        let mut ring = PreRoll::new(10);
+        ring.arm(true).unwrap();
+        ring.push(&[1.0, 2.0, 3.0]);
+        ring.mark().unwrap();
+        ring.push(&vec![4.0; 98]);
+        assert_eq!(ring.start().unwrap_err(), "voice-preroll-overflow");
+        assert_eq!(
+            ring.samples.iter().copied().collect::<Vec<_>>(),
+            vec![1.0, 2.0, 3.0]
+        );
+        ring.unmark().unwrap();
+        ring.push(&[9.0]);
+        assert_eq!(ring.start().unwrap(), vec![9.0]);
+    }
+    #[test]
+    fn cancel_clears_marked_head_and_tail() {
+        let mut ring = PreRoll::new(10);
+        ring.arm(true).unwrap();
+        ring.push(&[1.0, 2.0]);
+        ring.mark().unwrap();
+        ring.push(&[3.0]);
+        ring.unmark().unwrap();
+        assert!(ring.samples.is_empty());
+        ring.push(&[4.0]);
+        assert_eq!(ring.start().unwrap(), vec![4.0]);
+    }
     #[test]
     fn preserves_first_300ms_and_respects_order() {
         let mut ring = PreRoll::new(16_000);
@@ -357,6 +445,26 @@ mod capture {
                 inner,
                 output_root,
             })
+        }
+        pub(crate) fn mark(&mut self) -> Result<(), String> {
+            self.stream
+                .as_ref()
+                .ok_or("microphone unavailable")?
+                .health()?;
+            self.inner
+                .lock()
+                .map_err(|_| "voice state lock poisoned")?
+                .ring
+                .mark()
+                .map_err(str::to_string)
+        }
+        pub(crate) fn unmark(&mut self) -> Result<(), String> {
+            self.inner
+                .lock()
+                .map_err(|_| "voice state lock poisoned")?
+                .ring
+                .unmark()
+                .map_err(str::to_string)
         }
         pub(crate) fn start(&mut self, directory: &Path) -> Result<(), String> {
             self.stream

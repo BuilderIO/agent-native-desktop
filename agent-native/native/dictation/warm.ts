@@ -6,6 +6,7 @@ type Capture = Pick<CaptureHelperHost, "request" | "stop">;
 export function createWarmVoiceCapture(options: {
   executable: string;
   stateDir: string;
+  currentSession?(): object;
   identity(): Promise<{ session: object; key: string }>;
   createCapture?: (executable: string, stateDir: string) => Capture;
   onError(error: unknown): void;
@@ -35,11 +36,11 @@ export function createWarmVoiceCapture(options: {
     try {
       identity = await options.identity();
     } catch (error) {
-      await close(owner);
+      await close(owner).catch(options.onError);
       throw error;
     }
     if (current !== owner || identity.key !== owner.key || identity.session !== owner.session) {
-      await close(owner);
+      await close(owner).catch(options.onError);
       throw new Error("Voice session changed");
     }
     return owner;
@@ -80,7 +81,7 @@ export function createWarmVoiceCapture(options: {
         }, 1000);
         poll.unref();
       } catch (error) {
-        await close(owner);
+        await close(owner).catch(options.onError);
         throw error;
       }
     };
@@ -136,6 +137,21 @@ export function createWarmVoiceCapture(options: {
   };
   return {
     enable,
+    async mark() {
+      const owner = current;
+      if (disposed || !owner) throw new Error("Enable voice before dictating");
+      if (options.currentSession && options.currentSession() !== owner.session) {
+        await close(owner);
+        throw new Error("Voice session changed");
+      }
+      await owner.capture.request("capture.voice.mark", {});
+      if (current !== owner || disposed) throw new Error("Voice session changed");
+    },
+    async unmark() {
+      const owner = current;
+      if (!owner || owner.recording) return;
+      await owner.capture.request("capture.voice.unmark", {});
+    },
     port,
     async dispose() {
       disposed = true;
