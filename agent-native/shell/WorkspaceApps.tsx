@@ -1,9 +1,12 @@
+import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 const storageKey = "agent-native.workspace-app";
+const headerButton =
+  "flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const listeners = new Set<() => void>();
 function lookup(key: string | null) {
   return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
@@ -136,24 +139,33 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-navigation-error", blocked);
     };
   }, [key, current?.partition]);
+  const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
+      <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
         <span className="font-medium">{entry.displayName}</span>
         <div className="flex items-center gap-1">
           <button
             type="button"
+            aria-label={modeLabel}
+            title={modeLabel}
             onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
-            className="rounded-md px-2 py-1 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={headerButton}
           >
-            {mode === "fullPage" ? "Open chat" : "Full page"}
+            {mode === "fullPage" ? (
+              <IconMessageCircle size={16} />
+            ) : (
+              <IconArrowsMaximize size={16} />
+            )}
           </button>
           <button
             type="button"
+            aria-label="Close app"
+            title="Close app"
             onClick={closeWorkspaceApp}
-            className="rounded-md px-2 py-1 text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={headerButton}
           >
-            Close app
+            <IconX size={16} />
           </button>
         </div>
       </header>

@@ -1,0 +1,146 @@
+name: Desktop team DMG
+
+# Same signing as the main repo's desktop release: a Developer ID certificate in
+# a throwaway keychain and Apple ID notarization. Without those secrets it still
+# builds, ad-hoc, under an artifact name that says not to share it.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - team-dmg
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      APPLE_TEAM_ID: W3PMF2T3MW
+    steps:
+      # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
+      # credential cleanup fails on, so this fetches with a one-shot header.
+      - name: Checkout
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
+          git -c "http.extraheader=$header" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      # Sits outside the pnpm workspace with its own lockfile.
+      - name: Install Chrome extension dependencies
+        working-directory: agent-native/chrome/extension
+        shell: bash
+        run: vp exec pnpm install --ignore-workspace --frozen-lockfile
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+
+      - name: Resolve signing
+        id: signing
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          present=0
+          for value in "$APPLE_CERTIFICATE" "$APPLE_CERTIFICATE_PASSWORD" "$APPLE_ID" "$APPLE_APP_SPECIFIC_PASSWORD"; do
+            [[ -n "$value" ]] && present=$((present + 1))
+          done
+          case "$present" in
+            4) echo "signed=true" >> "$GITHUB_OUTPUT" ;;
+            0)
+              echo "::warning::No Apple signing secrets: building ad-hoc. Do not share this DMG."
+              echo "signed=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Only $present of 4 Apple signing secrets are set." >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Import signing certificate
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          security create-keychain -p "" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "" build.keychain
+          # A keychain made by the CLI re-locks after 5 idle minutes. codesign
+          # then waits forever for an unlock prompt a headless runner cannot
+          # show, so any build that spends longer than that before signing hangs.
+          security set-keychain-settings -lut 21600 build.keychain
+          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain
+          rm certificate.p12
+
+      - name: Fetch local speech runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=5700f127e38dd53c4735ea23ef743b4b538eacd4
+          source="$RUNNER_TEMP/transcribe.cpp"
+          git init -q "$source"
+          git -C "$source" fetch -q --depth 1 https://github.com/handy-computer/transcribe.cpp.git "$revision"
+          git -C "$source" checkout -q FETCH_HEAD
+          git -C "$source" submodule update -q --init --depth 1 --recursive
+          echo "AGENT_NATIVE_VOICE_RUNTIME_SOURCE=$source" >> "$GITHUB_ENV"
+
+      - name: Build DMG
+        shell: bash
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          args=(--platform mac --target dmg --arch arm64 --verbose)
+          [[ "$SIGNED" == "true" ]] && args+=(--signed)
+          vp run dist:desktop:artifact "${args[@]}"
+
+      - name: Verify what a teammate receives
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          mount="$RUNNER_TEMP/team-dmg"
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          app=$(ls -d "$mount"/*.app | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dvv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
+          codesign -d --entitlements - "$app" | grep -q com.apple.security.device.audio-input
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=4 "$app"
+          hdiutil detach "$mount"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: Agent-Native-arm64-${{ steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share' }}
+          path: release/*.dmg
+          if-no-files-found: error
+          retention-days: 14

@@ -619,7 +619,7 @@ export const make = Effect.gen(function* () {
   );
   const installIntoProcess = yield* Effect.cached(
     Effect.gen(function* () {
-      if (process.env.AGENT_NATIVE_PROOF_MODE === "1") {
+      if (process.env.AGENT_NATIVE_ISOLATED === "1") {
         yield* publish(
           Object.fromEntries(
             Object.keys(ShellEnvironmentPatch.fields).map((name) => [

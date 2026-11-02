@@ -280,7 +280,7 @@ export const make = Effect.gen(function* () {
             return;
           }
 
-          if (process.env.AGENT_NATIVE_PROOF_MODE === "1") {
+          if (process.env.AGENT_NATIVE_ISOLATED === "1") {
             window.showInactive();
             return;
           }

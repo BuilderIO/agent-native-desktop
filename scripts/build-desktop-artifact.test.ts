@@ -38,6 +38,7 @@ import {
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
+  renderMacDeveloperIdEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -1706,6 +1707,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(error.message, "Failed to resolve macOS passkey signing configuration.");
     assert.notInclude(error.message, secret);
   });
+
+  it("keeps camera and microphone in Developer ID builds without a provisioning profile", () => {
+    const entitlements = renderMacDeveloperIdEntitlements();
+
+    assert.include(entitlements, "com.apple.security.device.audio-input");
+    assert.include(entitlements, "com.apple.security.device.camera");
+    assert.notInclude(entitlements, "com.apple.application-identifier");
+    assert.notInclude(entitlements, "com.apple.developer.");
+  });
+
+  it.effect("inherits entitlements only when no provisioning profile is set", () =>
+    Effect.gen(function* () {
+      const developerId = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      const mac = developerId.mac as Record<string, unknown>;
+      assert.equal(mac.entitlements, "/stage/entitlements.mac.plist");
+      assert.equal(mac.entitlementsInherit, "/stage/entitlements.mac.plist");
+      assert.notProperty(mac, "provisioningProfile");
+      assert.notProperty(mac, "notarize");
+
+      const passkey = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: "/stage/app.provisionprofile",
+      });
+      const passkeyMac = passkey.mac as Record<string, unknown>;
+      assert.equal(passkeyMac.provisioningProfile, "/stage/app.provisionprofile");
+      assert.notProperty(passkeyMac, "entitlementsInherit");
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
 
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {

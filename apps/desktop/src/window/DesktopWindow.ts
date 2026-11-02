@@ -22,6 +22,7 @@ import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { saveGoogleIdentity } from "../preview/GoogleIdentity.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import { getDesktopUrl } from "../electron/ElectronProtocol.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -743,6 +744,9 @@ export const make = Effect.gen(function* () {
                 window.once("closed", close);
                 Electron.app.once("before-quit", close);
                 child.once("closed", () => {
+                  void saveGoogleIdentity(appSession).catch(() =>
+                    runPromise(logWindowWarning("Unable to save Google sign-in")),
+                  );
                   runFork(Fiber.interrupt(timer));
                   unregisterAuthPopup(appSession, childId);
                   contents.off("destroyed", close);
