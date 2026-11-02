@@ -31,21 +31,20 @@ async function boot(argv: string[]) {
   return { env, harness };
 }
 
-NodeTest.test(
-  "daily launches share the persistent profile without enabling verification endpoints",
-  async () => {
-    const first = await boot([]);
-    const second = await boot([]);
-    NodeAssert.equal(first.env.HOME, second.env.HOME);
-    NodeAssert.ok(first.env.HOME?.endsWith("/daily-driver"));
-    NodeAssert.equal(first.env.PRIVATE_TEST_VALUE, undefined);
-    NodeAssert.equal(first.harness, false);
-  },
-);
+NodeTest.test("shipped launches keep the real home so the keychain resolves", async () => {
+  const { env, harness } = await boot([]);
+  NodeAssert.equal(env.HOME, undefined);
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+  NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native");
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(harness, false);
+});
 
-NodeTest.test("verification is opt-in and keeps the daily profile", async () => {
-  const daily = await boot([]);
-  const verification = await boot(["--agent-native-verify"]);
-  NodeAssert.equal(verification.env.HOME, daily.env.HOME);
-  NodeAssert.equal(verification.harness, true);
+NodeTest.test("verification is opt-in and isolated in the daily profile", async () => {
+  const { env, harness } = await boot(["--agent-native-verify"]);
+  NodeAssert.ok(env.HOME?.endsWith("/daily-driver"));
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+  NodeAssert.equal(harness, true);
 });
