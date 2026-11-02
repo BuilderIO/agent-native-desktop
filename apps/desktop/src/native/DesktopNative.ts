@@ -106,23 +106,34 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const meetingOrigin = "https://beta.meeting-notes-2.agent-native.com";
   const calendarOrigin = "https://beta.calendar-2.agent-native.com";
   const fixture = createMeetingHostFixture(args);
-  const bindings = yield* Effect.promise(() =>
-    createAppSessionBindings(
-      privateFileStorage(path.join(environment.stateDir, "native-app-sessions.json")),
-      (profile) => {
-        try {
-          return appOriginForProfile(profile);
-        } catch {
-          return undefined;
-        }
-      },
-    ),
+  let bindingsReadable = true;
+  const bindingStorage = privateFileStorage(
+    path.join(environment.stateDir, "native-app-sessions.json"),
   );
+  const profileOrigin = (profile: string) => {
+    try {
+      return appOriginForProfile(profile);
+    } catch {
+      return undefined;
+    }
+  };
+  const bindings = yield* Effect.promise(async () => {
+    try {
+      return await createAppSessionBindings(bindingStorage, profileOrigin);
+    } catch {
+      bindingsReadable = false;
+      return createAppSessionBindings(
+        { load: async () => null, replace: (value) => bindingStorage.replace(value) },
+        profileOrigin,
+      );
+    }
+  });
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const background = new Map<string, Electron.Session>();
   let menuSession: ReturnType<typeof createMeetingMenuSession> | undefined;
   let menuState: MeetingMenuState = { phase: "loading", events: [] };
   let trayMenu: Electron.Menu | undefined;
+  let lastMenuAction: Promise<unknown> = Promise.resolve();
   let bindingEpoch = 0;
 
   const cached = new Map<string, Electron.Session>();
@@ -261,12 +272,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     actions: {
       open: () => openApp("meeting-notes", new URL(meetingOrigin)),
       login: () => openApp("meeting-notes", new URL(meetingOrigin)),
-      newNote: () => newMeetingNote(),
+      newNote: () => (lastMenuAction = newMeetingNote()),
       settings: () => openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
       quit: () => Electron.app.quit(),
       retry: () => menuSession?.refresh(),
-      fixPermissions: () => menuSession?.fixPermissions(),
-      openMeeting: (event, join) => menuSession?.openMeeting(event, join),
+      fixPermissions: () => (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve()),
+      openMeeting: (event, join) =>
+        (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve()),
     },
     onError: () => report(new Error("Meeting menu action unavailable")),
   });
@@ -390,6 +402,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
     permissionGranted: () => meetingPermissionGranted(),
+    // The watcher reads calendar/activity metadata; capture grants are checked at recording demand.
     detectionPermissionGranted: async () => true,
     ...(fixture
       ? {
@@ -675,6 +688,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             submenu: item.submenu?.items.map((child) => child.label),
           })),
           sessionReady: background.has(meetingOrigin),
+          sessionScope: bindings.scope(meetingOrigin) ?? null,
+          detectionActive: meeting?.isEnabled() ?? false,
+          captureState: meetingState,
+          meetingGuestOpen: !!meetingGuest(),
           fixture: !!fixture,
           requests: fixture?.requests,
         }),
@@ -690,6 +707,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           const item = trayMenu?.getMenuItemById(id);
           if (!item?.enabled) throw new Error("Menu action unavailable");
           item.click();
+          await lastMenuAction;
         },
         newMenuNote: () => newMeetingNote(),
         finishMenuRecording: () => meeting?.finish(),
@@ -948,8 +966,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     watchSession(owned, origin);
     return owned;
   };
-  for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin])
-    yield* Effect.promise(() => resolveBackground(origin));
+  if (bindingsReadable)
+    for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin])
+      yield* Effect.promise(() => resolveBackground(origin));
   const stopBindings = observeAppSessions((scope, session) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
@@ -961,7 +980,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         menuSession?.invalidate();
       }
       if (origin === voiceOrigin) voiceOwner.invalidate();
-      if (origin === calendarOrigin && background.get(origin) === session) calendar?.logout();
+      if (origin === calendarOrigin) calendar?.logout();
       background.set(origin, session);
       watchSession(session, origin);
     }
@@ -1024,6 +1043,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         throw new Error("Meeting session changed");
       if (!meeting?.isEnabled()) await enableMeeting();
       if (!current()) throw new Error("Meeting session changed");
+      meetingHost?.observe();
       await meeting!.startRecordingNote(id, event);
     },
     onError: () => report(new Error("Meeting calendar unavailable")),

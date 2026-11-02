@@ -58,6 +58,10 @@ NodeTest.test(
       constructor() {
         created++;
       }
+      getTitle() {
+        if (destroyed) throw new Error("Destroyed tray");
+        return "";
+      }
       setTitle() {}
       setToolTip() {}
       setContextMenu(value: typeof menu) {
@@ -105,6 +109,7 @@ NodeTest.test(
     bar.dispose();
     bar.dispose();
     NodeAssert.equal(destroyed, 1);
+    NodeAssert.deepEqual(bar.inspect(), { title: null, bounds: null, destroyed: true });
   },
 );
 NodeTest.test("disconnected and partial calendars are distinct from an empty connected day", () => {

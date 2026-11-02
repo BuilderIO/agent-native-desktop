@@ -328,11 +328,14 @@ export function bootMeetingMenuBar(options: {
   }
   draw();
   return {
-    inspect: () => ({
-      title: tray.getTitle?.() ?? null,
-      bounds: tray.getBounds?.() ?? null,
-      destroyed: tray.isDestroyed?.() ?? disposed,
-    }),
+    inspect: () => {
+      const destroyed = disposed || tray.isDestroyed?.() === true;
+      return {
+        title: destroyed ? null : (tray.getTitle?.() ?? null),
+        bounds: destroyed ? null : (tray.getBounds?.() ?? null),
+        destroyed,
+      };
+    },
     meetingTray: feed(),
     calendarTray: feed(),
     update(next: MeetingMenuState) {
