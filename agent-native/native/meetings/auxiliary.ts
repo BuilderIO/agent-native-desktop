@@ -178,7 +178,7 @@ a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;
 .avatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:50%;background:var(--fill);color:var(--muted);font-weight:600;font-size:10px}
 .chooser{display:flex;gap:4px;flex-wrap:wrap}.chooser a{min-height:24px;padding:0 8px;font-size:11px}
 .presence{color-scheme:dark;font-family:'Inter','Inter Variable',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--surface:#282827;--ink:#f5f5f1;--muted:#adada8;--border:#555551;--fill:#3a3a38;--accent:#b4c546;--accent-ink:#282827;--warn:#f2b8b5;--good:#b4c546}
-.presence .card{overflow-y:auto;gap:0;padding:14px;border:1px solid #555551;border-radius:24px;background:#282827;box-shadow:0 10px 30px #00000059;color:#f5f5f1}
+.presence .card{position:relative;overflow-y:auto;gap:0;padding:14px;border:1px solid #555551;border-radius:24px;background:#282827;box-shadow:0 10px 30px #00000059;color:#f5f5f1}
 .presence.perm .card{border-radius:36px;padding:22px}
 .presence .tile{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;border-radius:18px;background:#b4c546;color:#282827;font-size:20px;font-weight:700;letter-spacing:.04em}
 .presence .perm-title{margin:12px 0 4px;font-size:19px;line-height:24px;font-weight:600;letter-spacing:-.4px}
@@ -186,7 +186,7 @@ a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;
 .presence .perm-hint{display:flex;align-items:center;gap:8px;margin:24px 0 0;font-size:19px;line-height:24px;color:#adada8}
 .presence .hint-mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;border-radius:50%;border:2px solid #b4c546}
 .presence .hint-mark:after{content:"";width:8px;height:8px;border-radius:50%;background:#b4c546}
-.presence .presence-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.presence .presence-head{padding-right:64px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
 .presence .presence-title{margin:0;font-size:14px;line-height:18px;font-weight:600;letter-spacing:-.2px}
 .presence .people{display:flex;flex-direction:column;gap:0;margin:0;padding:0;border-radius:24px;background:#3a3a38;overflow:hidden;list-style:none}
 .presence .people li{display:flex;align-items:center;gap:10px;min-height:0;padding:5px 12px;font-size:14px;line-height:18px;overflow-wrap:anywhere}
@@ -201,6 +201,7 @@ a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;
 .presence .cta:hover{background:#c1cf61}
 .presence .ghost{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 10px;border-radius:999px;color:#f5f5f1;text-decoration:none;font-size:14px}
 .presence .ghost:hover{background:#3f3f3c}
+.presence .presence-controls{position:absolute;top:14px;right:14px;display:flex;gap:4px}.presence .control{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:#adada8;text-decoration:none;font-size:20px}.presence .control:hover{background:#3f3f3c;color:#f5f5f1}
 .presence .presence-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin-top:10px;font-size:14px;color:#adada8}
 .presence .remind{position:relative}
 .presence .remind summary{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;cursor:pointer;list-style:none}
@@ -653,8 +654,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
           foot.push(`<a class="ghost" href="${base}/open-notes">Open notes</a>`);
         }
       }
-      foot.push(`<a class="ghost" href="${base}/collapse">Collapse</a>`);
-      foot.push(`<a class="ghost" href="${base}/dismiss">Close</a>`);
+      const controls = `<div class="presence-controls"><a class="control" href="${base}/collapse" aria-label="Collapse">‹</a><a class="control" href="${base}/dismiss" aria-label="Close">×</a></div>`;
       const shown = participants.slice(0, 4);
       const people = shown.length
         ? `<ul class="people" role="list" aria-label="${escapeHtml("People taking notes")}">${shown
@@ -686,7 +686,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
             ? `<p class="presence-status alert" role="alert">${escapeHtml(notice.error)}</p>`
             : "";
       const html = page(
-        `<div class="card">${content}${status}<div class="presence-actions">${actions.join("")}</div><div class="presence-foot">${foot.join("")}</div></div>`,
+        `<div class="card">${controls}${content}${status}<div class="presence-actions">${actions.join("")}</div><div class="presence-foot">${foot.join("")}</div></div>`,
         state.permissionNeeded ? "presence perm" : "presence peer",
       );
       return {
