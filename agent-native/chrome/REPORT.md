@@ -7,7 +7,7 @@
 > - C0–C7 and C11 are implemented, reviewed and merged; C8–C10 landed against the real
 >   root seams and are re-proven below.
 > - C2 has a winner: `control-comparison/DECISION.md` selects the guarded reviewed core.
->   `control-comparison/verify.ts` passes all 18 rows; `control-parity/` is the earlier
+>   `control-comparison/verify.ts` passes all 18 rows; the earlier
 >   partial exploratory fixture and is not the decision record.
 > - Control lives in `control/`; the extension in `extension/` (WXT 0.21.5, no agent or
 >   LLM layers); the native host and desktop owner in `native-host/` and

@@ -17,8 +17,8 @@ runtime, so no runtime import is needed:
 ```ts
 import { rankForCredential } from "<track>/agent-native/outside-agents/host.ts";
 const result = await rankForCredential({
-  source: providerSource,        // createProviderSource(...) / ServerCallerSource
-  credential: bearer,            // the provider request credential, never model text
+  source: providerSource, // createProviderSource(...) / ServerCallerSource
+  credential: bearer, // the provider request credential, never model text
   task: userPromptText,
   candidates: hostBuiltCandidates,
   ports: { grantedIds, rank, bm25 }, // host-owned, from labs OA1
