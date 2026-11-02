@@ -773,13 +773,40 @@ NodeTest.test("calendar note capture verifies access without consulting an open 
   }
 });
 
-NodeTest.test("controller identity is pinned across the flow handoff before a note read or write",async()=>{
-  for(const kind of ["new","existing"]){
-    let requests=0,hosts=0;
-    const session={fetch:async(url:string)=>{if(new URL(url).pathname==="/_agent-native/auth/session")return identity();requests++;return Response.json({note:{id:"qa-note"}});}};
-    const flow=createMeetingFlow({executable:"",stateDir:"",origin,session:()=>session,selectedNoteId:()=>null,onState(){},createHost(){hosts++;throw new Error("Unexpected host");}});
-    const expected=JSON.stringify(["prior-account","org"]);
-    await NodeAssert.rejects(kind==="new"?flow.startNew("QA test",expected):flow.startForNote("qa-note",expected),MeetingIdentityRevokedError);
-    NodeAssert.equal(requests,0);NodeAssert.equal(hosts,0);
-  }
-});
+NodeTest.test(
+  "controller identity is pinned across the flow handoff before a note read or write",
+  async () => {
+    for (const kind of ["new", "existing"]) {
+      let requests = 0,
+        hosts = 0;
+      const session = {
+        fetch: async (url: string) => {
+          if (new URL(url).pathname === "/_agent-native/auth/session") return identity();
+          requests++;
+          return Response.json({ note: { id: "qa-note" } });
+        },
+      };
+      const flow = createMeetingFlow({
+        executable: "",
+        stateDir: "",
+        origin,
+        session: () => session,
+        selectedNoteId: () => null,
+        onState() {},
+        createHost() {
+          hosts++;
+          throw new Error("Unexpected host");
+        },
+      });
+      const expected = JSON.stringify(["prior-account", "org"]);
+      await NodeAssert.rejects(
+        kind === "new"
+          ? flow.startNew("QA test", expected)
+          : flow.startForNote("qa-note", expected),
+        MeetingIdentityRevokedError,
+      );
+      NodeAssert.equal(requests, 0);
+      NodeAssert.equal(hosts, 0);
+    }
+  },
+);

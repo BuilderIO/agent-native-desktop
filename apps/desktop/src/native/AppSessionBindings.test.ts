@@ -40,6 +40,14 @@ describe("app session bindings", () => {
   });
 });
 
-it("fails closed on malformed entries instead of silently selecting a default scope",async()=>{
-  await expect(createAppSessionBindings({load:async()=>JSON.stringify({version:1,scopes:["bad"]}),replace:async()=>{}},()=>undefined)).rejects.toThrow();
+it("fails closed on malformed entries instead of silently selecting a default scope", async () => {
+  await expect(
+    createAppSessionBindings(
+      {
+        load: async () => JSON.stringify({ version: 1, scopes: ["bad"] }),
+        replace: async () => {},
+      },
+      () => undefined,
+    ),
+  ).rejects.toThrow();
 });
