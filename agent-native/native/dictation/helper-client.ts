@@ -209,7 +209,8 @@ export class NativeExtensionHelper extends NodeEvents.EventEmitter {
     if (!message || typeof message !== "object") throw new Error("Invalid helper message");
     const value = message as Record<string, unknown>;
     if (value.event === "hotkeyDown" || value.event === "hotkeyUp") {
-      if (value.hotkey === "fn") this.emit(value.event, value.hotkey);
+      if (["fn", "control+space", "option+space"].includes(String(value.hotkey)))
+        this.emit(value.event, value.hotkey);
       return;
     }
     if (value.event === "shortcut") {

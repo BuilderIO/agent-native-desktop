@@ -281,7 +281,14 @@ export class VoiceOnboardingController {
     clearTimeout(this.transcriptTimer);
     this.attempt = undefined;
     this.pressSeen = false;
-    if (attempt) void this.host.cancelPractice(attempt).catch(() => {});
+    if (attempt)
+      void this.host.cancelPractice(attempt).catch(() => {
+        if (this.connected && !this.attempt)
+          this.update({
+            phase: "error",
+            error: "Could not stop the practice session. Close voice setup and try again.",
+          });
+      });
     this.update({ keyHeld: false, phase: "ready" });
   };
   finish = () =>
