@@ -810,3 +810,34 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "recording publishes its exact note before the recording state without opening an existing note",
+  async (t) => {
+    const events: string[] = [];
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const session = {
+      async fetch(url: string) {
+        if (url.includes("get-meeting-note"))
+          return Response.json({ note: { id: "bound-note" }, role: "owner" });
+        return identity();
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "unused",
+      stateDir: "unused",
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      createHost: () => ({ stop: async () => {} }) as CaptureHelperHost,
+      onNoteCreated: () => events.push("opened"),
+      onRecordingNote: (id) => events.push("note:" + id),
+      onState: (state) => events.push(state),
+    });
+    await flow.startForNote("bound-note");
+    NodeAssert.deepEqual(events, ["starting", "note:bound-note", "recording"]);
+    await flow.dispose();
+  },
+);

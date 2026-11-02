@@ -24,6 +24,7 @@ export function createMeetingFlow(options: {
   selectedNoteId(): string | null;
   onState(state: MeetingState, message?: string): void;
   onNoteCreated?: (noteId: string) => void;
+  onRecordingNote?: (noteId: string) => void;
   onRecoveryNeeded?: () => void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
@@ -206,6 +207,7 @@ export function createMeetingFlow(options: {
         await validate(run);
         await run.recording.start(selected, identity, run.abort.signal);
         await validate(run);
+        options.onRecordingNote?.(selected);
         options.onState("recording");
         run.poll = setInterval(() => {
           void validate(run).catch((error) => {
