@@ -18,7 +18,7 @@ export async function createVoiceRuntime(
   let preferences = await preferencesStore.load();
   const models = createVoiceModelStore({
     directory: NodePath.join(options.stateDir, "voice-models"),
-    onProgress: options.onModelProgress,
+    ...(options.onModelProgress ? { onProgress: options.onModelProgress } : {}),
   });
   const makeEngine = () => {
     const selected = preferences.modelId;

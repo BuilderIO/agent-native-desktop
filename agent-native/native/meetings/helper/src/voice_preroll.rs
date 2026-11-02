@@ -149,7 +149,7 @@ mod capture {
         self, AudioCallback, AudioProducer, AudioSources, AudioSubscription, SubscriptionAttempt,
     };
     use crate::chunk_audio::{pcm_spec, PcmConverter};
-    use crate::system_audio::macos::{self, RawSckAudioCapture};
+    use crate::voice_microphone::Microphone;
     use std::fs::{self, File, OpenOptions};
     use std::io::BufWriter;
     use std::os::unix::fs::OpenOptionsExt;
@@ -305,7 +305,7 @@ mod capture {
         }
     }
     pub(crate) struct VoiceCapture {
-        stream: Option<RawSckAudioCapture>,
+        stream: Option<Microphone>,
         producer: AudioProducer,
         _subscription: AudioSubscription,
         inner: Arc<Mutex<Inner>>,
@@ -320,9 +320,6 @@ mod capture {
             }
             let output_root =
                 fs::canonicalize(output_root).map_err(|e| format!("invalid output root: {e}"))?;
-            if !macos::supports_sck_microphone_capture() {
-                return Err("microphone capture requires macOS 15 or later".into());
-            }
             if crate::capture_stop::pending_capture_stop_workers() > 0 {
                 return Err("previous capture is still stopping".into());
             }
@@ -350,15 +347,9 @@ mod capture {
                 SubscriptionAttempt::NoProducer => return Err("audio producer disappeared".into()),
             };
             let forwarder = producer.clone();
-            let stream = macos::start_raw_sck_audio_capture(
-                false,
-                None,
-                None,
-                Some(Arc::new(move |samples| {
-                    forwarder.publish_microphone(samples, 48_000.0)
-                })),
-                Arc::new(|_, _| {}),
-            )?;
+            let stream = Microphone::start(Arc::new(move |samples| {
+                forwarder.publish_microphone(samples, 48_000.0)
+            }))?;
             Ok(Self {
                 stream: Some(stream),
                 producer,
@@ -368,6 +359,10 @@ mod capture {
             })
         }
         pub(crate) fn start(&mut self, directory: &Path) -> Result<(), String> {
+            self.stream
+                .as_ref()
+                .ok_or("microphone unavailable")?
+                .health()?;
             let directory = validate_directory(directory, &self.output_root)?;
             let mut inner = self.inner.lock().map_err(|_| "voice state lock poisoned")?;
             if inner.recording.is_some() {
@@ -411,6 +406,11 @@ mod capture {
             Ok(())
         }
         pub(crate) fn stop(&mut self) -> Result<PathBuf, String> {
+            let health = self
+                .stream
+                .as_ref()
+                .ok_or("microphone unavailable")?
+                .health();
             let mut inner = self.inner.lock().map_err(|_| "voice state lock poisoned")?;
             let recording = inner.recording.take().ok_or("voice is not recording")?;
             inner.ring.stop().map_err(str::to_string)?;
@@ -426,6 +426,12 @@ mod capture {
                     None => Ok(()),
                 });
             if let Err(error) = result {
+                return Err(format!(
+                    "{error}; recording retained at {}",
+                    recording.path.display()
+                ));
+            }
+            if let Err(error) = health {
                 return Err(format!(
                     "{error}; recording retained at {}",
                     recording.path.display()

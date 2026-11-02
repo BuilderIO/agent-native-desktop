@@ -25,6 +25,8 @@ mod meetings_watcher;
 #[cfg(target_os = "macos")]
 mod system_audio;
 #[cfg(target_os = "macos")]
+mod voice_microphone;
+#[cfg(target_os = "macos")]
 mod voice_preroll;
 
 #[cfg(target_os = "macos")]
