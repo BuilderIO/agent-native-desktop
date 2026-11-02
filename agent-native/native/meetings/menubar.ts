@@ -174,6 +174,9 @@ export function meetingMenuModel(
 }
 
 type Tray = {
+  getTitle?(): string;
+  getBounds?(): { x: number; y: number; width: number; height: number };
+  isDestroyed?(): boolean;
   setTitle(value: string): void;
   setToolTip(value: string): void;
   setContextMenu(menu: unknown): void;
@@ -325,6 +328,11 @@ export function bootMeetingMenuBar(options: {
   }
   draw();
   return {
+    inspect: () => ({
+      title: tray.getTitle?.() ?? null,
+      bounds: tray.getBounds?.() ?? null,
+      destroyed: tray.isDestroyed?.() ?? disposed,
+    }),
     meetingTray: feed(),
     calendarTray: feed(),
     update(next: MeetingMenuState) {

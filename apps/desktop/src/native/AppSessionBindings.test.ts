@@ -1,0 +1,42 @@
+import { describe, it, expect } from "vite-plus/test";
+import { createAppSessionBindings } from "./AppSessionBindings.ts";
+describe("app session bindings", () => {
+  it("reopens the exact selected app scope after restart and invalidates before persistence", async () => {
+    let stored: string | null = null;
+    const order: string[] = [];
+    const storage = {
+      load: async () => stored,
+      replace: async (value: string) => {
+        order.push("persist");
+        stored = value;
+      },
+    };
+    const resolve = (profile: string) =>
+      profile === "meeting-profile"
+        ? "https://meeting.example.invalid"
+        : profile === "voice-profile"
+          ? "https://voice.example.invalid"
+          : undefined;
+    const a = await createAppSessionBindings(storage, resolve);
+    a.subscribe(() => order.push("changed"));
+    const scope = JSON.stringify(["environment-two", "meeting-profile"]);
+    await a.remember(scope);
+    expect(order).toEqual(["changed", "persist"]);
+    const b = await createAppSessionBindings(storage, resolve);
+    expect(b.scope("https://meeting.example.invalid")).toBe(scope);
+    await b.remember(JSON.stringify(["environment-one", "voice-profile"]));
+    expect(b.scope("https://meeting.example.invalid")).toBe(scope);
+  });
+  it("rejects unknown profiles and malformed persisted bindings without adopting an unrelated session", async () => {
+    const b = await createAppSessionBindings(
+      {
+        load: async () =>
+          JSON.stringify({ version: 1, scopes: ["bad", JSON.stringify(["qa", "unknown"])] }),
+        replace: async () => {},
+      },
+      () => undefined,
+    );
+    expect(b.scope("https://meeting.example.invalid")).toBeUndefined();
+    await expect(b.remember(JSON.stringify(["qa", "unknown"]))).rejects.toThrow();
+  });
+});

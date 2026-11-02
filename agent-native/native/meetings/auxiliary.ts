@@ -87,6 +87,7 @@ export interface AuxiliaryActions {
 }
 
 export interface MeetingAuxiliaryOptions {
+  permissionKinds?: readonly PermissionKind[];
   platform?: string;
   createWindow(options: SurfaceWindowOptions): AuxiliaryWindow;
   workArea: Rect | (() => Rect);
@@ -110,7 +111,7 @@ export interface MeetingAuxiliary {
   dispose(): void;
 }
 
-const permissionKinds: readonly PermissionKind[] = [
+const defaultPermissionKinds: readonly PermissionKind[] = [
   "microphone",
   "system-audio",
   "accessibility",
@@ -313,6 +314,7 @@ function parseAction(
  * snapshot.
  */
 export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingAuxiliary {
+  const permissionKinds = options.permissionKinds ?? defaultPermissionKinds;
   let disposed = false;
   let generation = 0;
   let renderToken = 0;

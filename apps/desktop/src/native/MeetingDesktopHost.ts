@@ -20,6 +20,7 @@ type Owner = {
 export function createMeetingDesktopHost(options: {
   electron: Pick<typeof Electron, "BrowserWindow" | "nativeImage" | "screen">;
   platform: string;
+  permissionKinds?: readonly PermissionKind[];
   backgroundProof: boolean;
   owner(): Owner | undefined;
   permissions(): Promise<PermissionStatuses>;
@@ -94,6 +95,7 @@ export function createMeetingDesktopHost(options: {
       isOwnerCurrent: current,
     });
     const auxiliary = bootMeetingAuxiliary({
+      ...(options.permissionKinds ? { permissionKinds: options.permissionKinds } : {}),
       platform: options.platform,
       backgroundProof: options.backgroundProof,
       createWindow: (config) =>

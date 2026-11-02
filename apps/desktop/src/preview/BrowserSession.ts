@@ -1,3 +1,4 @@
+import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
   registerAppSession,
@@ -306,7 +307,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             ),
           )
         : undefined;
-    return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
+    const result = yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
       const existing = sessions.get(partition);
       if (existing) return Effect.succeed([existing, sessions] as const);
       return Effect.try({
@@ -447,6 +448,8 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           }),
       });
     });
+    if (appOrigin !== undefined && persistent) appSessionOpened(scope, result);
+    return result;
   });
 
   return BrowserSession.of({

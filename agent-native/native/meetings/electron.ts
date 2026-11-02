@@ -182,3 +182,5 @@ export {
 export { createMeetingMenuSession } from "./menubar-session.ts";
 
 export { meetingProviderIcon } from "./provider-icons.ts";
+
+export { readMeetingIdentity } from "./identity.ts";
