@@ -27,7 +27,21 @@ function fixture(mode: "saved" | "dirty" | "pending" = "saved") {
     isDestroyed: () => destroyed,
     close: vi.fn((_options: { waitForBeforeUnload: boolean }) => {
       if (mode === "saved") destroy();
-      if (mode === "dirty") guest.emit("will-prevent-unload", { preventDefault: bypass });
+      if (mode === "dirty") {
+        guest.emit("will-prevent-unload", { preventDefault: bypass });
+        let cancelled = false;
+        // Electron guest delegates otherwise unload even when proceed is false.
+        guest.emit(
+          "-before-unload-fired",
+          {
+            preventDefault: () => {
+              cancelled = true;
+            },
+          },
+          false,
+        );
+        if (!cancelled) destroy();
+      }
     }),
   });
   const bypass = vi.fn();

@@ -5,7 +5,15 @@ const pending = new WeakMap<WebContents, Promise<boolean>>();
 
 /** Called only by the host after it recognizes an app session. */
 export function registerWorkspaceGuest(guest: WebContents, owner: BrowserWindow): void {
+  if (guests.has(guest)) return;
   guests.set(guest, owner);
+  // Electron 44.10.0 delegates guest closure to this internal event and otherwise
+  // ignores the page's false result. Keep the native veto; never override it via
+  // will-prevent-unload.preventDefault(), which would discard the page instead.
+  // See electron_api_web_contents.cc::BeforeUnloadFired in the pinned runtime.
+  guest.on("-before-unload-fired", (event: Electron.Event, proceed: boolean) => {
+    if (!proceed) event.preventDefault();
+  });
   guest.once("destroyed", () => guests.delete(guest));
 }
 
