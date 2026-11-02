@@ -127,7 +127,9 @@ through its existing desktop adapter; no shared shell change is required.
 | Meeting-end and finish-retry prompt | unavailable | No matched original end/retry state under the same permissions.                                |
 
 No fidelity claim. Live microphone, system audio, real call detection and original
-window comparison remain unverified. Nine helper-dependent tests were skipped:
-the Rust toolchain and previous synthetic helper binary are absent on this Mac.
-No helper implementation or expectation was changed to hide those missing checks.
+window comparison remain unverified. The initial nine helper-dependent skips were recovered by installing the current
+Rust toolchain and building the unchanged fake-capture helper. The final 86 checks
+pass with zero skips. The packaged fixture uploads six synthetic microphone/system
+chunks, retries finalization once and confirms helper/window teardown. No helper
+implementation or expectation was weakened.
 The camera system extension remains unstarted.
