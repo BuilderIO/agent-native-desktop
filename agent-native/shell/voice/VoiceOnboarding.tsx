@@ -275,6 +275,12 @@ export function VoiceOnboarding({
               <p>You can change your shortcut, model, and dictionary in Voice settings.</p>
             </>
           )}
+          {state.preparing && (
+            <p role="status">
+              Preparing your speech engine. The first use may download the selected local model.
+              Keep this window open, or choose Set up later to cancel.
+            </p>
+          )}
           {state.error && (
             <p className="voice-error" role="alert">
               {state.error}
@@ -313,15 +319,17 @@ export function VoiceOnboarding({
               else void controller.next();
             }}
           >
-            {state.busy
-              ? "Checking…"
-              : state.step === "welcome"
-                ? "Set up dictation"
-                : state.step === "practice"
-                  ? "Finish setup"
-                  : state.step === "complete"
-                    ? "Start writing"
-                    : "Continue"}
+            {state.preparing
+              ? "Preparing speech…"
+              : state.busy
+                ? "Checking…"
+                : state.step === "welcome"
+                  ? "Set up dictation"
+                  : state.step === "practice"
+                    ? "Finish setup"
+                    : state.step === "complete"
+                      ? "Start writing"
+                      : "Continue"}
             <IconArrowRight size={18} aria-hidden="true" />
           </button>
         </footer>

@@ -12,6 +12,7 @@ function fixture() {
     checkPermissions: vi.fn(async () => permissions),
     requestPermission: vi.fn(async () => {}),
     registerShortcut: vi.fn(async () => {}),
+    preparePractice: vi.fn(async () => {}),
     beginPractice: vi.fn(async () => {}),
     endPractice: vi.fn(async () => {}),
     cancelPractice: vi.fn(async () => {}),
@@ -27,14 +28,14 @@ function fixture() {
   controller.connect();
   return { host, controller, emit: (event: VoiceSetupEvent) => emit(event) };
 }
-async function shortcutReady(f: ReturnType<typeof fixture>) {
+async function shortcutReady(f: ReturnType<typeof fixture>, advance = true) {
   await f.controller.next();
   await f.controller.next();
   await f.controller.next();
   await f.controller.chooseShortcut("fn");
   f.emit({ type: "key", shortcut: "fn", phase: "down" });
   f.emit({ type: "key", shortcut: "fn", phase: "up" });
-  await f.controller.next();
+  if (advance) await f.controller.next();
 }
 describe("voice first run", () => {
   it("cannot advance on a settings-open acknowledgement", async () => {
@@ -192,5 +193,46 @@ describe("voice first run", () => {
     await f.controller.chooseShortcut("fn");
     await f.controller.refreshPermissions();
     expect(f.controller.getSnapshot().error).toBe("Shortcut unavailable");
+  });
+  it("first-use model preparation must succeed before practice can start", async () => {
+    const f = fixture();
+    await shortcutReady(f, false);
+    vi.mocked(f.host.preparePractice).mockRejectedValueOnce(
+      new Error("Model download unavailable"),
+    );
+    await f.controller.next();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "shortcut",
+      preparing: false,
+      busy: false,
+      error: "Model download unavailable",
+    });
+    expect(f.host.beginPractice).not.toHaveBeenCalled();
+    await f.controller.next();
+    expect(f.controller.getSnapshot().step).toBe("practice");
+  });
+  it("closing during model preparation aborts the download and ignores completion", async () => {
+    const f = fixture();
+    await shortcutReady(f, false);
+    let signal: AbortSignal | undefined;
+    let finish = () => {};
+    f.host.preparePractice = vi.fn(async (_shortcut, input) => {
+      signal = input;
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const pending = f.controller.next();
+    await vi.waitFor(() => expect(f.controller.getSnapshot().preparing).toBe(true));
+    f.controller.disconnect();
+    finish();
+    await pending;
+    expect(signal?.aborted).toBe(true);
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "shortcut",
+      busy: false,
+      preparing: false,
+    });
+    expect(f.host.beginPractice).not.toHaveBeenCalled();
   });
 });

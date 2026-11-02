@@ -14,6 +14,7 @@ export function createVoiceSetupHost(options: {
   shortcutHelper: string;
   permissions: Pick<PermissionStateAdapter, "state" | "openGrantHelp">;
   authorize(signal: AbortSignal): Promise<void>;
+  preparePractice(shortcut: Shortcut, signal: AbortSignal): Promise<void>;
   createPractice(
     shortcut: Shortcut,
     deliver: (text: string, signal: AbortSignal) => Promise<void>,
@@ -29,7 +30,13 @@ export function createVoiceSetupHost(options: {
   let pressed = false;
   let tested = false;
   let dictated = false;
-  let active: { id: string; abort: AbortController; flow: Practice | undefined } | undefined;
+  type Owner = {
+    id: string;
+    abort: AbortController;
+    flow: Practice | undefined;
+    closing: Promise<void> | undefined;
+  };
+  let active: Owner | undefined;
   const emit = (event: Event) => {
     for (const listener of listeners) listener(event);
   };
@@ -51,12 +58,16 @@ export function createVoiceSetupHost(options: {
     await options.authorize(signal);
     signal.throwIfAborted();
   };
+  const cleanup = (owner: Owner): Promise<void> => {
+    owner.abort.abort();
+    if (!owner.flow) return Promise.resolve();
+    return (owner.closing ??= owner.flow.dispose());
+  };
   const cancelPractice = async (id: string) => {
     if (active?.id !== id) return;
     const previous = active;
     active = undefined;
-    previous.abort.abort();
-    await previous.flow?.dispose();
+    await cleanup(previous);
   };
   const grants = async (signal: AbortSignal) => {
     await authorize(signal);
@@ -111,6 +122,14 @@ export function createVoiceSetupHost(options: {
         throw error;
       }
     },
+    async preparePractice(shortcut: Shortcut, input: AbortSignal) {
+      const signal = signalFor(input);
+      await authorize(signal);
+      if (shortcut !== selected || !tested)
+        throw new Error("Test your shortcut before preparing dictation");
+      await options.preparePractice(shortcut, signal);
+      await authorize(signal);
+    },
     async beginPractice(id: string, input: AbortSignal) {
       const signal = signalFor(input);
       await authorize(signal);
@@ -120,7 +139,13 @@ export function createVoiceSetupHost(options: {
       if (Object.values(permissions).some((state) => state !== "granted"))
         throw new Error("Dictation permissions changed. Check access again.");
       if (!id || id.length > 100) throw new Error("Invalid practice attempt");
-      const owner = { id, abort: new AbortController(), flow: undefined as Practice | undefined };
+      const owner: Owner = {
+        id,
+        abort: new AbortController(),
+        flow: undefined,
+        closing: undefined,
+      };
+      dictated = false;
       active = owner;
       const practiceSignal = AbortSignal.any([signal, owner.abort.signal]);
       try {
@@ -149,8 +174,7 @@ export function createVoiceSetupHost(options: {
         await authorize(practiceSignal);
       } catch (error) {
         if (active === owner) active = undefined;
-        owner.abort.abort();
-        await owner.flow?.dispose();
+        await cleanup(owner);
         throw error;
       }
     },

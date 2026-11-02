@@ -26,6 +26,7 @@ function fixture() {
       signal.throwIfAborted();
       if (!allowed) throw new Error("Workspace changed");
     },
+    preparePractice: async () => {},
     createPractice: async (_shortcut, deliver) => ({
       down: async () => {},
       up: async () => {

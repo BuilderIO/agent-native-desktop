@@ -12,6 +12,7 @@ export interface VoiceSetupHost {
   checkPermissions(signal: AbortSignal): Promise<VoiceSetupPermissions>;
   requestPermission(permission: VoiceSetupPermission, signal: AbortSignal): Promise<void>;
   registerShortcut(shortcut: VoiceSetupShortcut, signal: AbortSignal): Promise<void>;
+  preparePractice(shortcut: VoiceSetupShortcut, signal: AbortSignal): Promise<void>;
   beginPractice(attempt: string, signal: AbortSignal): Promise<void>;
   endPractice(attempt: string, signal: AbortSignal): Promise<void>;
   cancelPractice(attempt: string): Promise<void>;
@@ -31,6 +32,7 @@ export type VoiceSetupSnapshot = {
   phase: "ready" | "starting" | "recording" | "transcribing" | "error";
   transcript: string;
   busy: boolean;
+  preparing: boolean;
   error: string | null;
 };
 const granted = (permissions: VoiceSetupPermissions) =>
@@ -47,6 +49,7 @@ export class VoiceOnboardingController {
     phase: "ready",
     transcript: "",
     busy: false,
+    preparing: false,
     error: null,
   };
   private listeners = new Set<() => void>();
@@ -84,10 +87,13 @@ export class VoiceOnboardingController {
     this.unsubscribe = undefined;
     this.lifetime.abort();
     this.cancel();
-    this.update({ busy: false, registered: false, shortcutTested: false });
+    this.update({ busy: false, preparing: false, registered: false, shortcutTested: false });
   };
-  private async bounded<T>(action: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(12000)]);
+  private async bounded<T>(
+    action: (signal: AbortSignal) => Promise<T>,
+    timeoutMs = 12000,
+  ): Promise<T> {
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(timeoutMs)]);
     signal.throwIfAborted();
     let abort = () => {};
     try {
@@ -171,8 +177,20 @@ export class VoiceOnboardingController {
         this.state.step === step &&
         this.state.registered &&
         this.state.shortcutTested
-      )
-        this.update({ step: "practice" });
+      ) {
+        this.update({ preparing: true });
+        try {
+          await this.bounded(
+            (signal) => this.host.preparePractice(this.state.shortcut, signal),
+            600000,
+          );
+          await this.check();
+          if (granted(this.state.permissions) && this.state.shortcutTested)
+            this.update({ step: "practice" });
+        } finally {
+          this.update({ preparing: false });
+        }
+      }
     });
   back = () => {
     if (this.state.busy) return;
