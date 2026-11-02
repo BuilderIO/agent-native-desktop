@@ -247,6 +247,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
   const trayIcon = path.join(resources, "trayTemplate.png");
+  let hostReady = false;
   const menuBar = bootMeetingMenuBar({
     electron: {
       Tray: Electron.Tray,
@@ -270,17 +271,30 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     providerIcon: (provider) => meetingProviderIcon(Electron.nativeImage, provider),
     actions: {
-      open: () => openApp("meeting-notes", new URL(meetingOrigin)),
-      login: () => openApp("meeting-notes", new URL(meetingOrigin)),
-      newNote: () => (lastMenuAction = newMeetingNote()),
-      settings: () => openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
-      quit: () => Electron.app.quit(),
-      retry: () => menuSession?.refresh(),
-      fixPermissions: () => (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve()),
-      openMeeting: (event, join) =>
-        (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve()),
+      open: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+      login: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+      newNote: () => {
+        if (hostReady) return (lastMenuAction = newMeetingNote());
+      },
+      settings: () =>
+        hostReady && openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
+      quit: () => {
+        if (hostReady) Electron.app.quit();
+      },
+      retry: () => {
+        if (hostReady) return menuSession?.refresh();
+      },
+      fixPermissions: () => {
+        if (hostReady) return (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve());
+      },
+      openMeeting: (event, join) => {
+        if (hostReady)
+          return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
+      },
     },
-    onError: () => report(new Error("Meeting menu action unavailable")),
+    onError: () => {
+      if (hostReady) report(new Error("Meeting menu action unavailable"));
+    },
   });
   const report = (failure: unknown) => {
     error = failure instanceof Error ? failure.message : "Native operation failed";
@@ -401,7 +415,23 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
-    permissionGranted: () => meetingPermissionGranted(),
+    permissionGranted: async () => {
+      const epoch = bindingEpoch;
+      const owned = selectSession(meetingOrigin);
+      const identity = await readMeetingIdentity(owned, meetingOrigin);
+      const current = () =>
+        !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
+      await captureAccess.prepare(current);
+      if (
+        !current() ||
+        (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
+        !current()
+      )
+        throw new Error("Meeting session changed");
+      meetingHost?.invalidate();
+      meetingHost?.observe();
+      return meetingPermissionGranted();
+    },
     // The watcher reads calendar/activity metadata; capture grants are checked at recording demand.
     detectionPermissionGranted: async () => true,
     ...(fixture
@@ -695,6 +725,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           fixture: !!fixture,
           requests: fixture?.requests,
         }),
+        emitMenuDetection: () => {
+          if (!fixture) throw new Error("Menu fixture unavailable");
+          fixture.detect({ source: "native", platform: "qa-call" });
+        },
         refreshMenu: () => menuSession?.refresh(),
         setMenuPermissions: (
           statuses: Parameters<NonNullable<typeof fixture>["setPermissions"]>[0],
@@ -899,7 +933,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     });
   }
   function draw() {
-    if (disposed) return;
+    if (disposed || !hostReady) return;
     menuBar.setVoiceMenu([
       { label: "Open Voice", click: () => openApp("voice", new URL(voiceOrigin)) },
       { label: voiceLocked ? `${state} (hands-free)` : state, enabled: false },
@@ -1051,6 +1085,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     onError: () => report(new Error("Meeting calendar unavailable")),
   });
+  hostReady = true;
   menuSession.start();
   const restored = new Set<string>();
   const restoreFor = (contents: Electron.WebContents) => {

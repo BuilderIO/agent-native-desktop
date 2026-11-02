@@ -81,6 +81,7 @@ export function createMeetingFlow(options: {
     createNew: boolean,
     title = "",
     verified = false,
+    expectedIdentity?: string,
   ) => {
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
     let selected = createNew ? null : verified ? noteId : options.selectedNoteId();
@@ -95,6 +96,8 @@ export function createMeetingFlow(options: {
     try {
       const session = options.session();
       const identity = await sessionIdentity(session, origin);
+      if (expectedIdentity !== undefined && identity !== expectedIdentity)
+        throw new MeetingOwnerChangedError();
       if (
         disposed ||
         epoch !== startEpoch ||
@@ -247,8 +250,10 @@ export function createMeetingFlow(options: {
   };
   return {
     start: (noteId?: string) => begin(noteId, false),
-    startNew: (title = "") => begin(undefined, true, title),
-    startForNote: (id: string) => begin(id, false, "", true),
+    startNew: (title = "", expectedIdentity?: string) =>
+      begin(undefined, true, title, false, expectedIdentity),
+    startForNote: (id: string, expectedIdentity?: string) =>
+      begin(id, false, "", true, expectedIdentity),
     stop,
     cancel,
     async dispose() {

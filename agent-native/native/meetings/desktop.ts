@@ -270,7 +270,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         const title =
           options.newNoteTitle?.slice(0, 500) ??
           (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
-        await flow.startNew(title);
+        await flow.startNew(title, run.identity);
         if (notice?.event.source === "calendar") {
           const meeting = notice.event.meeting as Record<string, unknown> | undefined;
           const rawEnd = meeting?.scheduled_end ?? meeting?.scheduledEnd;
@@ -527,7 +527,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       flowOwner = run;
       captureStarting = true;
       try {
-        await flow.startForNote(id);
+        await flow.startForNote(id, run.identity);
         await authorize(run);
         const end =
           typeof meeting?.scheduledEnd === "string" ? Date.parse(meeting.scheduledEnd) : NaN;

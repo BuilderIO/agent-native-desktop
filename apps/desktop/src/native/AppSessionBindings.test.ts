@@ -30,8 +30,7 @@ describe("app session bindings", () => {
   it("rejects unknown profiles and malformed persisted bindings without adopting an unrelated session", async () => {
     const b = await createAppSessionBindings(
       {
-        load: async () =>
-          JSON.stringify({ version: 1, scopes: ["bad", JSON.stringify(["qa", "unknown"])] }),
+        load: async () => null,
         replace: async () => {},
       },
       () => undefined,
@@ -39,4 +38,8 @@ describe("app session bindings", () => {
     expect(b.scope("https://meeting.example.invalid")).toBeUndefined();
     await expect(b.remember(JSON.stringify(["qa", "unknown"]))).rejects.toThrow();
   });
+});
+
+it("fails closed on malformed entries instead of silently selecting a default scope",async()=>{
+  await expect(createAppSessionBindings({load:async()=>JSON.stringify({version:1,scopes:["bad"]}),replace:async()=>{}},()=>undefined)).rejects.toThrow();
 });

@@ -46,13 +46,15 @@ export async function createAppSessionBindings(
       data.version !== 1 ||
       !("scopes" in data) ||
       !Array.isArray(data.scopes) ||
+      data.scopes.length === 0 ||
       data.scopes.length > 100
     )
       throw new Error("App session bindings unavailable");
     for (const scope of data.scopes) {
-      if (typeof scope !== "string") continue;
+      if (typeof scope !== "string") throw new Error("App session bindings unavailable");
       const key = origin(scope);
-      if (key) bindings.set(key, scope);
+      if (!key) throw new Error("App session bindings unavailable");
+      bindings.set(key, scope);
     }
   }
   let saving = Promise.resolve();
