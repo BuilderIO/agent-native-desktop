@@ -17,3 +17,5 @@ export type {
   VoiceSetupPermissions,
   VoiceSetupShortcut,
 } from "./onboarding";
+
+export { createVoiceSetupClient } from "./setup-client";

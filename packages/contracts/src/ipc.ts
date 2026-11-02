@@ -1152,8 +1152,68 @@ export type DesktopVoiceResult =
       readonly preferences: DesktopVoicePreferences;
       readonly state: string;
       readonly enabled: boolean;
+      readonly setupRequired?: boolean;
       readonly error?: string;
     };
+
+const VoiceSetupShortcut = Schema.Literals(["fn", "control+space", "option+space"]);
+const VoiceSetupCompletion = Schema.Struct({
+  version: Schema.Literal(1),
+  shortcut: VoiceSetupShortcut,
+});
+const VoiceSetupAttempt = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128));
+export const DesktopVoiceSetupCommandSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literals(["open", "close", "checkPermissions"]) }),
+  Schema.Struct({
+    type: Schema.Literal("requestPermission"),
+    permission: Schema.Literals(["microphone", "accessibility", "inputMonitoring"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literals(["registerShortcut", "preparePractice"]),
+    shortcut: VoiceSetupShortcut,
+  }),
+  Schema.Struct({
+    type: Schema.Literals(["beginPractice", "endPractice", "cancelPractice"]),
+    attempt: VoiceSetupAttempt,
+  }),
+  Schema.Struct({ type: Schema.Literal("saveCompletion"), value: VoiceSetupCompletion }),
+]);
+export type DesktopVoiceSetupCommand = typeof DesktopVoiceSetupCommandSchema.Type;
+export const DesktopVoiceSetupRequestSchema = Schema.Union([
+  Schema.Struct({ operationId: VoiceSetupAttempt, command: DesktopVoiceSetupCommandSchema }),
+  Schema.Struct({ abortOperationId: VoiceSetupAttempt }),
+]);
+export const DesktopVoiceSetupResultSchema = Schema.Struct({
+  status: Schema.Literals(["ok", "unavailable", "error"]),
+  message: Schema.optional(Schema.String),
+  completion: Schema.optional(Schema.NullOr(VoiceSetupCompletion)),
+  permissions: Schema.optional(
+    Schema.Struct({
+      microphone: Schema.Literals(["granted", "denied", "unknown", "unavailable"]),
+      accessibility: Schema.Literals(["granted", "denied", "unknown", "unavailable"]),
+      inputMonitoring: Schema.Literals(["granted", "denied", "unknown", "unavailable"]),
+    }),
+  ),
+});
+export type DesktopVoiceSetupResult = typeof DesktopVoiceSetupResultSchema.Type;
+export const DesktopVoiceSetupEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("key"),
+    shortcut: VoiceSetupShortcut,
+    phase: Schema.Literals(["down", "up"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("transcript"),
+    attempt: VoiceSetupAttempt,
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("error"),
+    attempt: VoiceSetupAttempt,
+    message: Schema.String,
+  }),
+]);
+export type DesktopVoiceSetupEvent = typeof DesktopVoiceSetupEventSchema.Type;
 
 export interface DesktopBridge {
   scopedBrowserControl: {
@@ -1192,6 +1252,12 @@ export interface DesktopBridge {
       clips: boolean;
       calendar: boolean;
     }) => Promise<{ meetings: boolean; clips: boolean; calendar: boolean } | null>;
+    voiceSetup: (
+      command: DesktopVoiceSetupCommand,
+      operationId: string,
+    ) => Promise<DesktopVoiceSetupResult>;
+    abortVoiceSetup: (operationId: string) => Promise<DesktopVoiceSetupResult>;
+    onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;

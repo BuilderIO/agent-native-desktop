@@ -1,3 +1,12 @@
+import * as Fiber from "effect/Fiber";
+import {
+  DesktopVoiceSetupRequestSchema,
+  DesktopVoiceSetupResultSchema,
+  DesktopVoiceSetupEventSchema,
+  type DesktopVoiceSetupCommand,
+  type DesktopVoiceSetupResult,
+  type DesktopVoiceSetupEvent,
+} from "@t3tools/contracts";
 import { companionWarnings } from "../../native/CompanionWarnings.ts";
 import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -15,6 +24,8 @@ import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 import { closeWorkspaceGuests } from "../../window/WorkspaceAppClose.ts";
+
+const encodeVoiceSetupEvent = Schema.encodeSync(DesktopVoiceSetupEventSchema);
 
 const Permission = Schema.Literals([
   "screen-recording",
@@ -56,6 +67,7 @@ const VoiceResult = Schema.Union([
     preferences: DesktopVoicePreferencesSchema,
     state: Schema.String,
     enabled: Schema.Boolean,
+    setupRequired: Schema.optional(Schema.Boolean),
     error: Schema.optional(Schema.String),
   }),
 ]);
@@ -102,9 +114,14 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     updateMenuBarPreferences?(
       input: typeof MenuBarPreferences.Type,
     ): Promise<typeof MenuBarPreferences.Type>;
+    voiceSetupCommand?(
+      command: DesktopVoiceSetupCommand,
+      signal: AbortSignal,
+    ): Promise<DesktopVoiceSetupResult>;
+    onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
-    voiceStatus?(): { state: string; enabled: boolean; error?: string };
+    voiceStatus?(): { state: string; enabled: boolean; setupRequired?: boolean; error?: string };
   },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
@@ -127,6 +144,104 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
     openSettings: (url) => Electron.shell.openExternal(url),
   });
+  let setupOwner: { window: Electron.BrowserWindow; frame: Electron.WebFrameMain } | undefined;
+  let detachSetupOwner = () => {};
+  const setupOperations = new Map<
+    string,
+    {
+      fiber: Fiber.Fiber<DesktopVoiceSetupResult, never>;
+      window: Electron.BrowserWindow;
+      frame: Electron.WebFrameMain;
+    }
+  >();
+  const closeSetup = async () => {
+    detachSetupOwner();
+    detachSetupOwner = () => {};
+    setupOwner = undefined;
+    await Promise.all(
+      [...setupOperations.values()].map((operation) =>
+        Effect.runPromiseWith(context)(Fiber.interrupt(operation.fiber)),
+      ),
+    );
+    setupOperations.clear();
+    return (
+      native?.voiceSetupCommand?.({ type: "close" }, new AbortController().signal) ??
+      Promise.resolve({ status: "unavailable" as const })
+    );
+  };
+  const detachSetupEvents = native?.onVoiceSetupEvent?.((event) => {
+    const owner = setupOwner;
+    if (
+      !owner ||
+      owner.window.isDestroyed() ||
+      owner.window.webContents.isDestroyed() ||
+      owner.window.webContents.mainFrame !== owner.frame
+    )
+      return;
+    owner.window.webContents.send(
+      Channels.NATIVE_VOICE_SETUP_EVENT_CHANNEL,
+      encodeVoiceSetupEvent(event),
+    );
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => {
+      detachSetupEvents?.();
+      await closeSetup();
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_SETUP_CHANNEL,
+      payload: DesktopVoiceSetupRequestSchema,
+      result: DesktopVoiceSetupResultSchema,
+      handler: Effect.fn("desktop.ipc.native.voiceSetup")(function* (request, event) {
+        const window = yield* trustedSender(event);
+        if ("abortOperationId" in request) {
+          const operation = setupOperations.get(request.abortOperationId);
+          if (operation?.window === window && operation.frame === window.webContents.mainFrame)
+            yield* Fiber.interrupt(operation.fiber);
+          return { status: "ok" as const };
+        }
+        if (!native?.voiceSetupCommand) return { status: "unavailable" as const };
+        const { command, operationId } = request;
+        if (command.type === "close") return yield* Effect.promise(closeSetup);
+        if (command.type === "open") {
+          detachSetupOwner();
+          setupOwner = { window, frame: window.webContents.mainFrame };
+          const destroyed = () => {
+            void closeSetup();
+          };
+          window.webContents.once("destroyed", destroyed);
+          detachSetupOwner = () => window.webContents.removeListener("destroyed", destroyed);
+        } else if (
+          !setupOwner ||
+          setupOwner.window !== window ||
+          setupOwner.frame !== window.webContents.mainFrame
+        ) {
+          return { status: "error" as const, message: "Open voice setup first" };
+        }
+        if (setupOperations.has(operationId) || setupOperations.size >= 8)
+          return { status: "error" as const, message: "Voice setup is busy" };
+        const fiber = yield* Effect.gen(function* () {
+          const signal = yield* Effect.abortSignal;
+          return yield* Effect.promise(() => native.voiceSetupCommand!(command, signal));
+        }).pipe(Effect.forkScoped);
+        const operation = { fiber, window, frame: window.webContents.mainFrame };
+        setupOperations.set(operationId, operation);
+        const result = yield* Fiber.join(fiber).pipe(
+          Effect.onExit(() =>
+            Effect.sync(() => {
+              if (setupOperations.get(operationId) === operation)
+                setupOperations.delete(operationId);
+            }),
+          ),
+        );
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+
   const voiceResult = async (input?: typeof DesktopVoicePreferencesSchema.Type) => {
     if (!native?.voicePreferences || !native.updateVoicePreferences || !native.voiceStatus)
       return { status: "unavailable" as const };

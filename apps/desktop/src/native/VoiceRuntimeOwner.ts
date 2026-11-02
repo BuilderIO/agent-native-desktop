@@ -160,7 +160,17 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
   }
   return {
     get,
+    async authorize(signal: AbortSignal) {
+      signal.throwIfAborted();
+      const owner = await scope(options.session());
+      signal.throwIfAborted();
+      return { key: owner.key, scope: owner.identity };
+    },
     invalidate,
+    async suspend() {
+      invalidate();
+      await retiring;
+    },
     async dispose() {
       closed = true;
       invalidate();

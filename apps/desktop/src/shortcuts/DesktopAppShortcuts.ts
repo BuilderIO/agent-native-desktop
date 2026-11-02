@@ -92,6 +92,7 @@ type ProofOwner = {
 /** All targets and window actions are chosen by the main process. */
 export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(function* (
   workspaces: WorkspaceService,
+  activateClips?: () => Promise<boolean>,
 ) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const windows = yield* ElectronWindow.ElectronWindow;
@@ -205,6 +206,12 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
       storage: privateFileStorage(NodePath.join(environment.stateDir, "app-shortcuts.json")),
       registrar: Electron.globalShortcut,
       port: {
+        activateNative: async (appKey) => {
+          const clips = catalog(workspaces).find(
+            (entry) => entry.appId === "clips" && entry.appKey === appKey,
+          );
+          return clips && activateClips ? activateClips() : false;
+        },
         snapshot,
         open: (appKey) => open(appKey),
         reveal: async () => {

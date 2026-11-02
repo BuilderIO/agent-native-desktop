@@ -1,3 +1,4 @@
+import { useStableCallback } from "../../../hooks/useStableCallback";
 import { MenuBarSettings } from "./MenuBarSettings";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
@@ -15,7 +16,12 @@ import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
 import { BrowserControlSettings } from "@agent-native/shell/settings/browserControl";
-import { VoiceSettings } from "@agent-native/shell/voice";
+import {
+  VoiceSettings,
+  VoiceOnboarding,
+  VoiceOnboardingController,
+  createVoiceSetupClient,
+} from "@agent-native/shell/voice";
 
 type CatalogState =
   | { readonly status: "loading" }
@@ -120,6 +126,59 @@ export function NativeSettings() {
   const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
   const [voiceUpdating, setVoiceUpdating] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [setupClient] = useState(() =>
+    typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
+      ? createVoiceSetupClient(api)
+      : null,
+  );
+  const [setupController, setSetupController] = useState<VoiceOnboardingController | null>(null);
+  const [setupPending, setSetupPending] = useState(false);
+  const setupGeneration = useRef(0);
+  const setupOpening = useRef(false);
+  const autoSetupStarted = useRef(false);
+  const openVoiceSetup = useStableCallback(async () => {
+    if (!setupClient || setupOpening.current) return;
+    const generation = ++setupGeneration.current;
+    setupOpening.current = true;
+    setSetupPending(true);
+    setVoiceError(null);
+    try {
+      await setupClient.open();
+      if (generation === setupGeneration.current)
+        setSetupController(new VoiceOnboardingController(setupClient.host));
+    } catch (failure) {
+      if (generation === setupGeneration.current)
+        setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");
+    }
+    if (generation === setupGeneration.current) {
+      setupOpening.current = false;
+      setSetupPending(false);
+    }
+  });
+  const closeVoiceSetup = () => {
+    setupGeneration.current++;
+    setupOpening.current = false;
+    setSetupPending(false);
+    setSetupController(null);
+    void setupClient
+      ?.close()
+      .catch(() => setVoiceError("Voice setup cleanup could not be confirmed."));
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
+  useEffect(
+    () => () => {
+      setupGeneration.current++;
+      void setupClient?.close().catch(() => {});
+    },
+    [setupClient],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opens the local native first-run owner only after authenticated settings report setup is required.
+  useEffect(() => {
+    if (voice?.status === "ok" && voice.setupRequired && setupClient && !autoSetupStarted.current) {
+      autoSetupStarted.current = true;
+      void openVoiceSetup();
+    }
+  }, [voice, setupClient, openVoiceSetup]);
   const voiceReading = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
   useEffect(() => {
@@ -367,8 +426,23 @@ export function NativeSettings() {
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
       </SettingsSection>
       <SettingsSection title="Voice">
+        {setupClient && (
+          <Button
+            variant="outline"
+            disabled={setupPending || setupController !== null}
+            onClick={() => {
+              void openVoiceSetup();
+            }}
+          >
+            {setupPending ? "Opening voice setup…" : "Run guided voice setup"}
+          </Button>
+        )}
+        {setupController && (
+          <VoiceOnboarding controller={setupController} onClose={closeVoiceSetup} />
+        )}
+
         {voice?.status === "ok" ? (
-          <fieldset disabled={voiceUpdating}>
+          <fieldset disabled={voiceUpdating || setupPending || setupController !== null}>
             <VoiceSettings
               preferences={{
                 ...voice.preferences,

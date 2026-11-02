@@ -1,3 +1,12 @@
+import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
+import { PermissionStateAdapter } from "@agent-native/native/server";
+import * as MacPermissions from "../permissions/MacPermissions.ts";
+import type {
+  DesktopVoiceSetupCommand,
+  DesktopVoiceSetupEvent,
+  DesktopVoiceSetupResult,
+} from "@t3tools/contracts";
+type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
 import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
@@ -30,7 +39,11 @@ import { privateFileStorage } from "@agent-native/workspaces/host";
 import { fixtureCapture } from "@agent-native/native/testing";
 import { CaptureHelperHost } from "@agent-native/native/capture";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
-import { createVoiceFlow, createVoiceRuntime } from "@agent-native/native/voice";
+import {
+  createVoiceSetupStore,
+  createVoiceFlow,
+  createVoiceRuntime,
+} from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
@@ -75,6 +88,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const windowOwner = yield* ElectronWindow.ElectronWindow;
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
+  const macPermissions = yield* MacPermissions.MacPermissions;
   const mainWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -163,6 +177,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let meetingState = "Meeting capture idle";
   let enabled = false;
   let voiceLocked = false;
+  let voiceSetupOwner: ReturnType<typeof createVoiceSetupOwner> | undefined;
+  let voiceSetupHost: VoiceSetupHost | undefined;
+  let stopVoiceSetupEvents = () => {};
+  const voiceSetupEvents = new Set<(event: DesktopVoiceSetupEvent) => void>();
+  let voiceSetupRequired = false;
+  const closeVoiceSetup = async () => {
+    voiceSetupHost = undefined;
+    stopVoiceSetupEvents();
+    stopVoiceSetupEvents = () => {};
+    await voiceSetupOwner?.close();
+  };
   let calendarEnabled = false;
   let reminders = saved.reminders;
   let startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
@@ -227,6 +252,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         meetingHost?.invalidate();
         menuSession?.invalidate();
         void menuSession?.refresh().catch(report);
+      }
+      if (origin === voiceOrigin) {
+        void closeVoiceSetup().catch(report);
       }
       if (origin === calendarOrigin && background.get(origin) === session) {
         calendar?.dispose();
@@ -376,8 +404,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const voiceOwner = createVoiceRuntimeOwner({
     origin: voiceOrigin,
     session: () => selectSession(voiceOrigin),
-    create: (scope, session) =>
-      createVoiceRuntime({
+    create: async (scope, session) => {
+      const completion = await createVoiceSetupStore(
+        path.join(environment.stateDir, "voice-setup"),
+        scope,
+      ).load();
+      voiceSetupRequired = completion === null;
+      return createVoiceRuntime({
         ...voiceOptions,
         session: () => {
           const current = selectSession(voiceOrigin);
@@ -385,12 +418,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           return current;
         },
         scope,
+        holdShortcut: completion?.shortcut ?? "fn",
         localHelper: path.join(resources, "local-voice-helper"),
         onModelProgress(_model, progress) {
           state = `Voice model ${progress}`;
           draw();
         },
-      }),
+      });
+    },
     onInvalidated() {
       voice = undefined;
       enabled = false;
@@ -399,6 +434,119 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
     },
   });
+  const setupPermissions = new PermissionStateAdapter({
+    platform: environment.platform,
+    getMediaAccessStatus: (media) => Electron.systemPreferences.getMediaAccessStatus(media),
+    isAccessibilityTrusted: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    inputMonitoringStatus: async () => {
+      await voiceInput.helper.ready();
+      return voiceInput.helper.request("getInputMonitoringStatus");
+    },
+    requestInputMonitoringAccess: async () => {
+      await voiceInput.helper.ready();
+      await voiceInput.helper.request("requestInputMonitoring");
+    },
+    showMacHelper: (permission) =>
+      Effect.runPromiseWith(context)(macPermissions.showHelper(permission, mainWindow())),
+    openSettings: (url) => Electron.shell.openExternal(url),
+  });
+  voiceSetupOwner = createVoiceSetupOwner({
+    stateDir: path.join(environment.stateDir, "voice-setup"),
+    shortcutHelper: inputHelper,
+    permissions: {
+      state: (permission) => setupPermissions.state(permission),
+      openGrantHelp: async (permission) => {
+        if (
+          permission === "microphone" &&
+          Electron.systemPreferences.getMediaAccessStatus("microphone") === "not-determined"
+        ) {
+          await Electron.systemPreferences.askForMediaAccess("microphone");
+          return;
+        }
+        await setupPermissions.openGrantHelp(permission);
+      },
+    },
+    authorize: (signal) => voiceOwner.authorize(signal),
+    runtimeOptions: {
+      ...voiceOptions,
+      localHelper: path.join(resources, "local-voice-helper"),
+      onState(value, message) {
+        state = `Voice setup ${value}`;
+        if (message) error = message;
+        draw();
+      },
+      onModelProgress(_model, progress) {
+        state = `Voice model ${progress}`;
+        draw();
+      },
+    },
+    suspendNormal: async () => {
+      await voiceOwner.suspend();
+      voice = undefined;
+      enabled = false;
+      voiceLocked = false;
+      await statusOverlay.setVoice("disabled");
+    },
+  });
+  const voiceSetupCommand = async (
+    command: DesktopVoiceSetupCommand,
+    signal: AbortSignal,
+  ): Promise<DesktopVoiceSetupResult> => {
+    try {
+      if (command.type === "close") {
+        await closeVoiceSetup();
+        return { status: "ok" };
+      }
+      if (disposed || !voiceSetupOwner) return { status: "unavailable" };
+      signal.throwIfAborted();
+      if (command.type === "open") {
+        const result = await voiceSetupOwner.open(signal);
+        stopVoiceSetupEvents();
+        voiceSetupHost = result.host;
+        stopVoiceSetupEvents = result.host.subscribe((event) => {
+          for (const listener of voiceSetupEvents) listener(event);
+        });
+        voiceSetupRequired = result.completion === null;
+        return { status: "ok", completion: result.completion };
+      }
+      const host = voiceSetupHost;
+      if (!host) throw new Error("Open voice setup first");
+      switch (command.type) {
+        case "checkPermissions":
+          return { status: "ok", permissions: await host.checkPermissions(signal) };
+        case "requestPermission":
+          await host.requestPermission(command.permission, signal);
+          break;
+        case "registerShortcut":
+          await host.registerShortcut(command.shortcut, signal);
+          break;
+        case "preparePractice":
+          await host.preparePractice(command.shortcut, signal);
+          break;
+        case "beginPractice":
+          await host.beginPractice(command.attempt, signal);
+          break;
+        case "endPractice":
+          await host.endPractice(command.attempt, signal);
+          break;
+        case "cancelPractice":
+          await host.cancelPractice(command.attempt);
+          break;
+        case "saveCompletion":
+          await host.saveCompletion(command.value, signal);
+          voiceSetupRequired = false;
+          voiceOwner.invalidate();
+          break;
+      }
+      signal.throwIfAborted();
+      return { status: "ok" };
+    } catch (failure) {
+      return {
+        status: "error",
+        message: failure instanceof Error ? failure.message : "Voice setup failed",
+      };
+    }
+  };
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
@@ -716,6 +864,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.Menu.setApplicationMenu(applicationMenu);
   }
   const readyInput = () => voiceInput.helper.ready();
+  const ensureVoiceSetup = async () => {
+    const identity = await voiceOwner.authorize(new AbortController().signal);
+    const completion = await createVoiceSetupStore(
+      path.join(environment.stateDir, "voice-setup"),
+      identity.scope,
+    ).load();
+    voiceSetupRequired = completion === null;
+    if (!completion) openShell("native-settings");
+    return completion;
+  };
   const enableVoice = async () => {
     if (enabled) {
       voiceOwner.invalidate();
@@ -726,6 +884,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
       return;
     }
+    await closeVoiceSetup();
+    if (!(await ensureVoiceSetup())) return;
     const runtime = await voiceOwner.get();
     voice = runtime;
     if (
@@ -1109,7 +1269,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         meetingHost?.invalidate();
         menuSession?.invalidate();
       }
-      if (origin === voiceOrigin) voiceOwner.invalidate();
+      if (origin === voiceOrigin) {
+        voiceOwner.invalidate();
+        void closeVoiceSetup().catch(report);
+      }
       if (origin === clipsOrigin) recorder?.invalidate();
       if (origin === calendarOrigin) {
         calendar?.dispose();
@@ -1227,26 +1390,26 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     if (origin === voiceOrigin && wantsVoice) {
       restored.add(origin);
-      if (
-        Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
-        !Electron.systemPreferences.isTrustedAccessibilityClient(false)
-      ) {
-        report(new Error("Enable voice after granting its system permissions"));
-        return;
-      }
-      void readyInput()
-        .then(async () => {
-          if (disposed) return;
-          if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
-            throw new Error("Enable voice after granting Input Monitoring");
-          const runtime = await voiceOwner.get();
-          voice = runtime;
-          await runtime.enable();
-          if (voice !== runtime) throw new Error("Voice session changed");
-          enabled = true;
-          draw();
-        })
-        .catch(report);
+      void (async () => {
+        if (!(await ensureVoiceSetup()) || disposed) return;
+        if (
+          Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
+          !Electron.systemPreferences.isTrustedAccessibilityClient(false)
+        )
+          throw new Error("Enable voice after granting its system permissions");
+        await readyInput();
+        if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
+          throw new Error("Enable voice after granting Input Monitoring");
+        const runtime = await voiceOwner.get();
+        voice = runtime;
+        await runtime.enable();
+        if (voice !== runtime) throw new Error("Voice session changed");
+        enabled = true;
+        draw();
+      })().catch((failure) => {
+        restored.delete(origin);
+        report(failure);
+      });
     }
   };
   const restoredListeners = new Map<Electron.WebContents, () => void>();
@@ -1283,6 +1446,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
     await Promise.allSettled([
+      voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),
       voiceInput.dispose(),
       meeting?.dispose(),
@@ -1294,6 +1458,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
+    openRecorder: async () => {
+      if (!hostReady || disposed || !recorder) throw new Error("Recorder unavailable");
+      await recorder.show(menuBar.inspectItems().clips?.bounds);
+    },
     menuBarPreferences: () => menuBar.preferences(),
     updateMenuBarPreferences: async (input: ReturnType<typeof menuBar.preferences>) => {
       await preferences.replace(
@@ -1312,6 +1480,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
       return menuBar.preferences();
     },
+    voiceSetupCommand,
+    onVoiceSetupEvent(listener: (event: DesktopVoiceSetupEvent) => void) {
+      voiceSetupEvents.add(listener);
+      return () => {
+        voiceSetupEvents.delete(listener);
+      };
+    },
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
     updateVoicePreferences: async (input: unknown) => {
       const runtime = await voiceOwner.get();
@@ -1320,7 +1495,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
       return runtime.preferences();
     },
-    voiceStatus: () => ({ state, enabled, ...(error ? { error } : {}) }),
+    voiceStatus: () => ({
+      state,
+      enabled,
+      setupRequired: voiceSetupRequired,
+      ...(error ? { error } : {}),
+    }),
     calendarStatus: () => permissionHost.request("calendar.read.status", {}),
     inputMonitoringStatus: async () => {
       await readyInput();

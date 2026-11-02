@@ -1,3 +1,5 @@
+export const NATIVE_VOICE_SETUP_CHANNEL = "desktop:native-voice-setup";
+export const NATIVE_VOICE_SETUP_EVENT_CHANNEL = "desktop:native-voice-setup-event";
 export const SCOPED_BROWSER_CONTROL_GET_CHANNEL = "agent-native:scoped-browser-control:get";
 export const SCOPED_BROWSER_CONTROL_SET_CHANNEL = "agent-native:scoped-browser-control:set";
 export const NATIVE_COMPANION_WARNINGS_CHANNEL = "desktop:native-companion-warnings";

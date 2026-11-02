@@ -87,8 +87,14 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   const agentNative = yield* installAgentNativeRuntime();
-  yield* installAppShortcuts(agentNative.workspaces);
+  let activateRecorder: (() => Promise<void>) | undefined;
+  yield* installAppShortcuts(agentNative.workspaces, async () => {
+    if (!activateRecorder) return false;
+    await activateRecorder();
+    return true;
+  });
   const native = yield* installDesktopNative();
+  activateRecorder = native?.openRecorder;
   yield* installNativeIpc(agentNative.runtime.nativeApps, native);
   yield* PreviewIpc.installPreviewEventForwarding();
 

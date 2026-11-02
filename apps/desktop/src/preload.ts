@@ -1,3 +1,6 @@
+import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
+import { DesktopVoiceSetupEventSchema } from "@t3tools/contracts";
 import { createWorkspaceBridge } from "@agent-native/shell/workspaceBridge";
 import type {
   DesktopBridge,
@@ -12,6 +15,8 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
+
+const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventSchema);
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -123,6 +128,19 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     menuBarPreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_GET_CHANNEL),
     updateMenuBarPreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_SET_CHANNEL, preferences),
+    voiceSetup: (command, operationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { command, operationId }),
+    abortVoiceSetup: (abortOperationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { abortOperationId }),
+    onVoiceSetupEvent: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown) => {
+        const decoded = decodeVoiceSetupEvent(value);
+        if (Option.isSome(decoded)) listener(decoded.value);
+      };
+      ipcRenderer.on(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+    },
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
     updateVoicePreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),

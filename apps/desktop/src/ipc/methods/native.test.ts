@@ -24,8 +24,15 @@ const frame = {} as Electron.WebFrameMain;
 const otherFrame = {} as Electron.WebFrameMain;
 const window = {
   isDestroyed: () => false,
-  webContents: { id: 7, mainFrame: frame },
-} as Electron.BrowserWindow;
+  webContents: {
+    id: 7,
+    mainFrame: frame,
+    once: vi.fn(),
+    removeListener: vi.fn(),
+    isDestroyed: () => false,
+    send: vi.fn(),
+  },
+} as unknown as Electron.BrowserWindow;
 const valid = { sender: { id: 7 }, senderFrame: frame };
 
 function withIpc(
@@ -37,21 +44,7 @@ function withIpc(
       raw?: unknown,
     ) => Promise<unknown>,
   ) => Promise<void>,
-  native?: {
-    calendarStatus(): Promise<unknown>;
-    requestCalendarAccess(): Promise<void>;
-    inputMonitoringStatus(): Promise<unknown>;
-    requestInputMonitoringAccess(): Promise<void>;
-    menuBarPreferences?(): { meetings: boolean; clips: boolean; calendar: boolean };
-    updateMenuBarPreferences?(input: {
-      meetings: boolean;
-      clips: boolean;
-      calendar: boolean;
-    }): Promise<{ meetings: boolean; clips: boolean; calendar: boolean }>;
-    voicePreferences?(): Promise<unknown>;
-    updateVoicePreferences?(input: unknown): Promise<unknown>;
-    voiceStatus?(): { state: string; enabled: boolean; error?: string };
-  },
+  native?: Parameters<typeof installNativeIpc>[1],
 ) {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -358,5 +351,93 @@ describe("native IPC", () => {
         },
       );
     }),
+  );
+});
+
+describe("guided voice setup IPC", () => {
+  effectIt.effect(
+    "keeps commands/events on the trusted main frame and aborts only its pending operation",
+    () => {
+      let emit: ((event: import("@t3tools/contracts").DesktopVoiceSetupEvent) => void) | undefined;
+      let started!: () => void;
+      const running = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const setup = vi.fn(
+        async (
+          command: import("@t3tools/contracts").DesktopVoiceSetupCommand,
+          signal: AbortSignal,
+        ): Promise<import("@t3tools/contracts").DesktopVoiceSetupResult> => {
+          if (command.type === "preparePractice") {
+            started();
+            return new Promise((resolve) =>
+              signal.addEventListener(
+                "abort",
+                () => resolve({ status: "error", message: "cancelled" }),
+                { once: true },
+              ),
+            );
+          }
+          return { status: "ok" };
+        },
+      );
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          const foreign = { sender: { id: 7 }, senderFrame: otherFrame };
+          await expect(
+            invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, foreign, {
+              operationId: "foreign",
+              command: { type: "open" },
+            }),
+          ).rejects.toThrow();
+          expect(setup).not.toHaveBeenCalled();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "open",
+              command: { type: "open" },
+            }),
+          ).toEqual({ status: "ok" });
+          const event = { type: "key" as const, shortcut: "fn" as const, phase: "down" as const };
+          emit?.(event);
+          expect(window.webContents.send).toHaveBeenCalledWith(
+            Channels.NATIVE_VOICE_SETUP_EVENT_CHANNEL,
+            event,
+          );
+          const pending = invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+            operationId: "warm",
+            command: { type: "preparePractice", shortcut: "fn" },
+          });
+          await running;
+          await expect(
+            invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, foreign, { abortOperationId: "warm" }),
+          ).rejects.toThrow();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, { abortOperationId: "warm" }),
+          ).toEqual({ status: "ok" });
+          await expect(pending).rejects.toThrow(/interrupt/i);
+          await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+            operationId: "close",
+            command: { type: "close" },
+          });
+          const count = vi.mocked(window.webContents.send).mock.calls.length;
+          emit?.(event);
+          expect(vi.mocked(window.webContents.send).mock.calls.length).toBe(count);
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => null,
+          requestInputMonitoringAccess: async () => {},
+          voiceSetupCommand: setup,
+          onVoiceSetupEvent(listener) {
+            emit = listener;
+            return () => {
+              emit = undefined;
+            };
+          },
+        },
+      );
+    },
   );
 });

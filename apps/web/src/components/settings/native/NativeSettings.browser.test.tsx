@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   decide: vi.fn(),
   voicePreferences: vi.fn(),
   updateVoicePreferences: vi.fn(),
+  voiceSetup: vi.fn(),
+  abortVoiceSetup: vi.fn(),
 }));
 
 vi.mock(import("../settingsLayout"), () => ({
@@ -89,6 +91,9 @@ function installBridge() {
       },
       approvals: { list: state.listApprovals, decide: state.decide },
       native: {
+        voiceSetup: state.voiceSetup,
+        abortVoiceSetup: state.abortVoiceSetup,
+        onVoiceSetupEvent: () => () => {},
         voicePreferences: state.voicePreferences,
         updateVoicePreferences: state.updateVoicePreferences,
         listPermissions: async () => ({ status: "unavailable" }),
@@ -115,6 +120,19 @@ async function setup(
   state.decide.mockReset().mockResolvedValue({ status: "ok", value: undefined });
   state.voicePreferences.mockReset().mockResolvedValue(voice);
   state.updateVoicePreferences.mockReset();
+  state.voiceSetup.mockReset().mockImplementation(async (command) =>
+    command.type === "checkPermissions"
+      ? {
+          status: "ok",
+          permissions: {
+            microphone: "granted",
+            accessibility: "granted",
+            inputMonitoring: "granted",
+          },
+        }
+      : { status: "ok", completion: null },
+  );
+  state.abortVoiceSetup.mockReset().mockResolvedValue({ status: "ok" });
   installBridge();
   return render(
     <RegistryProvider>
@@ -217,4 +235,42 @@ it.each([
   expect(state.decide).toHaveBeenCalledWith(approval.id, approve);
   await vi.waitFor(() => expect(state.listApprovals).toHaveBeenCalledTimes(2));
   expect(document.body.textContent).not.toContain("private-principal");
+});
+
+it("opens first-run guided voice setup and keeps a failed open retryable", async () => {
+  await using screen = await setup([], {
+    status: "ok",
+    setupRequired: true,
+    enabled: false,
+    state: "Voice disabled",
+    preferences: {
+      version: 1,
+      mode: "local",
+      modelId: "cohere",
+      allowCloudFallback: false,
+      cleanupEnabled: false,
+      dictionary: [],
+      language: "en",
+    },
+  });
+  await expect
+    .element(page.getByRole("heading", { name: "Speak your next sentence." }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Set up later" }).click();
+  await expect.element(page.getByRole("button", { name: "Run guided voice setup" })).toBeEnabled();
+  state.voiceSetup.mockResolvedValueOnce({ status: "error", message: "Voice session changed" });
+  await page.getByRole("button", { name: "Run guided voice setup" }).click();
+  await expect
+    .element(page.getByRole("alert").filter({ hasText: "Voice session changed" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Run guided voice setup" })).toBeEnabled();
+  await page.getByRole("button", { name: "Run guided voice setup" }).click();
+  await expect
+    .element(page.getByRole("heading", { name: "Speak your next sentence." }))
+    .toBeVisible();
+  expect(state.voiceSetup.mock.calls.filter(([command]) => command.type === "open")).toHaveLength(
+    3,
+  );
+  expect(state.voiceSetup.mock.calls.some(([command]) => command.type === "close")).toBe(true);
+  expect(screen.container.textContent).not.toContain("private-principal");
 });
