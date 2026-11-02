@@ -733,3 +733,42 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("calendar note capture verifies access without consulting an open pane", async () => {
+  for (const allowed of [true, false]) {
+    let hosts = 0,
+      reads = 0;
+    const session = {
+      fetch: async (url: string, init?: RequestInit) => {
+        if (new URL(url).pathname === "/_agent-native/auth/session") return identity();
+        reads++;
+        NodeAssert.equal(new URL(url).pathname, "/_agent-native/actions/get-meeting-note");
+        NodeAssert.equal(new URL(url).searchParams.get("id"), "qa-note");
+        NodeAssert.equal(init?.credentials, "include");
+        return allowed
+          ? Response.json({ note: { id: "qa-note" } })
+          : new Response("", { status: 403 });
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "",
+      stateDir: "",
+      origin,
+      session: () => session,
+      selectedNoteId() {
+        throw new Error("pane must not be read");
+      },
+      onState() {},
+      createHost() {
+        hosts++;
+        throw new Error("verified host reached");
+      },
+    });
+    await NodeAssert.rejects(
+      flow.startForNote("qa-note"),
+      allowed ? /verified host reached/ : /note unavailable/,
+    );
+    NodeAssert.equal(reads, 1);
+    NodeAssert.equal(hosts, allowed ? 1 : 0);
+  }
+});

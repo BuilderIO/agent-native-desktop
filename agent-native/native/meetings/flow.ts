@@ -76,9 +76,14 @@ export function createMeetingFlow(options: {
     await cleanup(run, true);
     if (!disposed) options.onState("ready");
   };
-  const begin = async (noteId: string | undefined, createNew: boolean, title = "") => {
+  const begin = async (
+    noteId: string | undefined,
+    createNew: boolean,
+    title = "",
+    verified = false,
+  ) => {
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
-    let selected = createNew ? null : options.selectedNoteId();
+    let selected = createNew ? null : verified ? noteId : options.selectedNoteId();
     if (
       !createNew &&
       (!selected || (noteId !== undefined && selected !== noteId) || selected.length > 128)
@@ -94,9 +99,31 @@ export function createMeetingFlow(options: {
         disposed ||
         epoch !== startEpoch ||
         options.session() !== session ||
-        (!createNew && options.selectedNoteId() !== selected)
+        (!createNew && !verified && options.selectedNoteId() !== selected)
       )
         throw new Error("Meeting session changed");
+      if (verified) {
+        const url = new URL("/_agent-native/actions/get-meeting-note", origin);
+        url.searchParams.set("id", selected!);
+        const response = await session.fetch(url.href, {
+          credentials: "include",
+          redirect: "error",
+          cache: "no-store",
+        });
+        const data: unknown = response.ok ? await response.json() : null;
+        if (
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session ||
+          (await sessionIdentity(session, origin)) !== identity ||
+          disposed ||
+          epoch !== startEpoch ||
+          options.session() !== session
+        )
+          throw new Error("Meeting session changed");
+        if (!response.ok || (data as { note?: { id?: unknown } } | null)?.note?.id !== selected)
+          throw new Error("Meeting note unavailable");
+      }
       if (createNew) {
         const response = await session.fetch(
           new URL("/_agent-native/actions/create-meeting-note", origin).href,
@@ -221,6 +248,7 @@ export function createMeetingFlow(options: {
   return {
     start: (noteId?: string) => begin(noteId, false),
     startNew: (title = "") => begin(undefined, true, title),
+    startForNote: (id: string) => begin(id, false, "", true),
     stop,
     cancel,
     async dispose() {

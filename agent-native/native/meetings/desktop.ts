@@ -11,10 +11,12 @@ import {
 import { type MeetingSurfaces, type MeetingSurfacesOptions, type MeetingItem } from "./surfaces.ts";
 
 type FlowOptions = Parameters<typeof createMeetingFlow>[0];
-type Flow = ReturnType<typeof createMeetingFlow>;
+type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
+  Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated"> & {
   permissionGranted(): Promise<boolean>;
+  detectionPermissionGranted?(): Promise<boolean>;
   createDetectionHelper?: DetectionOptions["createHelper"];
   /** The Electron adapter supplies windows and a dedicated tray. */
   createSurfaces(
@@ -168,7 +170,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const detection = createMeetingDetection({
     session: options.session,
     identity: (session) => readMeetingIdentity(session, origin),
-    permissionGranted: options.permissionGranted,
+    permissionGranted: options.detectionPermissionGranted ?? options.permissionGranted,
     onError: report,
     createHelper:
       options.createDetectionHelper ??
@@ -243,6 +245,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const startRecording = (expected = owner) =>
     single("start", async () => {
       if (pendingFinish) throw new Error("Retry finishing the previous recording first");
+      if (recording) throw new Error("A meeting is already recording");
       const run = await authorize(expected);
       const notice = pendingNotice;
       if (!(await options.permissionGranted()))
@@ -377,7 +380,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const identity = await readMeetingIdentity(session, origin);
       if (disposed || token !== epoch || options.session() !== session)
         throw new MeetingIdentityRevokedError();
-      if (!(await options.permissionGranted()))
+      if (!(await (options.detectionPermissionGranted ?? options.permissionGranted)()))
         throw new Error("Meeting detection permission required");
       if (disposed || token !== epoch || options.session() !== session)
         throw new MeetingIdentityRevokedError();
@@ -506,10 +509,53 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(() => {});
     return work;
   };
+  const startRecordingNote = (id: string, meeting?: Record<string, unknown>) =>
+    single("start", async () => {
+      if (pendingFinish) throw new Error("Retry finishing the previous recording first");
+      if (recording) throw new Error("A meeting is already recording");
+      const run = await authorize();
+      if (!(await options.permissionGranted()))
+        throw new Error("Meeting capture permission required");
+      await authorize(run);
+      if (!flow.startForNote) throw new Error("Calendar capture unavailable");
+      clearPlannedEnd();
+      recordingEpoch++;
+      const version = recordingEpoch;
+      recordingSource = meeting ? sourceKey({ source: "calendar", meeting }) : null;
+      pendingNotice = undefined;
+      surfaces?.hideNotice();
+      flowOwner = run;
+      captureStarting = true;
+      try {
+        await flow.startForNote(id);
+        await authorize(run);
+        const end =
+          typeof meeting?.scheduledEnd === "string" ? Date.parse(meeting.scheduledEnd) : NaN;
+        if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
+          plannedEnd = setTimeout(
+            () => {
+              void authorize(run)
+                .then(() => {
+                  if (recording && version === recordingEpoch)
+                    return surfaces?.showEndPrompt(
+                      "The scheduled meeting ended. Finish recording?",
+                    );
+                })
+                .catch(report);
+            },
+            Math.max(0, end - Date.now()),
+          );
+          plannedEnd.unref();
+        }
+      } finally {
+        if (current(run) && flowOwner === run) captureStarting = false;
+      }
+    });
   return {
     enable,
     isEnabled: () => current(),
     startRecording: () => startRecording(),
+    startRecordingNote,
     finish: () => finish(),
     newNote: () => newNote(),
     revoke,

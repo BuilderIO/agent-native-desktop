@@ -1,13 +1,13 @@
 # Daily-use gaps
 
-ownerRound: desktop-r1. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: menubar-r3. Work from the top. A built adapter without packaged wiring remains partial.
 
 | Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound |
 | ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | desktop-r1 |
-| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | desktop-r1 |
+| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | menubar-r3 |
+| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | menubar-r3 |
 | 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | desktop-r1 |
-| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | desktop-r1 |
+| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r3 |
 | 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
 | 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
 | 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
@@ -81,3 +81,15 @@ Private packaged receipts cover the rail, expand/collapse, three-second pending 
 The presence card now uses the inspected dark palette, larger permission typography and pill action, compact participant rail, a reminder chooser and own monogram artwork. Passive windows now use non-activating native panels on macOS, hide from Mission Control, remain on fullscreen workspaces without changing process activation, and use the appropriate floating/notification/guide level. These rendering/native configuration changes are source-observed and exercised in the isolated packaged fixture.
 
 Disk temporarily blocked the bundle below the 15 GiB floor. After space recovered, the current-source packaged fixture passed 20 local states, real panel/workspace/topmost/nonmovable flags, hidden/unfocused presentation, and document plus internal-card bounds. The stronger internal-scroll check first found an 8-pixel permission-card overflow; moving Collapse/Close to compact header controls fixed it without changing the frame size or weakening the check. All failed attempts remain recorded. These are synthetic local runtime receipts, not a matched desktop reference or live-data acceptance. The presence permission/participant/rail screens, listening/status/privacy windows, local image preview and spotlight remain unscored for the reference reasons above.
+
+## Menu bar follow-up
+
+The unified tray owner accepts authenticated meeting snapshots and separate feature feeds. It derives the current/next title, minute-boundary updates, local-day groups, the imminent meeting handoff and highlighted conference action. Provider artwork comes from Tabler Icons. The connected reader uses the same action and provider-state contract as the home panel; incomplete, disconnected, unavailable and signed-out states remain visible. Default detection is independent of opening the panel or toggling a menu. Capture access is separate from passive detection. Calendar-linked capture verifies note access through the app action without consulting an open pane; New Note capture retries retain a successfully created note.
+
+Main desktop ownership/session/permission mounts remain integrator-owned. The current production-host seam has not been changed by this track, so these adapters remain partial. The private-stage updater is unavailable and says team-managed rather than contacting an update feed. Personal-event preferences, provider metadata tie-break inputs and native provider-app opening need host/service support where the current action does not expose them.
+
+| Changed screen                         | Style-score | Reason                                                                                                                                                                               |
+| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Menu bar title and native meeting menu | unavailable | Native system-menu widgets have no matched renderer reference/export for the scorer; original desktop/account was not launched. Fixture readback does not establish visual fidelity. |
+
+The title is enabled per the requested behavior; inspected source normally gates it behind a preference/remote flag. No title-default or complete-desktop claim is inferred from that difference.

@@ -35,7 +35,7 @@ export function bootCalendarElectron(options: {
   electron: ElectronHost;
   platform: NodeJS.Platform;
   icon: string;
-  tray?: TrayHandle;
+  trayFeed?: Omit<TrayHandle, "destroy"> & { release(): void };
   fetch: (url: string) => Promise<{ ok: boolean; status?: number; json: () => Promise<unknown> }>;
   openCalendar: (event?: CalendarEvent) => void;
   onError: (error: Error) => void;
@@ -58,7 +58,14 @@ export function bootCalendarElectron(options: {
       return;
     }
     if (!tray) {
-      tray = options.tray ?? new Tray(options.icon);
+      const feed = options.trayFeed;
+      tray = feed
+        ? {
+            setToolTip: (value) => feed.setToolTip(value),
+            setContextMenu: (menu) => feed.setContextMenu(menu),
+            destroy: () => feed.release(),
+          }
+        : new Tray(options.icon);
       tray.setToolTip("Calendar");
     }
     const now = Date.now();

@@ -461,3 +461,28 @@ NodeTest.test("open rejects identity switches and invalid note ids without retry
   );
   NodeAssert.equal(calls, 1);
 });
+
+NodeTest.test("mixed page health never masks an incomplete or disconnected provider", async () => {
+  for (const disconnected of [false, true]) {
+    let page = 0;
+    const session = {
+      fetch: async () =>
+        Response.json(
+          snapshotPage({
+            hasMore: page++ === 0,
+            providerState:
+              page === 1
+                ? { connectionCount: 1, needsConnection: false, partial: false }
+                : {
+                    connectionCount: disconnected ? 0 : 1,
+                    needsConnection: disconnected,
+                    partial: true,
+                  },
+          }),
+        ),
+    };
+    const result = readMeetingCalendarSnapshot(snapshotOptions(session));
+    if (disconnected) await NodeAssert.rejects(result, CalendarUnavailableError);
+    else NodeAssert.equal((await result).providerState.partial, true);
+  }
+});

@@ -209,8 +209,6 @@ export function bootMeetingMenuBar(options: {
     revision = 0;
   let state: MeetingMenuState = { phase: "loading", events: [] };
   let voice: MenuBarEntry[] = [];
-  let meetingControls: MenuBarEntry[] = [];
-  let calendarControls: MenuBarEntry[] = [];
   let update: MenuBarEntry[] = [{ label: "Updates managed by your team", enabled: false }];
   const run = (action: () => void | Promise<void>) => {
     const expected = revision;
@@ -225,6 +223,13 @@ export function bootMeetingMenuBar(options: {
       }
     };
   };
+  function guarded(entries: MenuBarEntry[]): MenuBarEntry[] {
+    return entries.map((entry) => ({
+      ...entry,
+      ...(entry.click ? { click: run(entry.click) } : {}),
+      ...(entry.submenu ? { submenu: guarded(entry.submenu) } : {}),
+    }));
+  }
   function draw() {
     if (disposed) return;
     revision++;
@@ -290,30 +295,22 @@ export function bootMeetingMenuBar(options: {
       },
       { id: "meeting-settings", label: "Settings", click: run(options.actions.settings) },
     );
-    if (meetingControls.length || calendarControls.length)
-      entries.push({
-        label: "Meeting controls",
-        submenu: [...meetingControls, ...calendarControls],
-      });
-    if (voice.length) entries.push({ id: "voice-controls", label: "Voice", submenu: voice });
+    if (voice.length)
+      entries.push({ id: "voice-controls", label: "Voice", submenu: guarded(voice) });
     entries.push(
       { label: `Agent-Native v${escapeLabel(options.version)}`, enabled: false },
-      ...update,
+      ...guarded(update),
       { type: "separator" },
       { id: "meeting-quit", label: "Quit", click: run(options.actions.quit) },
     );
     tray.setContextMenu(options.electron.Menu.buildFromTemplate(entries));
   }
-  // Feature lifetimes release their feeds; only this owner may destroy the actual tray.
-  const feed = (kind: "meeting" | "calendar") => ({
+  // Feature menus are superseded by the authenticated unified feed; their teardown owns no tray.
+  const feed = () => ({
     setTitle(_title: string) {},
     setToolTip(_title: string) {},
     setContextMenu(_menu: unknown) {},
-    destroy() {
-      if (kind === "meeting") meetingControls = [];
-      else calendarControls = [];
-      draw();
-    },
+    release() {},
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = () => {
@@ -328,8 +325,8 @@ export function bootMeetingMenuBar(options: {
   }
   draw();
   return {
-    meetingTray: feed("meeting"),
-    calendarTray: feed("calendar"),
+    meetingTray: feed(),
+    calendarTray: feed(),
     update(next: MeetingMenuState) {
       state = { ...next, events: [...next.events] };
       draw();

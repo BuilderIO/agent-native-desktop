@@ -8,7 +8,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   origin: string;
   session(): S;
   now?(): number;
-  identity?(session: S): Promise<string>;
+  identity?(session: S, signal?: AbortSignal): Promise<string>;
   readCalendar?: (
     options: Parameters<typeof readMeetingCalendarSnapshot<S>>[0],
   ) => Promise<Snapshot>;
@@ -21,6 +21,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   };
   publish(state: MeetingMenuState): void;
   openNote(id: string): void;
+  startRecordingNote?(id: string, event?: MenuBarEvent): Promise<void>;
   joinMeeting?(url: string): Promise<void>;
   requestPermissions?(): Promise<void>;
   newNoteTitle?: string;
@@ -38,8 +39,44 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   let detectionEnabled = false;
   let permissionAsked = false;
   let opening: Promise<void> | undefined;
-  const identity =
-    options.identity ?? ((session: S) => readMeetingIdentity(session, options.origin));
+  let creating: Promise<void> | undefined;
+  let retryNote: { run: NonNullable<typeof owner>; id: string } | undefined;
+  let detectionQueue: Promise<void> = Promise.resolve();
+  const queueDetection = <T>(action: () => Promise<T>): Promise<T> => {
+    const work = detectionQueue.then(action);
+    detectionQueue = work.then(
+      () => {},
+      () => {},
+    );
+    return work;
+  };
+  const identity = async (session: S, signal?: AbortSignal): Promise<string> => {
+    const controller = new AbortController();
+    const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    timeout.unref();
+    let detach = () => {};
+    try {
+      return await Promise.race([
+        (
+          options.identity ??
+          ((value: S, abort?: AbortSignal) => readMeetingIdentity(value, options.origin, abort))
+        )(session, combined),
+        new Promise<never>((_resolve, reject) => {
+          const aborted = () => reject(new Error("Meeting identity unavailable"));
+          if (combined.aborted) {
+            aborted();
+            return;
+          }
+          combined.addEventListener("abort", aborted, { once: true });
+          detach = () => combined.removeEventListener("abort", aborted);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      detach();
+    }
+  };
   const publish = (next: MeetingMenuState) => {
     if (disposed) return;
     state = next;
@@ -74,39 +111,52 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
     owner = undefined;
     snapshot = undefined;
     opening = undefined;
+    creating = undefined;
+    retryNote = undefined;
     detectionEnabled = false;
     permissionAsked = false;
-    // Chain teardown before the next enable so a stale owner cannot stop its replacement.
-    revoke = revoke
-      .then(() => options.detection.revoke())
-      .catch(() => options.onError(new Error("Meeting detection cleanup unavailable")));
+    // Revoke the native epoch immediately, then stop any enable that completes late.
+    let stopping: Promise<void>;
+    try {
+      stopping = options.detection.revoke();
+    } catch {
+      stopping = Promise.reject(new Error("Meeting detection cleanup unavailable"));
+    }
+    const stopped = stopping.catch(() =>
+      options.onError(new Error("Meeting detection cleanup unavailable")),
+    );
+    revoke = queueDetection(async () => {
+      await stopped;
+      await options.detection.revoke();
+    }).catch(() => options.onError(new Error("Meeting detection cleanup unavailable")));
     publish({ phase: "loading", events: [] });
   };
-  const syncDetection = async (run: NonNullable<typeof owner>) => {
-    const permission = await options.detection.permission();
-    await valid(run);
-    if (permission !== "granted") {
-      if (detectionEnabled) {
-        await options.detection.revoke();
-        await valid(run);
-        detectionEnabled = false;
-      }
-      return "permission" as const;
-    }
-    await revoke;
-    await valid(run);
-    if (!detectionEnabled || options.detection.isEnabled?.() === false) {
-      await options.detection.enable();
+  const syncDetection = (run: NonNullable<typeof owner>) =>
+    queueDetection(async () => {
       await valid(run);
-      detectionEnabled = true;
-    }
-    if (snapshot)
-      await options.detection.updateCalendar(
-        snapshot.events.filter((event) => !event.allDay).slice(0, 200),
-      );
-    await valid(run);
-    return "active" as const;
-  };
+      const permission = await options.detection.permission();
+      await valid(run);
+      if (permission !== "granted") {
+        if (detectionEnabled) {
+          await options.detection.revoke();
+          await valid(run);
+          detectionEnabled = false;
+        }
+        return "permission" as const;
+      }
+      await valid(run);
+      if (!detectionEnabled || options.detection.isEnabled?.() === false) {
+        await options.detection.enable();
+        await valid(run);
+        detectionEnabled = true;
+      }
+      if (snapshot)
+        await options.detection.updateCalendar(
+          snapshot.events.filter((event) => !event.allDay).slice(0, 200),
+        );
+      await valid(run);
+      return "active" as const;
+    });
   const refresh = (): Promise<void> => {
     if (disposed) return Promise.reject(new Error("Meeting menu disposed"));
     if (refreshing) return refreshing;
@@ -120,7 +170,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       let id: string;
       try {
         session = options.session();
-        id = await identity(session);
+        id = await identity(session, controller.signal);
       } catch (error) {
         if (expected !== generation || disposed) return;
         invalidate();
@@ -147,7 +197,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       try {
         const result = await (options.readCalendar ?? readMeetingCalendarSnapshot)({
           session: options.session,
-          identity,
+          identity: (session) => identity(session, controller.signal),
           origin: options.origin,
           now: options.now ?? Date.now,
           signal: controller.signal,
@@ -218,6 +268,12 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       });
       await valid(run);
       options.openNote(id);
+      if (join) {
+        if (!options.startRecordingNote) throw new Error("Meeting recording unavailable");
+        await valid(run);
+        await options.startRecordingNote(id, event);
+        await valid(run);
+      }
     })().finally(() => {
       if (opening === work) opening = undefined;
     });
@@ -249,35 +305,55 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
           permissionAsked = false;
         }
       }
+      const pending = refreshing;
+      if (pending) await pending;
       await valid();
       await refresh();
     },
-    async newNote() {
-      const run = await valid();
-      const response = await run.session.fetch(
-        new URL("/_agent-native/actions/create-meeting-note", options.origin).href,
-        {
-          method: "POST",
-          credentials: "include",
-          redirect: "error",
-          headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
-          body: JSON.stringify({ title: options.newNoteTitle ?? "" }),
-        },
-      );
-      await valid(run);
-      if (!response.ok) throw new Error("New note unavailable");
-      const raw: unknown = await response.json();
-      await valid(run);
-      const id = (raw as { note?: { id?: unknown } } | null)?.note?.id;
-      if (typeof id !== "string" || !id || id.length > 128) throw new Error("New note unavailable");
-      options.openNote(id);
+    newNote(): Promise<void> {
+      if (creating) return creating;
+      const work = (async () => {
+        const run = await valid();
+        let id = retryNote?.run === run ? retryNote.id : undefined;
+        if (!id) {
+          const response = await run.session.fetch(
+            new URL("/_agent-native/actions/create-meeting-note", options.origin).href,
+            {
+              method: "POST",
+              credentials: "include",
+              redirect: "error",
+              headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
+              body: JSON.stringify({ title: options.newNoteTitle ?? "" }),
+            },
+          );
+          await valid(run);
+          if (!response.ok) throw new Error("New note unavailable");
+          const raw: unknown = await response.json();
+          await valid(run);
+          const created = (raw as { note?: { id?: unknown } } | null)?.note?.id;
+          if (typeof created !== "string" || !created || created.length > 128)
+            throw new Error("New note unavailable");
+          id = created;
+          retryNote = { run, id };
+        }
+        options.openNote(id);
+        if (!options.startRecordingNote) throw new Error("Meeting recording unavailable");
+        await valid(run);
+        await options.startRecordingNote(id);
+        await valid(run);
+        retryNote = undefined;
+      })().finally(() => {
+        if (creating === work) creating = undefined;
+      });
+      creating = work;
+      return work;
     },
     async dispose() {
       if (disposed) return;
       if (timer) clearInterval(timer);
       timer = undefined;
-      invalidate();
       disposed = true;
+      invalidate();
       await revoke;
     },
   };

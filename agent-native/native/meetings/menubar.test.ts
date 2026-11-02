@@ -94,8 +94,8 @@ NodeTest.test(
     bar.meetingTray.setTitle("ignored");
     bar.meetingTray.setContextMenu([]);
     bar.calendarTray.setContextMenu([]);
-    bar.meetingTray.destroy();
-    bar.calendarTray.destroy();
+    bar.meetingTray.release();
+    bar.calendarTray.release();
     NodeAssert.equal(created, 1);
     NodeAssert.equal(destroyed, 0);
     bar.update({ phase: "signed-out", events: [] });

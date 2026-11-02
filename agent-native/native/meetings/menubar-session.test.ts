@@ -59,13 +59,20 @@ NodeTest.test(
     };
     const states: Array<{ phase: string; detection?: string }> = [];
     let delayed = false;
+    let entered!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const host = createMeetingMenuSession({
       origin: "https://example.invalid",
       session: () => session,
       now: () => now,
       identity: async () => owner,
       readCalendar: async () => {
-        if (delayed) await new Promise((r) => (resolve = r));
+        if (delayed) {
+          entered();
+          await new Promise((r) => (resolve = r));
+        }
         return {
           events: [
             {
@@ -98,8 +105,7 @@ NodeTest.test(
     NodeAssert.equal(enabled, 0);
     delayed = true;
     const read = host.refresh();
-    await Promise.resolve();
-    await Promise.resolve();
+    await reading;
     host.invalidate();
     owner = "other";
     resolve({});
@@ -120,3 +126,148 @@ NodeTest.test(
     await host.dispose();
   },
 );
+
+NodeTest.test(
+  "capture retry reuses the created note and permission fix remains usable after denial",
+  async () => {
+    let creates = 0,
+      attempts = 0,
+      fixes = 0;
+    const session = {
+      fetch: async () => {
+        creates++;
+        return Response.json({ note: { id: "qa-created" } });
+      },
+    };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: async () => "qa",
+      readCalendar: async () => ({
+        events: [],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "denied",
+        enable: async () => {},
+        revoke: async () => {},
+        updateCalendar: async () => {},
+      },
+      publish() {},
+      openNote() {},
+      startRecordingNote: async (id) => {
+        NodeAssert.equal(id, "qa-created");
+        if (++attempts === 1) throw new Error("Denied fixture");
+      },
+      requestPermissions: async () => {
+        fixes++;
+      },
+      onError() {},
+    });
+    await host.refresh();
+    await NodeAssert.rejects(host.newNote());
+    await host.newNote();
+    NodeAssert.equal(creates, 1);
+    NodeAssert.equal(attempts, 2);
+    await host.fixPermissions();
+    await host.fixPermissions();
+    NodeAssert.equal(fixes, 2);
+    await host.dispose();
+  },
+);
+
+NodeTest.test(
+  "a late enable is torn down after revocation and disposal publishes no new state",
+  async () => {
+    let active = false,
+      enter!: () => void,
+      release!: () => void,
+      stopped!: () => void;
+    const entering = new Promise<void>((r) => {
+        enter = r;
+      }),
+      gate = new Promise<void>((r) => {
+        release = r;
+      }),
+      stopping = new Promise<void>((r) => {
+        stopped = r;
+      });
+    const states: string[] = [];
+    const session = { fetch: async () => Response.json({}) };
+    const host = createMeetingMenuSession({
+      origin: "https://example.invalid",
+      session: () => session,
+      identity: async () => "qa",
+      readCalendar: async () => ({
+        events: [],
+        providerState: { connectionCount: 1, needsConnection: false, partial: false },
+        endAfter: new Date(now).toISOString(),
+        startBefore: new Date(now + 86400000).toISOString(),
+      }),
+      detection: {
+        permission: async () => "granted",
+        enable: async () => {
+          enter();
+          await gate;
+          active = true;
+        },
+        revoke: async () => {
+          active = false;
+          if (released) stopped();
+        },
+        updateCalendar: async () => {},
+      },
+      publish: (s) => states.push(s.phase),
+      openNote() {},
+      onError() {},
+    });
+    let released = false;
+    const read = host.refresh();
+    await entering;
+    host.invalidate();
+    released = true;
+    release();
+    await read;
+    await stopping;
+    NodeAssert.equal(active, false);
+    const count = states.length;
+    await host.dispose();
+    NodeAssert.equal(states.length, count);
+  },
+);
+NodeTest.test("hung identity expires and a later refresh can recover", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let hung = true;
+  const states: string[] = [];
+  const session = { fetch: async () => Response.json({}) };
+  const host = createMeetingMenuSession({
+    origin: "https://example.invalid",
+    session: () => session,
+    identity: () => (hung ? new Promise<string>(() => {}) : Promise.resolve("qa")),
+    readCalendar: async () => ({
+      events: [],
+      providerState: { connectionCount: 1, needsConnection: false, partial: false },
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86400000).toISOString(),
+    }),
+    detection: {
+      permission: async () => "denied",
+      enable: async () => {},
+      revoke: async () => {},
+      updateCalendar: async () => {},
+    },
+    publish: (s) => states.push(s.phase),
+    openNote() {},
+    onError() {},
+  });
+  const read = host.refresh();
+  t.mock.timers.tick(15000);
+  await read;
+  NodeAssert.equal(states.at(-1), "unavailable");
+  hung = false;
+  await host.refresh();
+  NodeAssert.equal(states.at(-1), "ready");
+  await host.dispose();
+});

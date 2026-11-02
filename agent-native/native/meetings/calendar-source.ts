@@ -316,7 +316,14 @@ export async function readMeetingCalendarSnapshot<S extends Session>(options: {
     check();
     if (!isRecord(payload)) throw new CalendarUnavailableError("Invalid calendar response");
     const state = parseProviderState(payload.providerState);
+    if (
+      providerState &&
+      (providerState.connectionCount !== state.connectionCount ||
+        providerState.needsConnection !== state.needsConnection)
+    )
+      throw new CalendarUnavailableError("Calendar connection changed during paging");
     providerState ??= state;
+    providerState.partial ||= state.partial;
     if (
       !Array.isArray(payload.events) ||
       payload.events.length > snapshotPageSize ||

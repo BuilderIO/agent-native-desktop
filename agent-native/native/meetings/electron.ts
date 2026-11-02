@@ -35,7 +35,7 @@ export function bootMeetingDesktopElectron(
   options: Omit<DesktopMeetingOptions, "createSurfaces"> & {
     electron: MeetingElectronHost;
     trayIcon: string;
-    tray?: MeetingSurfacesOptions["tray"];
+    trayFeed?: Omit<MeetingSurfacesOptions["tray"], "destroy"> & { release(): void };
     backgroundProof?: boolean;
     platform?: string;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
@@ -88,18 +88,23 @@ export function bootMeetingDesktopElectron(
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
-      const tray =
-        options.tray ??
-        (() => {
-          const native = new electron.Tray(options.trayIcon);
-          native.setToolTip("Meeting Notes");
-          return {
-            setTitle: (title: string) => native.setTitle(title),
-            setContextMenu: (entries: MenuEntry[]) =>
-              native.setContextMenu(electron.Menu.buildFromTemplate(entries)),
-            destroy: () => native.destroy(),
-          };
-        })();
+      const feed = options.trayFeed;
+      const tray = feed
+        ? {
+            setTitle: (title: string) => feed.setTitle(title),
+            setContextMenu: (entries: MenuEntry[]) => feed.setContextMenu(entries),
+            destroy: () => feed.release(),
+          }
+        : (() => {
+            const native = new electron.Tray(options.trayIcon);
+            native.setToolTip("Meeting Notes");
+            return {
+              setTitle: (title: string) => native.setTitle(title),
+              setContextMenu: (entries: MenuEntry[]) =>
+                native.setContextMenu(electron.Menu.buildFromTemplate(entries)),
+              destroy: () => native.destroy(),
+            };
+          })();
       return bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),

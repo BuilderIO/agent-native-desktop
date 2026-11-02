@@ -30,12 +30,12 @@ NodeTest.test(
       },
       platform: "darwin",
       icon: "fixture",
-      tray: {
+      trayFeed: {
         setToolTip() {},
         setContextMenu() {
           menus++;
         },
-        destroy() {
+        release() {
           released++;
         },
       },

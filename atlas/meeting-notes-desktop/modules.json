@@ -1,10 +1,10 @@
 {
-  "ownerRound": "desktop-r1",
+  "ownerRound": "menubar-r3",
   "baseline": "0cbbc0d92161a13e1e79e6e3cf316638a9e6ec21",
   "modules": [
     {
       "path": "agent-native/native/meetings/desktop.ts",
-      "ownerRound": "desktop-r2",
+      "ownerRound": "menubar-r3",
       "status": "partial",
       "obligation": "Desktop lifecycle, ask/start/end/finalize, owner epoch",
       "proof": "agent-native/native/meetings/desktop.test.ts",
@@ -12,7 +12,7 @@
     },
     {
       "path": "agent-native/native/meetings/electron.ts",
-      "ownerRound": "desktop-r2",
+      "ownerRound": "menubar-r3",
       "status": "partial",
       "obligation": "Electron lifecycle, optional auxiliary surfaces, listening state and revoke/quit teardown",
       "proof": "agent-native/native/meetings/electron.test.ts",
@@ -36,7 +36,7 @@
     },
     {
       "path": "agent-native/native/meetings/calendar-source.ts",
-      "ownerRound": "desktop-r2",
+      "ownerRound": "menubar-r3",
       "status": "partial",
       "obligation": "Authenticated bounded action paging and deduplication",
       "proof": "agent-native/native/meetings/calendar-source.test.ts",
@@ -44,7 +44,7 @@
     },
     {
       "path": "agent-native/native/meetings/flow.ts",
-      "ownerRound": "desktop-r2",
+      "ownerRound": "menubar-r3",
       "status": "partial",
       "obligation": "New private note, capture, pause/finish/recovery",
       "proof": "agent-native/native/meetings/note-start.test.ts",
@@ -113,6 +113,30 @@
       "obligation": "Mouse-transparent settings spotlight with display clipping and revocation",
       "proof": "agent-native/native/meetings/permission-spotlight.test.ts",
       "acceptance": "Fixture settings bounds only. Existing native watcher connection and matched visual reference pending. Final native-panel/local-layout fixture passed after the disk gate cleared. No matched-reference visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/menubar.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "One native tray, meeting title/grouping, guarded menu actions and feature feeds",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/menubar-session.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Connected home action, background session lifecycle, default detection and note/capture callback",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/provider-icons.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Open icon artwork for conference providers",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
     }
   ]
 }

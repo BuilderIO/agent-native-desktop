@@ -204,10 +204,10 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
   const desktop = bootMeetingDesktopElectron({
     electron,
     trayIcon: "fixture",
-    tray: {
+    trayFeed: {
       setTitle() {},
       setContextMenu() {},
-      destroy() {
+      release() {
         released++;
       },
     },
@@ -216,7 +216,8 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
     origin: "https://example.invalid",
     session: () => session,
     selectedNoteId: () => null,
-    permissionGranted: async () => true,
+    permissionGranted: async () => false,
+    detectionPermissionGranted: async () => true,
     calendarPolling: false,
     createDetectionHelper: () => helper,
     createFlow: () => ({
@@ -235,6 +236,7 @@ NodeTest.test("an injected menu feed keeps detection from constructing a second 
     },
   });
   await desktop.enable();
+  await NodeAssert.rejects(desktop.startRecording(), /capture permission required/);
   await desktop.revoke();
   await desktop.enable();
   await desktop.dispose();
