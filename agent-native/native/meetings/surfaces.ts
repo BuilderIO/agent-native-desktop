@@ -8,6 +8,11 @@ export interface SurfaceWindow {
     setWindowOpenHandler?(handler: () => { action: "deny" }): void;
   };
   setFocusable(value: boolean): void;
+  setAlwaysOnTop?(value: boolean, level?: "floating" | "screen-saver" | "pop-up-menu"): void;
+  setVisibleOnAllWorkspaces?(
+    value: boolean,
+    options: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean },
+  ): void;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
   showInactive(): void;
   hide(): void;
@@ -16,6 +21,17 @@ export interface SurfaceWindow {
   destroy(): void;
 }
 export interface SurfaceWindowOptions {
+  type?: "panel";
+  hiddenInMissionControl?: boolean;
+  roundedCorners?: false;
+  hasShadow?: false;
+  movable?: false;
+  minimizable?: false;
+  maximizable?: false;
+  fullscreenable?: false;
+  backgroundColor?: "#00000000";
+  acceptFirstMouse?: boolean;
+  enableLargerThanScreen?: boolean;
   width: number;
   height: number;
   show: false;
@@ -26,6 +42,7 @@ export interface SurfaceWindowOptions {
   skipTaskbar: true;
   alwaysOnTop: true;
   webPreferences: {
+    devTools?: false;
     nodeIntegration: false;
     contextIsolation: true;
     sandbox: true;
@@ -33,6 +50,31 @@ export interface SurfaceWindowOptions {
     focusOnNavigation: false;
   };
 }
+export const meetingPanelOptions = (platform?: string) =>
+  ({
+    ...(platform === "darwin" ? { type: "panel" as const, hiddenInMissionControl: true } : {}),
+    roundedCorners: false,
+    hasShadow: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    backgroundColor: "#00000000",
+  }) as const;
+
+export function configureMeetingPanel(
+  window: SurfaceWindow,
+  level: "floating" | "screen-saver" | "pop-up-menu",
+  platform?: string,
+) {
+  if (platform !== "darwin") return;
+  window.setAlwaysOnTop?.(true, level);
+  window.setVisibleOnAllWorkspaces?.(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true,
+  });
+}
+
 export interface MeetingItem {
   id: string;
   title: string;
@@ -54,6 +96,7 @@ export interface MenuEntry {
   type?: "separator";
 }
 export interface MeetingSurfacesOptions {
+  platform?: string;
   createWindow(options: SurfaceWindowOptions): SurfaceWindow;
   tray: {
     setTitle(title: string): void;
@@ -103,11 +146,13 @@ function page(
   canSubmit: boolean,
   prompt: string,
   failed: boolean,
+  version: number,
 ): string {
+  const actionPrefix = `meeting-action://${kind}/${version}/`;
   const controls = links
     .map(
       ([id, label], index) =>
-        `<a class="${index === 0 ? "primary" : "secondary"}" href="meeting-action://${id}">${escape(label)}</a>`,
+        `<a class="${index === 0 ? "primary" : "secondary"}" href="${actionPrefix}${id}">${escape(label)}</a>`,
     )
     .join("");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action meeting-action:"><style>
@@ -116,7 +161,7 @@ function page(
     *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,sans-serif}body{padding:8px}.panel{height:100%;display:flex;align-items:center;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 2px 4px #0000002e}.content{min-width:0;flex:1}strong{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.caption{margin-top:5px;color:var(--muted);font-size:12px}.actions{display:flex;align-items:center;gap:6px;flex:none}a{display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border-radius:10px;text-decoration:none;font-weight:600;white-space:nowrap;color:var(--ink);background:var(--fill)}a.primary{background:var(--accent);color:var(--accent-text)}a:hover{filter:brightness(.95)}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     body.dock{padding:0}.dock .panel{padding:5px 2px;flex-direction:column;justify-content:center;gap:7px;border-radius:12px 0 0 12px}.dock .content{text-align:center;flex:0}.dock strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dock .content:before{content:"";display:block;width:8px;height:8px;margin:auto;border-radius:50%;background:var(--accent)}.dock .caption{display:none}.dock .actions{flex-direction:column;gap:4px}.dock a{width:28px;height:28px;min-height:28px;padding:0;font-size:0}.dock a:before{content:"";display:block;width:8px;height:8px;border-radius:2px;background:currentColor}.corner{display:flex;align-items:flex-start;justify-content:flex-end;padding:12px}.corner .panel{height:auto;width:200px}.corner .caption{display:none}.quick .panel{padding:16px 18px}.quick .caption{display:block}
     .quick form{display:flex;gap:10px;width:100%;align-items:center}.quick input{width:100%;min-width:0;flex:1;border:1px solid var(--border);border-radius:10px;padding:11px 12px;background:var(--fill);color:var(--ink);font:inherit}.quick button{border:0;border-radius:10px;padding:11px 16px;background:var(--accent);color:var(--accent-text);font:inherit;font-weight:600}
-    </style></head><body class="${kind}">${kind === "quick" && canSubmit ? `<div class="panel"><form method="get" action="meeting-action://chat"><div class="content"><input name="prompt" aria-label="Message" placeholder="Ask a question" maxlength="4000" value="${escape(prompt)}" required>${failed ? '<div class="caption" role="alert">Could not send. Please try again.</div>' : ""}</div><button type="submit">Send</button></form></div>` : `<div class="panel"><div class="content"><strong>${escape(title)}</strong>${kind === "quick" ? '<div class="caption">Continue in your notes workspace</div>' : ""}</div><div class="actions">${controls}</div></div>`}</body></html>`;
+    </style></head><body class="${kind}">${kind === "quick" && canSubmit ? `<div class="panel"><form method="get" action="${actionPrefix}chat"><div class="content"><input name="prompt" aria-label="Message" placeholder="Ask a question" maxlength="4000" value="${escape(prompt)}" required>${failed ? '<div class="caption" role="alert">Could not send. Please try again.</div>' : ""}</div><button type="submit">Send</button></form></div>` : `<div class="panel"><div class="content"><strong>${escape(title)}</strong>${kind === "quick" ? '<div class="caption">Continue in your notes workspace</div>' : ""}</div><div class="actions">${controls}</div></div>`}</body></html>`;
 }
 /** All content is local. Navigation is intercepted against a fixed action allowlist. */
 export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSurfaces {
@@ -131,6 +176,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   const windows = new Map<Kind, SurfaceWindow>();
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
+  const active = new Map<Kind, { version: number; window: SurfaceWindow; actions: Set<string> }>();
   const current = () => !disposed && options.isOwnerCurrent();
   const invoke = (fn: () => void) => () => {
     if (current()) fn();
@@ -150,6 +196,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function hide(kind: Kind) {
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
+    active.delete(kind);
     const w = windows.get(kind);
     if (w && !w.isDestroyed()) w.hide();
   }
@@ -158,6 +205,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (old && !old.isDestroyed()) return old;
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
+      ...meetingPanelOptions(options.platform),
       width,
       height,
       show: false,
@@ -168,6 +216,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       skipTaskbar: true,
       alwaysOnTop: true,
       webPreferences: {
+        devTools: false,
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
@@ -175,6 +224,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         focusOnNavigation: false,
       },
     });
+    configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
     w.setFocusable(kind === "quick" && !!options.actions.submitQuickChat);
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     w.webContents.on("will-navigate", (event, url) => {
@@ -183,14 +233,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         revoke();
         return;
       }
+      const capability = active.get(kind);
+      if (!capability || capability.window !== w || capability.version !== versions.get(kind))
+        return;
+      const prefix = `meeting-action://${kind}/${capability.version}/`;
+      if (!url.startsWith(prefix)) return;
+      const target = url.slice(prefix.length);
       if (
         kind === "quick" &&
         quickActive &&
         options.actions.submitQuickChat &&
-        /^meeting-action:\/\/chat\?prompt=[^&]*$/.test(url)
+        /^chat\?prompt=[^&]*$/.test(target)
       ) {
         try {
-          const raw = url.slice("meeting-action://chat?prompt=".length);
+          const raw = target.slice("chat?prompt=".length);
           const prompt = decodeURIComponent(raw.replace(/\+/g, " "));
           if (prompt.trim() && prompt.length <= 4000) {
             if (quickPending) return;
@@ -242,8 +298,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         return;
       }
-      const match = /^meeting-action:\/\/([a-z]+)\/?$/.exec(url);
-      if (match && Object.hasOwn(actions, match[1]!)) actions[match[1]!]!();
+      const match = /^([a-z]+)\/?$/.exec(target);
+      if (match && capability.actions.has(match[1]!) && Object.hasOwn(actions, match[1]!))
+        actions[match[1]!]!();
     });
     windows.set(kind, w);
     return w;
@@ -279,9 +336,18 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           width,
           height,
         });
+        active.set(kind, {
+          version,
+          window: w,
+          actions: new Set(
+            kind === "quick" && options.actions.submitQuickChat
+              ? ["chat"]
+              : links.map(([id]) => id),
+          ),
+        });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(page(kind, title, links, !!options.actions.submitQuickChat, prompt, failed))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(page(kind, title, links, !!options.actions.submitQuickChat, prompt, failed, version))}`,
           );
         } catch (error) {
           if (
@@ -308,6 +374,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (disposed) return;
     disposed = true;
     generation++;
+    active.clear();
     for (const w of windows.values())
       if (!w.isDestroyed()) {
         w.hide();

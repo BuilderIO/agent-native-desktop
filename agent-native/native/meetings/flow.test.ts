@@ -87,6 +87,7 @@ NodeTest.test(
         );
       }
       NodeAssert.equal(new Set(chunks.map((chunk) => chunk.recording)).size, 1);
+      NodeAssert.ok(chunks[0]);
       NodeAssert.deepEqual(finish, {
         documentId: "note-1",
         clientRecordingId: chunks[0].recording,

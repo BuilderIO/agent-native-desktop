@@ -4,7 +4,23 @@ ownerRound: desktop-r1. Baseline: `0cbbc0d92161a13e1e79e6e3cf316638a9e6ec21`.
 
 Source roots below refer to the privately held desktop source catalog. Original files and assets are never part of this repository. The private research receipt resolves the catalog to the captured files. Statuses describe inspected code, not packaged behavior or visual fidelity.
 
-## Windows and surfaces
+## Current local follow-up
+
+ownerRound: desktop-r2. The initial inventory below is historical source inspection. Current local adapters remain partial until main host integration and live/reference checks.
+
+| Surface                             | Current local status                                                                                            | Proof                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Permission guide                    | partial: explicit granted/denied/unknown, selected settings action and refresh; no automatic grants             | `agent-native/native/meetings/auxiliary.test.ts`            |
+| Companion presence                  | partial: rail, expand/collapse, participant list, permission/snooze and guarded request pending/retry/requested | `agent-native/native/meetings/auxiliary-boundary.test.ts`   |
+| Screen/privacy indicator            | partial: host-supplied sharing and requested protection, with honest unsupported state                          | `agent-native/native/meetings/auxiliary.test.ts`            |
+| Captured-image preview              | partial: local PNG only, bounded native resizing, decode acknowledgement, display fit and teardown              | `agent-native/native/meetings/image-preview.test.ts`        |
+| Settings spotlight                  | partial: clips observed frontmost Settings bounds; existing watcher connection pending                          | `agent-native/native/meetings/permission-spotlight.test.ts` |
+| Accessibility/listening/status/text | partial: safe local inactive windows; listening wired to optional adapter recording state                       | `agent-native/native/meetings/electron.test.ts`             |
+| Notification, dock, corner, chat    | partial: per-render window actions now expire on hide/replacement                                               | `agent-native/native/meetings/surfaces.test.ts`             |
+
+The private packaged fixtures exercise actual Electron windows/tray and decoded own images using synthetic state, without signing, accounts or live capture. The full-flow fixture uses the actual helper/socket and loopback uploads with synthetic audio. No style-score/reference claim; per-screen unavailable reasons and external dependencies are in `gaps.md`.
+
+## Initial window inventory
 
 | Surface                 | Original source root / behavior                                                                | T3 status and evidence                                                                                                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

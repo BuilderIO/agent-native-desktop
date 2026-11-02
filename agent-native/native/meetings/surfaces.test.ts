@@ -50,6 +50,18 @@ function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) 
     destroy() {
       this.destroyed = true;
     }
+    action(id: string) {
+      const html = decodeURIComponent(this.loads.at(-1)!);
+      const href = [...html.matchAll(/href="([^"]+)"/g)]
+        .map((m) => m[1]!)
+        .find((h) => h.endsWith("/" + id));
+      NodeAssert.ok(href);
+      return href;
+    }
+    chat(query: string) {
+      const base = /action="([^"]+)"/.exec(decodeURIComponent(this.loads.at(-1)!))![1]!;
+      return base + "?prompt=" + query;
+    }
     navigate(url: string) {
       let prevented = false;
       this.listener!(
@@ -64,6 +76,7 @@ function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) 
     }
   }
   const surfaces = bootMeetingSurfaces({
+    platform: "darwin",
     createWindow(options) {
       optionsSeen.push(options);
       const w = new FakeWindow();
@@ -123,7 +136,7 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   await f.surfaces.showAskToRecord("<unsafe>");
   const notice = f.windows[1]!;
   NodeAssert.match(decodeURIComponent(notice.loads[0]!), /&lt;unsafe&gt;/);
-  notice.navigate("meeting-action://start");
+  notice.navigate(notice.action("start"));
   notice.navigate("https://example.com");
   notice.navigate("meeting-action://constructor");
   NodeAssert.deepEqual(f.calls, ["one", "stop", "start"]);
@@ -131,6 +144,8 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
+        o.type === "panel" &&
+        o.hiddenInMissionControl === true &&
         !o.focusable &&
         !o.webPreferences.nodeIntegration &&
         o.webPreferences.sandbox &&
@@ -179,8 +194,8 @@ NodeTest.test("hide and dispose prevent in-flight loads from showing", async () 
 NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async () => {
   const f = fixture();
   await f.surfaces.showEndPrompt("Meeting ended");
-  f.windows[0]!.navigate("meeting-action://stop");
-  f.windows[0]!.navigate("meeting-action://dismiss");
+  f.windows[0]!.navigate(f.windows[0]!.action("stop"));
+  f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
   NodeAssert.deepEqual(f.calls, ["stop"]);
   NodeAssert.equal(f.windows[0]!.hidden, 1);
   await f.surfaces.sampleCorner({ x: 999, y: 0 }, 0);
@@ -228,23 +243,23 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   NodeAssert.match(decodeURIComponent(w.loads[0]!), /name="prompt"/);
   for (const url of [
     "https://chat?prompt=hello",
-    "meeting-action://chat?prompt=x&prompt=y",
-    "meeting-action://chat?prompt=x&extra=y",
-    "meeting-action://chat?prompt=" + "x".repeat(4001),
-    "meeting-action://chat?prompt=%20",
+    w.chat("x&prompt=y"),
+    w.chat("x&extra=y"),
+    w.chat("x".repeat(4001)),
+    w.chat("%20"),
     "meeting-action://chat/path?prompt=x",
     "meeting-action://user@chat?prompt=x",
   ])
     w.navigate(url);
   NodeAssert.deepEqual(f.calls, []);
-  w.navigate("meeting-action://chat?prompt=Hello+%26+goodbye");
+  w.navigate(w.chat("Hello+%26+goodbye"));
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
   NodeAssert.equal(w.hidden, 1);
   f.revokeOwner();
-  w.navigate("meeting-action://chat?prompt=late");
+  w.navigate(w.chat("late"));
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
 });
 
@@ -258,8 +273,8 @@ NodeTest.test(
     const f = fixture(() => deferred);
     await f.surfaces.showQuickChat();
     const w = f.windows[0]!;
-    w.navigate("meeting-action://chat?prompt=Save+%3Cthis%3E");
-    w.navigate("meeting-action://chat?prompt=duplicate");
+    w.navigate(w.chat("Save+%3Cthis%3E"));
+    w.navigate(w.chat("duplicate"));
     await Promise.resolve();
     NodeAssert.deepEqual(f.calls, ["Save <this>"]);
     NodeAssert.equal(w.hidden, 0);
@@ -288,7 +303,7 @@ NodeTest.test("pending finish offers retry and blocks recording until cleared", 
   oldStart();
   f.menu().find((x) => x.label === "Start recording new note")!.click!();
   f.menu().find((x) => x.label === "Retry finishing")!.click!();
-  f.windows[0]!.navigate("meeting-action://stop");
+  f.windows[0]!.navigate(f.windows[0]!.action("stop"));
   NodeAssert.deepEqual(f.calls, ["stop", "stop"]);
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.equal(f.menu().find((x) => x.label === "Start recording new note")!.enabled, true);
@@ -297,3 +312,24 @@ NodeTest.test("pending finish offers retry and blocks recording until cleared", 
   NodeAssert.deepEqual(f.calls, ["stop", "stop", "start"]);
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "replaced and hidden notices cannot dispatch a previous render's action",
+  async () => {
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA test call");
+    const notice = f.windows[0]!;
+    const old = /href="([^"]+)"/.exec(decodeURIComponent(notice.loads.at(-1)!))![1]!;
+    await f.surfaces.showReminder("QA test reminder");
+    notice.navigate(old);
+    NodeAssert.deepEqual(f.calls, []);
+    const current = /href="([^"]+)"/.exec(decodeURIComponent(notice.loads.at(-1)!))![1]!;
+    f.surfaces.hideNotice();
+    notice.navigate(current);
+    NodeAssert.deepEqual(f.calls, []);
+    await f.surfaces.update({ upcoming: [], recording: false });
+    f.windows[1]!.navigate("meeting-action://start");
+    NodeAssert.deepEqual(f.calls, []);
+    f.surfaces.dispose();
+  },
+);
