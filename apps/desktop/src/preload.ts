@@ -96,6 +96,28 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     decide: (id, approve) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
   },
+  appShortcuts: {
+    getState: () => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_STATE_CHANNEL),
+    setBinding: (binding) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SET_CHANNEL, binding),
+    reportSelection: (selection) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SELECTION_CHANNEL, selection),
+    acknowledgeOpen: (ack) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_ACK_CHANNEL, ack),
+    setRecording: (active) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_RECORDING_CHANNEL, active),
+    onOpen: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        request: { requestId: string; appKey: string | null },
+      ) => listener(request);
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+    },
+    onChanged: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+    },
+  },
   native: {
     closeWorkspaceApps: () => ipcRenderer.invoke(IpcChannels.WORKSPACE_APPS_CLOSE_CHANNEL),
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),

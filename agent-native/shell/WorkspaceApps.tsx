@@ -90,6 +90,10 @@ export function useWorkspaceApp() {
   );
 }
 
+export function selectedWorkspaceAppKey(): string | null {
+  return selected ? shellAppKey(selected) : null;
+}
+
 export function WorkspaceAppSurface({
   entry,
   environmentId,

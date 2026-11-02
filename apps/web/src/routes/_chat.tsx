@@ -7,12 +7,15 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   openWorkspaceApp,
   closeWorkspaceApp,
+  selectedWorkspaceAppKey,
+  workspaceAppEntries,
+  shellAppKey,
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -50,6 +53,51 @@ function ChatRouteLayout() {
     setBackgroundTarget(threadTarget);
   }
   const shownTarget = modalOpen ? backgroundTarget : threadTarget;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
+  useEffect(() => {
+    void window.desktopBridge?.appShortcuts
+      .reportSelection({ appKey: modalOpen || !workspaceApp ? null : shellAppKey(workspaceApp) })
+      .catch(() => {});
+  }, [workspaceApp, modalOpen]);
+  const handleShortcutOpen = useEffectEvent(
+    async (request: { requestId: string; appKey: string | null }) => {
+      const bridge = window.desktopBridge?.appShortcuts;
+      if (!bridge) return;
+      let opened = false;
+      try {
+        const entry = workspaceAppEntries().find(
+          (candidate) => shellAppKey(candidate) === request.appKey,
+        );
+        if (request.appKey === null) await closeWorkspaceApp();
+        else if (entry) await openWorkspaceApp(entry);
+        opened = selectedWorkspaceAppKey() === request.appKey;
+        if (opened && modalOpen) {
+          if (shownTarget?.kind === "server")
+            await navigate({
+              to: "/$environmentId/$threadId",
+              params: {
+                environmentId: shownTarget.threadRef.environmentId,
+                threadId: shownTarget.threadRef.threadId,
+              },
+            });
+          else if (shownTarget?.kind === "draft")
+            await navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
+          else await navigate({ to: "/" });
+        }
+      } catch {
+        opened = false;
+      }
+      await bridge.acknowledgeOpen({ ...request, opened }).catch(() => {});
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the main-owned shortcut request subscription until route unmount.
+  useEffect(
+    () =>
+      window.desktopBridge?.appShortcuts.onOpen((request) => {
+        void handleShortcutOpen(request);
+      }),
+    [],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Host navigation events require a route-lifetime subscription.
   useEffect(
     () =>

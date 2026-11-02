@@ -7,6 +7,16 @@ let registration: "pending" | "registered" | "failed" | "cleaned" | "disabled" =
 let failure: string | null = null;
 let lastToggle: { source: "os" | "direct"; windowId: number } | null = null;
 let installed = false;
+type AppShortcutsProofDriver = {
+  inspect: () => unknown;
+  invoke: (accelerator: string) => Promise<string>;
+  prepare: (state: {
+    visible: boolean;
+    frontmost: boolean;
+    appKey: string | null;
+  }) => Promise<void>;
+};
+let appShortcutsDriver: AppShortcutsProofDriver | undefined;
 
 function eligibleWindow(id?: number): BrowserWindow {
   const windows = BrowserWindow.getAllWindows();
@@ -106,7 +116,27 @@ export function installMainHarness(): void {
   Object.defineProperty(globalThis, "__agentNativeProof", {
     configurable: false,
     writable: false,
-    value: Object.freeze({ inspect, toggleOwnedWindow: (id: number) => toggle("direct", id) }),
+    value: Object.freeze({
+      inspect,
+      toggleOwnedWindow: (id: number) => toggle("direct", id),
+      attachAppShortcuts: (driver: AppShortcutsProofDriver) => {
+        if (!process.argv.includes("--agent-native-background-proof"))
+          throw new Error("Background proof required");
+        if (appShortcutsDriver) throw new Error("Shortcut proof already attached");
+        appShortcutsDriver = driver;
+      },
+      appShortcuts: Object.freeze({
+        inspect: () => appShortcutsDriver?.inspect() ?? null,
+        invoke: (key: string) => {
+          if (!appShortcutsDriver) throw new Error("Shortcut proof unavailable");
+          return appShortcutsDriver.invoke(key);
+        },
+        prepare: (state: { visible: boolean; frontmost: boolean; appKey: string | null }) => {
+          if (!appShortcutsDriver) throw new Error("Shortcut proof unavailable");
+          return appShortcutsDriver.prepare(state);
+        },
+      }),
+    }),
   });
   const cleanup = () => {
     if (registration === "registered") globalShortcut.unregister(accelerator);

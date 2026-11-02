@@ -1,5 +1,6 @@
 import { installDesktopNative } from "../native/DesktopNative.ts";
 import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
+import { installAppShortcuts } from "../shortcuts/DesktopAppShortcuts.ts";
 import { installNativeIpc } from "./methods/native.ts";
 import * as Effect from "effect/Effect";
 
@@ -86,6 +87,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   const agentNative = yield* installAgentNativeRuntime();
+  yield* installAppShortcuts(agentNative.workspaces);
   const native = yield* installDesktopNative();
   yield* installNativeIpc(agentNative.runtime.nativeApps, native);
   yield* PreviewIpc.installPreviewEventForwarding();

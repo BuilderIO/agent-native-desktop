@@ -10,6 +10,8 @@
       "import": "./index.ts"
     },
     "./appProfile": "./appProfile.ts",
+    "./appShortcuts": "./appShortcuts.ts",
+    "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
     "./authPolicy": "./authPolicy.ts",
     "./settings/browserControl": "./settings/browserControl.tsx",
     "./workspaceBridge": "./workspaceBridge.ts",

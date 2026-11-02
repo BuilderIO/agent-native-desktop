@@ -15,6 +15,7 @@ import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import type { PreviewForwardedShortcut } from "./keybindings.ts";
+import type { AppShortcutsBridge } from "./appShortcuts.ts";
 
 import type {
   DesktopAppActivationRequest,
@@ -1178,6 +1179,7 @@ export interface DesktopBridge {
     list: () => Promise<readonly DesktopNativeApproval[]>;
     decide: (id: string, approve: boolean) => Promise<DesktopNativeDecision>;
   };
+  appShortcuts: AppShortcutsBridge;
   native: {
     closeWorkspaceApps: () => Promise<boolean>;
     voicePreferences: () => Promise<DesktopVoiceResult>;
