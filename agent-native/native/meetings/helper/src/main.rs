@@ -24,6 +24,10 @@ mod meetings;
 mod meetings_watcher;
 #[cfg(target_os = "macos")]
 mod system_audio;
+#[cfg(target_os = "macos")]
+mod voice_microphone;
+#[cfg(target_os = "macos")]
+mod voice_preroll;
 
 #[cfg(target_os = "macos")]
 mod logfile {
@@ -50,6 +54,7 @@ type Client = Arc<Mutex<UnixStream>>;
 struct Session {
     owner: Arc<()>,
     capture: Option<audio::Capture>,
+    voice: Option<voice_preroll::VoiceCapture>,
     stop_error: Option<String>,
     _lease: Option<CaptureLease>,
 }
@@ -154,6 +159,53 @@ fn handle(client: UnixStream, state: State, fake_capture: bool) -> io::Result<()
     Ok(())
 }
 
+fn guard_voice_arm(
+    fake_capture: bool,
+    arm: impl FnOnce() -> Result<Value, Value>,
+) -> Result<Value, Value> {
+    if fake_capture {
+        return Err(
+            json!({"code":-32004,"message":"voice pre-roll is unavailable in fake capture mode"}),
+        );
+    }
+    arm()
+}
+
+#[cfg(test)]
+mod voice_arm_guard_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn fake_capture_never_invokes_hardware_arm() {
+        let called = Cell::new(false);
+        let result = guard_voice_arm(true, || {
+            called.set(true);
+            Ok(json!({"armed":true}))
+        });
+        assert_eq!(result.unwrap_err()["code"], -32004);
+        assert!(!called.get());
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn other_connection_cannot_stop_or_disarm_session() {
+        let owner = Arc::new(());
+        let other = Arc::new(());
+        let state: State = Arc::new(Mutex::new(Some(Session {
+            owner,
+            capture: None,
+            voice: None,
+            stop_error: None,
+            _lease: None,
+        })));
+        let stop = voice_stop(&state, &other).unwrap_err();
+        let disarm = voice_disarm(&state, &other).unwrap_err();
+        assert_eq!(stop["message"], "capture belongs to another connection");
+        assert_eq!(disarm["message"], "capture belongs to another connection");
+        assert!(state.lock().unwrap().is_some());
+    }
+}
+
 fn invalid_request() -> Value {
     json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}})
 }
@@ -188,6 +240,10 @@ fn dispatch(
         "health.ping" => Ok(json!({"ready":true})),
         "capture.audio.start" => start_audio(state, writer, &request, owner, fake_capture),
         "capture.audio.stop" => stop_audio(state, owner),
+        "capture.voice.arm" => guard_voice_arm(fake_capture, || voice_arm(state, owner, &request)),
+        "capture.voice.start" => voice_start(state, owner, &request),
+        "capture.voice.stop" => voice_stop(state, owner),
+        "capture.voice.disarm" => voice_disarm(state, owner),
         "meetings.detect.start" => start_meetings(watcher, writer),
         "meetings.detect.updateCalendar" => update_meeting_calendar(watcher, &request),
         "meetings.detect.removeCalendar" => remove_meeting_calendar(watcher, &request),
@@ -404,6 +460,7 @@ fn start_audio(
     *active = Some(Session {
         owner: owner.clone(),
         capture: Some(capture),
+        voice: None,
         stop_error: None,
         _lease: lease,
     });
@@ -424,6 +481,9 @@ fn stop_audio(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
     let session = active
         .as_mut()
         .ok_or_else(|| json!({"code":-32000,"message":"no capture active"}))?;
+    if session.voice.is_some() {
+        return Err(json!({"code":-32000,"message":"voice capture active"}));
+    }
     if let Some(message) = &session.stop_error {
         return Err(json!({"code":-32000,"message":message}));
     }
@@ -441,6 +501,103 @@ fn stop_audio(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
             Err(json!({"code":-32000,"message":message}))
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn voice_error(message: impl ToString) -> Value {
+    json!({"code":-32000,"message":message.to_string()})
+}
+#[cfg(target_os = "macos")]
+fn voice_arm(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, Value> {
+    let root = request
+        .get("params")
+        .and_then(|p| p.get("outputRoot"))
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty() && v.len() <= 4096 && Path::new(v).is_absolute())
+        .ok_or_else(|| json!({"code":-32602,"message":"absolute outputRoot is required"}))?;
+    let mut active = state.lock().map_err(voice_error)?;
+    if active.is_some() {
+        return Err(voice_error("capture already active"));
+    }
+    let voice = voice_preroll::VoiceCapture::arm(Path::new(root)).map_err(voice_error)?;
+    *active = Some(Session {
+        owner: owner.clone(),
+        capture: None,
+        voice: Some(voice),
+        stop_error: None,
+        _lease: None,
+    });
+    Ok(json!({"armed":true}))
+}
+#[cfg(target_os = "macos")]
+fn with_voice<T>(
+    state: &State,
+    owner: &Arc<()>,
+    f: impl FnOnce(&mut voice_preroll::VoiceCapture) -> Result<T, String>,
+) -> Result<T, Value> {
+    let mut active = state.lock().map_err(voice_error)?;
+    let session = active
+        .as_mut()
+        .ok_or_else(|| voice_error("voice is not armed"))?;
+    if !Arc::ptr_eq(&session.owner, owner) {
+        return Err(voice_error("capture belongs to another connection"));
+    }
+    let voice = session
+        .voice
+        .as_mut()
+        .ok_or_else(|| voice_error("audio capture active"))?;
+    f(voice).map_err(voice_error)
+}
+#[cfg(target_os = "macos")]
+fn voice_start(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, Value> {
+    let directory = request
+        .get("params")
+        .and_then(|p| p.get("outputDir"))
+        .and_then(Value::as_str)
+        .filter(|v| !v.is_empty() && v.len() <= 4096 && Path::new(v).is_absolute())
+        .ok_or_else(|| json!({"code":-32602,"message":"absolute outputDir is required"}))?;
+    with_voice(state, owner, |voice| voice.start(Path::new(directory)))?;
+    Ok(json!({"recording":true}))
+}
+#[cfg(target_os = "macos")]
+fn voice_stop(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    let path = with_voice(state, owner, |voice| voice.stop())?;
+    Ok(json!({"handles":{"microphone":path}}))
+}
+#[cfg(target_os = "macos")]
+fn voice_disarm(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    let mut active = state.lock().map_err(voice_error)?;
+    let session = active
+        .as_ref()
+        .ok_or_else(|| voice_error("voice is not armed"))?;
+    if !Arc::ptr_eq(&session.owner, owner) {
+        return Err(voice_error("capture belongs to another connection"));
+    }
+    if session.voice.is_none() {
+        return Err(voice_error("audio capture active"));
+    }
+    let voice = active
+        .take()
+        .and_then(|session| session.voice)
+        .ok_or_else(|| voice_error("voice is not armed"))?;
+    voice.disarm().map_err(voice_error)?;
+    Ok(json!({"armed":false}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_arm(_: &State, _: &Arc<()>, _: &Value) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"audio capture requires macOS"}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_start(_: &State, _: &Arc<()>, _: &Value) -> Result<Value, Value> {
+    voice_arm(&Arc::new(Mutex::new(())), &Arc::new(()), &Value::Null)
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_stop(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    voice_arm(&Arc::new(Mutex::new(())), &Arc::new(()), &Value::Null)
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_disarm(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    voice_arm(&Arc::new(Mutex::new(())), &Arc::new(()), &Value::Null)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -475,6 +632,11 @@ impl Drop for Connection {
             .is_some_and(|session| Arc::ptr_eq(&session.owner, &self.owner))
         {
             if let Some(session) = state.take() {
+                if let Some(voice) = session.voice {
+                    if let Err(error) = voice.disarm() {
+                        eprintln!("voice disarm on disconnect failed: {error}");
+                    }
+                }
                 if let Some(capture) = session.capture {
                     if let Err(error) = capture.stop() {
                         eprintln!("capture stop on disconnect failed: {error}");
@@ -507,6 +669,7 @@ mod detection_tests {
         let state: State = Arc::new(Mutex::new(Some(Session {
             owner: owner.clone(),
             capture: Some(capture),
+            voice: None,
             stop_error: None,
             _lease: Some(lease),
         })));

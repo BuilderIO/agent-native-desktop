@@ -13,7 +13,8 @@
     "./authPolicy": "./authPolicy.ts",
     "./settings/browserControl": "./settings/browserControl.tsx",
     "./workspaceBridge": "./workspaceBridge.ts",
-    "./workspaceCatalog": "./workspaceCatalog.ts"
+    "./workspaceCatalog": "./workspaceCatalog.ts",
+    "./voice": "./voice/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -29,7 +29,7 @@ export function defaultPreferences(): Preferences {
   return {
     version: 1,
     mode: "local",
-    modelId: "unified-en",
+    modelId: "cohere",
     allowCloudFallback: false,
     cleanupEnabled: false,
     dictionary: [],
@@ -99,6 +99,13 @@ export function createPreferencesStore(
   stateDir: string,
   scope: { workspaceId: string; accountId: string },
 ) {
+  if (
+    !scope.workspaceId.trim() ||
+    !scope.accountId.trim() ||
+    scope.workspaceId.length > 2000 ||
+    scope.accountId.length > 2000
+  )
+    throw new PreferencesError("A workspace and account are required for voice preferences");
   const name = NodeCrypto.createHash("sha256")
     .update(JSON.stringify([scope.workspaceId, scope.accountId]))
     .digest("hex");
