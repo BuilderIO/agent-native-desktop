@@ -749,8 +749,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           draw();
         },
         clickMenu: async (id: string) => {
-          const item = trayMenu?.getMenuItemById(id);
+          const item =
+            trayMenu?.getMenuItemById(id) ?? trayMenu?.items.find((item) => item.label === id);
           if (!item?.enabled) throw new Error("Menu action unavailable");
+          lastMenuAction = Promise.resolve();
           item.click();
           await lastMenuAction;
         },
