@@ -8,6 +8,7 @@ export function createVoiceActivation<T extends { enable(): Promise<void> }>(opt
   enabled(runtime: T): void;
 }) {
   let pending: AbortController | undefined;
+  let previous: Promise<void> = Promise.resolve();
   return {
     cancel() {
       pending?.abort(new Error("Voice activation superseded"));
@@ -17,8 +18,15 @@ export function createVoiceActivation<T extends { enable(): Promise<void> }>(opt
       const owner = new AbortController();
       pending = owner;
       const signal = owner.signal;
+      const predecessor = previous;
+      let release!: () => void;
+      previous = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       let runtime: T | undefined;
       try {
+        await predecessor;
+        signal.throwIfAborted();
         const identity = await options.authorize(signal);
         const current = async () => {
           signal.throwIfAborted();
@@ -45,6 +53,7 @@ export function createVoiceActivation<T extends { enable(): Promise<void> }>(opt
         if (runtime) await options.retire(runtime);
         throw error;
       } finally {
+        release();
         if (pending === owner) pending = undefined;
       }
     },

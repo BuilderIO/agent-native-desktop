@@ -3,13 +3,20 @@ import { createVoiceActivation } from "./VoiceActivation.ts";
 function setup() {
   let key = "account-a";
   let resolve!: (value: unknown) => void;
+  let readingStarted!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    readingStarted = resolve;
+  });
   const read = new Promise((next) => {
     resolve = next;
   });
   const runtime = { enable: vi.fn(async () => {}) };
   const options = {
     authorize: vi.fn(async () => ({ key, scope: { workspaceId: "workspace", accountId: key } })),
-    completion: vi.fn(() => read),
+    completion: vi.fn(() => {
+      readingStarted();
+      return read;
+    }),
     runtime: vi.fn(async () => runtime),
     retire: vi.fn(async () => {}),
     needsSetup: vi.fn(),
@@ -17,6 +24,7 @@ function setup() {
   };
   return {
     activation: createVoiceActivation(options),
+    reading,
     options,
     runtime,
     resolve,
@@ -28,6 +36,7 @@ function setup() {
 it("rejects account A's deferred completion after switching to account B", async () => {
   const f = setup();
   const pending = f.activation.enable(async () => {});
+  await f.reading;
   f.switchAccount();
   f.resolve({ version: 1, shortcut: "fn" });
   await expect(pending).rejects.toThrow("Voice session changed");
@@ -64,4 +73,42 @@ it("retires the acquired runtime if setup supersedes native preparation", async 
   ).rejects.toThrow("superseded");
   expect(f.runtime.enable).not.toHaveBeenCalled();
   expect(f.options.retire).toHaveBeenCalledExactlyOnceWith(f.runtime);
+});
+
+it("keeps a newer activation queued until superseded preparation retires its runtime", async () => {
+  const f = setup();
+  f.resolve({ version: 1, shortcut: "fn" });
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const preparing = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const nextRuntime = { enable: vi.fn(async () => {}) };
+  const lifecycle: string[] = [];
+  f.options.runtime.mockResolvedValueOnce(f.runtime).mockImplementationOnce(async () => {
+    lifecycle.push("next runtime");
+    return nextRuntime;
+  });
+  f.options.retire.mockImplementation(async () => {
+    lifecycle.push("retired old runtime");
+  });
+  const first = f.activation.enable(async () => {
+    entered();
+    await preparing;
+  });
+  await started;
+  const before = f.options.authorize.mock.calls.length;
+  const next = f.activation.enable(async () => {});
+  try {
+    expect(f.options.authorize.mock.calls.length).toBe(before);
+  } finally {
+    release();
+    await expect(first).rejects.toThrow("superseded");
+    await expect(next).resolves.toBe(true);
+  }
+  expect(lifecycle).toEqual(["retired old runtime", "next runtime"]);
+  expect(f.runtime.enable).not.toHaveBeenCalled();
+  expect(nextRuntime.enable).toHaveBeenCalledOnce();
 });
