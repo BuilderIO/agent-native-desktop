@@ -11,11 +11,7 @@ const userHome = os.userInfo().homedir;
 if (isolated) {
   const profile = profileOption?.split("=")[1] ?? "daily-driver";
   if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
-  const home = path.join(
-    userHome,
-    "Projects/builder/agent-native/framework/.tmp/replica-home/t3-runtime",
-    profile,
-  );
+  const home = path.join(userHome, ".agent-native-desktop-proof", profile);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
@@ -24,8 +20,7 @@ if (isolated) {
   }
   Object.assign(process.env, {
     AGENT_NATIVE_ISOLATED: "1",
-    PATH:
-      path.join(home, "..", "node-v26.12.1-darwin-arm64", "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin",
+    PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
     HOME: home,
     T3CODE_HOME: path.join(home, ".t3-proof"),
     XDG_CONFIG_HOME: path.join(home, ".config"),

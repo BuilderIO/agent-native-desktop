@@ -43,7 +43,8 @@ NodeTest.test("shipped launches keep the real home so the keychain resolves", as
 
 NodeTest.test("verification is opt-in and isolated in the daily profile", async () => {
   const { env, harness } = await boot(["--agent-native-verify"]);
-  NodeAssert.ok(env.HOME?.endsWith("/daily-driver"));
+  NodeAssert.equal(env.HOME, "/private/test-user/.agent-native-desktop-proof/daily-driver");
+  NodeAssert.equal(env.PATH, "/usr/bin");
   NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
   NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
   NodeAssert.equal(harness, true);
