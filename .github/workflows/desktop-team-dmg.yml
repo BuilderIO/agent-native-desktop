@@ -121,6 +121,11 @@ jobs:
           [[ "$SIGNED" == "true" ]] && args+=(--signed)
           vp run dist:desktop:artifact "${args[@]}"
 
+      # Team builds land by direct pushes, so ci.yml's preload check never sees them; a preload that
+      # requires anything but "electron" opens to a blank "Something went wrong" window.
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
       # The app inside is notarized, but an unsigned DMG fails Gatekeeper on a
       # downloaded copy before the app is ever reached.
       - name: Sign, notarize and staple the DMG

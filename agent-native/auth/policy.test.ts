@@ -58,6 +58,12 @@ describe("CRM authentication popup policy", () => {
     expect(registerAuthPopup(session, 3, scope)).toBe(false);
     const google = "https://accounts.google.com/o/oauth2/auth";
     expect(allowGoogleNavigation(session, 2, google, true)).toBe(true);
+    for (const url of [
+      "https://accounts.youtube.com/accounts/SetSID",
+      "https://gds.google.com/web/chip",
+    ]) {
+      expect(allowGoogleNavigation(session, 2, url, true)).toBe(true);
+    }
     expect(allowGoogleNavigation(session, 1, google, true)).toBe(false);
     expect(allowGoogleNavigation(session, undefined, google, true)).toBe(false);
     expect(allowGoogleNavigation(other, 2, google, true)).toBe(false);
@@ -65,6 +71,9 @@ describe("CRM authentication popup policy", () => {
       "http://accounts.google.com/",
       "https://accounts.google.com:444/",
       "https://accounts.google.com.evil.test/",
+      "https://accounts.youtube.com.evil.test/",
+      "https://www.youtube.com/",
+      "https://mail.google.com/",
       "https://user@accounts.google.com/",
       "https://example.com/",
     ]) {
