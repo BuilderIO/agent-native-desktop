@@ -1,6 +1,8 @@
 export const SCOPED_BROWSER_CONTROL_GET_CHANNEL = "agent-native:scoped-browser-control:get";
 export const SCOPED_BROWSER_CONTROL_SET_CHANNEL = "agent-native:scoped-browser-control:set";
 export const NATIVE_COMPANION_WARNINGS_CHANNEL = "desktop:native-companion-warnings";
+export const NATIVE_VOICE_PREFERENCES_CHANNEL = "desktop:native-voice-preferences";
+export const NATIVE_VOICE_UPDATE_CHANNEL = "desktop:native-voice-update";
 export const BROWSER_CONTROL_GET_CHANNEL = "agent-native:browser-control:get";
 export const BROWSER_CONTROL_SET_CHANNEL = "agent-native:browser-control:set";
 export const NATIVE_OPEN_APP_CHANNEL = "desktop:native-open-app";

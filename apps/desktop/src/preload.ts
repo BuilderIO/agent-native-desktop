@@ -97,6 +97,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
   },
   native: {
+    voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
+    updateVoicePreferences: (preferences) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
     companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),
     listPermissions: () => ipcRenderer.invoke(IpcChannels.NATIVE_LIST_PERMISSIONS_CHANNEL),
     openPermissionHelp: (permission) =>
@@ -108,7 +111,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           appId === "calendar" ||
           appId === "voice" ||
           appId === "meeting-notes" ||
-          appId === "clips"
+          appId === "clips" ||
+          appId === "chat" ||
+          appId === "native-settings"
         )
           listener(appId);
       };
