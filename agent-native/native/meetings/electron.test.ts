@@ -160,3 +160,84 @@ NodeTest.test(
     NodeAssert.equal(samples, stoppedAt);
   },
 );
+
+NodeTest.test("an injected menu feed keeps detection from constructing a second tray", async () => {
+  let trays = 0,
+    released = 0;
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request(): Promise<unknown>;
+    stop(): Promise<void>;
+  };
+  helper.request = async () => ({ started: true });
+  helper.stop = async () => {};
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  const electron = {
+    Tray: class {
+      constructor() {
+        trays++;
+      }
+      setToolTip() {}
+      setTitle() {}
+      setContextMenu() {}
+      destroy() {}
+    },
+    Menu: { buildFromTemplate: (value: unknown) => value },
+    screen: {
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }),
+    },
+    BrowserWindow: class {
+      webContents = { on() {} };
+      setFocusable() {}
+      setBounds() {}
+      async loadURL() {}
+      showInactive() {}
+      hide() {}
+      isDestroyed() {
+        return false;
+      }
+      destroy() {}
+    },
+  } as unknown as MeetingElectronHost;
+  const desktop = bootMeetingDesktopElectron({
+    electron,
+    trayIcon: "fixture",
+    tray: {
+      setTitle() {},
+      setContextMenu() {},
+      destroy() {
+        released++;
+      },
+    },
+    executable: "",
+    stateDir: "",
+    origin: "https://example.invalid",
+    session: () => session,
+    selectedNoteId: () => null,
+    permissionGranted: async () => true,
+    calendarPolling: false,
+    createDetectionHelper: () => helper,
+    createFlow: () => ({
+      start: async () => {},
+      startNew: async () => {},
+      stop: async () => {},
+      cancel: async () => {},
+      dispose: async () => {},
+    }),
+    openNote() {},
+    openNotes() {},
+    openSettings() {},
+    openQuickChat() {},
+    onError(error) {
+      throw error;
+    },
+  });
+  await desktop.enable();
+  await desktop.revoke();
+  await desktop.enable();
+  await desktop.dispose();
+  NodeAssert.equal(trays, 0);
+  NodeAssert.equal(released, 2);
+});

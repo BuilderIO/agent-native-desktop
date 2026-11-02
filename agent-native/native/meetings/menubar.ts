@@ -1,0 +1,353 @@
+export type MenuBarEvent = {
+  id: string;
+  title: string;
+  scheduledStart: string;
+  scheduledEnd: string;
+  joinUrl?: string;
+  location?: string;
+  allDay?: boolean;
+  declined?: boolean;
+  internal?: boolean;
+  hasOtherAttendees?: boolean;
+  primaryCalendar?: boolean;
+};
+export type MeetingMenuState = {
+  phase: "loading" | "signed-out" | "disconnected" | "unavailable" | "ready";
+  events: readonly MenuBarEvent[];
+  partial?: boolean;
+  detection?: "active" | "permission" | "unavailable";
+};
+export type MenuBarEntry = {
+  id?: string;
+  label?: string;
+  sublabel?: string;
+  type?: "normal" | "separator" | "checkbox";
+  checked?: boolean;
+  enabled?: boolean;
+  icon?: unknown;
+  click?: () => void;
+  submenu?: MenuBarEntry[];
+};
+export type MeetingProvider = "meet" | "zoom" | "teams";
+const minute = 60000;
+const escapeLabel = (value: string) => value.replace(/&/g, "&&");
+const truncate = (value: string, limit: number, suffix = "...") => {
+  const characters = Array.from(value);
+  return characters.length > limit
+    ? characters.slice(0, limit - suffix.length).join("") + suffix
+    : value;
+};
+const remaining = (milliseconds: number) => {
+  const minutes = Math.max(1, Math.floor(milliseconds / minute));
+  const hours = Math.floor(minutes / 60),
+    rest = minutes % 60;
+  return hours ? `${hours}h${rest ? ` ${rest}m` : ""}` : `${rest}m`;
+};
+const until = (target: number, now: number) => {
+  const minutes = Math.floor(target / minute) - Math.floor(now / minute);
+  return minutes <= 0 ? "now" : `in ${remaining(minutes * minute)}`;
+};
+function providerFor(value: string | undefined): MeetingProvider | undefined {
+  if (!value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+    if (url.hostname === "meet.google.com") return "meet";
+    if (url.hostname === "teams.microsoft.com") return "teams";
+    if (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) return "zoom";
+  } catch {
+    return;
+  }
+}
+function safeJoin(value: string | undefined) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+const tieRank = (event: MenuBarEvent) =>
+  Number(event.internal === true) * 4 +
+  Number(event.hasOtherAttendees === true) * 2 +
+  Number(event.primaryCalendar === true);
+export function meetingMenuModel(
+  state: MeetingMenuState,
+  options: { now: number; internalOnly?: boolean; locale?: string; tomorrowThreshold?: number },
+) {
+  const day = new Date(options.now);
+  day.setHours(0, 0, 0, 0);
+  const tomorrow = new Date(day);
+  tomorrow.setDate(day.getDate() + 1);
+  const end = new Date(tomorrow);
+  end.setDate(tomorrow.getDate() + 1);
+  const events =
+    state.phase === "ready"
+      ? state.events
+          .filter((event) => {
+            const start = Date.parse(event.scheduledStart),
+              finish = Date.parse(event.scheduledEnd);
+            return (
+              !event.allDay &&
+              !event.declined &&
+              Number.isFinite(start) &&
+              Number.isFinite(finish) &&
+              finish > start &&
+              finish > options.now &&
+              start < end.getTime()
+            );
+          })
+          .toSorted(
+            (a, b) =>
+              Date.parse(a.scheduledStart) - Date.parse(b.scheduledStart) ||
+              tieRank(b) - tieRank(a),
+          )
+      : [];
+  const today = events.filter((event) => Date.parse(event.scheduledStart) < tomorrow.getTime());
+  const running = today
+    .filter((event) => Date.parse(event.scheduledStart) <= options.now)
+    .toSorted(
+      (a, b) =>
+        Date.parse(b.scheduledStart) - Date.parse(a.scheduledStart) || tieRank(b) - tieRank(a),
+    )[0];
+  const next = today.find((event) => Date.parse(event.scheduledStart) > options.now);
+  const highlight =
+    running && !(next && Date.parse(next.scheduledStart) - options.now <= 5 * minute)
+      ? running
+      : next;
+  let title = "";
+  let heading = "";
+  if (highlight) {
+    const start = Date.parse(highlight.scheduledStart),
+      finish = Date.parse(highlight.scheduledEnd);
+    const active = start <= options.now;
+    const timing = active
+      ? options.now - start < minute
+        ? "now"
+        : `${remaining(finish - options.now)} left`
+      : until(start, options.now);
+    title = ` ${truncate(highlight.title || "Meeting", options.internalOnly ? 8 : 15, "..")}\u2009•\u2009${timing}`;
+    heading = active
+      ? `Ends in ${remaining(finish - options.now)}`
+      : until(start, options.now) === "now"
+        ? "Now"
+        : `Starts ${until(start, options.now)}`;
+  }
+  const time = (iso: string) =>
+    new Date(iso).toLocaleTimeString(options.locale, { hour: "numeric", minute: "2-digit" });
+  const row = (event: MenuBarEvent) => {
+    const highlighted = highlight === event;
+    const join =
+      highlighted &&
+      Date.parse(event.scheduledStart) - options.now <= 10 * minute &&
+      safeJoin(event.joinUrl);
+    const provider = join ? providerFor(event.joinUrl) : undefined;
+    const times = `${time(event.scheduledStart)} - ${time(event.scheduledEnd)}`;
+    return {
+      event,
+      label: escapeLabel(truncate(event.title || "(No title)", 60)),
+      sublabel: escapeLabel(
+        truncate(event.location ? `${times} · ${event.location}` : times, provider ? 42 : 50),
+      ),
+      join,
+      ...(provider ? { provider } : {}),
+    };
+  };
+  const groups: Array<{ label: string; events: ReturnType<typeof row>[] }> = [];
+  if (highlight) groups.push({ label: heading, events: [row(highlight)] });
+  const todayRest = today.filter((event) => event !== highlight);
+  if (todayRest.length) groups.push({ label: "Today", events: todayRest.map(row) });
+  const tomorrowEvents = events.filter(
+    (event) => Date.parse(event.scheduledStart) >= tomorrow.getTime(),
+  );
+  if (todayRest.length <= (options.tomorrowThreshold ?? 8) && tomorrowEvents.length)
+    groups.push({ label: "Tomorrow", events: tomorrowEvents.map(row) });
+  const status = {
+    loading: "Loading meetings…",
+    "signed-out": "Sign in to Meeting Notes",
+    disconnected: "Connect your calendar",
+    unavailable: "Meetings unavailable — Retry",
+    ready: events.length ? undefined : "No upcoming meetings",
+  }[state.phase];
+  return { title, groups, status };
+}
+
+type Tray = {
+  setTitle(value: string): void;
+  setToolTip(value: string): void;
+  setContextMenu(menu: unknown): void;
+  destroy(): void;
+};
+export function bootMeetingMenuBar(options: {
+  electron: {
+    Tray: new (icon: string) => Tray;
+    Menu: { buildFromTemplate(entries: MenuBarEntry[]): unknown };
+  };
+  icon: string;
+  version: string;
+  now?(): number;
+  internalOnly?(): boolean;
+  locale?: string;
+  providerIcon?(provider: MeetingProvider): unknown;
+  actions: {
+    open(): void;
+    newNote(): void | Promise<void>;
+    settings(): void;
+    quit(): void;
+    login?(): void;
+    retry?(): void | Promise<void>;
+    fixPermissions?(): void | Promise<void>;
+    openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
+  };
+  onError(error: Error): void;
+  schedule?: boolean;
+}) {
+  const tray = new options.electron.Tray(options.icon);
+  tray.setToolTip("Agent-Native");
+  let disposed = false,
+    revision = 0;
+  let state: MeetingMenuState = { phase: "loading", events: [] };
+  let voice: MenuBarEntry[] = [];
+  let meetingControls: MenuBarEntry[] = [];
+  let calendarControls: MenuBarEntry[] = [];
+  let update: MenuBarEntry[] = [{ label: "Updates managed by your team", enabled: false }];
+  const run = (action: () => void | Promise<void>) => {
+    const expected = revision;
+    return () => {
+      if (disposed || expected !== revision) return;
+      try {
+        void Promise.resolve(action()).catch(() =>
+          options.onError(new Error("Menu action unavailable")),
+        );
+      } catch {
+        options.onError(new Error("Menu action unavailable"));
+      }
+    };
+  };
+  function draw() {
+    if (disposed) return;
+    revision++;
+    const model = meetingMenuModel(state, {
+      now: options.now?.() ?? Date.now(),
+      ...(options.internalOnly ? { internalOnly: options.internalOnly() } : {}),
+      ...(options.locale ? { locale: options.locale } : {}),
+    });
+    tray.setTitle(model.title);
+    const entries: MenuBarEntry[] = [];
+    for (const group of model.groups) {
+      if (entries.length) entries.push({ type: "separator" });
+      entries.push({ label: group.label, enabled: false });
+      for (const item of group.events)
+        entries.push({
+          id: `meeting-event:${item.event.id}`,
+          label: item.label,
+          sublabel: item.sublabel,
+          ...(item.provider && options.providerIcon
+            ? { icon: options.providerIcon(item.provider) }
+            : {}),
+          click: run(() => options.actions.openMeeting(item.event, item.join)),
+        });
+    }
+    if (model.status)
+      entries.push({
+        id: state.phase === "signed-out" ? "meeting-login" : "meeting-calendar-status",
+        label: model.status,
+        enabled: state.phase !== "loading" && state.phase !== "ready",
+        ...(state.phase === "signed-out"
+          ? { click: run(options.actions.login ?? options.actions.open) }
+          : state.phase === "disconnected"
+            ? { click: run(options.actions.settings) }
+            : state.phase === "unavailable" && options.actions.retry
+              ? { click: run(options.actions.retry) }
+              : {}),
+      });
+    if (state.partial)
+      entries.push({
+        label: "Some calendars unavailable — Retry",
+        click: run(options.actions.retry ?? options.actions.settings),
+      });
+    if (state.detection && state.detection !== "active")
+      entries.push({
+        label:
+          state.detection === "permission"
+            ? "Allow meeting access…"
+            : "Meeting detection unavailable — Retry",
+        click: run(
+          state.detection === "permission"
+            ? (options.actions.fixPermissions ?? options.actions.settings)
+            : (options.actions.retry ?? options.actions.settings),
+        ),
+      });
+    entries.push(
+      { type: "separator" },
+      { id: "meeting-open", label: "Open Agent-Native", click: run(options.actions.open) },
+      {
+        id: "meeting-new",
+        label: "New Note",
+        enabled: state.phase !== "signed-out" && state.phase !== "loading",
+        click: run(options.actions.newNote),
+      },
+      { id: "meeting-settings", label: "Settings", click: run(options.actions.settings) },
+    );
+    if (meetingControls.length || calendarControls.length)
+      entries.push({
+        label: "Meeting controls",
+        submenu: [...meetingControls, ...calendarControls],
+      });
+    if (voice.length) entries.push({ id: "voice-controls", label: "Voice", submenu: voice });
+    entries.push(
+      { label: `Agent-Native v${escapeLabel(options.version)}`, enabled: false },
+      ...update,
+      { type: "separator" },
+      { id: "meeting-quit", label: "Quit", click: run(options.actions.quit) },
+    );
+    tray.setContextMenu(options.electron.Menu.buildFromTemplate(entries));
+  }
+  // Feature lifetimes release their feeds; only this owner may destroy the actual tray.
+  const feed = (kind: "meeting" | "calendar") => ({
+    setTitle(_title: string) {},
+    setToolTip(_title: string) {},
+    setContextMenu(_menu: unknown) {},
+    destroy() {
+      if (kind === "meeting") meetingControls = [];
+      else calendarControls = [];
+      draw();
+    },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = () => {
+    if (disposed) return;
+    draw();
+    timer = setTimeout(tick, minute - ((options.now?.() ?? Date.now()) % minute));
+    timer.unref();
+  };
+  if (options.schedule !== false) {
+    timer = setTimeout(tick, minute - ((options.now?.() ?? Date.now()) % minute));
+    timer.unref();
+  }
+  draw();
+  return {
+    meetingTray: feed("meeting"),
+    calendarTray: feed("calendar"),
+    update(next: MeetingMenuState) {
+      state = { ...next, events: [...next.events] };
+      draw();
+    },
+    setVoiceMenu(entries: MenuBarEntry[]) {
+      voice = entries;
+      draw();
+    },
+    setUpdateMenu(entries: MenuBarEntry[]) {
+      update = entries;
+      draw();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      revision++;
+      if (timer) clearInterval(timer);
+      tray.destroy();
+    },
+  };
+}

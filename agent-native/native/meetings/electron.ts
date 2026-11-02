@@ -9,6 +9,7 @@ import {
   type MenuEntry,
   type SurfaceWindow,
   type SurfaceWindowOptions,
+  type MeetingSurfacesOptions,
 } from "./surfaces.ts";
 
 type Rectangle = { x: number; y: number; width: number; height: number };
@@ -34,6 +35,7 @@ export function bootMeetingDesktopElectron(
   options: Omit<DesktopMeetingOptions, "createSurfaces"> & {
     electron: MeetingElectronHost;
     trayIcon: string;
+    tray?: MeetingSurfacesOptions["tray"];
     backgroundProof?: boolean;
     platform?: string;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
@@ -86,17 +88,22 @@ export function bootMeetingDesktopElectron(
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
-      const tray = new electron.Tray(options.trayIcon);
-      tray.setToolTip("Meeting Notes");
+      const tray =
+        options.tray ??
+        (() => {
+          const native = new electron.Tray(options.trayIcon);
+          native.setToolTip("Meeting Notes");
+          return {
+            setTitle: (title: string) => native.setTitle(title),
+            setContextMenu: (entries: MenuEntry[]) =>
+              native.setContextMenu(electron.Menu.buildFromTemplate(entries)),
+            destroy: () => native.destroy(),
+          };
+        })();
       return bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),
-        tray: {
-          setTitle: (title) => tray.setTitle(title),
-          setContextMenu: (entries) =>
-            tray.setContextMenu(electron.Menu.buildFromTemplate(entries)),
-          destroy: () => tray.destroy(),
-        },
+        tray,
         actions,
         isOwnerCurrent,
         workArea: () =>
@@ -158,3 +165,15 @@ export {
   type PresenceState,
   type PrivacyState,
 } from "./auxiliary.ts";
+
+export {
+  bootMeetingMenuBar,
+  meetingMenuModel,
+  type MenuBarEvent,
+  type MenuBarEntry,
+  type MeetingMenuState,
+  type MeetingProvider,
+} from "./menubar.ts";
+export { createMeetingMenuSession } from "./menubar-session.ts";
+
+export { meetingProviderIcon } from "./provider-icons.ts";
