@@ -1028,6 +1028,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       );
     },
     startRecordingNote: async (id, event) => {
+      if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")
+        throw new Error("Finish the current recording first");
       const epoch = bindingEpoch;
       const owned = selectSession(meetingOrigin);
       const identity = await readMeetingIdentity(owned, meetingOrigin);
@@ -1043,6 +1045,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         throw new Error("Meeting session changed");
       if (!meeting?.isEnabled()) await enableMeeting();
       if (!current()) throw new Error("Meeting session changed");
+      meetingHost?.invalidate();
       meetingHost?.observe();
       await meeting!.startRecordingNote(id, event);
     },
