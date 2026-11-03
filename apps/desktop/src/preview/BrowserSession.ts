@@ -384,6 +384,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 notifyBlockedNavigation(
                   browserSession,
                   request.webContentsId ?? request.webContents?.id,
+                  host,
                 );
               }
             });

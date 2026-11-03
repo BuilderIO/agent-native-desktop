@@ -26,6 +26,7 @@ export function recorderHtml(): string {
 <p id="message" class="message" role="status" hidden></p><p id="error" class="error" role="alert" hidden></p>
 <div id="recovery" class="actions" hidden><button id="retry">Retry upload</button><button id="discard-saved">Discard recording</button></div>
 <div id="copy" class="actions" hidden><button id="copy-link">Copy link</button></div>
+<div id="save" class="actions" hidden><button id="save-copy">Save copy…</button></div>
 <p class="note" id="note">Your recording starts after you choose a source.</p>
 <dialog id="mic-off" class="mic-off" aria-labelledby="mic-off-title"><h2 id="mic-off-title">Microphone is off</h2><p>This recording won&apos;t include your voice.</p><div class="actions"><button id="mic-off-cancel" type="button">Cancel</button><button id="mic-off-confirm" type="button">Record without microphone</button></div></dialog>
 </main>
@@ -93,6 +94,7 @@ export function recorderHtml(): string {
   let micConfirmOpen = false;
   let retainFatalError = false;
   let recordingRevoked = false;
+  let saveSequence = 0;
   const micDialog = $('mic-off');
   const elapsed = () => accumulatedMs + (phase === 'recording' ? Date.now() - activeSince : 0);
   const publish = () => bridge.request('status', { phase, elapsedMs: elapsed() }).catch(() => {});
@@ -392,7 +394,7 @@ export function recorderHtml(): string {
   }
   function resetAfterCapture() {
     release(); cameraStream = undefined; micStream = undefined; cameraGeneration++; micGeneration++;
-    toggleLabel('camera', false); toggleLabel('mic', false); $('preview').srcObject = null; $('preview').hidden = true; $('mic-label').textContent = 'Microphone off'; $('level').style.width = '0%';
+    toggleLabel('camera', false); toggleLabel('mic', false); $('preview').srcObject = null; $('preview').hidden = true; $('mic-label').textContent = 'Microphone off'; $('level').style.width = '0%'; $('save').hidden = true;
   }
   async function upload() {
     if (!pendingBlob || phase === 'uploading' || phase === 'refused') return;
@@ -400,7 +402,7 @@ export function recorderHtml(): string {
     const current = () => !disposed && generation === captureGeneration;
     const revoked = () => new Error('Upload stopped: recording account or workspace changed. Your local recording was kept.');
     if (retainFatalError) retainFatalError = false; else clearError();
-    phase = 'uploading'; busy(true); $('recovery').hidden = true; $('copy').hidden = true; $('start-label').textContent = 'Uploading…'; setMessage('Uploading your recording…');
+    phase = 'uploading'; busy(true); $('recovery').hidden = true; $('copy').hidden = true; $('save').hidden = true; $('start-label').textContent = 'Uploading…'; setMessage('Uploading your recording…');
     try {
       const bytes = await pendingBlob.arrayBuffer();
       if (!current()) throw revoked();
@@ -408,8 +410,8 @@ export function recorderHtml(): string {
       if (!current() || recordingRevoked) throw revoked();
       if (!result || typeof result.url !== 'string') throw new Error('The upload did not return a finished clip. Your recording is still available to retry.');
       pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; setMessage('Recording uploaded. Your clip is ready.');
-      $('start-label').textContent = 'Start Recording'; busy(false); $('copy').hidden = false;
-    } catch (error) { const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; }
+      $('start-label').textContent = 'Start Recording'; busy(false); $('copy').hidden = false; $('save').hidden = false;
+    } catch (error) { const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; $('save').hidden = !current() || recordingRevoked; }
   }
   async function finishCapture() {
     captureGeneration++;
@@ -456,11 +458,12 @@ export function recorderHtml(): string {
   async function beginCapture(title) {
     const generation = ++captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
-    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('start-label').textContent = 'Preparing…'; phase = 'preparing';
+    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; $('start-label').textContent = 'Preparing…'; phase = 'preparing';
     try {
       await bridge.request('prepare');
       if (!current()) return;
       recordingRevoked = false;
+      $('save-copy').disabled = false;
       const captureMode = $('mode').value;
       let capture;
       let sourceStream;
@@ -543,6 +546,8 @@ export function recorderHtml(): string {
       closeMicConfirm();
       recordingRevoked = true;
       $('copy').hidden = true;
+      $('save').hidden = true;
+      $('retry').hidden = true;
       setMessage('');
       captureGeneration++;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); }
@@ -567,7 +572,8 @@ export function recorderHtml(): string {
   $('close').onclick = () => { resetAfterCapture(); void bridge.request('close').catch(showError); };
   $('retry').onclick = () => { void upload(); };
   $('copy-link').onclick = async () => { const generation = captureGeneration; const current = () => generation === captureGeneration && !$('copy').hidden; clearError(); $('copy-link').disabled = true; try { await bridge.request('copyLink'); if (current()) setMessage('Link copied.'); } catch (error) { if (current()) { setMessage(''); showError(error); } } finally { $('copy-link').disabled = false; } };
-  $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; $('recovery').hidden = true; $('retry').hidden = false; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
+  $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; $('recovery').hidden = true; $('retry').hidden = false; $('save').hidden = true; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
+  $('save-copy').onclick = async () => { if ($('save').hidden) return; const generation = captureGeneration; const sequence = ++saveSequence; const current = () => !disposed && generation === captureGeneration && !recordingRevoked && !$('save').hidden; $('save-copy').disabled = true; try { const result = await bridge.request('saveLocal'); if (!current()) return; if (result && result.status === 'saved') { clearError(); setMessage('Local copy saved.'); } else if (!result || result.status !== 'cancelled') throw new Error('The local copy was not confirmed. Try saving again.'); } catch (error) { if (current()) showError(error); } finally { if (sequence === saveSequence) $('save-copy').disabled = false; } };
   unsubscribe = bridge.onCommand((action) => { void control(action).catch(showError); });
   document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; if (micConfirmOpen) closeMicConfirm(); else if (regionActive) cancelRegion(); else if (phase === 'idle') $('close').click(); });
   void loadSources();

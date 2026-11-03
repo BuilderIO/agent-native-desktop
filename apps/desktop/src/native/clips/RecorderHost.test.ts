@@ -7,6 +7,11 @@ import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
 
+vi.mock("node:fs/promises", async (loadFs) => {
+  const actual = await loadFs<typeof import("node:fs/promises")>();
+  return { ...actual, open: vi.fn(actual.open) };
+});
+
 const mocks = vi.hoisted(() => ({
   window: vi.fn(),
   handle: vi.fn(),
@@ -19,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   display: vi.fn(),
   sources: vi.fn(),
   clipboard: vi.fn(),
+  dialog: vi.fn(),
 }));
 vi.mock("electron", () => ({
   BrowserWindow: function BrowserWindow(options: unknown) {
@@ -47,6 +53,7 @@ vi.mock("electron", () => ({
   },
   desktopCapturer: { getSources: mocks.sources },
   clipboard: { writeText: mocks.clipboard },
+  dialog: { showSaveDialog: mocks.dialog },
   systemPreferences: { getMediaAccessStatus: () => "granted" },
 }));
 
@@ -133,11 +140,27 @@ async function fixture(conflict = false) {
     openClip,
     onError,
     registered,
+    async spoolFile() {
+      const entries = await NodeFSP.readdir(NodePath.join(dir, "clips-recorder"));
+      const name = entries.find((file) => file.endsWith(".webm"));
+      return name ? NodePath.join(dir, "clips-recorder", name) : undefined;
+    },
     async [Symbol.asyncDispose]() {
       host.dispose();
       await NodeFSP.rm(dir, { recursive: true, force: true });
     },
   };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function stoppedUpload(f: Fixture, bytes = new Uint8Array([9, 8, 7, 6, 5]).buffer) {
+  await f.invoke(0, "prepare");
+  await f.invoke(0, "recording", { camera: false });
+  await expect(
+    f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 }),
+  ).rejects.toThrow("Invalid recording creation response");
+  return f.spoolFile();
 }
 
 describe("recorder surfaces", () => {
@@ -386,5 +409,258 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "prepare");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
     expect(f.clipboard).toHaveBeenCalledOnce();
+  });
+
+  it("rejects untrusted, non-recorder and injected local save requests before any dialog", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "saveLocal")).rejects.toThrow("unavailable");
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    await expect(f.invoke(0, "saveLocal", { path: "/tmp/private.webm" })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    await expect(f.invoke(0, "saveLocal", "Recording.webm")).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    const handler = mocks.handle.mock.calls[0]![1];
+    await expect(
+      handler(
+        { sender: { mainFrame: {}, getURL: () => "https://example.invalid" } },
+        "saveLocal",
+        undefined,
+      ),
+    ).rejects.toThrow("Untrusted");
+    expect(mocks.dialog).not.toHaveBeenCalled();
+  });
+
+  it("refuses local save without a current spooled capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    await f.invoke(0, "discardPending");
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    expect(mocks.dialog).not.toHaveBeenCalled();
+  });
+
+  it("copies exact spool bytes to the chosen destination and keeps the retained spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "saved-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    const result = await f.invoke(0, "saveLocal");
+    expect(result).toEqual({ status: "saved" });
+    expect(mocks.dialog).toHaveBeenCalledOnce();
+    const options = mocks.dialog.mock.calls[0]![1] as { defaultPath?: string };
+    expect(options.defaultPath).toBe("Recording.webm");
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("returns cancelled for a cancelled dialog without touching the spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    mocks.dialog.mockResolvedValueOnce({ canceled: true, filePath: undefined });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "cancelled" });
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("refuses a planted symlink at the spool path without following it", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const decoy = NodePath.join(f.dir, "decoy.webm");
+    await NodeFSP.writeFile(decoy, new Uint8Array([1, 1, 1]));
+    await NodeFSP.rm(source!);
+    await NodeFSP.symlink(decoy, source!);
+    const destination = NodePath.join(f.dir, "linked.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(decoy))]).toEqual([1, 1, 1]);
+  });
+
+  it("refuses an existing destination and preserves both the spool and destination", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "existing.webm");
+    await NodeFSP.writeFile(destination, new Uint8Array([4, 4, 4]));
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([4, 4, 4]);
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("fences a revoked workspace during the pending dialog before copying", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const pending = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
+    mocks.dialog.mockReturnValueOnce(pending.promise);
+    const saving = f.invoke(0, "saveLocal");
+    f.host.invalidate();
+    const destination = NodePath.join(f.dir, "revoked.webm");
+    pending.resolve({ canceled: false, filePath: destination });
+    await expect(saving).rejects.toThrow("workspace changed");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("fences a concurrent local save while one dialog is pending", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const pending = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
+    mocks.dialog.mockReturnValueOnce(pending.promise);
+    const first = f.invoke(0, "saveLocal");
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("already running");
+    const destination = NodePath.join(f.dir, "one.webm");
+    pending.resolve({ canceled: false, filePath: destination });
+    await expect(first).resolves.toEqual({ status: "saved" });
+    expect(mocks.dialog).toHaveBeenCalledOnce();
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("surfaces a failed copy without deleting the spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "a-directory");
+    await NodeFSP.mkdir(destination);
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+  it("copies from the opened spool handle if its path is replaced before export", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const retained = source + ".retained";
+    const decoy = NodePath.join(f.dir, "different-recording.webm");
+    await NodeFSP.writeFile(decoy, new Uint8Array([1, 1, 1]));
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementationOnce(async (...args) => {
+      const handle = await actual.open(...args);
+      await NodeFSP.rename(source, retained);
+      await NodeFSP.symlink(decoy, source);
+      return handle;
+    });
+    const destination = NodePath.join(f.dir, "bound-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "saved" });
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(retained))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(decoy))]).toEqual([1, 1, 1]);
+  });
+
+  it("rejects revocation after the source opens before creating the destination", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementationOnce(async (...args) => {
+      const handle = await actual.open(...args);
+      f.host.invalidate();
+      return handle;
+    });
+    const destination = NodePath.join(f.dir, "revoked-after-open.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("does not confirm a saved copy when the destination close fails", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "close-failure.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]) === destination) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          throw new Error("QA destination close failure");
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
+  });
+
+  it("rejects a revocation during destination close instead of confirming success", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "revoked-at-close.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]) === destination) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          f.host.invalidate();
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+      expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
+  });
+
+  it("rejects revocation during final source close instead of confirming success", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "revoked-at-source-close.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]) === source) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          f.host.invalidate();
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+      expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
   });
 });
