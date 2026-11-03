@@ -4,7 +4,8 @@ import { EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
-import { NoProjectsHero } from "../components/NoProjectsHero";
+import { SidebarInset } from "../components/ui/sidebar";
+import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { WelcomeWizard } from "../components/onboarding/WelcomeWizard";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 
@@ -34,7 +35,11 @@ function WelcomeRouteView() {
   const localAvailable = authGateState.status === "authenticated";
   return (
     <>
-      <NoProjectsHero />
+      <SidebarInset
+        {...workspaceAreaProps("home", 1, "Home")}
+        role="main"
+        className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      />
       {isWelcomeRoute && !dismissed ? (
         <WelcomeWizard
           localAvailable={localAvailable}
