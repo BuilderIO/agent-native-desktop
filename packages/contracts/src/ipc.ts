@@ -1145,8 +1145,20 @@ export const DesktopVoicePreferencesSchema = Schema.Struct({
   language: Schema.String,
 });
 export type DesktopVoicePreferences = typeof DesktopVoicePreferencesSchema.Type;
+export const DesktopVoiceUnavailableReasonSchema = Schema.Literals([
+  "session-not-open",
+  "session-ambiguous",
+  "authentication-required",
+  "session-changed",
+  "settings-invalid",
+  "runtime-unavailable",
+]);
+export type DesktopVoiceUnavailableReason = typeof DesktopVoiceUnavailableReasonSchema.Type;
 export type DesktopVoiceResult =
-  | { readonly status: "unavailable" }
+  | {
+      readonly status: "unavailable";
+      readonly unavailableReason?: DesktopVoiceUnavailableReason;
+    }
   | {
       readonly status: "ok";
       readonly preferences: DesktopVoicePreferences;

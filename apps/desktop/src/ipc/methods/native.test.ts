@@ -186,9 +186,11 @@ describe("native IPC", () => {
         async (invoke) => {
           expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
             status: "unavailable",
+            unavailableReason: "runtime-unavailable",
           });
           expect(await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences)).toEqual({
             status: "unavailable",
+            unavailableReason: "runtime-unavailable",
           });
         },
         {
@@ -202,6 +204,88 @@ describe("native IPC", () => {
         },
       );
     }),
+  );
+  effectIt.effect(
+    "classifies only exact known voice failure messages and redacts everything else",
+    () => {
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
+      };
+      const base = {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => null,
+        requestInputMonitoringAccess: async () => {},
+        updateVoicePreferences: async (value: unknown) => value,
+        voiceStatus: () => ({ state: "Voice disabled", enabled: false }),
+      };
+      const known: ReadonlyArray<readonly [string, string]> = [
+        ["Meeting session unavailable", "session-not-open"],
+        ["Desktop window unavailable", "session-not-open"],
+        ["Close the other app workspace before using native controls", "session-ambiguous"],
+        ["Open this app and sign in first", "session-not-open"],
+        ["Sign in to Voice first", "authentication-required"],
+        ["Voice session unavailable", "session-not-open"],
+        ["Open an authenticated Voice workspace first", "authentication-required"],
+        ["Voice session changed", "session-changed"],
+        ["Voice unavailable", "session-not-open"],
+        ["Invalid voice preferences", "settings-invalid"],
+        ["A workspace and account are required for voice preferences", "authentication-required"],
+        ["Invalid voice setup completion", "settings-invalid"],
+        ["A workspace and account are required for voice setup", "authentication-required"],
+      ];
+      return Effect.gen(function* () {
+        for (const [message, unavailableReason] of known) {
+          yield* withIpc(
+            undefined,
+            async (invoke) => {
+              expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+                status: "unavailable",
+                unavailableReason,
+              });
+              expect(
+                await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences),
+              ).toEqual({ status: "unavailable", unavailableReason });
+            },
+            {
+              ...base,
+              voicePreferences: async () => {
+                throw new Error(message);
+              },
+              updateVoicePreferences: async () => {
+                throw new Error(message);
+              },
+            },
+          );
+        }
+        const sensitive = "opaque credential marker: fixture-value";
+        yield* withIpc(
+          undefined,
+          async (invoke) => {
+            const result = await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid);
+            expect(result).toEqual({
+              status: "unavailable",
+              unavailableReason: "runtime-unavailable",
+            });
+            expect(JSON.stringify(result)).not.toContain("credential");
+            expect(JSON.stringify(result)).not.toContain("opaque");
+            expect(JSON.stringify(result)).not.toContain("fixture-value");
+          },
+          {
+            ...base,
+            voicePreferences: async () => {
+              throw new Error(sensitive);
+            },
+          },
+        );
+      });
+    },
   );
   effectIt.effect("returns unavailable without a registry and unreadable on registry failure", () =>
     Effect.gen(function* () {

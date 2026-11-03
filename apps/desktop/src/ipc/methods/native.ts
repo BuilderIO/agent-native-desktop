@@ -15,7 +15,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { DesktopVoicePreferencesSchema } from "@t3tools/contracts";
+import {
+  DesktopVoicePreferencesSchema,
+  DesktopVoiceUnavailableReasonSchema,
+} from "@t3tools/contracts";
 import {
   appPermissions,
   PermissionStateAdapter,
@@ -67,7 +70,10 @@ const List = Schema.Union([
   Schema.Struct({ status: Schema.Literal("unreadable") }),
 ]);
 const VoiceResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("unavailable"),
+    unavailableReason: Schema.optional(DesktopVoiceUnavailableReasonSchema),
+  }),
   Schema.Struct({
     status: Schema.Literal("ok"),
     preferences: DesktopVoicePreferencesSchema,
@@ -83,6 +89,40 @@ const MenuBarPreferences = Schema.Struct({
   calendar: Schema.Boolean,
 });
 const decodeVoicePreferences = Schema.decodeUnknownSync(DesktopVoicePreferencesSchema);
+
+/**
+ * Exact public static failure messages thrown by the main-owned voice hosts. Only these
+ * allow-listed strings are classified; every other throw (including unknown/sensitive
+ * errors) collapses to `runtime-unavailable`. Messages are compared, never returned/logged.
+ */
+const voiceUnavailableReasonByMessage: ReadonlyMap<
+  string,
+  typeof DesktopVoiceUnavailableReasonSchema.Type
+> = new Map([
+  // DesktopNative.selectSession
+  ["Meeting session unavailable", "session-not-open"],
+  ["Desktop window unavailable", "session-not-open"],
+  ["Close the other app workspace before using native controls", "session-ambiguous"],
+  ["Open this app and sign in first", "session-not-open"],
+  // VoiceRuntimeOwner
+  ["Sign in to Voice first", "authentication-required"],
+  ["Voice session unavailable", "session-not-open"],
+  ["Open an authenticated Voice workspace first", "authentication-required"],
+  ["Voice session changed", "session-changed"],
+  ["Voice unavailable", "session-not-open"],
+  // dictation/preferences
+  ["Invalid voice preferences", "settings-invalid"],
+  ["A workspace and account are required for voice preferences", "authentication-required"],
+  // dictation/setup-store
+  ["Invalid voice setup completion", "settings-invalid"],
+  ["A workspace and account are required for voice setup", "authentication-required"],
+]);
+
+const classifyVoiceUnavailableReason = (
+  error: unknown,
+): typeof DesktopVoiceUnavailableReasonSchema.Type =>
+  (error instanceof Error ? voiceUnavailableReasonByMessage.get(error.message) : undefined) ??
+  "runtime-unavailable";
 
 export interface TrustedNativeRegistry {
   list(): Promise<readonly { id: string; name: string; manifest: NativeManifest }[]>;
@@ -279,8 +319,11 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         : await native.voicePreferences();
       const validated = decodeVoicePreferences(preferences);
       return { status: "ok" as const, preferences: validated, ...native.voiceStatus() };
-    } catch {
-      return { status: "unavailable" as const };
+    } catch (error) {
+      return {
+        status: "unavailable" as const,
+        unavailableReason: classifyVoiceUnavailableReason(error),
+      };
     }
   };
   yield* ipc.handle(
