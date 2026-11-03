@@ -16,6 +16,8 @@ jobs:
   dmg:
     runs-on: macos-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
     env:
       APPLE_TEAM_ID: W3PMF2T3MW
     steps:
@@ -166,3 +168,23 @@ jobs:
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 14
+
+      # One link that always serves the newest notarized build, because each
+      # run's artifact has its own URL and expires after 14 days.
+      - name: Publish to the team-latest download
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          cp "$dmg" "$RUNNER_TEMP/Agent-Native-arm64.dmg"
+          notes="Newest notarized team build: commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
+          if gh release view team-latest >/dev/null 2>&1; then
+            gh release edit team-latest --notes "$notes"
+          else
+            gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
+          fi
+          gh release upload team-latest "$RUNNER_TEMP/Agent-Native-arm64.dmg" --clobber
