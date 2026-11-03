@@ -68,6 +68,11 @@ export function createVoiceFlow(options: {
   createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
+  const configuredShortcut = () =>
+    typeof options.holdShortcut === "function"
+      ? options.holdShortcut()
+      : (options.holdShortcut ?? "fn");
+  let registeredShortcut = configuredShortcut();
   let enabled = false;
   let enabling: Promise<void> | undefined;
   let closing = false;
@@ -424,6 +429,7 @@ export function createVoiceFlow(options: {
             helper.on("state", changed);
           });
         if (closing) throw new Error("Voice flow closed");
+        registeredShortcut = configuredShortcut();
         const remove =
           options.bindGlobalShortcut === false
             ? async () => {}
@@ -451,7 +457,7 @@ export function createVoiceFlow(options: {
                   },
                 },
                 report,
-                options.holdShortcut,
+                () => registeredShortcut,
               );
         if (closing) {
           await remove();
@@ -501,17 +507,22 @@ export function createVoiceFlow(options: {
     },
     async refreshPreferences() {
       if (!enabled || closing) return;
-      await cancel();
-      const shortcut =
-        typeof options.holdShortcut === "function"
-          ? options.holdShortcut()
-          : (options.holdShortcut ?? "fn");
-      if (
-        options.bindGlobalShortcut !== false &&
-        (await helper.request("setHotkeys", { hotkeys: [shortcut] })) !== true
-      )
-        throw new Error("Shortcut registration failed");
-      await warm?.enable();
+      try {
+        await cancel();
+        const shortcut = configuredShortcut();
+        if (
+          options.bindGlobalShortcut !== false &&
+          (await helper.request("setHotkeys", { hotkeys: [shortcut] })) !== true
+        )
+          throw new Error(
+            "Shortcut registration failed. Check Input Monitoring permission and save again.",
+          );
+        registeredShortcut = shortcut;
+        await warm?.enable();
+      } catch (error) {
+        report(error);
+        throw error;
+      }
     },
     async cancel() {
       await cancel();

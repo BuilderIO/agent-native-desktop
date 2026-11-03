@@ -270,3 +270,29 @@ it("contains a throwing session accessor during level polling and disarms the mi
     vi.useRealTimers();
   }
 });
+
+it("retries the selected device on the next press after a failed refresh, without default fallback", async () => {
+  let device = "qa-first";
+  const f = await fixture(undefined, () => device);
+  await f.warm.enable();
+  device = "qa-second";
+  f.request.mockImplementationOnce(async (method) => {
+    if (method === "capture.voice.disarm") return undefined;
+  });
+  f.request.mockImplementationOnce(async (method) => {
+    if (method === "capture.voice.arm") throw new Error("selected microphone unavailable");
+  });
+  await expect(f.warm.enable()).rejects.toThrow("selected microphone unavailable");
+  f.request.mockResolvedValue(undefined);
+  await f.warm.mark();
+  expect(f.request).toHaveBeenCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-second" }),
+  );
+  expect(f.request).toHaveBeenLastCalledWith("capture.voice.mark", {});
+  expect(
+    f.request.mock.calls.filter(
+      ([method, params]) => method === "capture.voice.arm" && params.microphoneId === "qa-second",
+    ),
+  ).toHaveLength(2);
+});

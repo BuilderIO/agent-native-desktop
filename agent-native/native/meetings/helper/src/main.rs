@@ -579,7 +579,7 @@ fn voice_level(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
 }
 #[cfg(not(target_os = "macos"))]
 fn voice_level(_: &State, _: &Arc<()>) -> Result<Value, Value> {
-    Err(voice_error("voice capture is unavailable"))
+    Err(json!({"code":-32000,"message":"voice capture is unavailable"}))
 }
 #[cfg(target_os = "macos")]
 fn voice_mark(state: &State, owner: &Arc<()>) -> Result<Value, Value> {

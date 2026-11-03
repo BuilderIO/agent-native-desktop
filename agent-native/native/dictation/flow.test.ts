@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
   captureRequest: vi.fn(),
   captureStop: vi.fn().mockResolvedValue(undefined),
   helperStop: vi.fn(),
+  helperRequest: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("node:fs/promises", () => ({
   mkdir: mock.mkdir,
@@ -28,6 +29,9 @@ vi.mock("./helper-client.ts", () => ({
   NativeExtensionHelper: class {
     state = "ready";
     start() {}
+    request(...args: unknown[]) {
+      return mock.helperRequest(...args);
+    }
     stop() {
       this.state = "stopped";
       mock.helperStop();
@@ -59,6 +63,7 @@ function fixture(
   preRoll = false,
   transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>,
   onDictation?: (text: string, signal: AbortSignal) => Promise<void>,
+  holdShortcut?: () => "fn" | "control+space" | "option+space",
 ) {
   const states: string[] = [];
   const session: VoiceSession = {
@@ -74,6 +79,7 @@ function fixture(
     captureHelper: "capture",
     stateDir: "/test",
     preRoll,
+    ...(holdShortcut ? { holdShortcut } : {}),
     ...(transcriptSink ? { transcriptSink } : {}),
     ...(onDictation ? { onDictation } : {}),
     ...(mode === "cloud"
@@ -105,6 +111,7 @@ function fixture(
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.helperRequest.mockReset().mockResolvedValue(true);
   mock.captureStop.mockReset().mockResolvedValue(undefined);
   mock.captureRequest
     .mockReset()
@@ -436,4 +443,19 @@ it("retains only successfully pasted dictations and keeps practice out of histor
   await practice.flow.up();
   expect(retain).not.toHaveBeenCalled();
   await practice.flow.dispose();
+});
+
+it("keeps the last successfully registered chord after a settings registration failure", async () => {
+  let chord: "fn" | "control+space" = "fn";
+  const { flow } = fixture("cloud", undefined, false, undefined, undefined, () => chord);
+  await flow.enable();
+  const selected = mock.bind.mock.calls.at(-1)![3] as unknown as () => string;
+  expect(selected()).toBe("fn");
+  chord = "control+space";
+  mock.helperRequest.mockResolvedValueOnce(false);
+  await expect(flow.refreshPreferences()).rejects.toThrow("Shortcut registration failed");
+  expect(selected()).toBe("fn");
+  await flow.refreshPreferences();
+  expect(selected()).toBe("control+space");
+  await flow.dispose();
 });

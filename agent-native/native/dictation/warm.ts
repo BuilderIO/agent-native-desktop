@@ -200,6 +200,9 @@ export function createWarmVoiceCapture(options: {
   return {
     enable,
     async mark() {
+      // A failed device refresh can leave an enabled flow without an armed host.
+      // Retry that selected device on the next press; never silently use the default.
+      if (!current && !disposed) await enable();
       const owner = current;
       if (disposed || !owner) throw new Error("Enable voice before dictating");
       if (options.currentSession && options.currentSession() !== owner.session) {
