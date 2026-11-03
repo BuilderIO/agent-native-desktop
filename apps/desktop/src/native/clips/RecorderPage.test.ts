@@ -49,6 +49,23 @@ class Element {
   }
 }
 
+class DialogElement extends Element {
+  open = false;
+  readonly cancelListeners = new Set<() => void>();
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+  }
+  addEventListener(type: string, listener: () => void) {
+    if (type === "cancel") this.cancelListeners.add(listener);
+  }
+  cancel() {
+    this.cancelListeners.forEach((listener) => listener());
+  }
+}
+
 class Track {
   stopped = 0;
   readonly stoppedSignal = Promise.withResolvers<void>();
@@ -93,13 +110,22 @@ function setup(
     recording?: Promise<void>;
     camera?: Stream;
     copyLink?: () => Promise<void>;
+    dialogApi?: "missing" | "failing";
   } = {},
 ) {
   const nodes = new Map<string, Element>();
+  const makeDialog = () => {
+    const dialog = new DialogElement();
+    if (options.dialogApi === "failing")
+      dialog.showModal = () => {
+        throw new Error("QA dialog unavailable");
+      };
+    return dialog;
+  };
   const node = (id: string) => {
     let element = nodes.get(id);
     if (!element) {
-      element = new Element();
+      element = id === "mic-off" && options.dialogApi !== "missing" ? makeDialog() : new Element();
       if (id === "mode") element.value = "screen";
       nodes.set(id, element);
     }
@@ -130,6 +156,7 @@ function setup(
   const videos: { srcObject: Stream | null; removed: boolean }[] = [];
   const intervals = new Map<number, () => void>();
   let nextInterval = 0;
+  const keydownListeners = new Set<(event: { key: string }) => void>();
   const context = {
     fillRect() {},
     drawImage(...args: unknown[]) {
@@ -255,7 +282,9 @@ function setup(
       getElementById: node,
       createElement,
       body: { appendChild() {} },
-      addEventListener() {},
+      addEventListener(type: string, listener: (event: { key: string }) => void) {
+        if (type === "keydown") keydownListeners.add(listener);
+      },
     },
     location: { hash: "#popover" },
     navigator: {
@@ -269,6 +298,22 @@ function setup(
     },
     MediaRecorder: Recorder,
     MediaStream: Stream,
+    AudioContext: class {
+      createAnalyser() {
+        return {
+          fftSize: 0,
+          smoothingTimeConstant: 0,
+          frequencyBinCount: 32,
+          getByteFrequencyData() {},
+          connect() {},
+        };
+      }
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      async resume() {}
+      async close() {}
+    },
     Blob,
     Date: { now: () => now },
     Error,
@@ -300,6 +345,12 @@ function setup(
       now += ms;
     },
     recorder: () => recorder,
+    dialog: () => nodes.get("mic-off") as DialogElement | undefined,
+    confirmStart: () => {
+      node("start").click();
+      node("mic-off-confirm").click();
+    },
+    escape: () => keydownListeners.forEach((listener) => listener({ key: "Escape" })),
   };
 }
 
@@ -312,7 +363,7 @@ describe("recorder page lifecycle", () => {
       },
     });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     expect(f.recorder()?.state).toBe("recording");
     expect(f.recorder()?.mimeType).toBe("video/webm;codecs=vp8,opus");
@@ -353,7 +404,7 @@ describe("recorder page lifecycle", () => {
       discard: discard.promise,
     });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("stop");
     await f.changed("recovery", "hidden", false);
@@ -374,7 +425,7 @@ describe("recorder page lifecycle", () => {
     const permission = Promise.withResolvers<Stream>();
     const f = setup({ permission: permission.promise });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("select");
     permission.reject(new Error("QA Screen Recording permission denied"));
     await f.changed("error", "textContent", "QA Screen Recording permission denied");
@@ -401,7 +452,7 @@ describe("recorder page lifecycle", () => {
     const permission = Promise.withResolvers<Stream>();
     const f = setup({ permission: permission.promise });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.captureRequested;
     expect(f.requests.findIndex((request) => request.command === "prepare")).toBeLessThan(
       f.requests.findIndex((request) => request.command === "select"),
@@ -424,7 +475,7 @@ describe("recorder page lifecycle", () => {
       },
     });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("revoke");
     await f.changed("recovery", "hidden", false);
@@ -444,7 +495,7 @@ describe("recorder page lifecycle", () => {
       },
     });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     openingControls.reject(new Error("QA controls failed to open"));
     await f.changed("recovery", "hidden", false);
@@ -469,7 +520,7 @@ describe("recorder page lifecycle", () => {
   it("stops at the capture size limit and uploads the collected data", async () => {
     const f = setup();
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.recorder()?.emitChunk(480 * 1024 * 1024);
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
@@ -487,7 +538,7 @@ describe("recorder page lifecycle", () => {
     f.node("mode").value = "window";
     f.node("camera").click();
     await f.changed("preview", "hidden", false);
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     expect(f.recorder()?.stream.getVideoTracks()).toEqual([f.compositeTrack]);
     expect(f.recorder()?.stream.getVideoTracks()).not.toContain(f.track);
@@ -513,7 +564,7 @@ describe("recorder page lifecycle", () => {
     });
     await f.changed("source", "value", "screen:qa");
     f.node("title").value = "QA test run 7";
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.node("title").value = "changed after capture";
     f.command("stop");
@@ -530,7 +581,7 @@ describe("recorder page lifecycle", () => {
     const f = setup();
     await f.changed("source", "value", "screen:qa");
     f.node("title").value = "   ";
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("stop");
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
@@ -545,7 +596,7 @@ describe("recorder page lifecycle", () => {
     });
     await f.changed("source", "value", "screen:qa");
     expect(f.node("copy").hidden).toBe(true);
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     expect(f.node("copy").hidden).toBe(true);
     f.command("stop");
@@ -554,14 +605,14 @@ describe("recorder page lifecycle", () => {
     f.node("retry").click();
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
     expect(f.node("copy").hidden).toBe(false);
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording", 2);
     expect(f.node("copy").hidden).toBe(true);
   });
   it("hides the copy link when the workspace is revoked", async () => {
     const f = setup();
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("stop");
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
@@ -579,14 +630,14 @@ describe("recorder page lifecycle", () => {
         const copying = Promise.withResolvers<void>();
         const f = setup({ copyLink: () => copying.promise });
         await f.changed("source", "value", "screen:qa");
-        f.node("start").click();
+        f.confirmStart();
         await f.requested("recording");
         f.command("stop");
         await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
         const pendingCopy = f.node("copy-link").click();
         if (boundary === "revoke") f.command("revoke");
         else {
-          f.node("start").click();
+          f.confirmStart();
           await f.requested("recording", 2);
         }
         if (failed) copying.reject(new Error("QA stale copy failed"));
@@ -604,13 +655,15 @@ describe("recorder page lifecycle", () => {
     for (const title of ["QA\ttest", "a".repeat(201)]) {
       f.node("title").value = title;
       f.node("start").click();
+      expect(f.dialog()?.open).toBe(false);
+      f.node("mic-off-confirm").click();
       expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
       expect(f.recorder()).toBeUndefined();
       expect(f.node("setup").inert).toBe(false);
       expect(f.node("error").hidden).toBe(false);
     }
     f.node("title").value = "QA test corrected";
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("stop");
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
@@ -622,7 +675,7 @@ describe("recorder page lifecycle", () => {
       const f = setup({ upload: () => reply.promise });
       await f.changed("source", "value", "screen:qa");
       f.node("title").value = "QA test revoked upload";
-      f.node("start").click();
+      f.confirmStart();
       await f.requested("recording");
       f.command("stop");
       const upload = await f.requested("upload");
@@ -660,7 +713,7 @@ describe("recorder page lifecycle", () => {
       },
     });
     await f.changed("source", "value", "screen:qa");
-    f.node("start").click();
+    f.confirmStart();
     await f.requested("recording");
     f.command("stop");
     await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
@@ -674,4 +727,89 @@ describe("recorder page lifecycle", () => {
     await f.changed("error", "textContent", "QA copy denied");
     expect(f.node("message").textContent).not.toBe("Link copied.");
   });
+  it("confirms recording without a microphone and cancels without preparing capture", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    expect(f.dialog()?.open).toBe(true);
+    expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+    f.node("mic-off-cancel").click();
+    expect(f.dialog()?.open).toBe(false);
+    expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+    expect(f.requests.some((request) => request.command === "select")).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.node("setup").inert).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+  });
+  it("cancels the microphone confirmation with Escape without closing the recorder", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    expect(f.dialog()?.open).toBe(true);
+    f.escape();
+    expect(f.dialog()?.open).toBe(false);
+    expect(f.requests.some((request) => request.command === "close")).toBe(false);
+    expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+    expect(f.node("setup").inert).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+  });
+  it("treats the native dialog cancel event as cancelling without capture", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    f.dialog()?.cancel();
+    expect(f.dialog()?.open).toBe(false);
+    expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+  });
+  it("requires a fresh confirmation for each recording without a microphone", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    f.node("start").click();
+    expect(f.dialog()?.open).toBe(true);
+    expect(f.requests.filter((request) => request.command === "prepare")).toHaveLength(1);
+    f.node("mic-off-confirm").click();
+    await f.requested("recording", 2);
+    expect(f.requests.filter((request) => request.command === "prepare")).toHaveLength(2);
+  });
+  it("starts directly when the microphone is already on", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mic").click();
+    await f.changed("mic", "textContent", "On");
+    f.node("start").click();
+    expect(f.dialog()?.open).toBe(false);
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+  });
+  it("dismisses the microphone confirmation on revoke and ignores a stale confirm", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    expect(f.dialog()?.open).toBe(true);
+    f.command("revoke");
+    expect(f.dialog()?.open).toBe(false);
+    f.node("mic-off-confirm").click();
+    expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+    f.confirmStart();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+  });
+  it.each(["missing", "failing"] as const)(
+    "fails closed when the microphone confirmation dialog API is %s",
+    async (dialogApi) => {
+      const f = setup({ dialogApi });
+      await f.changed("source", "value", "screen:qa");
+      f.node("start").click();
+      expect(f.node("error").hidden).toBe(false);
+      expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+      expect(f.recorder()).toBeUndefined();
+      expect(f.node("start").disabled).toBe(false);
+    },
+  );
 });

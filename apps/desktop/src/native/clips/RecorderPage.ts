@@ -6,7 +6,7 @@ export function recorderHtml(): string {
 :root{color-scheme:light dark;--bg:#fff;--surface:#f7f7f7;--hover:#f0f0f0;--fg:#171717;--muted:#737373;--border:#e5e5e5;--brand:#1a1a1a;--on-brand:#fff;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg)}
 @media(prefers-color-scheme:dark){:root{--bg:#212121;--surface:#262626;--hover:#2e2e2e;--fg:#f5f5f5;--muted:#b0b0b0;--border:#3d3d3d;--brand:#f5f5f5;--on-brand:#171717}}
 *{box-sizing:border-box}html,body{margin:0;background:transparent}body{overflow:hidden}button,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled,select:disabled{cursor:default;opacity:.55}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}button{border:0;background:none;border-radius:6px;padding:6px 8px}button:hover{background:var(--hover)}[hidden]{display:none!important}
-.popover{width:320px;max-width:100vw;background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100vh;overflow:auto}.header{display:flex;align-items:center;justify-content:space-between;gap:8px}.header h1{font-size:14px;font-weight:600;margin:0}.close{font-size:12px;color:var(--muted)}.row{min-height:40px;display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px}.row:hover{background:var(--surface)}.row label{width:65px;flex-shrink:0}.row select{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.row select option{background:var(--bg)}.row input{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.device-label{flex:1}.toggle{font-size:12px;padding:4px 9px;min-width:40px;border:1px solid var(--border)}.toggle[aria-pressed=true]{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}.preview{width:100%;height:146px;object-fit:cover;transform:scaleX(-1);border-radius:8px;background:#171717}.meter-row{display:flex;align-items:center;gap:8px;padding:0 8px;color:var(--muted);font-size:11px}.meter{height:4px;flex:1;background:var(--border);border-radius:4px;overflow:hidden}.meter-fill{width:0;height:100%;background:#16a34a}.primary{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--brand);color:var(--on-brand);min-height:40px;width:100%;font-weight:500;border-radius:8px}.primary:hover{opacity:.9;background:var(--brand)}.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;flex-shrink:0}.note{font-size:11px;color:var(--muted);margin:0}.error{color:#b91c1c;font-size:12px;margin:0;overflow-wrap:anywhere}.message{font-size:12px;margin:0}.actions{display:flex;gap:6px}.actions button{flex:1;border:1px solid var(--border)}
+.popover{width:320px;max-width:100vw;background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100vh;overflow:auto}.header{display:flex;align-items:center;justify-content:space-between;gap:8px}.header h1{font-size:14px;font-weight:600;margin:0}.close{font-size:12px;color:var(--muted)}.row{min-height:40px;display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px}.row:hover{background:var(--surface)}.row label{width:65px;flex-shrink:0}.row select{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.row select option{background:var(--bg)}.row input{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.device-label{flex:1}.toggle{font-size:12px;padding:4px 9px;min-width:40px;border:1px solid var(--border)}.toggle[aria-pressed=true]{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}.preview{width:100%;height:146px;object-fit:cover;transform:scaleX(-1);border-radius:8px;background:#171717}.meter-row{display:flex;align-items:center;gap:8px;padding:0 8px;color:var(--muted);font-size:11px}.meter{height:4px;flex:1;background:var(--border);border-radius:4px;overflow:hidden}.meter-fill{width:0;height:100%;background:#16a34a}.primary{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--brand);color:var(--on-brand);min-height:40px;width:100%;font-weight:500;border-radius:8px}.primary:hover{opacity:.9;background:var(--brand)}.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;flex-shrink:0}.note{font-size:11px;color:var(--muted);margin:0}.error{color:#b91c1c;font-size:12px;margin:0;overflow-wrap:anywhere}.message{font-size:12px;margin:0}.actions{display:flex;gap:6px}.actions button{flex:1;border:1px solid var(--border)}dialog.mic-off[open]{width:min(320px,calc(100vw - 24px));border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--fg);padding:16px;display:flex;flex-direction:column;gap:10px}dialog.mic-off::backdrop{background:rgba(0,0,0,.45)}dialog.mic-off h2{margin:0;font-size:14px;font-weight:600}dialog.mic-off p{margin:0;font-size:12px;color:var(--muted)}dialog.mic-off .actions button{min-height:36px;border-radius:8px}
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
 </style></head><body>
@@ -25,6 +25,7 @@ export function recorderHtml(): string {
 <div id="recovery" class="actions" hidden><button id="retry">Retry upload</button><button id="discard-saved">Discard recording</button></div>
 <div id="copy" class="actions" hidden><button id="copy-link">Copy link</button></div>
 <p class="note" id="note">Your recording starts after you choose a source.</p>
+<dialog id="mic-off" class="mic-off" aria-labelledby="mic-off-title"><h2 id="mic-off-title">Microphone is off</h2><p>This recording won&apos;t include your voice.</p><div class="actions"><button id="mic-off-cancel" type="button">Cancel</button><button id="mic-off-confirm" type="button">Record without microphone</button></div></dialog>
 </main>
 <main id="controls" class="pill" hidden aria-label="Recording controls"><span class="dot" aria-hidden="true"></span><span id="elapsed" class="elapsed drag">00:00</span><button id="pause">Pause</button><button id="stop" class="stop">Stop</button><button id="discard" class="discard">Discard</button><span id="controls-error" class="error" role="alert" hidden></span></main>
 <main id="bubble" class="bubble" hidden><video id="bubble-video" autoplay playsinline muted aria-label="Camera bubble"></video><p id="bubble-error" class="bubble-error" hidden>Camera preview unavailable</p></main>
@@ -81,6 +82,8 @@ export function recorderHtml(): string {
   let micGeneration = 0;
   let sourceGeneration = 0;
   let captureGeneration = 0;
+  let micConfirmOpen = false;
+  const micDialog = $('mic-off');
   const elapsed = () => accumulatedMs + (phase === 'recording' ? Date.now() - activeSince : 0);
   const publish = () => bridge.request('status', { phase, elapsedMs: elapsed() }).catch(() => {});
   const busy = (value) => { $('setup').inert = value; $('start').disabled = value; $('close').disabled = value; };
@@ -213,14 +216,38 @@ export function recorderHtml(): string {
     if (!pendingBlob.size) { phase = 'idle'; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('The recording was empty. Choose a capture source and try again.')); return; }
     await upload();
   }
-  async function start() {
+  function readTitle() {
+    const title = $('title').value.trim() || 'Desktop recording';
+    if (title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) { showError(new Error('Use a title of at most 200 characters without control characters.')); return undefined; }
+    return title;
+  }
+  function closeMicConfirm() {
+    if (!micConfirmOpen) return;
+    micConfirmOpen = false;
+    if (micDialog && typeof micDialog.close === 'function') { try { micDialog.close(); } catch {} }
+  }
+  function confirmMicOff() {
+    if (!micConfirmOpen) return;
+    const title = readTitle();
+    if (title === undefined) { closeMicConfirm(); return; }
+    closeMicConfirm();
+    void beginCapture(title);
+  }
+  function start() {
     if (phase !== 'idle') return;
     clearError();
-    const title = $('title').value.trim() || 'Desktop recording';
-    if (title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) {
-      showError(new Error('Use a title of at most 200 characters without control characters.'));
+    const title = readTitle();
+    if (title === undefined) return;
+    if (!micStream) {
+      if (micConfirmOpen) return;
+      if (!micDialog || typeof micDialog.showModal !== 'function') { showError(new Error('The microphone confirmation dialog is unavailable. Turn on the microphone or try again.')); return; }
+      micConfirmOpen = true;
+      try { micDialog.showModal(); } catch (error) { micConfirmOpen = false; showError(error); }
       return;
     }
+    void beginCapture(title);
+  }
+  async function beginCapture(title) {
     const generation = ++captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
     clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('start-label').textContent = 'Preparing…'; phase = 'preparing';
@@ -262,8 +289,9 @@ export function recorderHtml(): string {
     }
   }
   async function control(action) {
-    if (action === 'hide' && phase === 'idle') { resetAfterCapture(); return; }
+    if (action === 'hide' && phase === 'idle') { closeMicConfirm(); resetAfterCapture(); return; }
     if (action === 'revoke') {
+      closeMicConfirm();
       $('copy').hidden = true;
       setMessage('');
       captureGeneration++;
@@ -283,12 +311,15 @@ export function recorderHtml(): string {
   $('camera-device').onchange = () => { if (cameraStream) { clearError(); void enableCamera(true).catch(showError); } };
   $('mic-device').onchange = () => { if (micStream) { clearError(); void enableMic(true).catch(showError); } };
   $('start').onclick = () => { void start(); };
+  $('mic-off-confirm').onclick = () => { confirmMicOff(); };
+  $('mic-off-cancel').onclick = () => { closeMicConfirm(); };
+  if (micDialog && typeof micDialog.addEventListener === 'function') micDialog.addEventListener('cancel', () => { closeMicConfirm(); });
   $('close').onclick = () => { resetAfterCapture(); void bridge.request('close').catch(showError); };
   $('retry').onclick = () => { void upload(); };
   $('copy-link').onclick = async () => { const generation = captureGeneration; const current = () => generation === captureGeneration && !$('copy').hidden; clearError(); $('copy-link').disabled = true; try { await bridge.request('copyLink'); if (current()) setMessage('Link copied.'); } catch (error) { if (current()) { setMessage(''); showError(error); } } finally { $('copy-link').disabled = false; } };
   $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; $('recovery').hidden = true; $('retry').hidden = false; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
   unsubscribe = bridge.onCommand((action) => { void control(action).catch(showError); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && phase === 'idle') $('close').click(); });
+  document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; if (micConfirmOpen) closeMicConfirm(); else if (phase === 'idle') $('close').click(); });
   void loadSources();
   void loadDevices().catch(showError);
 })();
