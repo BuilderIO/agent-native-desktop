@@ -12,6 +12,7 @@ type PointerLike = {
 class Element {
   #value = "";
   inert = false;
+  checked = false;
   style: Record<string, string> = {};
   parentElement = { setAttribute() {} };
   onclick?: () => unknown;
@@ -157,6 +158,9 @@ function setup(
     camera?: Stream;
     copyLink?: () => Promise<void>;
     saveLocal?: () => Promise<{ status: string } | undefined>;
+    sources?: { id: string; name: string }[];
+    systemAudio?: boolean;
+    systemTrackEnded?: boolean;
     dialogApi?: "missing" | "failing";
     regionVideoRect?: { left: number; top: number; width: number; height: number };
     sourceSize?: { width: number; height: number };
@@ -176,6 +180,7 @@ function setup(
     let element = nodes.get(id);
     if (!element) {
       element = id === "mic-off" && options.dialogApi !== "missing" ? makeDialog() : new Element();
+      if (id === "system-audio") element.checked = options.systemAudio === true;
       if (id === "mode") element.value = "screen";
       if (id === "region-video") {
         const size = options.sourceSize ?? { width: 1280, height: 720 };
@@ -207,8 +212,13 @@ function setup(
     return deferred.promise;
   };
   const track = new Track();
-  const stream = new Stream([track]);
+  const systemTrack = new Track("audio");
+  if (options.systemTrackEnded) systemTrack.readyState = "ended";
+  const stream = new Stream([track, ...(options.systemAudio ? [systemTrack] : [])]);
   const captureRequested = Promise.withResolvers<void>();
+  const mixedTrack = new Track("audio");
+  const mixedStream = new Stream([mixedTrack]);
+  const mixedInputs: Stream[] = [];
   const compositeTrack = new Track();
   const compositeStream = new Stream([compositeTrack]);
   const drawings: unknown[][] = [];
@@ -330,7 +340,8 @@ function setup(
         async request(command: string, payload?: Record<string, unknown>) {
           requests.push({ command, payload });
           requestListeners.forEach((listener) => listener());
-          if (command === "sources") return [{ id: "screen:qa", name: "QA display" }];
+          if (command === "sources")
+            return options.sources ?? [{ id: "screen:qa", name: "QA display" }];
           if (command === "upload") {
             uploadAttempts++;
             return options.upload?.(uploadAttempts) ?? { url: "https://example.test/r/qa" };
@@ -379,8 +390,15 @@ function setup(
           connect() {},
         };
       }
-      createMediaStreamSource() {
-        return { connect() {} };
+      createMediaStreamSource(input: Stream) {
+        return {
+          connect(target: unknown) {
+            if (target && typeof target === "object" && "stream" in target) mixedInputs.push(input);
+          },
+        };
+      }
+      createMediaStreamDestination() {
+        return { stream: mixedStream };
       }
       async resume() {}
       async close() {}
@@ -413,6 +431,10 @@ function setup(
     requests,
     track,
     stream,
+    systemTrack,
+    mixedTrack,
+    mixedStream,
+    mixedInputs,
     captureRequested: captureRequested.promise,
     compositeTrack,
     compositeStream,
@@ -441,6 +463,55 @@ function setup(
 }
 
 describe("recorder page lifecycle", () => {
+  it("selects the default display when more than one screen is available", async () => {
+    const f = setup({
+      sources: [
+        { id: "screen:primary", name: "Primary display" },
+        { id: "screen:other", name: "Other display" },
+      ],
+    });
+    await f.changed("source", "disabled", false);
+    expect(f.node("source").value).toBe("screen:primary");
+  });
+  it("mixes system audio and microphone into one recorded track and releases it", async () => {
+    const mic = new Track("audio");
+    const f = setup({ systemAudio: true, camera: new Stream([mic]) });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mic").click();
+    await f.changed("mic-label", "textContent", "Microphone level");
+    f.node("start").click();
+    await f.requested("recording");
+    expect(f.mixedInputs.map((input) => input.getAudioTracks()[0])).toEqual([f.systemTrack, mic]);
+    expect(f.recorder()!.stream.getAudioTracks()).toEqual([f.mixedTrack]);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.systemTrack.stopped).toBe(1);
+    expect(mic.stopped).toBe(1);
+    expect(f.mixedTrack.stopped).toBe(1);
+  });
+  it("records requested system audio and rejects an ended loopback track", async () => {
+    const f = setup({ systemAudio: true });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    expect(f.recorder()!.stream.getAudioTracks()).toEqual([f.systemTrack]);
+    expect(f.requests.find((item) => item.command === "select")?.payload).toEqual({
+      id: "screen:qa",
+      systemAudio: true,
+    });
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.requests.find((item) => item.command === "upload")?.payload?.hasAudio).toBe(true);
+    const denied = setup({ systemAudio: true, systemTrackEnded: true });
+    await denied.changed("source", "value", "screen:qa");
+    denied.confirmStart();
+    await denied.changed("error", "hidden", false);
+    expect(denied.recorder()).toBeUndefined();
+    expect(denied.node("error").textContent).toContain(
+      "System audio recording permission required",
+    );
+    expect(denied.requests.some((item) => item.command === "recording")).toBe(false);
+  });
   it("pauses elapsed time, cleans capture and retains bytes and metadata for an upload retry", async () => {
     const f = setup({
       upload: async (attempt) => {

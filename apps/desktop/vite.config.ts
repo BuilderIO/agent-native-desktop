@@ -64,7 +64,9 @@ export default defineConfig({
         neverBundle: isMainProcessExternal,
         onlyBundle: false,
       },
-      ...(shouldLaunchElectronAfterPack ? { onSuccess: "node scripts/dev-electron.mjs" } : {}),
+      onSuccess: shouldLaunchElectronAfterPack
+        ? "node scripts/build-clips-ui.ts && node scripts/dev-electron.mjs"
+        : "node scripts/build-clips-ui.ts",
     },
     {
       format: "cjs",
