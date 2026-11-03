@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   display: vi.fn(),
   sources: vi.fn(),
+  clipboard: vi.fn(),
 }));
 vi.mock("electron", () => ({
   BrowserWindow: function BrowserWindow(options: unknown) {
@@ -45,6 +46,7 @@ vi.mock("electron", () => ({
     getDisplayMatching: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }),
   },
   desktopCapturer: { getSources: mocks.sources },
+  clipboard: { writeText: mocks.clipboard },
   systemPreferences: { getMediaAccessStatus: () => "granted" },
 }));
 
@@ -92,7 +94,7 @@ async function fixture(conflict = false) {
   const onError = vi.fn();
   const registered = vi.fn();
   const cookies = new NodeEvents.EventEmitter();
-  const fetch = vi.fn(async () =>
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
     Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }),
   );
   const session = { fetch, cookies } as unknown as Electron.Session;
@@ -121,6 +123,7 @@ async function fixture(conflict = false) {
     cookies,
     dir,
     fetch,
+    clipboard: mocks.clipboard,
     revokeSession() {
       selectedSession = undefined;
     },
@@ -246,5 +249,142 @@ describe("recorder surfaces", () => {
     await expect(recording).rejects.toThrow("workspace changed");
     expect(f.windows[1]!.showInactive).not.toHaveBeenCalled();
     expect(f.windows[1]!.destroy).toHaveBeenCalledOnce();
+  });
+  it("trims the recording title and forwards it in the retained capture metadata", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    await expect(
+      f.invoke(0, "upload", {
+        bytes,
+        mimeType: "video/webm",
+        durationMs: 1000,
+        title: "  QA test run 7  ",
+      }),
+    ).rejects.toThrow("Invalid recording creation response");
+    const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
+    const titles = await Promise.all(
+      entries
+        .filter((file) => file.endsWith(".json"))
+        .map(async (file) => {
+          const value = JSON.parse(
+            await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", file), "utf8"),
+          ) as { title?: string };
+          return value.title;
+        }),
+    );
+    expect(titles).toContain("QA test run 7");
+    expect(titles).toHaveLength(2);
+    expect(titles.every((title) => title === "QA test run 7")).toBe(true);
+  });
+  it("rejects an invalid recording title before writing or uploading the capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const fetches = f.fetch.mock.calls.length;
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    for (const title of ["   ", "bad\u0000title", "a".repeat(201)]) {
+      await expect(
+        f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000, title }),
+      ).rejects.toThrow("Invalid recording title");
+    }
+    const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
+    expect(entries.some((file) => file.endsWith(".webm"))).toBe(false);
+    expect(f.fetch.mock.calls.length).toBe(fetches);
+  });
+  it("copies only the completed upload URL for the current session", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    const result = (await f.invoke(0, "upload", {
+      bytes,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "QA test run 7",
+    })) as { url: string };
+    expect(f.openClip).toHaveBeenCalledOnce();
+    await f.invoke(0, "copyLink");
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    await expect(f.invoke(0, "copyLink", { url: "https://evil.invalid/r/forged" })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    const copying = Promise.withResolvers<void>();
+    f.clipboard.mockImplementationOnce(() => copying.promise);
+    const pendingCopy = f.invoke(0, "copyLink");
+    f.host.invalidate();
+    copying.resolve();
+    await expect(pendingCopy).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("workspace changed");
+    expect(f.clipboard).toHaveBeenCalledTimes(2);
+    expect(f.clipboard).toHaveBeenNthCalledWith(2, result.url);
+  });
+  it("denies copying before a verified upload or from a non-recorder surface", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "copyLink")).rejects.toThrow("unavailable");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).not.toHaveBeenCalled();
+    f.host.dispose();
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow();
+    expect(f.clipboard).not.toHaveBeenCalled();
+  });
+  it("clears the completed link when a new capture starts or the recording is discarded", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "copyLink");
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    await f.invoke(0, "discardPending");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "prepare");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).toHaveBeenCalledOnce();
   });
 });

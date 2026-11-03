@@ -92,6 +92,7 @@ function setup(
     prepare?: Promise<void>;
     recording?: Promise<void>;
     camera?: Stream;
+    copyLink?: () => Promise<void>;
   } = {},
 ) {
   const nodes = new Map<string, Element>();
@@ -240,6 +241,7 @@ function setup(
           if (command === "discardPending") return options.discard;
           if (command === "prepare") return options.prepare;
           if (command === "recording") return options.recording;
+          if (command === "copyLink") return options.copyLink?.();
           return undefined;
         },
         onCommand(listener: (command: string) => void) {
@@ -501,5 +503,175 @@ describe("recorder page lifecycle", () => {
     expect(f.videos.every((video) => video.removed && video.srcObject === null)).toBe(true);
     expect(f.intervals.size).toBe(0);
     expect((await f.requested("upload")).payload?.hasCamera).toBe(true);
+  });
+  it("freezes the recording title with the capture metadata and reuses it on retry", async () => {
+    const f = setup({
+      upload: async (attempt) => {
+        if (attempt === 1) throw new Error("QA upload unavailable");
+        return { url: "https://example.test/r/qa" };
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.node("title").value = "QA test run 7";
+    f.node("start").click();
+    await f.requested("recording");
+    f.node("title").value = "changed after capture";
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    const first = await f.requested("upload");
+    expect(first.payload?.title).toBe("QA test run 7");
+    f.node("retry").click();
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    const second = await f.requested("upload", 2);
+    expect(second.payload?.title).toBe("QA test run 7");
+    expect(second.payload).toEqual(first.payload);
+  });
+  it("defaults the recording title when the field is empty", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("title").value = "   ";
+    f.node("start").click();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect((await f.requested("upload")).payload?.title).toBe("Desktop recording");
+  });
+  it("keeps the copy link hidden until the host verifies an upload and resets it for a new capture", async () => {
+    const f = setup({
+      upload: async (attempt) => {
+        if (attempt === 1) throw new Error("QA upload unavailable");
+        return { url: "https://example.test/r/qa" };
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    expect(f.node("copy").hidden).toBe(true);
+    f.node("start").click();
+    await f.requested("recording");
+    expect(f.node("copy").hidden).toBe(true);
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    expect(f.node("copy").hidden).toBe(true);
+    f.node("retry").click();
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.node("copy").hidden).toBe(false);
+    f.node("start").click();
+    await f.requested("recording", 2);
+    expect(f.node("copy").hidden).toBe(true);
+  });
+  it("hides the copy link when the workspace is revoked", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.node("copy").hidden).toBe(false);
+    await f.node("copy-link").click();
+    expect(f.node("message").textContent).toBe("Link copied.");
+    f.command("revoke");
+    expect(f.node("copy").hidden).toBe(true);
+    expect(f.node("message").textContent).not.toBe("Link copied.");
+    expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+  });
+  it("ignores a pending copy result after revocation or a new recording starts", async () => {
+    for (const boundary of ["revoke", "start"] as const) {
+      for (const failed of [false, true]) {
+        const copying = Promise.withResolvers<void>();
+        const f = setup({ copyLink: () => copying.promise });
+        await f.changed("source", "value", "screen:qa");
+        f.node("start").click();
+        await f.requested("recording");
+        f.command("stop");
+        await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+        const pendingCopy = f.node("copy-link").click();
+        if (boundary === "revoke") f.command("revoke");
+        else {
+          f.node("start").click();
+          await f.requested("recording", 2);
+        }
+        if (failed) copying.reject(new Error("QA stale copy failed"));
+        else copying.resolve();
+        await pendingCopy;
+        expect(f.node("copy").hidden).toBe(true);
+        expect(f.node("message").textContent).not.toBe("Link copied.");
+        expect(f.node("error").textContent).not.toBe("QA stale copy failed");
+      }
+    }
+  });
+  it("rejects an invalid title before preparing capture and lets the user correct it", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    for (const title of ["QA\ttest", "a".repeat(201)]) {
+      f.node("title").value = title;
+      f.node("start").click();
+      expect(f.requests.some((request) => request.command === "prepare")).toBe(false);
+      expect(f.recorder()).toBeUndefined();
+      expect(f.node("setup").inert).toBe(false);
+      expect(f.node("error").hidden).toBe(false);
+    }
+    f.node("title").value = "QA test corrected";
+    f.node("start").click();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect((await f.requested("upload")).payload?.title).toBe("QA test corrected");
+  });
+  it("keeps revoked upload replies in recovery instead of restoring the completed clip", async () => {
+    for (const failed of [false, true]) {
+      const reply = Promise.withResolvers<{ url: string }>();
+      const f = setup({ upload: () => reply.promise });
+      await f.changed("source", "value", "screen:qa");
+      f.node("title").value = "QA test revoked upload";
+      f.node("start").click();
+      await f.requested("recording");
+      f.command("stop");
+      const upload = await f.requested("upload");
+      const bytes = upload.payload?.bytes;
+      if (!(bytes instanceof ArrayBuffer)) throw new Error("Recording bytes missing");
+      expect(bytes.byteLength).toBeGreaterThan(0);
+      f.command("revoke");
+      const settled = Promise.withResolvers<void>();
+      const observe = () => {
+        if (f.node("recovery").hidden && f.node("copy").hidden) return;
+        f.node("recovery").listeners.delete(observe);
+        f.node("copy").listeners.delete(observe);
+        settled.resolve();
+      };
+      f.node("recovery").listeners.add(observe);
+      f.node("copy").listeners.add(observe);
+      if (failed) reply.reject(new Error("QA old upload failed"));
+      else reply.resolve({ url: "https://example.test/r/qa" });
+      await settled.promise;
+      expect(f.node("recovery").hidden).toBe(false);
+      expect(f.node("copy").hidden).toBe(true);
+      expect(f.node("retry").hidden).toBe(true);
+      expect(f.node("start").disabled).toBe(true);
+      expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+      expect(f.node("error").textContent).toContain("workspace changed");
+      expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+      expect(upload.payload?.title).toBe("QA test revoked upload");
+    }
+  });
+  it("reports a copied link only after the host confirms and surfaces a copy failure", async () => {
+    let failCopy = false;
+    const f = setup({
+      copyLink: async () => {
+        if (failCopy) throw new Error("QA copy denied");
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.node("start").click();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    await f.node("copy-link").click();
+    expect(f.node("message").textContent).toBe("Link copied.");
+    const copies = f.requests.filter((request) => request.command === "copyLink");
+    expect(copies).toHaveLength(1);
+    expect(copies[0]?.payload).toBeUndefined();
+    failCopy = true;
+    f.node("copy-link").click();
+    await f.changed("error", "textContent", "QA copy denied");
+    expect(f.node("message").textContent).not.toBe("Link copied.");
   });
 });

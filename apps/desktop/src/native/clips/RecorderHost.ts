@@ -13,6 +13,15 @@ const channel = "desktop:clips-recorder";
 const commandChannel = "desktop:clips-command";
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
+const controlChars = /[\u0000-\u001f\u007f]/;
+function normalizeTitle(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error("Invalid recording title");
+  const title = value.trim();
+  if (!title || title.length > 200 || controlChars.test(title))
+    throw new Error("Invalid recording title");
+  return title;
+}
 
 export function recorderPosition(anchor: Bounds, area: Bounds, width = 320, height = 540) {
   return {
@@ -53,6 +62,7 @@ export async function createRecorderHost(options: {
   let captureIdentity: string | undefined;
   let captureId: string | undefined;
   let spooled = false;
+  let completed: { url: string; epoch: number } | undefined;
   let stopWatching = () => {};
   let uploadEpoch = 0;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
@@ -225,6 +235,7 @@ export async function createRecorderHost(options: {
       captureIdentity = undefined;
       captureId = NodeCrypto.randomUUID();
       spooled = false;
+      completed = undefined;
       const owner = ownedSession;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
         if (cookie.httpOnly) invalidate();
@@ -331,7 +342,19 @@ export async function createRecorderHost(options: {
       uploader.discardPending();
       spooled = false;
       captureId = undefined;
+      completed = undefined;
       return;
+    }
+    if (command === "copyLink") {
+      if (payload !== undefined) throw new Error("Invalid recorder operation");
+      if (!current()) throw new Error("Recorder workspace changed");
+      if (!completed || completed.epoch !== uploadEpoch)
+        throw new Error("No completed recording to copy");
+      const link = completed;
+      await Electron.clipboard.writeText(link.url);
+      if (!current() || completed !== link || link.epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+      return { url: link.url };
     }
     if (command === "close") {
       windows.get("popover")?.hide();
@@ -349,6 +372,7 @@ export async function createRecorderHost(options: {
       Number.isFinite(payload.durationMs) &&
       payload.durationMs > 0
     ) {
+      const title = normalizeTitle(payload.title);
       idle();
       const window = await windowFor("popover");
       window.showInactive();
@@ -367,6 +391,7 @@ export async function createRecorderHost(options: {
             mimeType: payload.mimeType,
             durationMs: payload.durationMs,
             bytes: payload.bytes.byteLength,
+            ...(title === undefined ? {} : { title }),
           }),
           { mode: 0o600, flag: "wx" },
         );
@@ -379,8 +404,10 @@ export async function createRecorderHost(options: {
         hasAudio: payload.hasAudio === true,
         ...(typeof payload.width === "number" ? { width: payload.width } : {}),
         ...(typeof payload.height === "number" ? { height: payload.height } : {}),
+        ...(title === undefined ? {} : { title }),
       });
       if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
+      completed = { url: result.url, epoch };
       return result;
     }
     throw new Error("Invalid recorder operation");
@@ -396,6 +423,7 @@ export async function createRecorderHost(options: {
   function invalidate() {
     uploadEpoch++;
     captureIdentity = undefined;
+    completed = undefined;
     send("popover", "revoke");
     idle();
     ownedSession = undefined;
@@ -406,6 +434,7 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      completed = undefined;
       stopWatching();
       if (registered) Electron.globalShortcut.unregister(shortcut);
       Electron.ipcMain.removeHandler(channel);

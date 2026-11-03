@@ -506,7 +506,7 @@ export function NativeSettings() {
           />
         )}
         <SettingsRow
-          title="Clips companion"
+          title="Clips recorder"
           control={
             <Button
               size="xs"
@@ -515,10 +515,10 @@ export function NativeSettings() {
               onClick={() => {
                 void api
                   ?.openClips()
-                  .catch(() => setError("Could not open Clips. Make sure it is installed."));
+                  .catch(() => setError("Could not open the recorder. Try again."));
               }}
             >
-              Open Clips
+              Open recorder
             </Button>
           }
         />
