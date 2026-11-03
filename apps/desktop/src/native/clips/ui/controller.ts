@@ -70,5 +70,8 @@ export function useRecorder() {
     () => snapshot,
   );
 }
-export type RecorderBridge = { request(command: string, payload?: unknown): Promise<unknown> };
+export type RecorderBridge = {
+  request(command: string, payload?: unknown): Promise<unknown>;
+  onCommand(listener: (command: string) => void): () => void;
+};
 export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;
