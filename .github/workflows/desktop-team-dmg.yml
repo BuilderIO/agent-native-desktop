@@ -179,6 +179,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Builds of consecutive merges finish in any order; an older one must not replace the newer download.
+          tip=$(gh api "repos/$GH_REPO/branches/team-dmg" --jq .commit.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "team-dmg moved to ${tip::10}; its own build publishes team-latest, so ${GITHUB_SHA::10} does not."
+            exit 0
+          fi
           dmg=$(ls release/*.dmg | head -1)
           cp "$dmg" "$RUNNER_TEMP/Agent-Native-arm64.dmg"
           notes="Newest notarized team build: commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
