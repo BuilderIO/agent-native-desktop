@@ -4,6 +4,11 @@ import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
 import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
+import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
+import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { recorderError } from "./lib/recorder-error.ts";
+import type { MacosPrivacyPane } from "./lib/permission-status.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
 import "./tailwind.css";
@@ -20,6 +25,8 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
 }
 function Recorder() {
   const state = useRecorder();
+  const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
+  const [readinessOpen, setReadinessOpen] = useState(true);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
   const [systemAudio, setSystemAudio] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
@@ -53,6 +60,32 @@ function Recorder() {
       .request(command)
       .catch(() => {
         element("error").textContent = "That didn’t work. Please try again.";
+        element("error").hidden = false;
+      });
+  };
+  const failure = recorderError(state.error);
+  const retryFailure = () => {
+    if (state.retry === "settings") {
+      openPermission(lastPermissionPane.current);
+      return;
+    }
+    click(
+      state.retry === "camera"
+        ? "camera"
+        : state.retry === "microphone"
+          ? "mic"
+          : state.retry === "recording"
+            ? "start"
+            : "refresh",
+    );
+  };
+  const openPermission = (pane: MacosPrivacyPane) => {
+    lastPermissionPane.current = pane;
+    void bridge()
+      .request("openPermission", { pane })
+      .catch(() => {
+        element("error").setAttribute("data-retry", "settings");
+        element("error").textContent = "System Settings could not open. Try again.";
         element("error").hidden = false;
       });
   };
@@ -125,11 +158,36 @@ function Recorder() {
           </span>
         </button>
         {state.error ? (
-          <div className="error-banner" role="alert">
-            {state.error.includes("permission") || state.error.includes("Permission")
-              ? "Allow recording access in System Settings, then try again."
-              : "That didn’t work. Please try again."}
-          </div>
+          <>
+            {failure.panes.length ? (
+              <PermissionRecoveryBanner
+                kind="recording"
+                message={failure.message}
+                panes={failure.panes}
+                onRetry={retryFailure}
+                onOpenPermission={openPermission}
+              />
+            ) : (
+              <div className="error-banner" role="alert">
+                {failure.message}
+                <Button variant="outline" size="sm" onClick={retryFailure}>
+                  Try again
+                </Button>
+              </div>
+            )}
+            {failure.panes.length ? (
+              <ReadinessPanel
+                mode={captureMode}
+                cameraOn={state.camera}
+                micOn={state.mic}
+                includeFnMonitoring={false}
+                includeVoicePaste={false}
+                open={readinessOpen}
+                onOpenChange={setReadinessOpen}
+                onOpenPermission={openPermission}
+              />
+            ) : null}
+          </>
         ) : null}
         {state.message ? (
           <p className="setup-warning" role="status">
@@ -138,7 +196,9 @@ function Recorder() {
         ) : null}
         {state.recovery ? (
           <div className="permission-actions">
-            {state.retry ? <button onClick={() => click("retry")}>Retry upload</button> : null}
+            {state.retryUpload ? (
+              <button onClick={() => click("retry")}>Retry upload</button>
+            ) : null}
             <button onClick={() => click("discard-saved")}>Discard recording</button>
           </div>
         ) : null}
