@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "node:crypto";
+import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload } from "./Upload.ts";
 
@@ -278,6 +279,35 @@ export async function createRecorderHost(options: {
         value.orgId ?? null,
       ]);
       lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+      return;
+    }
+    if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "openPermission" && object(payload))
+      return openRecorderPermission(options.platform, payload.pane);
+    if (
+      command === "resize" &&
+      object(payload) &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed()) {
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window.setSize(320, Math.max(180, Math.min(Math.ceil(payload.height), area.height)));
+      }
+      return;
+    }
+    if (command === "library") {
+      if (!options.openLibrary) throw new Error("Library is unavailable. Try reopening the app.");
+      options.openLibrary();
+      return;
+    }
+    if (command === "settings") {
+      if (!options.openSettings)
+        throw new Error("Settings are unavailable. Try reopening the app.");
+      options.openSettings();
       return;
     }
     if (
