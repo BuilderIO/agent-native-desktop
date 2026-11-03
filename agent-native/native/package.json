@@ -21,7 +21,14 @@
   "scripts": {
     "build:voice": "node dictation/local-helper/build.ts"
   },
+  "dependencies": {
+    "@tabler/icons-react": "3.50.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
   "devDependencies": {
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:"
   }
 }

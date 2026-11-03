@@ -35,7 +35,10 @@ function fixture(
       },
     };
     setFocusable(_value: boolean) {}
-    setBounds() {}
+    bounds?: { x: number; y: number; width: number; height: number };
+    setBounds(bounds: { x: number; y: number; width: number; height: number }) {
+      this.bounds = bounds;
+    }
     showInactive() {
       this.shown++;
     }
@@ -419,5 +422,14 @@ NodeTest.test("live transcript refresh preserves the meeting-end decision", asyn
   await f.surfaces.update({ upcoming: [], recording: true });
   notice.navigate(finish);
   NodeAssert.deepEqual(f.calls, ["stop"]);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("notice anchors below menu bar and recording pill stays at right edge", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test geometry");
+  NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 600, y: 0, width: 400, height: 400 });
+  await f.surfaces.update({ upcoming: [], recording: true });
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 367, width: 36, height: 66 });
   f.surfaces.dispose();
 });

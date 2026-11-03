@@ -295,12 +295,17 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onNotice(notice) {
       if (!current() || !preferences.autoDetect || recording || captureStarting) return;
       pendingNotice = notice;
-      const meeting = notice.event.meeting as { title?: unknown } | undefined;
+      const meeting = notice.event.meeting as
+        | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
+        | undefined;
       const title =
         typeof meeting?.title === "string"
           ? meeting.title
           : "A call is active. Record meeting notes?";
-      void surfaces?.showAskToRecord(title).catch(report);
+      const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
+      const phase =
+        typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
+      void surfaces?.showAskToRecord(title, phase).catch(report);
     },
     onEnd(notice) {
       if (!current()) return;
@@ -419,7 +424,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             await notice.authorize();
             assertCurrent(run);
             pendingNotice = notice;
-            const meeting = notice.event.meeting as { title?: unknown } | undefined;
+            const meeting = notice.event.meeting as
+              | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
+              | undefined;
             await surfaces?.showAskToRecord(
               typeof meeting?.title === "string"
                 ? meeting.title

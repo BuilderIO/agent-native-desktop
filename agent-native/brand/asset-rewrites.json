@@ -18,5 +18,12 @@
       "files": ["clipsTemplate.png", "clipsTemplate@2x.png"],
       "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
     }
+  ],
+  "meetingSurfaces": [
+    {
+      "item": "meeting-notice-and-recording-pill",
+      "source": "Tabler Icons 3.50.0 (MIT), notes, x, chevron-left, chevron-right, player-stop, rotate-clockwise, message-circle",
+      "render": "Local React components with open system typography. Recording indicator uses authored CSS geometry. No reference artwork used."
+    }
   ]
 }
