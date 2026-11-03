@@ -377,6 +377,24 @@ describe("recorder surfaces", () => {
     f.host.dispose();
     expect(mocks.unregister).not.toHaveBeenCalled();
   });
+  it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).resolves.toBeUndefined();
+    f.revokeSession();
+    f.host.reconcileSession();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
+    expect([...(await NodeFSP.readFile((await f.spoolFile())!))]).toEqual([1, 2, 3]);
+  });
   it("reserves upload admission before awaiting the fallback popover", async () => {
     await using f = await fixture();
     await f.host.show();
