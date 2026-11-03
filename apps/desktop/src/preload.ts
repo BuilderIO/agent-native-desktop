@@ -120,6 +120,19 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   native: {
     closeWorkspaceApps: () => ipcRenderer.invoke(IpcChannels.WORKSPACE_APPS_CLOSE_CHANNEL),
+    closeWorkspaceApp: (guestId) =>
+      ipcRenderer.invoke(IpcChannels.WORKSPACE_APP_CLOSE_CHANNEL, guestId),
+    onWorkspaceAppClosed: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, guestId: number) => listener(guestId);
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+    },
+    onAppMemoryPressure: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+    },
     menuBarPreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_GET_CHANNEL),
     updateMenuBarPreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_SET_CHANNEL, preferences),

@@ -1242,6 +1242,9 @@ export interface DesktopBridge {
   appShortcuts: AppShortcutsBridge;
   native: {
     closeWorkspaceApps: () => Promise<boolean>;
+    closeWorkspaceApp: (guestId: number) => Promise<boolean>;
+    onAppMemoryPressure: (listener: () => void) => () => void;
+    onWorkspaceAppClosed: (listener: (guestId: number) => void) => () => void;
     menuBarPreferences: () => Promise<{
       meetings: boolean;
       clips: boolean;

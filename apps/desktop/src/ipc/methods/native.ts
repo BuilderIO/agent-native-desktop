@@ -1,3 +1,5 @@
+import * as Schedule from "effect/Schedule";
+import { appMemoryPressure } from "../../window/AppMemoryPressure.ts";
 import * as Fiber from "effect/Fiber";
 import {
   DesktopVoiceSetupRequestSchema,
@@ -23,7 +25,11 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
-import { closeWorkspaceGuests } from "../../window/WorkspaceAppClose.ts";
+import {
+  closeWorkspaceGuests,
+  closeWorkspaceGuest,
+  observeWorkspaceGuestClosed,
+} from "../../window/WorkspaceAppClose.ts";
 
 const encodeVoiceSetupEvent = Schema.encodeSync(DesktopVoiceSetupEventSchema);
 
@@ -144,6 +150,27 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
     openSettings: (url) => Electron.shell.openExternal(url),
   });
+  const stopGuestClosed = observeWorkspaceGuestClosed((owner, guestId) => {
+    if (owner.isDestroyed() || owner.webContents.isDestroyed()) return;
+    try {
+      owner.webContents.send(Channels.WORKSPACE_APP_CLOSED_CHANNEL, guestId);
+    } catch {
+      /* The root window may have closed after the registry event. */
+    }
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(stopGuestClosed));
+  yield* Effect.gen(function* () {
+    const memory = process.getSystemMemoryInfo?.();
+    if (!memory) return;
+    if (!appMemoryPressure(memory)) return;
+    const owner = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      Option.isSome(owner) &&
+      !owner.value.isDestroyed() &&
+      !owner.value.webContents.isDestroyed()
+    )
+      owner.value.webContents.send(Channels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL);
+  }).pipe(Effect.ignoreCause, Effect.repeat(Schedule.spaced("15 seconds")), Effect.forkScoped);
   let setupOwner: { window: Electron.BrowserWindow; frame: Electron.WebFrameMain } | undefined;
   let detachSetupOwner = () => {};
   const setupOperations = new Map<
@@ -383,6 +410,17 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* Effect.tryPromise(() =>
           Electron.shell.openExternal("clips://open", { activate: false }),
         );
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.WORKSPACE_APP_CLOSE_CHANNEL,
+      payload: Schema.Int.check(Schema.isGreaterThan(0)),
+      result: Schema.Boolean,
+      handler: Effect.fn("desktop.ipc.native.closeWorkspaceApp")(function* (guestId, event) {
+        const owner = yield* trustedSender(event);
+        return yield* Effect.promise(() => closeWorkspaceGuest(owner, guestId));
       }),
     }),
   );

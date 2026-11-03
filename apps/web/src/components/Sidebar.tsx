@@ -1,5 +1,11 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
-import { AppCatalog, useWorkspaceAppEntries, openWorkspaceApp } from "@agent-native/shell";
+import {
+  AppCatalog,
+  shellAppKey,
+  useWorkspaceApp,
+  useWorkspaceAppEntries,
+  openWorkspaceApp,
+} from "@agent-native/shell";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -1085,6 +1091,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const workspaceAppEntries = useWorkspaceAppEntries();
+  const selectedWorkspaceApp = useWorkspaceApp();
   const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -3643,7 +3650,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </div>
           ) : null}
         </SidebarGroup>
-        <AppCatalog entries={shellAppEntries} onOpen={openWorkspaceApp} />
+        <AppCatalog
+          entries={shellAppEntries}
+          onOpen={openWorkspaceApp}
+          selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
+        />
       </SidebarContent>
       <SidebarChromeFooter />
     </>

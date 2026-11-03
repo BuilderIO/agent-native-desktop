@@ -1,7 +1,9 @@
 import {
-  WorkspaceAppSurface,
+  WorkspaceAppHost,
   useWorkspaceApp,
+  useWorkspaceAppCache,
   useWorkspaceAppMode,
+  useWorkspaceAppError,
   resolveWorkspaceApps,
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -39,8 +41,20 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 function ChatRouteLayout() {
   const navigate = useNavigate();
   const workspaceApp = useWorkspaceApp();
+  const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
+  const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const visibleWorkspaceApp =
+    workspaceApp &&
+    (!workspaceAppCache.length ||
+      workspaceAppCache.some(
+        (app) =>
+          shellAppKey(app.entry) === shellAppKey(workspaceApp) &&
+          (app.environmentId === undefined || app.environmentId === primaryEnvironmentId),
+      ))
+      ? workspaceApp
+      : null;
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const threadTarget = useThreadRouteTarget();
   // Read matches, not location, so this agrees with the params useThreadRouteTarget reads.
@@ -136,41 +150,49 @@ function ChatRouteLayout() {
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {workspaceApp && !modalOpen ? (
-        <SidebarInset className="h-dvh min-w-0">
-          <div className="flex h-full min-h-0 min-w-0">
-            {appMode === "panel" ? (
-              <div className="min-w-0 flex-1">
-                {shownTarget ? (
-                  <ThreadRouteView target={shownTarget} background={false} />
-                ) : (
-                  <Outlet />
-                )}
-              </div>
-            ) : null}
-            <div
-              className={
-                appMode === "panel"
-                  ? "h-full min-w-0 w-1/2 shrink-0 border-l border-border"
-                  : "h-full min-w-0 flex-1"
-              }
-            >
-              <WorkspaceAppSurface
-                entry={workspaceApp}
-                environmentId={primaryEnvironmentId}
-                getConfig={getWorkspaceAppConfig}
-                mode={appMode}
-              />
-            </div>
-          </div>
-        </SidebarInset>
-      ) : shownTarget ? (
-        <ThreadRouteView target={shownTarget} background={modalOpen} />
-      ) : modalOpen ? (
-        <SidebarInset className="h-dvh" />
-      ) : (
-        <Outlet />
-      )}
+      {/* One host keeps every opened guest mounted; only visibility toggles. */}
+      <div className="relative flex h-dvh min-h-0 min-w-0">
+        <div
+          className={
+            visibleWorkspaceApp && !modalOpen
+              ? appMode === "panel"
+                ? "w-1/2 min-w-0 shrink-0"
+                : "hidden"
+              : "w-full min-w-0"
+          }
+        >
+          {shownTarget ? (
+            <ThreadRouteView target={shownTarget} background={modalOpen} />
+          ) : modalOpen ? (
+            <SidebarInset className="h-dvh" />
+          ) : (
+            <Outlet />
+          )}
+        </div>
+        <div
+          className={
+            visibleWorkspaceApp && !modalOpen
+              ? appMode === "panel"
+                ? "relative h-full w-1/2 shrink-0 border-l border-border"
+                : "relative h-full min-w-0 flex-1"
+              : "invisible absolute h-0 w-0 overflow-hidden"
+          }
+        >
+          <WorkspaceAppHost
+            environmentId={primaryEnvironmentId}
+            getConfig={getWorkspaceAppConfig}
+            mode={appMode}
+          />
+        </div>
+      </div>
+      {!workspaceApp && workspaceAppError ? (
+        <div
+          role="alert"
+          className="fixed inset-x-4 bottom-4 z-50 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+        >
+          {workspaceAppError}
+        </div>
+      ) : null}
       {modalOpen ? <Outlet /> : null}
     </>
   );

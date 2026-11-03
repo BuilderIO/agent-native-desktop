@@ -88,6 +88,15 @@ describe("native IPC", () => {
       await expect(
         invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid, { guestId: 9 }),
       ).rejects.toThrow();
+      expect(await invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, valid, 999)).toBe(false);
+      for (const event of [
+        { sender: { id: 7 } },
+        { sender: { id: 8 }, senderFrame: frame },
+        { sender: { id: 7 }, senderFrame: otherFrame },
+      ])
+        await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, event, 9)).rejects.toThrow();
+      for (const raw of [-1, 0, "9", { guestId: 9 }])
+        await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, valid, raw)).rejects.toThrow();
     }),
   );
   effectIt.effect("guards voice preferences by the main frame and rejects invalid inputs", () =>
