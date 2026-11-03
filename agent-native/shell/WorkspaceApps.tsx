@@ -1,7 +1,14 @@
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
-import { IconArrowsMaximize, IconLoader2, IconMessageCircle, IconX } from "@tabler/icons-react";
+import {
+  IconLayoutSidebarLeftCollapse,
+  IconLoader2,
+  IconMessageCircle,
+  IconX,
+} from "@tabler/icons-react";
 import {
   Children,
+  createContext,
+  useContext,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type ReactElement,
   type CSSProperties,
 } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -20,9 +28,23 @@ import "./workspaceLayout.css";
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
-  "flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
 const retryButton =
   "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const WorkspaceAppTooltipContext = createContext<
+  (label: string, control: ReactElement) => ReactNode
+>((_label, control) => control);
+
+export function WorkspaceAppTooltipProvider({
+  render,
+  children,
+}: {
+  render: (label: string, control: ReactElement) => ReactNode;
+  children: ReactNode;
+}) {
+  return <WorkspaceAppTooltipContext value={render}>{children}</WorkspaceAppTooltipContext>;
+}
 
 /** Beyond this many open apps the least recently used hidden guest is closed. */
 export const APP_CACHE_LIMIT = 6;
@@ -509,6 +531,7 @@ export function WorkspaceAppSurface({
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
 }) {
+  const tooltip = useContext(WorkspaceAppTooltipContext);
   const guestRef = useRef<HTMLElement | null>(null);
   const [viewError, setViewError] = useState<{
     key: string;
@@ -764,38 +787,48 @@ export function WorkspaceAppSurface({
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
   const isPending = environmentId !== null && readyKey !== key && errorMessage === null;
-  const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
+  const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   return (
     <div
       className="relative flex h-full min-h-0 flex-col"
       inert={!active}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
+      data-app-mode={mode}
     >
       {active ? (
-        <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
-          <span className="font-medium">{entry.displayName}</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={modeLabel}
-              onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
-              className={headerButton}
-            >
-              {mode === "fullPage" ? (
-                <IconMessageCircle size={16} />
-              ) : (
-                <IconArrowsMaximize size={16} />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Close app"
-              onClick={closeWorkspaceApp}
-              className={headerButton}
-            >
-              <IconX size={16} />
-            </button>
+        <header
+          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
+          data-workspace-app-header
+        >
+          <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
+          <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {tooltip(
+              modeLabel,
+              <button
+                type="button"
+                aria-label={modeLabel}
+                onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
+                className={headerButton}
+              >
+                {mode === "fullPage" ? (
+                  <IconMessageCircle size={16} aria-hidden="true" />
+                ) : (
+                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
+                )}
+              </button>,
+            )}
+            {tooltip(
+              "Close app",
+              <button
+                type="button"
+                aria-label="Close app"
+                onClick={closeWorkspaceApp}
+                className={headerButton}
+              >
+                <IconX size={16} aria-hidden="true" />
+              </button>,
+            )}
           </div>
         </header>
       ) : null}
