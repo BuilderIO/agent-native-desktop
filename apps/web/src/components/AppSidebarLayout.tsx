@@ -1,4 +1,4 @@
-import { WorkspaceAppTooltipProvider } from "@agent-native/shell";
+import { WorkspaceAppRail, WorkspaceAppTooltipProvider } from "@agent-native/shell";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -14,6 +14,7 @@ import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
+import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import {
   releaseThreadUndoShortcut,
   threadUndoClaimsShortcut,
@@ -67,11 +68,15 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 
-function renderWorkspaceAppTooltip(label: string, control: ReactElement) {
+function renderWorkspaceAppTooltip(
+  label: string,
+  control: ReactElement,
+  side: "bottom" | "right" = "bottom",
+) {
   return (
     <Tooltip>
       <TooltipTrigger render={control} />
-      <TooltipPopup side="bottom" role="tooltip">
+      <TooltipPopup side={side} role="tooltip">
         {label}
       </TooltipPopup>
     </Tooltip>
@@ -325,6 +330,18 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+function CollapsedAppRail() {
+  const { isMobile, state, toggleSidebar } = useSidebar();
+  if (isMobile || state !== "collapsed" || !isElectron || !isPreviewSupportedInRuntime())
+    return null;
+  return (
+    <WorkspaceAppRail
+      onExpand={toggleSidebar}
+      renderTooltip={(label, control) => renderWorkspaceAppTooltip(label, control, "right")}
+    />
+  );
+}
+
 function SidebarControl() {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -390,6 +407,7 @@ function SidebarControl() {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         isMobile && mobileSheetMounted && "hidden",
+        !isMobile && !isSidebarVisible && isElectron && isPreviewSupportedInRuntime() && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -484,6 +502,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <ThreadSidebar routeReveal={sidebarRouteReveal} />
           <SidebarRail onDoubleClick={resetSidebarWidth} />
         </Sidebar>
+        <CollapsedAppRail />
         <WorkspaceAppTooltipProvider render={renderWorkspaceAppTooltip}>
           {children}
         </WorkspaceAppTooltipProvider>
