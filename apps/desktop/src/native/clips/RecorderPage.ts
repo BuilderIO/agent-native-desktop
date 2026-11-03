@@ -47,7 +47,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   const streams = new Set();
   const keep = (stream) => { streams.add(stream); return stream; };
   const stopStream = (stream) => { if (!stream) return; for (const track of stream.getTracks()) { if (track.readyState === 'ended') continue; track.stop(); } streams.delete(stream); };
-  const showError = (error) => { const target = mode === 'controls' ? $('controls-error') : mode === 'bubble' ? $('bubble-error') : $('error'); target.textContent = error instanceof Error ? error.message : String(error); target.hidden = false; };
+  const showError = (error, retry = 'sources') => { const target = mode === 'controls' ? $('controls-error') : mode === 'bubble' ? $('bubble-error') : $('error'); target.setAttribute('data-retry', retry); target.textContent = error instanceof Error ? error.message : String(error); target.hidden = false; };
   const clearError = () => { $('error').hidden = true; $('error').textContent = ''; };
   const timeLabel = (ms) => { const seconds = Math.floor(ms / 1000); return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0'); };
   let unsubscribe = () => {};
@@ -544,7 +544,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       if (!current()) return;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); }
       else { phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; await bridge.request('idle').catch(() => {}); }
-      showError(error);
+      showError(error, 'recording');
     }
   }
   async function control(action) {
@@ -578,10 +578,10 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   }
   $('mode').onchange = () => { clearError(); void loadSources(); };
   $('refresh').onclick = () => { clearError(); void loadSources(); };
-  $('camera').onclick = () => { clearError(); void enableCamera(!cameraStream).catch(showError); };
-  $('mic').onclick = () => { clearError(); void enableMic(!micStream).catch(showError); };
-  $('camera-device').onchange = () => { if (cameraStream) { clearError(); void enableCamera(true).catch(showError); } };
-  $('mic-device').onchange = () => { if (micStream) { clearError(); void enableMic(true).catch(showError); } };
+  $('camera').onclick = () => { clearError(); void enableCamera(!cameraStream).catch((error) => showError(error, 'camera')); };
+  $('mic').onclick = () => { clearError(); void enableMic(!micStream).catch((error) => showError(error, 'microphone')); };
+  $('camera-device').onchange = () => { if (cameraStream) { clearError(); void enableCamera(true).catch((error) => showError(error, 'camera')); } };
+  $('mic-device').onchange = () => { if (micStream) { clearError(); void enableMic(true).catch((error) => showError(error, 'microphone')); } };
   $('start').onclick = () => { void start(); };
   $('mic-off-confirm').onclick = () => { confirmMicOff(); };
   $('mic-off-cancel').onclick = () => { closeMicConfirm(); };
