@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { VoiceOnboardingController, type VoiceSetupHost, type VoiceSetupEvent } from "./onboarding";
 
-function fixture() {
+function fixture(now?: () => number) {
   let emit: (event: VoiceSetupEvent) => void = () => {};
   const permissions = {
     microphone: "granted",
@@ -24,7 +24,7 @@ function fixture() {
       };
     },
   };
-  const controller = new VoiceOnboardingController(host);
+  const controller = new VoiceOnboardingController(host, now);
   controller.connect();
   return { host, controller, emit: (event: VoiceSetupEvent) => emit(event) };
 }
@@ -100,6 +100,36 @@ describe("voice first run", () => {
       expect.any(AbortSignal),
     );
     expect(f.controller.getSnapshot().step).toBe("complete");
+  });
+  it("measures only the accepted recording duration, excluding transcription latency", async () => {
+    let clock = 1000;
+    const f = fixture(() => clock);
+    await shortcutReady(f);
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+    const attempt = vi.mocked(f.host.beginPractice).mock.calls[0]![0];
+    clock = 5000;
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    await vi.waitFor(() => expect(f.host.endPractice).toHaveBeenCalledOnce());
+    clock = 30000;
+    f.emit({ type: "transcript", attempt: "foreign", text: "Ignore this" });
+    expect(f.controller.getSnapshot().speakingWordsPerMinute).toBeNull();
+    f.emit({
+      type: "transcript",
+      attempt,
+      text: "Here are ten words spoken in just four short seconds",
+    });
+    expect(f.controller.getSnapshot().speakingWordsPerMinute).toBe(150);
+    clock = 40000;
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+    const secondAttempt = vi.mocked(f.host.beginPractice).mock.calls[1]![0];
+    clock = 40500;
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    await vi.waitFor(() => expect(f.host.endPractice).toHaveBeenCalledTimes(2));
+    f.emit({ type: "transcript", attempt: secondAttempt, text: "Brief sample" });
+    expect(f.controller.getSnapshot().speakingWordsPerMinute).toBeNull();
+    f.controller.disconnect();
   });
   it("failed completion stays retryable without losing dictated text", async () => {
     const f = fixture();

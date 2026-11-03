@@ -24,5 +24,12 @@
       "files": ["voiceTemplate.png", "voiceTemplate@2x.png"],
       "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
     }
+  ],
+  "voiceSetup": [
+    {
+      "item": "practice-result",
+      "source": "Own CSS intersecting rings; Tabler Icons 3.50.0 (MIT) microphone and sparkles",
+      "render": "Independent abstract rings and microphone illustration. No reference images, paths or fonts included."
+    }
   ]
 }

@@ -20,3 +20,5 @@ export type {
 
 export { createVoiceSetupClient } from "./setup-client";
 export { VoiceHistory, type VoiceHistoryRow } from "./VoiceHistory";
+export { VoicePill, createVoicePillDocument } from "./VoicePill";
+export type { VoicePillPhase, VoicePillProps } from "./VoicePill";

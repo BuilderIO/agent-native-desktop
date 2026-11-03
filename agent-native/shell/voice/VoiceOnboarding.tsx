@@ -1,6 +1,7 @@
 import { useEffect, useId, useSyncExternalStore } from "react";
 import { IconMicrophone, IconKeyboard, IconCheck, IconArrowRight } from "@tabler/icons-react";
 import { VoiceOverlay } from "./VoiceOverlay";
+import { VoicePracticeResult } from "./VoicePracticeResult";
 import type {
   VoiceOnboardingController,
   VoiceSetupPermission,
@@ -97,36 +98,56 @@ export function VoiceOnboarding({
       state.permissions.inputMonitoring === "granted") ||
     (state.step === "shortcut" && state.shortcutTested && state.registered);
   return (
-    <section className="voice-setup" aria-labelledby={`${id}-heading`}>
-      <aside className="voice-setup__rail">
+    <section
+      className={`voice-setup ${state.step === "complete" ? "voice-setup--result" : ""}`}
+      aria-label="Dictation setup"
+    >
+      <header className="voice-setup__steps">
         <span className="voice-setup__brand">
-          <IconMicrophone size={22} aria-hidden="true" /> Voice
+          <IconMicrophone size={20} aria-label="Voice" />
         </span>
         <ol aria-label="Dictation setup progress">
-          {steps.slice(0, 5).map((step, position) => (
-            <li key={step} aria-current={step === state.step ? "step" : undefined}>
-              <span aria-hidden="true">
-                {position < index ? <IconCheck size={16} /> : position + 1}
-              </span>
-              {["Welcome", "Microphone", "Permissions", "Shortcut", "Try it"][position]}
-            </li>
-          ))}
+          {["Get started", "Permissions", "Set up", "Learn", "Personalize"].map(
+            (label, position) => {
+              const active =
+                state.step === "welcome"
+                  ? 0
+                  : ["microphone", "accessibility"].includes(state.step)
+                    ? 1
+                    : state.step === "shortcut"
+                      ? 2
+                      : 3;
+              return (
+                <li
+                  key={label}
+                  aria-current={position === active ? "step" : undefined}
+                  data-complete={position < active || undefined}
+                >
+                  <span>{label}</span>
+                  <IconArrowRight size={14} aria-hidden="true" />
+                </li>
+              );
+            },
+          )}
         </ol>
-        <p>
-          Hold. Speak. Release.
-          <br />
-          Your words, wherever you write.
-        </p>
-      </aside>
+      </header>
       <div className="voice-setup__main">
         <div className="voice-setup__top">
-          <span>Dictation setup · {Math.min(index + 1, 5)} of 5</span>
-          <button type="button" onClick={onClose}>
-            {state.step === "complete" ? "Close" : "Set up later"}
-          </button>
+          {state.step === "complete" ? (
+            <button type="button" onClick={controller.back} disabled={state.busy}>
+              ← Back
+            </button>
+          ) : (
+            <span>Dictation setup · {Math.min(index + 1, 5)} of 5</span>
+          )}
+          {state.step !== "complete" && (
+            <button type="button" onClick={onClose}>
+              Set up later
+            </button>
+          )}
         </div>
         <div className="voice-setup__content">
-          <h1 id={`${id}-heading`}>{headings[state.step]}</h1>
+          {state.step !== "complete" && <h1 id={`${id}-heading`}>{headings[state.step]}</h1>}
           {state.step === "welcome" && (
             <>
               <p>
@@ -267,13 +288,7 @@ export function VoiceOnboarding({
             </>
           )}
           {state.step === "complete" && (
-            <>
-              <p>
-                Click a text field in any app, hold <kbd>{shortcutLabels[state.shortcut]}</kbd>,
-                speak, then release. The dictation bar shows when you’re listening and processing.
-              </p>
-              <p>You can change your shortcut, model, and dictionary in Voice settings.</p>
-            </>
+            <VoicePracticeResult wordsPerMinute={state.speakingWordsPerMinute} />
           )}
           {state.preparing && (
             <div role="status" aria-live="polite">

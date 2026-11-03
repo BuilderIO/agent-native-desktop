@@ -38,6 +38,7 @@ export type VoiceSetupSnapshot = {
   keyHeld: boolean;
   phase: "ready" | "starting" | "recording" | "transcribing" | "error";
   transcript: string;
+  speakingWordsPerMinute: number | null;
   busy: boolean;
   preparing: boolean;
   modelProgress: Extract<VoiceSetupEvent, { type: "modelProgress" }> | null;
@@ -56,6 +57,7 @@ export class VoiceOnboardingController {
     keyHeld: false,
     phase: "ready",
     transcript: "",
+    speakingWordsPerMinute: null,
     busy: false,
     preparing: false,
     modelProgress: null,
@@ -70,8 +72,12 @@ export class VoiceOnboardingController {
   private connected = false;
   private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly host: VoiceSetupHost;
-  constructor(host: VoiceSetupHost) {
+  private readonly now: () => number;
+  private recordingStarted: number | undefined;
+  private recordingDuration = 0;
+  constructor(host: VoiceSetupHost, now: () => number = () => performance.now()) {
     this.host = host;
+    this.now = now;
   }
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -150,6 +156,7 @@ export class VoiceOnboardingController {
         step: permissions.microphone !== "granted" ? "microphone" : "accessibility",
         shortcutTested: false,
         transcript: "",
+        speakingWordsPerMinute: null,
       });
     }
   }
@@ -168,6 +175,7 @@ export class VoiceOnboardingController {
             },
             shortcutTested: false,
             transcript: "",
+            speakingWordsPerMinute: null,
           });
         }
         throw error;
@@ -230,6 +238,7 @@ export class VoiceOnboardingController {
         shortcutTested: false,
         keyHeld: false,
         transcript: "",
+        speakingWordsPerMinute: null,
       });
       await this.check();
       if (!granted(this.state.permissions)) return;
@@ -251,6 +260,10 @@ export class VoiceOnboardingController {
         const transcript = event.text.trim();
         this.update({
           transcript,
+          speakingWordsPerMinute:
+            transcript && this.recordingDuration >= 1000
+              ? Math.round((transcript.split(/\s+/u).length * 60000) / this.recordingDuration)
+              : null,
           phase: transcript ? "ready" : "error",
           error: transcript ? null : "No speech was detected. Hold the shortcut and try again.",
         });
@@ -272,10 +285,21 @@ export class VoiceOnboardingController {
       if (event.phase === "down" && !this.attempt && !this.state.busy) {
         const attempt = crypto.randomUUID();
         this.attempt = attempt;
-        this.update({ keyHeld: true, phase: "starting", transcript: "", error: null });
+        this.recordingStarted = undefined;
+        this.recordingDuration = 0;
+        this.update({
+          keyHeld: true,
+          phase: "starting",
+          transcript: "",
+          speakingWordsPerMinute: null,
+          error: null,
+        });
         this.starting = this.bounded((signal) => this.host.beginPractice(attempt, signal))
           .then(() => {
-            if (this.attempt === attempt && this.connected) this.update({ phase: "recording" });
+            if (this.attempt === attempt && this.connected) {
+              if (this.state.keyHeld) this.recordingStarted = this.now();
+              this.update({ phase: "recording" });
+            }
           })
           .catch((error: unknown) => {
             if (this.attempt !== attempt) return;
@@ -287,6 +311,9 @@ export class VoiceOnboardingController {
           });
       } else if (event.phase === "up" && this.attempt && this.state.keyHeld) {
         const attempt = this.attempt;
+        this.recordingDuration =
+          this.recordingStarted === undefined ? 0 : Math.max(0, this.now() - this.recordingStarted);
+        this.recordingStarted = undefined;
         this.update({ keyHeld: false });
         void this.starting?.then(async () => {
           if (this.attempt !== attempt || !this.connected) return;
@@ -317,6 +344,8 @@ export class VoiceOnboardingController {
     const attempt = this.attempt;
     clearTimeout(this.transcriptTimer);
     this.attempt = undefined;
+    this.recordingStarted = undefined;
+    this.recordingDuration = 0;
     this.pressSeen = false;
     if (attempt)
       void this.host.cancelPractice(attempt).catch(() => {

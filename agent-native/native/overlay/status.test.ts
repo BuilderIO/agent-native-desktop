@@ -155,3 +155,33 @@ NodeTest.test("level updates are bounded and ignored after the recording ends", 
   NodeAssert.equal(scripts.length, 1);
   await overlay.dispose();
 });
+
+NodeTest.test(
+  "component renderer receives voice state while meeting status keeps its own content",
+  async () => {
+    const fake = new FakeWindow();
+    let config: StatusWindowOptions | undefined;
+    const states: { phase: string; locked: boolean; level: number }[] = [];
+    const overlay = createStatusOverlay({
+      createWindow: (options) => {
+        config = options;
+        return fake;
+      },
+      renderVoiceDocument: (state) => {
+        states.push(state);
+        return `<html><body><div role="status">${state.phase}</div></body></html>`;
+      },
+    });
+    await overlay.setVoice("recording");
+    NodeAssert.deepEqual([config?.width, config?.height], [440, 300]);
+    await overlay.setVoiceLocked(true);
+    NodeAssert.deepEqual(states.at(-1), { phase: "recording", locked: true, level: 0 });
+    await overlay.setMeeting("recording");
+    await overlay.setVoice("ready");
+    NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Recording meeting/);
+    await overlay.setMeeting("ready");
+    NodeAssert.equal(states.at(-1)?.phase, "ready");
+    NodeAssert.equal(fake.calls.includes("focusable:true"), false);
+    await overlay.dispose();
+  },
+);

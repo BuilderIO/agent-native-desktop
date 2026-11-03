@@ -56,13 +56,14 @@ function escapeHtml(text: string): string {
   );
 }
 function documentFor(label: string, listening = false): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:6px;left:0;right:0;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
 }
 
 /** Uses fixed local content only; no page scripts, external resources, or window focus. */
 export function createStatusOverlay(options: {
   createWindow: StatusWindowFactory;
   backgroundProof?: boolean;
+  renderVoiceDocument?: (state: { phase: VoiceStatus; locked: boolean; level: number }) => string;
 }) {
   let voice: VoiceStatus = "disabled";
   let meeting: MeetingStatus = "disabled";
@@ -74,8 +75,8 @@ export function createStatusOverlay(options: {
   function currentWindow(): StatusWindow {
     if (window && !window.isDestroyed()) return window;
     window = options.createWindow({
-      width: 360,
-      height: 42,
+      width: options.renderVoiceDocument ? 440 : 360,
+      height: options.renderVoiceDocument ? 300 : 42,
       show: false,
       frame: false,
       transparent: true,
@@ -112,7 +113,13 @@ export function createStatusOverlay(options: {
         if (disposed || version !== generation) return;
         const target = currentWindow();
         await target.loadURL(
-          `data:text/html;charset=utf-8,${encodeURIComponent(documentFor(label, voice === "recording"))}`,
+          `data:text/html;charset=utf-8,${encodeURIComponent(
+            options.renderVoiceDocument &&
+              voice !== "disabled" &&
+              !(voice === "ready" && meetingText[meeting])
+              ? options.renderVoiceDocument({ phase: voice, locked, level: 0 })
+              : documentFor(label, voice === "recording"),
+          )}`,
         );
         if (disposed || version !== generation || target.isDestroyed()) return;
         if (options.backgroundProof) target.hide();
@@ -145,7 +152,7 @@ export function createStatusOverlay(options: {
         return;
       const level = Math.max(0, Math.min(1, value));
       await target.webContents?.executeJavaScript(
-        `document.querySelector('progress')?.setAttribute('value', '${level}')`,
+        `document.querySelector('progress')?.setAttribute('value', '${level}');document.querySelector('.voice-pill__wave')?.style.setProperty('--voice-level', '${level}')`,
       );
     },
     setMeeting(state: MeetingStatus) {
