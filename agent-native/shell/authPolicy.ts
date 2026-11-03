@@ -115,3 +115,18 @@ export function allowGoogleNavigation(
     return false;
   }
 }
+
+/** Steve 11/3: app sessions browse like a standard browser. Any http(s) page may load; only non-web schemes and
+ * URLs carrying credentials are refused. */
+export function isWebNavigation(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}

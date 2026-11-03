@@ -2835,6 +2835,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "Agent-Native connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
         NSScreenCaptureUsageDescription:
           "Agent-Native captures the active window when you use the window capture shortcut.",
+        NSAudioCaptureUsageDescription:
+          "Agent-Native records system audio when you enable Record system audio for a screen recording.",
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:

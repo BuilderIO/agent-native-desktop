@@ -44,13 +44,26 @@ export async function createRecorderHost(options: {
   preload: string;
   session(): Electron.Session;
   openClip(id: string): void;
+  openLibrary?(): void;
+  openSettings?(): void;
   registerWindow(window: Electron.BrowserWindow): void;
   onError(error: unknown): void;
 }) {
   const dir = NodePath.join(options.stateDir, "clips-recorder");
   await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
   const document = NodePath.join(dir, "recorder.html");
-  await NodeFSP.writeFile(document, recorderHtml(), { mode: 0o600 });
+  await NodeFSP.writeFile(
+    document,
+    recorderHtml({
+      script: NodeURL.pathToFileURL(
+        NodePath.resolve(NodePath.dirname(options.preload), "../clips-ui/recorder.js"),
+      ).href,
+      styles: NodeURL.pathToFileURL(
+        NodePath.resolve(NodePath.dirname(options.preload), "../clips-ui/recorder.css"),
+      ).href,
+    }),
+    { mode: 0o600 },
+  );
   const baseUrl = NodeURL.pathToFileURL(document).href;
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
@@ -58,6 +71,7 @@ export async function createRecorderHost(options: {
   let disposed = false;
   let active = false;
   let selected: Electron.DesktopCapturerSource | undefined;
+  let selectedAudio = false;
   let ownedSession: Electron.Session | undefined;
   let captureIdentity: string | undefined;
   let captureId: string | undefined;
@@ -111,7 +125,10 @@ export async function createRecorderHost(options: {
     const owner = windows.get("popover");
     if (disposed || !owner || request.frame !== owner.webContents.mainFrame || !selected)
       return callback({});
-    callback({ video: selected });
+    callback({
+      video: selected,
+      ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
+    });
   });
   const send = (mode: Mode, command: string) => {
     const window = windows.get(mode);
@@ -264,6 +281,32 @@ export async function createRecorderHost(options: {
       return;
     }
     if (
+      command === "resize" &&
+      object(payload) &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed()) {
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window.setSize(320, Math.max(180, Math.min(Math.ceil(payload.height), area.height)));
+      }
+      return;
+    }
+    if (command === "library") {
+      if (!options.openLibrary) throw new Error("Library is unavailable. Try reopening the app.");
+      options.openLibrary();
+      return;
+    }
+    if (command === "settings") {
+      if (!options.openSettings)
+        throw new Error("Settings are unavailable. Try reopening the app.");
+      options.openSettings();
+      return;
+    }
+    if (
       command === "sources" &&
       object(payload) &&
       ["screen", "window"].includes(String(payload.kind))
@@ -279,6 +322,10 @@ export async function createRecorderHost(options: {
         types: [payload.kind as "screen" | "window"],
         thumbnailSize: { width: 0, height: 0 },
       });
+      if (payload.kind === "screen") {
+        const primary = String(Electron.screen.getPrimaryDisplay().id);
+        sources.sort((a, b) => Number(b.display_id === primary) - Number(a.display_id === primary));
+      }
       return sources.map(({ id, name }) => ({ id, name }));
     }
     if (command === "select" && object(payload) && typeof payload.id === "string") {
@@ -287,6 +334,7 @@ export async function createRecorderHost(options: {
         thumbnailSize: { width: 0, height: 0 },
       });
       selected = sources.find(({ id }) => id === payload.id);
+      selectedAudio = payload.systemAudio === true;
       if (!selected) throw new Error("Choose an available recording source");
       return;
     }

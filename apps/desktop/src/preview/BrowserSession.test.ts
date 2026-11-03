@@ -111,42 +111,51 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("blocks foreign subframes without closing the authentication window", () =>
-    Effect.gen(function* () {
-      const browserSessions = yield* BrowserSession.BrowserSession;
-      const scope = JSON.stringify(["local", "anapp-4-beta-3-crm"]);
-      const browserSession = yield* browserSessions.getSession(scope, true, "agent-native-app");
-      const mock = [...sessions.values()][0];
-      assert.isDefined(mock);
-      const requestHandler = mock?.webRequest.onBeforeRequest.mock.calls[0]?.[0];
-      assert.isFunction(requestHandler);
-      let reports = 0;
-      registerAuthPopup(browserSession, 12, {
-        parentId: 10,
-        parentIsValid: () => true,
-        onBlockedNavigation: () => {
-          reports += 1;
-        },
-      });
-      const cancel = vi.fn();
-      requestHandler(
-        {
-          resourceType: "subFrame",
-          webContentsId: 12,
-          url: "https://accounts.youtube.com.evil.invalid/accounts/CheckConnection",
-        },
-        cancel,
-      );
-      assert.deepStrictEqual(cancel.mock.calls[0], [{ cancel: true }]);
-      assert.strictEqual(reports, 0);
-      requestHandler(
-        { resourceType: "mainFrame", webContentsId: 12, url: "https://example.com/" },
-        cancel,
-      );
-      assert.deepStrictEqual(cancel.mock.calls[1], [{ cancel: true }]);
-      assert.strictEqual(reports, 1);
-      unregisterAuthPopup(browserSession, 12);
-    }).pipe(Effect.provide(layer)),
+  it.effect(
+    "browses web pages freely but blocks non-web schemes, closing the window only for its main frame",
+    () =>
+      Effect.gen(function* () {
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const scope = JSON.stringify(["local", "anapp-4-beta-3-crm"]);
+        const browserSession = yield* browserSessions.getSession(scope, true, "agent-native-app");
+        const mock = [...sessions.values()][0];
+        assert.isDefined(mock);
+        const requestHandler = mock?.webRequest.onBeforeRequest.mock.calls[0]?.[0];
+        assert.isFunction(requestHandler);
+        let reports = 0;
+        registerAuthPopup(browserSession, 12, {
+          parentId: 10,
+          parentIsValid: () => true,
+          onBlockedNavigation: () => {
+            reports += 1;
+          },
+        });
+        const cancel = vi.fn();
+        // Steve 11/3: like a standard browser, any https page loads (a provider's sign-in, such as mcp.notion.com).
+        for (const [resourceType, url] of [
+          ["subFrame", "https://accounts.youtube.com.evil.invalid/accounts/CheckConnection"],
+          ["mainFrame", "https://mcp.notion.com/authorize"],
+        ] as const) {
+          requestHandler({ resourceType, webContentsId: 12, url }, cancel);
+        }
+        assert.deepStrictEqual(cancel.mock.calls, [[{ cancel: false }], [{ cancel: false }]]);
+        assert.strictEqual(reports, 0);
+        requestHandler(
+          { resourceType: "subFrame", webContentsId: 12, url: "file:///etc/hosts" },
+          cancel,
+        );
+        assert.deepStrictEqual(cancel.mock.calls[2], [{ cancel: true }]);
+        assert.strictEqual(reports, 0);
+        for (const url of ["file:///etc/hosts", "https://user:pass@example.com/"]) {
+          requestHandler({ resourceType: "mainFrame", webContentsId: 12, url }, cancel);
+        }
+        assert.deepStrictEqual(cancel.mock.calls.slice(3), [
+          [{ cancel: true }],
+          [{ cancel: true }],
+        ]);
+        assert.strictEqual(reports, 2);
+        unregisterAuthPopup(browserSession, 12);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("allows required verification relay hosts only in the registered app auth popup", () =>
