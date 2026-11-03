@@ -794,6 +794,7 @@ export function WorkspaceAppSurface({
       inert={!active}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
+      data-app-mode={mode}
     >
       {active ? (
         <header
