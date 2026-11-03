@@ -185,7 +185,13 @@ describe("DesktopAppIdentity", () => {
       stage: "Dev",
       environment: { env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
     },
-  ])("uses a valid native User-Agent product name for $stage", ({ stage, environment }) => {
+    {
+      stage: "Proof",
+      environment: {
+        env: { AGENT_NATIVE_PROOF_MODE: "1", AGENT_NATIVE_PROFILE_ROOT: "/proof/profile" },
+      },
+    },
+  ])("uses a valid native User-Agent product name for $stage", ({ environment }) => {
     const calls: ElectronAppCalls = {
       setAboutPanelOptions: [],
       setDockIcon: [],
@@ -199,9 +205,10 @@ describe("DesktopAppIdentity", () => {
 
         const runtimeName = calls.setName[0];
         assert.isDefined(runtimeName);
-        assert.equal(runtimeName, `Agent-Native ${stage}`);
+        assert.equal(runtimeName, "Agent-Native");
         assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
         assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "Agent-Native");
+        assert.equal(calls.setAboutPanelOptions[0]?.copyright, "Builder.io");
       }),
       { calls, environment },
     );
