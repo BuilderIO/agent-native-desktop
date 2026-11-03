@@ -836,9 +836,10 @@ export function WorkspaceAppSurface({
             ) : null}
           </div>
         ) : isPending ? (
+          // Keep the native guest compositable while waiting for its first paint.
           <div
             role="status"
-            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/95 text-sm text-muted-foreground"
           >
             <IconLoader2
               size={16}
@@ -871,7 +872,7 @@ export function WorkspaceAppHost({
   const activeEntry = useWorkspaceApp();
   const error = useWorkspaceAppError();
   const activeKey = activeEntry ? shellAppKey(activeEntry) : null;
-  // Keep old guests in their original partitions until their close veto permits retirement.
+  // Keep existing guests in their assigned partitions until their close veto permits retirement.
   useEffect(() => {
     setWorkspaceAppEnvironment(environmentId);
   }, [environmentId]);
