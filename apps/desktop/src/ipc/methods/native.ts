@@ -116,6 +116,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    openRecorder?(): Promise<void>;
     menuBarPreferences?(): typeof MenuBarPreferences.Type;
     updateMenuBarPreferences?(
       input: typeof MenuBarPreferences.Type,
@@ -407,6 +408,11 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Void,
       handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
         yield* trustedSender(event);
+        const openRecorder = native?.openRecorder;
+        if (openRecorder) {
+          yield* Effect.tryPromise(() => openRecorder.call(native));
+          return;
+        }
         yield* Effect.tryPromise(() =>
           Electron.shell.openExternal("clips://open", { activate: false }),
         );

@@ -314,6 +314,83 @@ describe("native IPC", () => {
       });
     }),
   );
+  effectIt.effect(
+    "keeps the legacy opener when the native service has no recorder capability",
+    () =>
+      Effect.gen(function* () {
+        electron.openExternal.mockReset().mockResolvedValue(undefined);
+        yield* withIpc(
+          undefined,
+          async (invoke) => {
+            await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
+            expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open", {
+              activate: false,
+            });
+          },
+          {
+            calendarStatus: async () => null,
+            requestCalendarAccess: async () => {},
+            inputMonitoringStatus: async () => null,
+            requestInputMonitoringAccess: async () => {},
+          },
+        );
+      }),
+  );
+  effectIt.effect("prefers the native recorder capability and never falls back after failure", () =>
+    Effect.gen(function* () {
+      electron.openExternal.mockReset().mockResolvedValue(undefined);
+      const openRecorder = vi.fn(async () => {});
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
+          expect(openRecorder).toHaveBeenCalledOnce();
+          expect(electron.openExternal).not.toHaveBeenCalled();
+          openRecorder.mockRejectedValueOnce(new Error("recorder failed"));
+          await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
+          expect(openRecorder).toHaveBeenCalledTimes(2);
+          expect(electron.openExternal).not.toHaveBeenCalled();
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => null,
+          requestInputMonitoringAccess: async () => {},
+          openRecorder,
+        },
+      );
+    }),
+  );
+  effectIt.effect("denies untrusted senders before the native recorder host call", () =>
+    Effect.gen(function* () {
+      const openRecorder = vi.fn(async () => {});
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, {
+              sender: { id: 7 },
+              senderFrame: otherFrame,
+            }),
+          ).rejects.toThrow();
+          await expect(
+            invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, {
+              sender: { id: 8 },
+              senderFrame: frame,
+            }),
+          ).rejects.toThrow();
+          expect(openRecorder).not.toHaveBeenCalled();
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => null,
+          requestInputMonitoringAccess: async () => {},
+          openRecorder,
+        },
+      );
+    }),
+  );
   effectIt.effect("uses the permission helper only for the trusted main frame", () =>
     Effect.gen(function* () {
       const calendar = vi.fn(async () => {});
