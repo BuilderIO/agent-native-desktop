@@ -4,6 +4,7 @@ import * as NodeURL from "node:url";
 
 await build({
   configFile: false,
+  base: "./",
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   plugins: [tailwindcss()],
   root: NodeURL.fileURLToPath(new URL("../src/native/clips/ui", import.meta.url)),
@@ -17,6 +18,13 @@ await build({
       fileName: () => "recorder.js",
     },
     cssCodeSplit: false,
-    rollupOptions: { output: { assetFileNames: "recorder.[ext]" } },
+    rollupOptions: {
+      output: {
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith(".css"))
+            ? "recorder.css"
+            : "assets/[name]-[hash][extname]",
+      },
+    },
   },
 });

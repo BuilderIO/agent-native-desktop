@@ -1,7 +1,7 @@
 export function recorderHtml(assets?: { script: string; styles: string }): string {
   return String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'self'">
 <title>Clips recorder</title><style>@layer engine {
 :root{color-scheme:light dark;--bg:#fff;--surface:#f7f7f7;--hover:#f0f0f0;--fg:#171717;--muted:#737373;--border:#e5e5e5;--brand:#1a1a1a;--on-brand:#fff;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg)}
 @media(prefers-color-scheme:dark){:root{--bg:#212121;--surface:#262626;--hover:#2e2e2e;--fg:#f5f5f5;--muted:#b0b0b0;--border:#3d3d3d;--brand:#f5f5f5;--on-brand:#171717}}
@@ -10,7 +10,7 @@ html,body{margin:0;background:transparent}body{overflow:hidden}@scope (#popover,
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
 .region{display:flex;flex-direction:column;gap:8px}.region-stage{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#171717;touch-action:none;cursor:crosshair}.region-stage video{display:block;width:100%;height:auto}.region-box{position:absolute;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}.region-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.region-fields label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.region-fields input{min-width:0;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:inherit}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
-}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>const enabled = ["#popover", "#controls", "#countdown", "#region", "#guides", "#border"].includes(location.hash.split("?")[0]); document.documentElement.dataset.recorderUi = String(enabled); document.querySelector("link[rel=stylesheet]").disabled = !enabled;</script>` : ""}</head><body>
+}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>const enabled = ["#popover", "#controls", "#countdown", "#region", "#guides", "#border", "#bubble"].includes(location.hash.split("?")[0]); document.documentElement.dataset.recorderUi = String(enabled); document.querySelector("link[rel=stylesheet]").disabled = !enabled;</script>` : ""}</head><body>
 ${assets ? '<div id="recorder-root"></div>' : ""}
 <main id="popover" class="popover" hidden>
 <header class="header"><h1>New recording</h1><button id="close" class="close" aria-label="Close recorder">Close</button></header>
@@ -37,11 +37,14 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
 'use strict';
 (() => {
   window.recorderUi = ${assets ? "true" : "false"};
-  const bridge = window.recorder;
+  const rawBridge = window.recorder;
+  let captureToken;
+  const producerCommands = new Set(['countdown', 'selectRegion', 'recording', 'status', 'finishing', 'idle', 'discardPending', 'discardCapture', 'appendCapture', 'upload', 'pendingCaptureState', 'releasePending']);
+  const bridge = rawBridge && { onCommand: rawBridge.onCommand, request: (command, payload) => rawBridge.request(command, captureToken && producerCommands.has(command) ? { ...payload, captureToken } : payload) };
   const $ = (id) => document.getElementById(id);
   const route = location.hash.slice(1).split('?');
   const mode = route[0] || 'popover';
-  if (!['popover', 'controls', 'bubble'].includes(mode)) return;
+  if (!['popover', 'controls', 'bubble'].includes(mode) || (window.recorderUi && mode === 'bubble')) return;
   const surface = $(mode);
   if (!surface || !bridge) return;
   surface.hidden = false;
@@ -84,6 +87,9 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let recorder;
   let chunks = [];
   let recordedBytes = 0;
+  let appendQueue = Promise.resolve();
+  let appendSequence = 0;
+  let appendFailure;
   let pendingBlob;
   let pendingMetadata;
   let durationMs = 0;
@@ -124,7 +130,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       if (display.videoWidth > 0 && display.videoHeight > 0) { if (canvas.width !== display.videoWidth) canvas.width = display.videoWidth; if (canvas.height !== display.videoHeight) canvas.height = display.videoHeight; }
       context.fillStyle = '#000'; context.fillRect(0, 0, canvas.width, canvas.height);
       if (display.readyState >= 2) context.drawImage(display, 0, 0, canvas.width, canvas.height);
-      if (webcam.readyState < 2 || !webcam.videoWidth || !webcam.videoHeight) return;
+      if (!webcamStream.getVideoTracks().some((track) => track.readyState === 'live') || webcam.readyState < 2 || !webcam.videoWidth || !webcam.videoHeight) return;
       const dimension = Math.min(canvas.width, canvas.height);
       const size = Math.min(280, Math.max(96, dimension * .18));
       const margin = Math.min(80, Math.max(24, dimension * .04));
@@ -427,17 +433,32 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       if (!result || typeof result.url !== 'string') throw new Error('The upload did not return a finished clip. Your recording is still available to retry.');
       pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; setMessage('Recording uploaded. Your clip is ready.');
       $('start-label').textContent = 'Start Recording'; busy(false); $('copy').hidden = false; $('save').hidden = false;
-    } catch (error) { const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; $('save').hidden = !current() || recordingRevoked; }
+    } catch (error) {
+      if (window.recorderUi) {
+        try {
+          const local = await bridge.request('pendingCaptureState');
+          $('recovery').setAttribute('data-retained', String(local && local.savedLocally));
+          if (local && local.savedLocally) {
+            pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; clearError(); busy(false); $('start-label').textContent = 'Start Recording'; $('copy').hidden = true; $('save').hidden = true; $('recovery').hidden = true;
+            await bridge.request('releasePending');
+            return;
+          }
+        } catch { /* Keep the only in-memory copy when durable retention is unconfirmed. */ }
+      }
+      const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure, 'upload'); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; $('save').hidden = !current() || recordingRevoked;
+    }
   }
   async function finishCapture() {
     captureGeneration++;
     durationMs = elapsed(); phase = 'stopping'; clearInterval(timer); timer = undefined;
     const wasDiscarded = discardRequested;
+    if (window.recorderUi) await appendQueue;
     const restart = restartSetup; restartSetup = undefined;
     if (!wasDiscarded) pendingBlob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
     resetAfterCapture(); recorder = undefined;
-    try { await bridge.request('idle'); } catch (error) { showError(error); }
+    try { await bridge.request(window.recorderUi && !wasDiscarded && pendingBlob.size ? 'finishing' : 'idle', { durationMs }); } catch (error) { showError(error); }
     if (wasDiscarded) {
+      if (window.recorderUi) await bridge.request('discardCapture');
       chunks = []; pendingBlob = undefined; pendingMetadata = undefined; phase = 'idle'; busy(false); $('start-label').textContent = 'Start Recording'; $('copy').hidden = true; setMessage('Recording discarded.');
       if (restart) {
         const generation = captureGeneration;
@@ -488,7 +509,8 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
     const current = () => !disposed && generation === captureGeneration;
     clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; $('start-label').textContent = 'Preparing…'; phase = 'preparing';
     try {
-      await bridge.request('prepare');
+      const prepared = await bridge.request('prepare');
+      captureToken = prepared && prepared.captureToken;
       if (!current()) return;
       recordingRevoked = false;
       $('save-copy').disabled = false;
@@ -552,8 +574,19 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const settings = video.getVideoTracks()[0].getSettings();
       pendingMetadata = { hasCamera: !!cameraStream, hasAudio: audioTracks.length > 0, width: regionCapture ? regionCapture.width : settings.width, height: regionCapture ? regionCapture.height : settings.height, title };
-      chunks = []; recordedBytes = 0; pendingBlob = undefined; discardRequested = false; accumulatedMs = 0; activeSince = Date.now(); $('note').textContent = 'Your recording starts after you choose a source.';
-      recorder.ondataavailable = (event) => { if (event.data.size) { chunks.push(event.data); recordedBytes += event.data.size; } if (recordedBytes >= 480 * 1024 * 1024 && recorder && recorder.state !== 'inactive') { $('note').textContent = 'Recording stopped at the size limit to save your clip.'; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); } };
+      chunks = []; recordedBytes = 0; appendQueue = Promise.resolve(); appendSequence = 0; appendFailure = undefined; pendingBlob = undefined; discardRequested = false; accumulatedMs = 0; activeSince = Date.now(); $('note').textContent = 'Your recording starts after you choose a source.';
+      recorder.ondataavailable = (event) => { if (event.data.size) {
+        chunks.push(event.data); recordedBytes += event.data.size;
+        if (window.recorderUi && !discardRequested) {
+          const sequence = appendSequence++; const chunk = event.data; const at = Math.max(1, elapsed());
+          appendQueue = appendQueue.then(async () => {
+            if (appendFailure) return;
+            const bytes = await chunk.arrayBuffer();
+            const receipt = await bridge.request('appendCapture', { sequence, bytes, mimeType: chunk.type || mimeType || 'video/webm', durationMs: at, title });
+            if (!receipt || receipt.nextSequence !== sequence + 1) throw new Error('The local recording copy was not confirmed.');
+          }).catch((error) => { appendFailure = error; if (recorder && recorder.state !== 'inactive') { accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); } });
+        }
+      } if (recordedBytes >= 480 * 1024 * 1024 && recorder && recorder.state !== 'inactive') { $('note').textContent = 'Recording stopped at the size limit to save your clip.'; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); } };
       recorder.onstop = () => { void finishCapture().catch(showError); };
       recorder.onerror = () => { showError(new Error('Recording stopped unexpectedly. Any captured video will be kept for upload.')); if (recorder && recorder.state !== 'inactive') recorder.stop(); };
       const stopOnSourceEnd = () => {
@@ -603,7 +636,10 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
       return;
     }
+    if (action === 'release-capture') { captureGeneration++; captureToken = undefined; recordingRevoked = false; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; $('recovery').hidden = true; $('copy').hidden = true; setMessage(''); return; }
     if (!recorder) return;
+
+    if (action === 'camera-off') { await enableCamera(false); return; }
     if (action === 'toggle-pause') action = phase === 'paused' ? 'resume' : 'pause';
     if (action === 'restart' && (phase === 'recording' || phase === 'paused')) { restartSetup = { camera: !!cameraStream, mic: !!micStream, title: readTitle() }; action = 'discard'; }
     if (action === 'pause' && phase === 'recording') { accumulatedMs = elapsed(); recorder.pause(); phase = 'paused'; await publish(); }

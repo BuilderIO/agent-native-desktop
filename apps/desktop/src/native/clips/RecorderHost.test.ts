@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   clipboard: vi.fn(),
   dialog: vi.fn(),
+  media: vi.fn(),
+  askMedia: vi.fn(),
 }));
 vi.mock("electron", () => ({
   BrowserWindow: function BrowserWindow(options: unknown) {
@@ -56,13 +58,15 @@ vi.mock("electron", () => ({
   desktopCapturer: { getSources: mocks.sources },
   clipboard: { writeText: mocks.clipboard },
   dialog: { showSaveDialog: mocks.dialog },
-  systemPreferences: { getMediaAccessStatus: () => "granted" },
+  systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
 }));
 
 async function fixture(conflict = false) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
   mocks.register.mockReturnValue(true);
+  mocks.media.mockReturnValue("granted");
+  mocks.askMedia.mockResolvedValue(true);
   const windows: ReturnType<typeof makeWindow>[] = [];
   function makeWindow(config: unknown) {
     const events = new NodeEvents.EventEmitter();
@@ -83,6 +87,12 @@ async function fixture(conflict = false) {
       setPosition: vi.fn(),
       setSize: vi.fn(),
       setBounds: vi.fn(),
+      getBounds: () => ({
+        x: 10,
+        y: 20,
+        width: (config as { width: number }).width,
+        height: (config as { height: number }).height,
+      }),
       setIgnoreMouseEvents: vi.fn(),
       showInactive: vi.fn(),
       isVisible: vi.fn(() => true),
@@ -128,13 +138,33 @@ async function fixture(conflict = false) {
     registerWindow: registered,
     onError,
   });
-  const invoke = (index: number, command: string, payload?: unknown) => {
+  let token: string | undefined;
+  const invoke = async (index: number, command: string, payload?: unknown) => {
     const window = windows[index]!;
-    return mocks.handle.mock.calls[0]![1](
+    const producer = [
+      "countdown",
+      "selectRegion",
+      "recording",
+      "status",
+      "finishing",
+      "idle",
+      "discardPending",
+      "discardCapture",
+      "appendCapture",
+      "upload",
+      "pendingCaptureState",
+      "releasePending",
+    ].includes(command);
+    const fields = producer
+      ? { ...(payload as Record<string, unknown> | undefined), captureToken: token }
+      : payload;
+    const result = await mocks.handle.mock.calls[0]![1](
       { sender: window.webContents, senderFrame: window.webContents.mainFrame },
       command,
-      payload,
+      fields,
     );
+    if (command === "prepare") token = result.captureToken;
+    return result;
   };
   return {
     cookies,
@@ -279,6 +309,52 @@ describe("recorder surfaces", () => {
       ["CommandOrControl+Shift+L"],
     ]);
   });
+  it("keeps camera controls on the camera window and closes only its camera", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: true, cameraDeviceId: "selected-camera" });
+    expect(f.windows[2]!.config).toMatchObject({ width: 216, height: 256 });
+    await expect(f.invoke(2, "bubble", { operation: "getState" })).resolves.toMatchObject({
+      size: "small",
+      cameraDeviceId: "selected-camera",
+    });
+    await expect(f.invoke(0, "bubble", { operation: "close" })).rejects.toThrow();
+    await f.invoke(2, "bubble", { operation: "size", size: "medium" });
+    expect(f.windows[2]!.setBounds).toHaveBeenLastCalledWith({
+      x: 10,
+      y: -52,
+      width: 288,
+      height: 328,
+    });
+    await expect(f.invoke(2, "bubble", { operation: "close" })).resolves.toBeUndefined();
+    expect(f.windows[2]!.destroy).toHaveBeenCalledOnce();
+    expect(f.windows[1]!.destroy).not.toHaveBeenCalled();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "camera-off",
+    );
+  });
+  it("asks for an undetermined microphone grant and stops after a denial", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const handler = mocks.permission.mock.calls[0]![0];
+    const callback = vi.fn();
+    mocks.media.mockReturnValue("not-determined");
+    handler(f.windows[0]!.webContents, "media", callback, { mediaTypes: ["audio"] });
+    expect(mocks.askMedia).toHaveBeenCalledWith("microphone");
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith(true));
+    mocks.media.mockReturnValue("denied");
+    const denied = vi.fn();
+    handler(f.windows[0]!.webContents, "media", denied, { mediaTypes: ["audio"] });
+    await vi.waitFor(() => expect(denied).toHaveBeenCalledWith(false));
+    expect(mocks.askMedia).toHaveBeenCalledTimes(1);
+    const foreign = vi.fn();
+    handler({ getURL: () => "https://example.invalid" }, "media", foreign, {
+      mediaTypes: ["video"],
+    });
+    expect(foreign).toHaveBeenCalledWith(false);
+  });
   it("rejects foreign callers and refuses display capture without an explicit selection", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -300,6 +376,54 @@ describe("recorder surfaces", () => {
     expect(f.onError).toHaveBeenCalledOnce();
     f.host.dispose();
     expect(mocks.unregister).not.toHaveBeenCalled();
+  });
+  it("reserves upload admission before awaiting the fallback popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const input = {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    };
+    const first = f.invoke(0, "upload", input).catch(() => undefined);
+    await expect(f.invoke(0, "upload", input)).rejects.toThrow("An upload is already running");
+    await first;
+  });
+  it("releases retained transient state after revocation and rejects a stale producer token", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const prepared = await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.host.invalidate();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "pendingCaptureState")).resolves.toEqual({ savedLocally: true });
+    await f.invoke(0, "releasePending");
+    f.fetch.mockImplementation(async () =>
+      Response.json({
+        email: "another@example.invalid",
+        userId: "another-user",
+        orgId: "another-org",
+      }),
+    );
+    await f.invoke(0, "prepare");
+    const owner = f.windows[0]!.webContents;
+    await expect(
+      mocks.handle.mock.calls[0]![1]({ sender: owner, senderFrame: owner.mainFrame }, "upload", {
+        captureToken: prepared.captureToken,
+        bytes: new Uint8Array([4, 5, 6]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "recoveryList")).resolves.toEqual([]);
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
   });
   it("keeps stopped bytes on disk before rejecting a revoked upload", async () => {
     await using f = await fixture();
@@ -395,6 +519,13 @@ describe("recorder surfaces", () => {
         const body = JSON.parse(String(init?.body)) as { id: string };
         return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
       }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
       if (url.includes("/chunk"))
         return Response.json({
           ok: true,
@@ -453,6 +584,13 @@ describe("recorder surfaces", () => {
         const body = JSON.parse(String(init?.body)) as { id: string };
         return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
       }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
       if (url.includes("/chunk"))
         return Response.json({
           ok: true,
@@ -473,6 +611,7 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "discardPending");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
     expect(f.clipboard).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
     await f.invoke(0, "prepare");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
@@ -485,6 +624,7 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "prepare");
     await f.invoke(0, "recording", { camera: false });
     await expect(f.invoke(1, "saveLocal")).rejects.toThrow("unavailable");
+    await f.invoke(0, "idle");
     const source = await stoppedUpload(f);
     expect(source).toBeDefined();
     await expect(f.invoke(0, "saveLocal", { path: "/tmp/private.webm" })).rejects.toThrow(
@@ -660,7 +800,7 @@ describe("recorder surfaces", () => {
     const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
       const handle = await actual.open(...args);
-      if (String(args[0]) === destination) {
+      if (String(args[0]).endsWith(".partial")) {
         const close = handle.close.bind(handle);
         handle.close = async () => {
           await close();
@@ -686,7 +826,7 @@ describe("recorder surfaces", () => {
     const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
       const handle = await actual.open(...args);
-      if (String(args[0]) === destination) {
+      if (String(args[0]).endsWith(".partial")) {
         const close = handle.close.bind(handle);
         handle.close = async () => {
           await close();
@@ -699,7 +839,7 @@ describe("recorder surfaces", () => {
       mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
       await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
       expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
-      expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+      await expect(NodeFSP.stat(destination)).rejects.toThrow();
     } finally {
       vi.mocked(NodeFSP.open).mockImplementation(actual.open);
     }

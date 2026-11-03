@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CompletionRoot, type CompletionState } from "./CompletionRoot.tsx";
 import { bridge } from "./controller.ts";
 import { RecordingPill } from "./overlays/record-pill.tsx";
 import { Countdown } from "./overlays/countdown.tsx";
@@ -10,7 +11,7 @@ import {
 import { RegionRecordBorder, type BorderRect } from "./overlays/region-record-border.tsx";
 import type { RecordingPlayheadIntent } from "./overlays/recording-playhead.tsx";
 export type RecorderOverlayMode = "controls" | "countdown" | "region" | "guides" | "border";
-type OverlayState = {
+type OverlayState = CompletionState & {
   visible: boolean;
   phase: string;
   elapsedMs: number;
@@ -98,6 +99,7 @@ export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
     );
   if (mode === "guides") return <RegionGuides rects={state.rects} />;
   if (mode === "border") return <RegionRecordBorder rect={state.rect} />;
+  if (mode === "controls" && state.doneStage) return <CompletionRoot state={state} />;
   const paused = state.phase === "paused";
   return (
     <div data-tw-surface className="record-pill-scope flex h-screen w-screen select-none items-end">
