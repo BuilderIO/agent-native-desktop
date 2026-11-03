@@ -105,6 +105,19 @@ function dispatchNavigation(guest: Element, url: string, httpResponseCode?: numb
   guest.dispatchEvent(event);
 }
 
+function dispatchStartNavigation(
+  guest: Element,
+  options: { url: string; isMainFrame: boolean; isInPlace: boolean },
+) {
+  const event = new Event("did-start-navigation");
+  Object.assign(event, options);
+  guest.dispatchEvent(event);
+}
+
+function dispatchStopLoading(guest: Element) {
+  guest.dispatchEvent(new Event("did-stop-loading"));
+}
+
 function guestIdOf(guest: Element): number {
   return (guest as unknown as { getWebContentsId: () => number }).getWebContentsId();
 }
@@ -407,6 +420,204 @@ it("keeps a ready guest mounted without replaying loading on an away/back switch
   );
   expect(appSurface(screen.container, mail).querySelector('[role="status"]')).toBeNull();
   expect(reload).not.toHaveBeenCalled();
+});
+
+it("replays the loader on a main-frame cross-document navigation and ignores stale paints", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+
+  // The first document paints and the loader clears.
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
+
+  // Same-document and subframe navigations leave the painted document up.
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: `${entry.url}#step`,
+      isMainFrame: true,
+      isInPlace: true,
+    });
+    dispatchStartNavigation(guest, {
+      url: "https://subframe.example/",
+      isMainFrame: false,
+      isInPlace: false,
+    });
+  });
+  expect(status()).toBeNull();
+
+  const paints: Array<(value: boolean) => void> = [];
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+  });
+
+  // The app redirects to sign-in: a new main-frame document must replay the
+  // loader until it paints.
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: "https://sign-in.example/",
+      isMainFrame: true,
+      isInPlace: false,
+    });
+  });
+  expect(status()).not.toBeNull();
+
+  // The sign-in document reports DOM ready and starts a deferred probe.
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(paints).toHaveLength(1);
+
+  // A second redirect starts before that probe resolves.
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: "https://sign-in.example/step-2",
+      isMainFrame: true,
+      isInPlace: false,
+    });
+  });
+  // The stale sign-in probe cannot clear the loader.
+  await act(async () => {
+    paints[0]!(true);
+    await Promise.resolve();
+  });
+  expect(status()).not.toBeNull();
+
+  // The final document paints and hides the loader.
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(paints).toHaveLength(2);
+  await act(async () => {
+    paints[1]!(true);
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
+});
+
+it("restores a painted document when an aborted cross-document navigation stops loading", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+
+  // The first document paints and the loader clears.
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
+
+  // A cross-document navigation replays the loader, then aborts (window.stop()
+  // or a download) without committing, leaving the painted document on screen.
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: "https://sign-in.example/",
+      isMainFrame: true,
+      isInPlace: false,
+    });
+  });
+  expect(status()).not.toBeNull();
+  await act(async () => {
+    dispatchFail(guest, true, -3);
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+  expect(status()).not.toBeNull();
+
+  // The settled current document is probed again and restores the painted view.
+  await act(async () => {
+    dispatchStopLoading(guest);
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
+});
+
+it("fences a late probe from a superseded aborted navigation", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const status = () => appSurface(screen.container, entry).querySelector('[role="status"]');
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
+
+  const paints: Array<(value: boolean) => void> = [];
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+  });
+
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: "https://sign-in.example/",
+      isMainFrame: true,
+      isInPlace: false,
+    });
+  });
+  // The abort's stopped-loading starts a probe of the current document.
+  await act(async () => {
+    dispatchStopLoading(guest);
+  });
+  await flushFirstPaint();
+  expect(paints).toHaveLength(1);
+  expect(status()).not.toBeNull();
+
+  // A superseding navigation fences that probe, so its late paint is ignored.
+  await act(async () => {
+    dispatchStartNavigation(guest, {
+      url: "https://sign-in.example/step-2",
+      isMainFrame: true,
+      isInPlace: false,
+    });
+  });
+  await act(async () => {
+    paints[0]!(true);
+    await Promise.resolve();
+  });
+  await flushFirstPaint();
+  expect(status()).not.toBeNull();
+
+  // The superseding navigation settles and its own probe paints.
+  await act(async () => {
+    dispatchStopLoading(guest);
+  });
+  await flushFirstPaint();
+  expect(paints).toHaveLength(2);
+  await act(async () => {
+    paints[1]!(true);
+  });
+  await flushFirstPaint();
+  expect(status()).toBeNull();
 });
 
 it("reports a named main-frame load failure but ignores subframes and aborts", async () => {

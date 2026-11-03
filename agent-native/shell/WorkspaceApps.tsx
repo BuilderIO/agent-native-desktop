@@ -580,6 +580,13 @@ export function WorkspaceAppSurface({
       attemptRef.current += 1;
       probeInFlightRef.current = null;
     };
+    // A cross-document navigation replaces the painted document, so the ready
+    // flag must fall back to the loading overlay until the new document paints.
+    const clearReady = () => {
+      if (readyKeyRef.current !== key) return;
+      readyKeyRef.current = null;
+      setReadyKey((ready) => (ready === key ? null : ready));
+    };
     const startProbe = () => {
       if (disposed || readyKeyRef.current === key || isPlaceholder(guestUrl())) return;
       if (probeInFlightRef.current === attemptRef.current) return;
@@ -616,6 +623,24 @@ export function WorkspaceAppSurface({
       // dom-ready/did-finish-load must not clear it.
       setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
     };
+    // Cancelled loads may leave the painted document without another dom-ready.
+    // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
+    // rejects results superseded by a later navigation.
+    const stoppedLoading = () => startProbe();
+    const navigationStarted = (event: Event) => {
+      const details = event as Event & {
+        url?: string;
+        isMainFrame?: boolean;
+        isInPlace?: boolean;
+      };
+      // Only a main-frame cross-document navigation replaces the painted
+      // document. Same-document (isInPlace) and subframe loads leave it on
+      // screen, so they must not replay the loading overlay.
+      if (details.isMainFrame !== true || details.isInPlace) return;
+      if (isPlaceholder(details.url ?? "")) return;
+      invalidateAttempt();
+      clearReady();
+    };
     const navigated = (event: Event) => {
       const details = event as Event & { url?: string; httpResponseCode?: number };
       const url = details.url ?? "";
@@ -626,7 +651,10 @@ export function WorkspaceAppSurface({
       if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) return;
       // A committed navigation is a new document: the previous probe's paint no
       // longer describes what is on screen, so it must not reveal the overlay.
-      if (readyKeyRef.current !== key) invalidateAttempt();
+      // Reset here too, in case a start event was missed or a probe resolved
+      // between start and commit.
+      invalidateAttempt();
+      clearReady();
       setViewError((error) => (error?.key === key ? null : error));
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
     };
@@ -661,6 +689,8 @@ export function WorkspaceAppSurface({
     guest.addEventListener("dom-ready", ready);
     guest.addEventListener("did-finish-load", ready);
     guest.addEventListener("did-fail-load", failed);
+    guest.addEventListener("did-start-navigation", navigationStarted);
+    guest.addEventListener("did-stop-loading", stoppedLoading);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
@@ -673,6 +703,8 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("dom-ready", ready);
       guest.removeEventListener("did-finish-load", ready);
       guest.removeEventListener("did-fail-load", failed);
+      guest.removeEventListener("did-start-navigation", navigationStarted);
+      guest.removeEventListener("did-stop-loading", stoppedLoading);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
