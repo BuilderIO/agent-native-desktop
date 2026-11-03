@@ -1,0 +1,46 @@
+/* The route keeps both hosts mounted. Only its split state uses half-width
+   classes; override those widths here so the retained guests never move. */
+.workspace-app-layout:has(> .w-1\/2) > div:first-child {
+  width: var(--workspace-chat-width);
+}
+.workspace-app-layout:has(> .w-1\/2) > div:last-child {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+}
+.workspace-chat-resizer {
+  display: none;
+  position: absolute;
+  left: calc(var(--workspace-chat-width) - 4px);
+  inset-block: 0;
+  width: 9px;
+  z-index: 30;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.workspace-app-layout:has(> .w-1\/2) > .workspace-chat-resizer {
+  display: block;
+}
+.workspace-chat-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 4px;
+  width: 2px;
+  background: var(--ring);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.workspace-chat-resizer:hover::after,
+.workspace-chat-resizer:focus-visible::after,
+[data-chat-resizing] > .workspace-chat-resizer::after {
+  opacity: 1;
+}
+[data-chat-resizing]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  cursor: col-resize;
+}
