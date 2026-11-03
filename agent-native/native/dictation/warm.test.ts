@@ -19,7 +19,7 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-async function fixture() {
+async function fixture(onLevel?: (level: number) => void) {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "warm-voice-"));
   dirs.push(stateDir);
   const session = {};
@@ -41,6 +41,7 @@ async function fixture() {
     currentSession: () => currentSession,
     createCapture,
     onError: vi.fn(),
+    ...(onLevel ? { onLevel } : {}),
   });
   captures.push(warm);
   return {
@@ -206,4 +207,26 @@ it("preserves the identity error if disarm fails during validation", async () =>
     "identity unavailable",
   );
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it("publishes real capture levels only while recording and drops late levels on stop", async () => {
+  const level = vi.fn();
+  const f = await fixture(level);
+  f.request.mockImplementation(async (method) =>
+    method === "capture.voice.level" ? { level: 0.5 } : undefined,
+  );
+  await f.warm.enable();
+  vi.useFakeTimers();
+  try {
+    await f.warm.port.request("capture.audio.start", {});
+    await vi.advanceTimersByTimeAsync(100);
+    expect(level).toHaveBeenCalledWith(0.5);
+    await f.warm.port.request("capture.audio.stop", {});
+    expect(level).toHaveBeenLastCalledWith(0);
+    const calls = level.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(level).toHaveBeenCalledTimes(calls);
+  } finally {
+    vi.useRealTimers();
+  }
 });

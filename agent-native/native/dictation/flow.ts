@@ -47,6 +47,8 @@ export function createVoiceFlow(options: {
   origin: string;
   onState(state: VoiceState, message?: string): void;
   onLockedChange?(locked: boolean): void;
+  onLevel?(level: number): void;
+  onDictation?(text: string, signal: AbortSignal): Promise<void>;
   preferences?(): Preferences;
   canStart?(): boolean;
   preRoll?: boolean;
@@ -104,6 +106,7 @@ export function createVoiceFlow(options: {
             if (session !== options.session()) throw new Error("Voice session changed");
             return { session, key };
           },
+          ...(options.onLevel ? { onLevel: options.onLevel } : {}),
           onError(error) {
             last = undefined;
             report(error);
@@ -262,6 +265,7 @@ export function createVoiceFlow(options: {
         owner.inserting = false;
         await valid(owner);
         last = { text, identity: owner.identity, session: owner.session };
+        await options.onDictation?.(text, owner.abort.signal);
       }
     } finally {
       await cleanup(owner);

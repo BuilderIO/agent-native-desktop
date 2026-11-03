@@ -10,14 +10,24 @@ export function createWarmVoiceCapture(options: {
   identity(): Promise<{ session: object; key: string }>;
   createCapture?: (executable: string, stateDir: string) => Capture;
   onError(error: unknown): void;
+  onLevel?(level: number): void;
 }) {
   let current: { capture: Capture; session: object; key: string; recording: boolean } | undefined;
   let loading: Promise<void> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
+  let levelPoll: ReturnType<typeof setInterval> | undefined;
+  let levelEpoch = 0;
+  const stopLevel = () => {
+    levelEpoch++;
+    if (levelPoll) clearInterval(levelPoll);
+    levelPoll = undefined;
+    options.onLevel?.(0);
+  };
   let failedStop: Error | undefined;
   const close = async (expected = current) => {
     if (current !== expected) return;
+    stopLevel();
     if (poll) clearInterval(poll);
     poll = undefined;
     const owner = current;
@@ -101,9 +111,41 @@ export function createWarmVoiceCapture(options: {
       if (method === "capture.audio.start") {
         owner.recording = true;
         await owner.capture.request("capture.voice.start", params, check);
+        if (options.onLevel) {
+          stopLevel();
+          const epoch = levelEpoch;
+          let reading = false;
+          levelPoll = setInterval(() => {
+            if (reading || current !== owner || !owner.recording || disposed) return;
+            if (options.currentSession && options.currentSession() !== owner.session) {
+              void close(owner).catch(options.onError);
+              return;
+            }
+            reading = true;
+            void owner.capture
+              .request("capture.voice.level", {})
+              .then((result) => {
+                if (current !== owner || !owner.recording || disposed || levelEpoch !== epoch)
+                  return;
+                const level = (result as { level?: unknown } | null)?.level;
+                if (typeof level === "number" && Number.isFinite(level))
+                  options.onLevel?.(Math.max(0, Math.min(1, level)));
+              })
+              .catch(() => {
+                if (current === owner && owner.recording && !disposed && levelEpoch === epoch)
+                  options.onLevel?.(0);
+              })
+              .finally(() => {
+                reading = false;
+              });
+          }, 100);
+          levelPoll.unref();
+        }
         return undefined;
       }
       if (method === "capture.audio.stop") {
+        stopLevel();
+        owner.recording = false;
         let result: unknown;
         try {
           result = await owner.capture.request("capture.voice.stop", {}, check);
@@ -123,6 +165,8 @@ export function createWarmVoiceCapture(options: {
       if (failedStop) throw failedStop;
       const owner = current;
       if (!owner?.recording) return;
+      stopLevel();
+      owner.recording = false;
       try {
         await owner.capture.request("capture.voice.stop", {});
       } catch (error) {

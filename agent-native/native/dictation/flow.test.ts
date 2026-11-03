@@ -58,6 +58,7 @@ function fixture(
   localTranscriber?: { transcribe(path: string, signal: AbortSignal): Promise<string> },
   preRoll = false,
   transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>,
+  onDictation?: (text: string, signal: AbortSignal) => Promise<void>,
 ) {
   const states: string[] = [];
   const session: VoiceSession = {
@@ -74,6 +75,7 @@ function fixture(
     stateDir: "/test",
     preRoll,
     ...(transcriptSink ? { transcriptSink } : {}),
+    ...(onDictation ? { onDictation } : {}),
     ...(mode === "cloud"
       ? {
           preferences: () => ({
@@ -417,4 +419,21 @@ it("guided practice refuses delivery after account changes during recognition", 
   expect(sink).not.toHaveBeenCalled();
   expect(mock.paste).not.toHaveBeenCalled();
   await f.flow.dispose();
+});
+
+it("retains only successfully pasted dictations and keeps practice out of history", async () => {
+  const retain = vi.fn(async () => {});
+  const normal = fixture("cloud", undefined, false, undefined, retain);
+  await normal.flow.enable();
+  await normal.flow.down();
+  await normal.flow.up();
+  expect(retain).toHaveBeenCalledWith("hello", expect.any(AbortSignal));
+  await normal.flow.dispose();
+  retain.mockClear();
+  const practice = fixture("cloud", undefined, false, async () => {}, retain);
+  await practice.flow.enable();
+  await practice.flow.down();
+  await practice.flow.up();
+  expect(retain).not.toHaveBeenCalled();
+  await practice.flow.dispose();
 });
