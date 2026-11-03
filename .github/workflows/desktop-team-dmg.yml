@@ -117,9 +117,12 @@ jobs:
           SIGNED: ${{ steps.signing.outputs.signed }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          # Steve 11/3 chose a public update feed: installs read releases from this public, downloads-only repository.
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: BuilderIO/agent-native-desktop-releases
         run: |
           set -euo pipefail
-          args=(--platform mac --target dmg --arch arm64 --verbose)
+          # Every team build is newer than the last, so installed apps see it as an update.
+          args=(--platform mac --target dmg --arch arm64 --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}")
           [[ "$SIGNED" == "true" ]] && args+=(--signed)
           vp run dist:desktop:artifact "${args[@]}"
 
@@ -194,3 +197,7 @@ jobs:
             gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
           fi
           gh release upload team-latest "$RUNNER_TEMP/Agent-Native-arm64.dmg" --clobber
+          # The update files ride along so the public feed can mirror this exact build (zip, blockmaps, latest-mac.yml).
+          shopt -s nullglob
+          update_files=(release/*.zip release/*.blockmap release/latest-mac.yml)
+          (( ${#update_files[@]} )) && gh release upload team-latest "${update_files[@]}" --clobber
