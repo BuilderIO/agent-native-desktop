@@ -348,3 +348,40 @@ it("finishes setup without landing when the imported project never reaches the c
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.onDone).toHaveBeenCalledWith(undefined);
 });
+
+function isShown(label: string) {
+  return button(label).checkVisibility();
+}
+
+it("keeps computer pairing behind Other options", async () => {
+  using _now = setup();
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomeWizard localAvailable onDone={state.onDone} />
+    </RegistryContext.Provider>,
+  );
+  expect(isShown("Continue")).toBe(true);
+  expect(isShown("Add a computer")).toBe(false);
+
+  await click("Other options");
+  expect(isShown("Add a computer")).toBe(true);
+});
+
+it("leads the agents step with Codex and keeps Claude Code behind Other options", async () => {
+  using _now = setup();
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomeWizard localAvailable onDone={state.onDone} />
+    </RegistryContext.Provider>,
+  );
+  await click("Continue");
+  expect(pageText()).toContain("Connect an agent");
+  expect(pageText()).not.toContain("Choose an agent to start coding");
+  expect(isShown("Other options")).toBe(true);
+  const claudeCard = () =>
+    [...document.querySelectorAll("span")].find((el) => el.textContent === "Claude Code");
+  expect(claudeCard()?.checkVisibility()).toBe(false);
+
+  await click("Other options");
+  expect(claudeCard()?.checkVisibility()).toBe(true);
+});

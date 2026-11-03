@@ -332,12 +332,7 @@ function ConnectionStep({
   }, [ready]);
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        Connect your computers
-      </h1>
-      <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-        Choose one or more computers. We’ll set up agents and projects on each.
-      </p>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Choose a computer</h1>
       {directEnvironments.length > 0 ? (
         <fieldset className="mt-5 space-y-2">
           <legend className="sr-only">Computers to set up</legend>
@@ -382,48 +377,50 @@ function ConnectionStep({
           ))}
         </fieldset>
       ) : null}
-      <div className="mt-4 space-y-2">
-        {cloudEnabled ? (
-          <ConnectAccountOption
-            autoSelectedComputers={autoSelectedComputers}
-            disabled={isPairing}
-            selectedIds={selectedIds}
-            onToggleEnvironment={onToggleEnvironment}
-          />
-        ) : null}
-        <div className="rounded-lg border border-border bg-background">
-          <Collapsible open={pairingOpen} onOpenChange={setPairingOpen}>
-            <CollapsibleTrigger
+      <div className="mt-4">
+        <OtherOptions defaultOpen={expandPairingInitially}>
+          {cloudEnabled ? (
+            <ConnectAccountOption
+              autoSelectedComputers={autoSelectedComputers}
               disabled={isPairing}
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm-multiline"
-                  className="min-h-14 w-full justify-start"
+              selectedIds={selectedIds}
+              onToggleEnvironment={onToggleEnvironment}
+            />
+          ) : null}
+          <div className="rounded-lg border border-border bg-background">
+            <Collapsible open={pairingOpen} onOpenChange={setPairingOpen}>
+              <CollapsibleTrigger
+                disabled={isPairing}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="sm-multiline"
+                    className="min-h-14 w-full justify-start"
+                  />
+                }
+              >
+                <LinkIcon className="size-4 text-muted-foreground" />
+                <span className="flex-1 text-left">Add a computer</span>
+                <ChevronRightIcon
+                  className={cn("size-4 text-muted-foreground", pairingOpen && "rotate-90")}
                 />
-              }
-            >
-              <LinkIcon className="size-4 text-muted-foreground" />
-              <span className="flex-1 text-left">Add a computer</span>
-              <ChevronRightIcon
-                className={cn("size-4 text-muted-foreground", pairingOpen && "rotate-90")}
-              />
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <div className="px-3 pb-3">
-                <PairingForm
-                  isPairing={isPairing}
-                  setIsPairing={setIsPairing}
-                  onPaired={(environmentId) => {
-                    setPairingOpen(false);
-                    onPaired(environmentId);
-                    requestAnimationFrame(() => continueRef.current?.focus());
-                  }}
-                />
-              </div>
-            </CollapsiblePanel>
-          </Collapsible>
-        </div>
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <div className="px-3 pb-3">
+                  <PairingForm
+                    isPairing={isPairing}
+                    setIsPairing={setIsPairing}
+                    onPaired={(environmentId) => {
+                      setPairingOpen(false);
+                      onPaired(environmentId);
+                      requestAnimationFrame(() => continueRef.current?.focus());
+                    }}
+                  />
+                </div>
+              </CollapsiblePanel>
+            </Collapsible>
+          </div>
+        </OtherOptions>
       </div>
       {skippedLabels.length > 0 ? (
         <p className="mt-4 text-xs text-muted-foreground">
@@ -444,6 +441,27 @@ function ConnectionStep({
         </Button>
       </div>
     </>
+  );
+}
+
+function OtherOptions({
+  children,
+  defaultOpen = false,
+}: {
+  readonly children: React.ReactNode;
+  readonly defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger render={<Button size="xs" variant="ghost-muted" />}>
+        Other options
+        <ChevronRightIcon className={cn("size-3.5", open && "rotate-90")} />
+      </CollapsibleTrigger>
+      <CollapsiblePanel keepMounted>
+        <div className="mt-2 space-y-2">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -659,10 +677,7 @@ function AgentsStep({
 }) {
   const { environments } = useEnvironments();
   return (
-    <StepShell
-      title="Connect your agents"
-      description="Choose an agent to start coding. You can add more later."
-    >
+    <StepShell title="Connect an agent">
       <ScrollArea scrollFade className="mt-5 h-auto max-h-[min(32rem,55dvh)]">
         <div className="space-y-5 pr-3">
           {environmentIds.map((environmentId) => (
@@ -670,8 +685,10 @@ function AgentsStep({
               key={environmentId}
               environmentId={environmentId}
               machineLabel={
-                environments.find((environment) => environment.environmentId === environmentId)
-                  ?.label ?? "Computer"
+                environmentIds.length > 1
+                  ? (environments.find((environment) => environment.environmentId === environmentId)
+                      ?.label ?? "Computer")
+                  : null
               }
             />
           ))}
@@ -692,7 +709,7 @@ function ConnectedAgentsStep({
   machineLabel,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly machineLabel: string;
+  readonly machineLabel: string | null;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -712,6 +729,32 @@ function ConnectedAgentsStep({
   useEffect(() => {
     void refreshProviders({ environmentId, input: {} });
   }, [environmentId, refreshProviders]);
+
+  const openAgentTerminal = (
+    driver: OnboardingAgentDriver,
+    provider: ServerProvider | undefined,
+  ) => {
+    if (
+      provider === undefined ||
+      serverConfig === null ||
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+    )
+      return;
+    setTerminalSession({
+      environmentId,
+      driver,
+      providerInstanceId: provider.instanceId,
+      cwd: serverConfig.cwd,
+      command: provider.installed
+        ? resolveOnboardingProviderLoginCommand(
+            provider,
+            serverConfig.settings,
+            serverConfig.environment.platform.os,
+          )
+        : resolveOnboardingProviderInstallCommand(driver, serverConfig.environment.platform.os),
+      keybindings: serverConfig.keybindings,
+    });
+  };
 
   const byDriver = selectOnboardingProvidersByDriver(providers);
 
@@ -735,96 +778,58 @@ function ConnectedAgentsStep({
       },
     );
   }
+  // Codex signs in with ChatGPT in one click; agents that need a terminal wait behind Other options until they are ready.
+  const featuredAgents = primaryAgents.filter(
+    ({ driver, provider }) =>
+      driver === "codex" || getOnboardingProviderState(provider) === "ready",
+  );
+  const otherAgents = primaryAgents.filter((agent) => !featuredAgents.includes(agent));
+  const codexReady = providers?.some(
+    (provider) => provider.driver === "codex" && getOnboardingProviderState(provider) === "ready",
+  );
+  const renderAgent = ({ driver, provider, instanceId }: (typeof primaryAgents)[number]) =>
+    driver === "codex" && serverConfig !== null ? (
+      <OnboardingCodexSetup
+        key={instanceId ?? driver}
+        environmentId={environmentId}
+        provider={provider}
+        serverConfig={serverConfig}
+        createdAccount={instanceId === createdAccount?.instanceId ? createdAccount : null}
+        onAutoStartConsumed={() =>
+          setCreatedAccount((account) => (account ? { ...account, autoStart: false } : null))
+        }
+        terminalOpen={terminalSession?.driver === driver}
+        onOpenTerminal={() => openAgentTerminal(driver, provider)}
+      />
+    ) : (
+      <AgentCard
+        key={driver}
+        driver={driver}
+        provider={provider}
+        terminalOpen={terminalSession?.driver === driver}
+        terminalAvailable={serverConfig !== null && canOperateTerminal}
+        onOpenTerminal={() => openAgentTerminal(driver, provider)}
+      />
+    );
   return (
     <section>
-      <h2 className="mb-2 text-sm font-medium">{machineLabel}</h2>
+      {machineLabel !== null ? <h2 className="mb-2 text-sm font-medium">{machineLabel}</h2> : null}
       {!canOperateTerminal ? (
         <p className="mb-2 text-sm text-muted-foreground">
           This connection cannot control terminals.
         </p>
       ) : null}
-      <div className="space-y-1.5">
-        {primaryAgents.map(({ driver, provider, instanceId }) =>
-          driver === "codex" && serverConfig !== null ? (
-            <OnboardingCodexSetup
-              key={instanceId ?? driver}
-              environmentId={environmentId}
-              provider={provider}
-              serverConfig={serverConfig}
-              createdAccount={instanceId === createdAccount?.instanceId ? createdAccount : null}
-              onAutoStartConsumed={() =>
-                setCreatedAccount((account) => (account ? { ...account, autoStart: false } : null))
-              }
-              terminalOpen={terminalSession?.driver === driver}
-              onOpenTerminal={() => {
-                if (
-                  provider === undefined ||
-                  !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-                )
-                  return;
-                setTerminalSession({
-                  environmentId,
-                  driver,
-                  providerInstanceId: provider.instanceId,
-                  cwd: serverConfig.cwd,
-                  command: provider.installed
-                    ? resolveOnboardingProviderLoginCommand(
-                        provider,
-                        serverConfig.settings,
-                        serverConfig.environment.platform.os,
-                      )
-                    : resolveOnboardingProviderInstallCommand(
-                        driver,
-                        serverConfig.environment.platform.os,
-                      ),
-                  keybindings: serverConfig.keybindings,
-                });
-              }}
-            />
-          ) : (
-            <AgentCard
-              key={driver}
-              driver={driver}
-              provider={provider}
-              terminalOpen={terminalSession?.driver === driver}
-              terminalAvailable={serverConfig !== null && canOperateTerminal}
-              onOpenTerminal={() => {
-                if (
-                  provider === undefined ||
-                  serverConfig === null ||
-                  !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-                )
-                  return;
-                setTerminalSession({
-                  environmentId,
-                  driver,
-                  providerInstanceId: provider.instanceId,
-                  cwd: serverConfig.cwd,
-                  command: provider.installed
-                    ? resolveOnboardingProviderLoginCommand(
-                        provider,
-                        serverConfig.settings,
-                        serverConfig.environment.platform.os,
-                      )
-                    : resolveOnboardingProviderInstallCommand(
-                        driver,
-                        serverConfig.environment.platform.os,
-                      ),
-                  keybindings: serverConfig.keybindings,
-                });
-              }}
-            />
-          ),
-        )}
-      </div>
-      {providers?.some(
-        (provider) =>
-          provider.driver === "codex" && getOnboardingProviderState(provider) === "ready",
-      ) ? (
+      <div className="space-y-1.5">{featuredAgents.map(renderAgent)}</div>
+      {otherAgents.length > 0 || codexReady ? (
         <div className="mt-3">
-          <Button size="xs" variant="ghost-muted" onClick={() => setAddingAccount(true)}>
-            Connect another ChatGPT account
-          </Button>
+          <OtherOptions defaultOpen={terminalSession !== null}>
+            {otherAgents.map(renderAgent)}
+            {codexReady ? (
+              <Button size="xs" variant="ghost-muted" onClick={() => setAddingAccount(true)}>
+                Connect another ChatGPT account
+              </Button>
+            ) : null}
+          </OtherOptions>
         </div>
       ) : null}
       {addingAccount ? (
