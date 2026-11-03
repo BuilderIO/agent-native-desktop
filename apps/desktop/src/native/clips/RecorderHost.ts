@@ -65,6 +65,7 @@ export async function createRecorderHost(options: {
   let completed: { url: string; epoch: number } | undefined;
   let stopWatching = () => {};
   let uploadEpoch = 0;
+  let saving = false;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
   const current = () => {
     if (disposed || !ownedSession) return false;
@@ -355,6 +356,110 @@ export async function createRecorderHost(options: {
       if (!current() || completed !== link || link.epoch !== uploadEpoch)
         throw new Error("Recorder workspace changed");
       return { url: link.url };
+    }
+    if (command === "saveLocal") {
+      if (payload !== undefined) throw new Error("Invalid recorder operation");
+      if (saving) throw new Error("A local recording save is already running");
+      if (!current() || !spooled || !captureId) throw new Error("Local recording copy unavailable");
+      const epoch = uploadEpoch;
+      const snapshotId = captureId;
+      const source = NodePath.join(dir, `${snapshotId}.webm`);
+      const owner = windows.get("popover");
+      saving = true;
+      try {
+        const assertBound = () => {
+          if (
+            disposed ||
+            !current() ||
+            epoch !== uploadEpoch ||
+            captureId !== snapshotId ||
+            !spooled
+          )
+            throw new Error("Recorder workspace changed");
+        };
+        const failed = () => new Error("Could not save a local copy; the recording was kept");
+        const dialogOptions = { title: "Save recording", defaultPath: "Recording.webm" };
+        const choice = owner
+          ? await Electron.dialog.showSaveDialog(owner, dialogOptions)
+          : await Electron.dialog.showSaveDialog(dialogOptions);
+        assertBound();
+        if (choice.canceled || !choice.filePath) return { status: "cancelled" };
+        const constants = NodeFSP.constants;
+        if (typeof constants.O_NOFOLLOW !== "number")
+          throw new Error("Local recording copy unavailable");
+        const initial = await NodeFSP.lstat(source).catch(() => undefined);
+        if (!initial?.isFile() || !(initial.size > 0) || initial.size > 512 * 1024 * 1024)
+          throw new Error("Local recording copy unavailable");
+        const sourceHandle = await NodeFSP.open(
+          source,
+          constants.O_RDONLY | constants.O_NOFOLLOW,
+        ).catch(() => undefined);
+        if (!sourceHandle) throw new Error("Local recording copy unavailable");
+        let destinationHandle: Awaited<ReturnType<typeof NodeFSP.open>> | undefined;
+        let destinationCloseAttempted = false;
+        try {
+          const opened = await sourceHandle.stat();
+          if (
+            !opened.isFile() ||
+            opened.dev !== initial.dev ||
+            opened.ino !== initial.ino ||
+            !(opened.size > 0) ||
+            opened.size > 512 * 1024 * 1024
+          )
+            throw new Error("Local recording copy unavailable");
+          assertBound();
+          destinationHandle = await NodeFSP.open(
+            choice.filePath,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+            0o600,
+          ).catch(() => undefined);
+          if (!destinationHandle) throw failed();
+          let position = 0;
+          while (position < opened.size) {
+            assertBound();
+            const length = Math.min(64 * 1024, opened.size - position);
+            const chunk = Buffer.alloc(length);
+            const bytesRead = await sourceHandle
+              .read(chunk, 0, length, position)
+              .then((result) => result.bytesRead)
+              .catch(() => 0);
+            if (bytesRead <= 0) throw failed();
+            assertBound();
+            let written = 0;
+            while (written < bytesRead) {
+              assertBound();
+              const bytesWritten = await destinationHandle
+                .write(chunk, written, bytesRead - written)
+                .then((result) => result.bytesWritten)
+                .catch(() => 0);
+              if (bytesWritten <= 0) throw failed();
+              written += bytesWritten;
+            }
+            position += bytesRead;
+          }
+          assertBound();
+          try {
+            await destinationHandle.sync();
+          } catch {
+            throw failed();
+          }
+          assertBound();
+          destinationCloseAttempted = true;
+          try {
+            await destinationHandle.close();
+          } catch {
+            throw failed();
+          }
+        } finally {
+          if (destinationHandle && !destinationCloseAttempted)
+            await destinationHandle.close().catch(() => {});
+          await sourceHandle.close().catch(() => {});
+        }
+        assertBound();
+        return { status: "saved" };
+      } finally {
+        saving = false;
+      }
     }
     if (command === "close") {
       windows.get("popover")?.hide();

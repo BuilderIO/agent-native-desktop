@@ -156,6 +156,7 @@ function setup(
     recording?: Promise<void>;
     camera?: Stream;
     copyLink?: () => Promise<void>;
+    saveLocal?: () => Promise<{ status: string } | undefined>;
     dialogApi?: "missing" | "failing";
     regionVideoRect?: { left: number; top: number; width: number; height: number };
     sourceSize?: { width: number; height: number };
@@ -338,6 +339,7 @@ function setup(
           if (command === "prepare") return options.prepare;
           if (command === "recording") return options.recording;
           if (command === "copyLink") return options.copyLink?.();
+          if (command === "saveLocal") return options.saveLocal?.();
           return undefined;
         },
         onCommand(listener: (command: string) => void) {
@@ -810,6 +812,94 @@ describe("recorder page lifecycle", () => {
     f.node("copy-link").click();
     await f.changed("error", "textContent", "QA copy denied");
     expect(f.node("message").textContent).not.toBe("Link copied.");
+  });
+  it("offers local save only after the stopped upload attempt and reports a confirmed save", async () => {
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload unavailable");
+      },
+      saveLocal: async () => ({ status: "saved" }),
+    });
+    await f.changed("source", "value", "screen:qa");
+    expect(f.node("save").hidden).toBe(true);
+    f.confirmStart();
+    await f.requested("recording");
+    expect(f.node("save").hidden).toBe(true);
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    expect(f.node("save").hidden).toBe(false);
+    await f.node("save-copy").click();
+    await f.changed("message", "textContent", "Local copy saved.");
+    const saves = f.requests.filter((request) => request.command === "saveLocal");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.payload).toBeUndefined();
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+    expect(f.node("recovery").hidden).toBe(false);
+    expect(f.node("retry").hidden).toBe(false);
+  });
+  it("treats a cancelled local save as no error and keeps recovery intact", async () => {
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload unavailable");
+      },
+      saveLocal: async () => ({ status: "cancelled" }),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    const errorBefore = f.node("error").textContent;
+    await f.node("save-copy").click();
+    expect(f.node("error").textContent).toBe(errorBefore);
+    expect(f.node("message").textContent).not.toBe("Local copy saved.");
+    expect(f.node("recovery").hidden).toBe(false);
+  });
+  it("surfaces a local save failure without mutating the upload recovery", async () => {
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload unavailable");
+      },
+      saveLocal: async () => {
+        throw new Error("QA local save failed");
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    await f.node("save-copy").click();
+    await f.changed("error", "textContent", "QA local save failed");
+    expect(f.node("recovery").hidden).toBe(false);
+    expect(f.node("retry").hidden).toBe(false);
+    expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+    f.node("retry").click();
+    await f.requested("upload", 2);
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(2);
+  });
+  it("fences a pending local save after revocation without touching upload state", async () => {
+    const saving = Promise.withResolvers<{ status: string }>();
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload unavailable");
+      },
+      saveLocal: () => saving.promise,
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    const pendingSave = f.node("save-copy").click();
+    f.command("revoke");
+    saving.resolve({ status: "saved" });
+    await pendingSave;
+    expect(f.node("save").hidden).toBe(true);
+    expect(f.node("message").textContent).not.toBe("Local copy saved.");
+    expect(f.node("error").textContent).not.toContain("QA local save");
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
   });
   it("confirms recording without a microphone and cancels without preparing capture", async () => {
     const f = setup();
@@ -1618,5 +1708,144 @@ describe("recorder page lifecycle", () => {
     expect(f.node("copy").hidden).toBe(true);
     expect(f.node("retry").hidden).toBe(true);
     expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+  });
+  it("keeps Save hidden when a revoked stopped upload rejects late", async () => {
+    const reply = Promise.withResolvers<{ url: string }>();
+    const f = setup({ upload: () => reply.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.requested("upload");
+    f.command("revoke");
+    reply.reject(new Error("QA late upload failure"));
+    await f.changed("recovery", "hidden", false);
+    expect(f.node("save").hidden).toBe(true);
+    expect(f.node("retry").hidden).toBe(true);
+  });
+  it("ignores a pending local save after its capture is discarded", async () => {
+    const save = Promise.withResolvers<{ status: string }>();
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload failure");
+      },
+      saveLocal: () => save.promise,
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    const pending = f.node("save-copy").click();
+    await f.node("discard-saved").click();
+    expect(f.node("message").textContent).toBe("Recording discarded.");
+    save.resolve({ status: "saved" });
+    await pending;
+    expect(f.node("message").textContent).toBe("Recording discarded.");
+    expect(f.node("save").hidden).toBe(true);
+    expect(f.node("error").hidden).toBe(true);
+  });
+  it("ignores a pending local save after the completed recorder is closed", async () => {
+    const save = Promise.withResolvers<{ status: string }>();
+    const f = setup({ saveLocal: () => save.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    const pending = f.node("save-copy").click();
+    f.node("close").click();
+    await f.requested("close");
+    save.resolve({ status: "saved" });
+    await pending;
+    expect(f.node("message").textContent).not.toBe("Local copy saved.");
+    expect(f.node("save").hidden).toBe(true);
+  });
+  it("clears a local-save error after a successful retry without retrying upload", async () => {
+    let saves = 0;
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload failure");
+      },
+      saveLocal: async () => {
+        if (++saves === 1) throw new Error("QA local save failed");
+        return { status: "saved" };
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    await f.node("save-copy").click();
+    expect(f.node("error").hidden).toBe(false);
+    await f.node("save-copy").click();
+    expect(f.node("message").textContent).toBe("Local copy saved.");
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.node("recovery").hidden).toBe(false);
+    expect(f.requests.filter((r) => r.command === "upload")).toHaveLength(1);
+  });
+  it("gives each capture its own Save disabled state and ignores an old finally", async () => {
+    const first = Promise.withResolvers<{ status: string }>();
+    const second = Promise.withResolvers<{ status: string }>();
+    let saves = 0;
+    const f = setup({ saveLocal: () => (++saves === 1 ? first.promise : second.promise) });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    const old = f.node("save-copy").click();
+    expect(f.node("save-copy").disabled).toBe(true);
+    f.confirmStart();
+    await f.requested("recording", 2);
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.node("save-copy").disabled).toBe(false);
+    const current = f.node("save-copy").click();
+    expect(f.node("save-copy").disabled).toBe(true);
+    first.resolve({ status: "saved" });
+    await old;
+    expect(f.node("save-copy").disabled).toBe(true);
+    second.resolve({ status: "saved" });
+    await current;
+    expect(f.node("save-copy").disabled).toBe(false);
+  });
+  it("hides Retry and Save when an already-retained capture is revoked", async () => {
+    const f = setup({
+      upload: async () => {
+        throw new Error("QA upload failure");
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("recovery", "hidden", false);
+    const retained = (await f.requested("upload")).payload?.bytes;
+    expect(retained).toBeInstanceOf(ArrayBuffer);
+    f.command("revoke");
+    expect(f.node("retry").hidden).toBe(true);
+    expect(f.node("save").hidden).toBe(true);
+    expect(f.requests.filter((r) => r.command === "upload")).toHaveLength(1);
+  });
+  it("reports an unconfirmed local-save reply rather than silently accepting it", async () => {
+    const f = setup({ saveLocal: async () => undefined });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    await f.node("save-copy").click();
+    expect(f.node("error").hidden).toBe(false);
+    expect(f.node("message").textContent).not.toBe("Local copy saved.");
   });
 });
