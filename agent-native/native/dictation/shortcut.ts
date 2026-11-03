@@ -13,8 +13,9 @@ export async function bindShortcut(
   helper: Helper,
   actions: Actions,
   report: (error: unknown) => void,
-  hotkey: "fn" | "control+space" | "option+space" = "fn",
+  hotkey: "fn" | "control+space" | "option+space" | (() => "fn" | "control+space" | "option+space") = "fn",
 ) {
+  const selected = () => typeof hotkey === "function" ? hotkey() : hotkey;
   let active = true;
   const invoke = (action: () => void | Promise<void>) => {
     if (!active) return;
@@ -25,10 +26,10 @@ export async function bindShortcut(
     }
   };
   const down = (key: unknown) => {
-    if (key === hotkey) invoke(() => actions.down());
+    if (key === selected()) invoke(() => actions.down());
   };
   const up = (key: unknown) => {
-    if (key === hotkey) invoke(() => actions.up());
+    if (key === selected()) invoke(() => actions.up());
   };
   const shortcut = (event: { action: string; phase: string }) => {
     if (event.phase !== "down") return;
@@ -52,7 +53,7 @@ export async function bindShortcut(
     helper.removeListener("hotkeyUp", up);
   };
   try {
-    if ((await helper.request("setHotkeys", { hotkeys: [hotkey] })) !== true)
+    if ((await helper.request("setHotkeys", { hotkeys: [selected()] })) !== true)
       throw new Error("Shortcut registration failed");
   } catch (error) {
     remove();

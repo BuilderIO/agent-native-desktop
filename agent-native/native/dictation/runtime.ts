@@ -1,5 +1,6 @@
 import * as NodePath from "node:path";
-import { createVoiceFlow } from "./flow.ts";
+import { createVoiceHistoryStore } from "./history.ts";
+import { createVoiceFlow, sessionIdentity } from "./flow.ts";
 import { createLocalVoiceEngine } from "./local.ts";
 import { createVoiceModelStore } from "./models.ts";
 import { createPreferencesStore } from "./preferences.ts";
@@ -15,6 +16,21 @@ export async function createVoiceRuntime(
     ): void;
   },
 ) {
+  const historyStore = createVoiceHistoryStore(
+    NodePath.join(options.stateDir, "voice-history"),
+    options.scope,
+  );
+  const assertHistoryOwner = async () => {
+    if (closed) throw new Error("Voice history is unavailable");
+    const session = options.session();
+    const identity = await sessionIdentity(session, options.origin);
+    if (
+      closed ||
+      session !== options.session() ||
+      identity !== JSON.stringify([options.scope.accountId, options.scope.workspaceId])
+    )
+      throw new Error("Voice account changed");
+  };
   const preferencesStore = createPreferencesStore(
     NodePath.join(options.stateDir, "voice-preferences"),
     options.scope,
@@ -39,6 +55,17 @@ export async function createVoiceRuntime(
   const lifetime = new AbortController();
   const flow = createVoiceFlow({
     ...options,
+    onDictation: async (text, signal) => {
+      try {
+        await assertHistoryOwner();
+        signal.throwIfAborted();
+        await historyStore.append(text, signal);
+      } catch {
+        if (!signal.aborted && !closed)
+          options.onState("ready", "Text inserted; dictation history could not be saved.");
+      }
+      await options.onDictation?.(text, signal);
+    },
     preferences: () => structuredClone(preferences),
     canStart: () => !closed && updating === 0 && options.canStart?.() !== false,
     localTranscriber: {
@@ -53,6 +80,19 @@ export async function createVoiceRuntime(
   return {
     ...flow,
     preferences: () => structuredClone(preferences),
+    async history() {
+      await assertHistoryOwner();
+      const rows = await historyStore.list();
+      await assertHistoryOwner();
+      return rows;
+    },
+    async copyHistory(id: string, writeText: (text: string) => void) {
+      await assertHistoryOwner();
+      const row = (await historyStore.list()).find((value) => value.id === id);
+      if (!row) throw new Error("This dictation is unavailable");
+      await assertHistoryOwner();
+      writeText(row.text);
+    },
     async enable() {
       if (closed || updating) throw new Error("Voice engine is unavailable");
       if (preferences.mode === "local") {

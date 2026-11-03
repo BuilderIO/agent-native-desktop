@@ -3,6 +3,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVoiceRuntime } from "./runtime.ts";
+import { createVoiceHistoryStore } from "./history.ts";
 import { defaultPreferences } from "./preferences.ts";
 
 const dirs: string[] = [];
@@ -11,27 +12,37 @@ afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
   await Promise.all(dirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })));
 });
-async function fixture() {
+async function fixture(authorized = false) {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-runtime-"));
   dirs.push(stateDir);
   const onModelProgress = vi.fn();
+  let account = "account";
+  const session = {
+    fetch: async () => {
+      if (!authorized) throw new Error("unexpected session access");
+      return Response.json({ email: "qa@example.test", userId: account, orgId: "workspace" });
+    },
+  };
   const runtime = await createVoiceRuntime({
     stateDir,
     scope: { workspaceId: "workspace", accountId: "account" },
     shortcutHelper: "/missing/shortcut",
     captureHelper: "/missing/capture",
     localHelper: "/missing/local",
-    session: () => ({
-      fetch: async () => {
-        throw new Error("unexpected session access");
-      },
-    }),
+    session: () => session,
     origin: "https://example.test",
     onState: vi.fn(),
     onModelProgress,
   });
   runtimes.push(runtime);
-  return { runtime, stateDir, onModelProgress };
+  return {
+    runtime,
+    stateDir,
+    onModelProgress,
+    setAccount: (value: string) => {
+      account = value;
+    },
+  };
 }
 
 it("initializes without starting capture or downloading models", async () => {
@@ -80,4 +91,26 @@ it("rejects queued updates when disposed before they start", async () => {
   expect(await result).toBeInstanceOf(Error);
   await expect(runtime.updatePreferences(defaultPreferences())).rejects.toThrow();
   expect(runtime.preferences()).toEqual(defaultPreferences());
+});
+
+it("lists and copies only current account history and rejects after account change or disposal", async () => {
+  const f = await fixture(true);
+  const store = createVoiceHistoryStore(NodePath.join(f.stateDir, "voice-history"), {
+    workspaceId: "workspace",
+    accountId: "account",
+  });
+  await store.append("QA cleaned sentence", new AbortController().signal);
+  const rows = await f.runtime.history();
+  expect(rows).toHaveLength(1);
+  const writeText = vi.fn();
+  await f.runtime.copyHistory(rows[0]!.id, writeText);
+  expect(writeText).toHaveBeenCalledWith("QA cleaned sentence");
+  f.setAccount("foreign");
+  await expect(f.runtime.history()).rejects.toThrow("Voice account changed");
+  await expect(f.runtime.copyHistory(rows[0]!.id, writeText)).rejects.toThrow(
+    "Voice account changed",
+  );
+  expect(writeText).toHaveBeenCalledOnce();
+  await f.runtime.dispose();
+  await expect(f.runtime.history()).rejects.toThrow("unavailable");
 });

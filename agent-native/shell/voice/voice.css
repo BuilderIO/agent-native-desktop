@@ -469,3 +469,26 @@
     gap: 12px;
   }
 }
+
+.voice-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.voice-history li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border, #deddd8);
+}
+.voice-history time {
+  color: var(--muted-foreground, #77746d);
+  font-size: 12px;
+}
+.voice-history p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.voice-history button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

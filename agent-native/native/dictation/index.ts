@@ -5,3 +5,4 @@ export { createVoiceModelStore, voiceModelArtifacts } from "./models.ts";
 export { createPreferencesStore, defaultPreferences, type Preferences } from "./preferences.ts";
 export { createVoiceSetupHost } from "./setup.ts";
 export { createVoiceSetupStore } from "./setup-store.ts";
+export { createVoiceHistoryStore, type VoiceHistoryEntry } from "./history.ts";
