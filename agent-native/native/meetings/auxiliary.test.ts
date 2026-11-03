@@ -97,7 +97,13 @@ function href(window: FakeWindow, fragment: string): string {
 
 type FixtureActions = Pick<
   AuxiliaryActions,
-  "recheckPermissions" | "openNotes" | "requestNotes" | "snoozePresence" | "dismissPrivacy"
+  | "recheckPermissions"
+  | "openNotes"
+  | "requestNotes"
+  | "snoozePresence"
+  | "dismissPrivacy"
+  | "connectCalendar"
+  | "enableNotifications"
 > & {
   openPermissionSettings?: (permission: PermissionKind) => void | Promise<void>;
 };
@@ -119,6 +125,10 @@ function fixture(
         openPermissionSettings: provided.openPermissionSettings ?? recordPermission,
         ...(provided.recheckPermissions ? { recheckPermissions: provided.recheckPermissions } : {}),
         ...(provided.openNotes ? { openNotes: provided.openNotes } : {}),
+        ...(provided.connectCalendar ? { connectCalendar: provided.connectCalendar } : {}),
+        ...(provided.enableNotifications
+          ? { enableNotifications: provided.enableNotifications }
+          : {}),
         ...(provided.requestNotes ? { requestNotes: provided.requestNotes } : {}),
         ...(provided.snoozePresence ? { snoozePresence: provided.snoozePresence } : {}),
         ...(provided.dismissPrivacy ? { dismissPrivacy: provided.dismissPrivacy } : {}),
@@ -557,3 +567,73 @@ NodeTest.test("permission guide dismissal releases its host watcher", async () =
     surface.dispose();
   }
 });
+
+NodeTest.test(
+  "setup stays open for calendar and notification steps after capture access is granted",
+  async () => {
+    const f = fixture();
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "unknown",
+      },
+      undefined,
+      { calendar: "unavailable", notifications: "unknown" },
+    );
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Set up Meeting Notes/);
+    NodeAssert.match(markup(window), /Calendar connection/);
+    NodeAssert.match(markup(window), /Unavailable/);
+    NodeAssert.match(markup(window), /Notifications/);
+    NodeAssert.doesNotMatch(markup(window), /Ready to take notes/);
+  },
+);
+
+NodeTest.test(
+  "setup actions recover from rejection, coalesce clicks and cannot reopen after dismissal",
+  async () => {
+    let count = 0;
+    let release!: () => void;
+    const f = fixture({
+      actions: {
+        enableNotifications() {
+          count++;
+          if (count === 1) return Promise.reject(new Error("private OS detail"));
+          return new Promise<void>((done) => {
+            release = done;
+          });
+        },
+      },
+    });
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "granted",
+      },
+      undefined,
+      { calendar: "connected", notifications: "unknown" },
+    );
+    const window = f.windows[0]!;
+    window.navigate(href(window, "/enable-notifications"));
+    await flush();
+    NodeAssert.equal(count, 1);
+    NodeAssert.match(markup(window), /Could not update setup. Try again/);
+    NodeAssert.doesNotMatch(markup(window), /private OS detail/);
+    const retry = href(window, "/enable-notifications");
+    window.navigate(retry);
+    window.navigate(retry);
+    await flush();
+    NodeAssert.equal(count, 2);
+    NodeAssert.match(markup(window), /Checking access/);
+    window.navigate(href(window, "/dismiss"));
+    const shows = window.shown;
+    release();
+    await flush();
+    NodeAssert.equal(window.shown, shows);
+    f.auxiliary.dispose();
+  },
+);

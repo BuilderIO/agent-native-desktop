@@ -7,7 +7,10 @@ import {
   type SurfaceWindowOptions,
 } from "./surfaces.ts";
 
-function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) {
+function fixture(
+  submit: boolean | ((prompt: string) => Promise<void>) = false,
+  notifications?: { show(title: string, start: () => void): { close(): void } },
+) {
   let owner = true,
     destroyed = 0,
     menu: MenuEntry[] = [],
@@ -77,6 +80,7 @@ function fixture(submit: boolean | ((prompt: string) => Promise<void>) = false) 
   }
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
+    ...(notifications ? { notifications } : {}),
     createWindow(options) {
       optionsSeen.push(options);
       const w = new FakeWindow();
@@ -362,3 +366,58 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "native meeting prompt is owner-bound, single-use and withdrawn with its local notice",
+  async () => {
+    const notices: { title: string; start(): void; closed: number }[] = [];
+    const f = fixture(false, {
+      show(title, start) {
+        const notice = { title, start, closed: 0 };
+        notices.push(notice);
+        return {
+          close() {
+            notice.closed++;
+          },
+        };
+      },
+    });
+    await f.surfaces.showAskToRecord("QA test first");
+    NodeAssert.equal(notices.length, 1);
+    NodeAssert.equal(notices[0]!.title, "QA test first");
+    notices[0]!.start();
+    notices[0]!.start();
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.equal(notices[0]!.closed, 1);
+    await f.surfaces.showAskToRecord("QA test second");
+    const stale = notices[1]!;
+    await f.surfaces.showReminder("QA test reminder");
+    stale.start();
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.equal(stale.closed, 1);
+    await f.surfaces.showAskToRecord("QA test third");
+    f.surfaces.hideNotice();
+    notices[2]!.start();
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    await f.surfaces.showAskToRecord("QA test fourth");
+    f.revokeOwner();
+    notices[3]!.start();
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    f.surfaces.revoke();
+    NodeAssert.equal(notices[3]!.closed, 1);
+  },
+);
+
+NodeTest.test("live transcript refresh preserves the meeting-end decision", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  await f.surfaces.showEndPrompt("QA test ended");
+  const notice = f.windows.find((w) =>
+    decodeURIComponent(w.loads.at(-1)!).includes("QA test ended"),
+  )!;
+  const finish = notice.action("stop");
+  await f.surfaces.update({ upcoming: [], recording: true });
+  notice.navigate(finish);
+  NodeAssert.deepEqual(f.calls, ["stop"]);
+  f.surfaces.dispose();
+});

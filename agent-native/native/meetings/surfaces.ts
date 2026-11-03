@@ -105,6 +105,7 @@ export interface MeetingSurfacesOptions {
     destroy(): void;
   };
   actions: SurfaceActions;
+  notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
@@ -188,6 +189,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let cornerEnabled = false,
     cornerInside = false,
     lastCorner = -Infinity;
+  let nativeNotice: { close(): void } | undefined;
+  let noticeToken = 0;
+  let recordingOffer = false;
+  function clearNativeNotice() {
+    noticeToken++;
+    recordingOffer = false;
+    const notice = nativeNotice;
+    nativeNotice = undefined;
+    notice?.close();
+  }
+  function acceptRecording() {
+    if (!current() || !recordingOffer || pendingFinish) return;
+    hide("notice");
+    options.actions.startRecording();
+  }
   let pendingFinish = false;
   let expanded = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
@@ -204,9 +220,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   };
   const actions: Record<string, () => void> = {
     new: () => options.actions.newNote(),
-    start: () => {
-      if (!pendingFinish) options.actions.startRecording();
-    },
+    start: acceptRecording,
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
@@ -218,6 +232,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
   };
   function hide(kind: Kind) {
+    if (kind === "notice") clearNativeNotice();
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
@@ -397,6 +412,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function revoke() {
     if (disposed) return;
     disposed = true;
+    clearNativeNotice();
     generation++;
     active.clear();
     for (const w of windows.values())
@@ -408,6 +424,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
     if (!state.recording && !state.pendingFinish) expanded = false;
     if (!current()) {
       revoke();
@@ -460,21 +477,33 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    showAskToRecord: (title) =>
-      render("notice", title, [
+    async showAskToRecord(title) {
+      clearNativeNotice();
+      const token = noticeToken;
+      recordingOffer = true;
+      await render("notice", title, [
         ["start", "Start recording"],
         ["dismiss", "Dismiss"],
-      ]),
-    showReminder: (title) =>
-      render("notice", title, [
+      ]);
+      if (!current() || token !== noticeToken || !recordingOffer || options.backgroundProof) return;
+      nativeNotice = options.notifications?.show(title, () => {
+        if (token === noticeToken) acceptRecording();
+      });
+    },
+    showReminder(title) {
+      clearNativeNotice();
+      return render("notice", title, [
         ["notes", "Open Notes"],
         ["dismiss", "Dismiss"],
-      ]),
-    showEndPrompt: (title) =>
-      render("notice", title, [
+      ]);
+    },
+    showEndPrompt(title) {
+      clearNativeNotice();
+      return render("notice", title, [
         ["stop", "Finish"],
         ["dismiss", "Keep recording"],
-      ]),
+      ]);
+    },
     enableHotCorner(enabled) {
       cornerEnabled = enabled;
       cornerInside = false;

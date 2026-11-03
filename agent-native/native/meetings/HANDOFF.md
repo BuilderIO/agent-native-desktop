@@ -77,3 +77,41 @@ pages remain bounded and cached offsets recover when segments are removed.
 Local packaged fixtures use synthetic capture/detection and an isolated account.
 Real capture and comparison with the reference desktop remain separate acceptance
 checks; neither is proved by hidden native panels or local action responses.
+
+## Meeting setup and native prompts
+
+The Electron adapter now uses the supplied host's `Notification` constructor for
+calendar/call recording offers. No shared-shell edit is needed: the existing
+host spreads Electron into that adapter. The banner click takes the same guarded
+recording path as the local prompt. It is single-use and closes on notice
+replacement, meeting end, recording start, revocation and disposal. Hidden proof
+mode never sends OS notifications. A native delivery failure reports a generic
+error and leaves the local prompt usable.
+
+For the setup card, supply the optional `setup` adapter to
+`createMeetingDesktopHost`. Its `read()` returns `{ calendar, notifications }`:
+calendar is `connected`, `not-connected` or `unavailable`, and notifications is
+`granted`, `denied` or `unknown`. This is connection state, separate from native
+Calendar permission. Derive calendar state from the authenticated existing
+`list-meeting-calendar-events` action's providerState: a missing connection means
+not-connected; partial/failed reads mean unavailable. Never infer a connection
+from an empty event list. Use the current workspace's selected session.
+
+`connectCalendar(isCurrent)` must check the supplied guard and open the existing
+`/settings/calendar` app route. `enableNotifications(isCurrent)` must check the
+guard before requesting native access, and check again after awaits. `read()`
+must query actual OS authorization; `Notification.isSupported()` only means the
+platform supports notifications. Keep unknown until a real check returns.
+Permission probing never initiates a grant. The existing explicit Meeting access
+menu can continue to call `showPermissions()`; when setup is supplied, that method
+also displays connection and notification status. Recheck reads fresh state.
+The setup action retains a generic error and retry after rejection, coalesces
+clicks, and cannot reopen a dismissed or superseded guide.
+
+The setup adapter is not yet supplied by the shared host. That wiring and a native
+notification authorization probe remain required. The setup renderer's hidden
+Electron screenshots exercise synthetic states; they prove layout and dispatch,
+not permission grants. No original desktop reference is available for style
+scoring, so neither changed screen has a fidelity score or claim. Installed real
+microphone/system audio, calendar connection, notification delivery and final
+summary acceptance still require the notarized bundle and the user's OS grants.

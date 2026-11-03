@@ -6,6 +6,7 @@ import {
   bootMeetingPermissionSpotlight,
   type PermissionKind,
   type PermissionStatuses,
+  type MeetingSetupState,
 } from "@agent-native/native/meeting-desktop-electron";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
@@ -24,6 +25,11 @@ export function createMeetingDesktopHost(options: {
   backgroundProof: boolean;
   owner(): Owner | undefined;
   permissions(): Promise<PermissionStatuses>;
+  setup?: {
+    read(): Promise<MeetingSetupState>;
+    connectCalendar(isCurrent: () => boolean): void | Promise<void>;
+    enableNotifications(isCurrent: () => boolean): Promise<void>;
+  };
   capturePermissions(): Omit<PermissionStatuses, "calendar">;
   openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
   closePermissionSettings(): void;
@@ -140,14 +146,38 @@ export function createMeetingDesktopHost(options: {
           spotlightDeadline.unref();
         },
         async recheckPermissions() {
-          const statuses = await options.permissions();
-          if (current()) await auxiliary.showPermissions(statuses);
+          await showPermissions();
         },
+        ...(options.setup
+          ? {
+              connectCalendar: () => {
+                if (current()) return options.setup!.connectCalendar(current);
+              },
+              async enableNotifications() {
+                if (!current()) return;
+                await options.setup!.enableNotifications(current);
+                if (current()) await showPermissions();
+              },
+            }
+          : {}),
         openNotes: () => {
           if (current()) options.openNotes();
         },
       },
     });
+    async function showPermissions() {
+      const statuses = await options.permissions();
+      if (!current()) return;
+      let setup: MeetingSetupState | undefined;
+      if (options.setup) {
+        try {
+          setup = await options.setup.read();
+        } catch {
+          setup = { calendar: "unavailable", notifications: "unknown" };
+        }
+      }
+      if (current()) await auxiliary.showPermissions(statuses, undefined, setup);
+    }
     const permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {
       if (!current()) {
@@ -172,11 +202,7 @@ export function createMeetingDesktopHost(options: {
       current,
       auxiliary,
       preview,
-      async showPermissions() {
-        const statuses = await options.permissions();
-        if (!current()) return;
-        await auxiliary.showPermissions(statuses);
-      },
+      showPermissions,
       dispose() {
         clearInterval(monitor);
         stopSettings();
