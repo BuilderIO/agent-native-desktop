@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "node:crypto";
+import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload } from "./Upload.ts";
 
@@ -280,6 +281,9 @@ export async function createRecorderHost(options: {
       lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
       return;
     }
+    if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "openPermission" && object(payload))
+      return openRecorderPermission(options.platform, payload.pane);
     if (
       command === "resize" &&
       object(payload) &&
