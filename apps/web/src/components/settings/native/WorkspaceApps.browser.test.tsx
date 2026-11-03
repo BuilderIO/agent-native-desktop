@@ -13,7 +13,7 @@ import {
 } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
 
-import { act, render } from "../../../../test/render";
+import { act, fakeTimers, render } from "../../../../test/render";
 
 import "~/index.css";
 
@@ -45,6 +45,21 @@ Object.defineProperty(HTMLElement.prototype, "getURL", {
     return this.getAttribute("src") ?? "";
   },
 });
+
+// The first-paint probe runs in the guest. A browser fixture cannot paint an
+// Electron document, so the default resolves the injected script as painted;
+// tests that need to defer, reject, or hide the bridge override it per guest.
+Object.defineProperty(HTMLElement.prototype, "executeJavaScript", {
+  configurable: true,
+  value: async () => true,
+});
+
+// Let the buffered paint probe's microtask chain settle while inside act().
+async function flushFirstPaint() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
 
 function installBridge() {
   Object.defineProperty(window, "desktopBridge", {
@@ -245,9 +260,10 @@ it("renders an app with an older bridge without per-guest cache support", async 
   expect(guest?.getAttribute("src")).toBe(entries[1]!.url);
 });
 
-it("shows a named loading status immediately and hides it at first DOM readiness", async () => {
+it("keeps the loading status through DOM readiness and hides it only after first paint", async () => {
   installBridge();
   const entry = entries[0]!;
+  let resolvePaint!: (value: boolean) => void;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
     { router: false },
@@ -256,6 +272,13 @@ it("shows a named loading status immediately and hides it at first DOM readiness
     await openWorkspaceApp(entry);
   });
   const guest = loadedGuest(screen.container, entry);
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () =>
+      new Promise<boolean>((resolve) => {
+        resolvePaint = resolve;
+      }),
+  });
   // The native guest keeps its real source; readiness never comes from the attribute alone.
   expect(guest.getAttribute("src")).toBe(entry.url);
   expect(
@@ -264,6 +287,15 @@ it("shows a named loading status immediately and hides it at first DOM readiness
 
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  // DOM readiness alone is not readiness: the overlay stays until a paint lands.
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+
+  await act(async () => {
+    resolvePaint(true);
+    await Promise.resolve();
   });
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
@@ -283,8 +315,60 @@ it("completes readiness on did-finish-load when dom-ready never arrives", async 
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
   await act(async () => {
     guest.dispatchEvent(new Event("did-finish-load"));
+    await Promise.resolve();
   });
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
+it("shows an honest Retry instead of a blank pane when the guest cannot confirm paint", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  Object.defineProperty(guest, "executeJavaScript", { configurable: true, value: undefined });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain(`Unable to confirm ${entry.displayName}`);
+  expect(alert?.querySelector("button")?.textContent).toBe("Retry");
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
+it("reports a visible Retry when a guest that reported readiness never paints", async () => {
+  using _timers = fakeTimers();
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  Object.defineProperty(guest, "executeJavaScript", {
+    configurable: true,
+    value: () => new Promise<boolean>(() => {}),
+  });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+    await Promise.resolve();
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+  const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain(entry.displayName);
+  expect(alert?.querySelector("button")?.textContent).toBe("Retry");
 });
 
 it("keeps a ready guest mounted without replaying loading on an away/back switch", async () => {
@@ -304,6 +388,7 @@ it("keeps a ready guest mounted without replaying loading on an away/back switch
   await act(async () => {
     mailGuest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, mail).querySelector('[role="status"]')).toBeNull();
 
   await act(async () => {
@@ -312,6 +397,7 @@ it("keeps a ready guest mounted without replaying loading on an away/back switch
   await act(async () => {
     loadedGuest(screen.container, calendar).dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   await act(async () => {
     await openWorkspaceApp(mail);
   });
@@ -382,6 +468,7 @@ it("reloads the failed attached guest in place when Retry is pressed", async () 
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
@@ -400,11 +487,13 @@ it("ignores a blank dom-ready and keeps the honest status until real readiness",
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
   Object.defineProperty(guest, "getURL", { configurable: true, value: () => entry.url });
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
@@ -482,6 +571,7 @@ it("latches a main-frame load failure across an error document and recovers on R
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
   expect(alert).not.toBeNull();
   const retry = alert?.querySelector("button");
@@ -500,6 +590,7 @@ it("latches a main-frame load failure across an error document and recovers on R
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
 });
@@ -519,6 +610,7 @@ it("only clears a latched failure on a verified successful navigation", async ()
     dispatchFail(guest, true, -2);
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
 
   // An HTTP error page from the app itself is not proof of a successful recovery.
@@ -579,6 +671,7 @@ it("shows a dismissible non-blocking warning for a close veto and keeps it on re
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
 
   await act(async () => {
@@ -603,6 +696,7 @@ it("dismisses a blocked navigation warning on a ready guest without reloading", 
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
   });
+  await flushFirstPaint();
   await act(async () => {
     dispatchBlockedNavigation(guest, "blocked");
   });
@@ -694,4 +788,48 @@ it("ignores late config Retry results after switching the reused surface to anot
   });
   expect(screen.container.querySelector("webview")).toBe(calendarGuest);
   expect(calendarGuest?.getAttribute("src")).toBe(calendar.url);
+});
+
+it("starts a new paint probe when a reused surface changes app and environment", async () => {
+  installBridge();
+  let finishOld!: (value: boolean) => void;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={entries[0]!}
+      environmentId={"env-old" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  const oldGuest = screen.container.querySelector("webview")!;
+  Object.defineProperty(oldGuest, "executeJavaScript", {
+    configurable: true,
+    value: () =>
+      new Promise<boolean>((resolve) => {
+        finishOld = resolve;
+      }),
+  });
+  await act(async () => {
+    oldGuest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(screen.container.querySelector('[role="status"]')).not.toBeNull();
+  await screen.rerender(
+    <WorkspaceAppSurface
+      entry={entries[1]!}
+      environmentId={"env-new" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+  );
+  const newGuest = screen.container.querySelector("webview")!;
+  await act(async () => {
+    newGuest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  await act(async () => {
+    finishOld(false);
+  });
+  await flushFirstPaint();
+  expect(screen.container.querySelector('[role="status"]')).toBeNull();
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });

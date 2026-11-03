@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import { IconArrowsMaximize, IconLoader2, IconMessageCircle, IconX } from "@tabler/icons-react";
 import {
   useCallback,
@@ -20,6 +21,90 @@ const retryButton =
 
 /** Beyond this many open apps the least recently used hidden guest is closed. */
 export const APP_CACHE_LIMIT = 6;
+
+/**
+ * A guest that reports dom-ready but never paints stays behind the overlay until
+ * this deadline, then gets a visible Retry instead of a blank pane forever.
+ */
+export const FIRST_PAINT_TIMEOUT_MS = 15_000;
+
+/**
+ * Fixed guest-side probe with no URL or user input. A buffered paint observer
+ * replays a first-paint that already happened (including before dom-ready) and
+ * then waits for one; it never reads readyState or the DOM and never uses
+ * requestAnimationFrame, which occluded windows throttle.
+ */
+export const FIRST_PAINT_SCRIPT = `(() => new Promise((resolve) => {
+  if (typeof performance === "undefined" || typeof PerformanceObserver === "undefined") {
+    resolve(false);
+    return;
+  }
+  const painted = () =>
+    performance.getEntriesByType("paint").some((entry) => entry.name === "first-paint");
+  if (painted()) {
+    resolve(true);
+    return;
+  }
+  let observer;
+  let timer;
+  const finish = (value) => {
+    clearTimeout(timer);
+    try {
+      observer?.disconnect();
+    } catch {}
+    resolve(value);
+  };
+  timer = setTimeout(() => finish(false), 15000);
+  try {
+    observer = new PerformanceObserver((list) => {
+      if (list.getEntries().some((entry) => entry.name === "first-paint")) finish(true);
+    });
+    observer.observe({ type: "paint", buffered: true });
+  } catch {
+    finish(false);
+    return;
+  }
+  if (painted()) finish(true);
+}))()`;
+
+export type FirstPaintStatus = "painted" | "unsupported" | "timeout" | "error" | "stale";
+
+export interface FirstPaintGuest {
+  executeJavaScript?: (code: string, userGesture?: boolean) => Promise<unknown>;
+}
+
+/**
+ * Resolve whether the current document actually painted. `isCurrent` is the
+ * fence: a retried, navigated, or unmounted guest makes the result stale so a
+ * late paint or rejection can never clear the next attempt's error or guest.
+ */
+export async function probeGuestFirstPaint(
+  guest: FirstPaintGuest,
+  options: { timeoutMs?: number; isCurrent: () => boolean },
+): Promise<FirstPaintStatus> {
+  if (!options.isCurrent()) return "stale";
+  const executeJavaScript = guest.executeJavaScript;
+  // No executeJavaScript means no honest way to observe paint; never fall back
+  // to DOM readiness or the src attribute.
+  if (typeof executeJavaScript !== "function") return "unsupported";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<FirstPaintStatus>((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), options.timeoutMs ?? FIRST_PAINT_TIMEOUT_MS);
+  });
+  const probe = (async (): Promise<FirstPaintStatus> => {
+    try {
+      return (await executeJavaScript.call(guest, FIRST_PAINT_SCRIPT, false)) === true
+        ? "painted"
+        : "unsupported";
+    } catch {
+      return "error";
+    }
+  })();
+  const status = await Promise.race([probe, timeout]);
+  if (timer !== undefined) clearTimeout(timer);
+  if (!options.isCurrent()) return "stale";
+  return status;
+}
 
 export interface CachedWorkspaceApp {
   readonly entry: ShellAppEntry;
@@ -413,14 +498,18 @@ export function WorkspaceAppSurface({
     null,
   );
   const key = JSON.stringify([environmentId, shellAppKey(entry)]);
-  // A freshly surfaced guest is pending until the guest reports DOM readiness
-  // (dom-ready/did-finish-load on a real document). This is not a first-paint
-  // claim. Tracking the ready key, not a boolean, means a retained guest
-  // switching away and back keeps its ready key and never replays the overlay.
+  // A freshly surfaced guest stays pending until the guest confirms an actual
+  // first paint (dom-ready/did-finish-load only start the probe). Tracking the
+  // ready key, not a boolean, means a retained guest switching away and back
+  // keeps its ready key and never replays the overlay.
   const [readyKey, setReadyKey] = useState<string | null>(null);
   // Readiness as a ref so window event handlers created once per guest can tell
   // whether the guest is already interactive without re-binding listeners.
   const readyKeyRef = useRef<string | null>(null);
+  // A retry, navigation, or unmount bumps the attempt so a late paint or
+  // rejection from the previous document cannot clear the next one.
+  const attemptRef = useRef(0);
+  const probeInFlightRef = useRef<number | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
   const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
@@ -478,18 +567,51 @@ export function WorkspaceAppSurface({
     // the requested page is ready.
     const isPlaceholder = (url: string) =>
       url === "" || url.startsWith("about:") || url.startsWith("chrome-error:");
-    // Readiness is DOM readiness, not a first-paint claim. It records that the
-    // guest reported a real document, and it must never clear a latched failure.
-    const complete = () => {
-      readyKeyRef.current = key;
-      setReadyKey((ready) => (ready === key ? ready : key));
+    // DOM readiness only starts the probe: a real document can report ready and
+    // still never paint. The probe is the only thing that clears the overlay, and
+    // it must never clear a latched failure.
+    let disposed = false;
+    const isCurrentAttempt = (id: number) =>
+      !disposed &&
+      guestRef.current === guest &&
+      attemptRef.current === id &&
+      !isPlaceholder(guestUrl());
+    const invalidateAttempt = () => {
+      attemptRef.current += 1;
+      probeInFlightRef.current = null;
     };
-    const ready = () => {
-      if (!isPlaceholder(guestUrl())) complete();
+    const startProbe = () => {
+      if (disposed || readyKeyRef.current === key || isPlaceholder(guestUrl())) return;
+      if (probeInFlightRef.current === attemptRef.current) return;
+      const id = ++attemptRef.current;
+      probeInFlightRef.current = id;
+      void probeGuestFirstPaint(guest as FirstPaintGuest, {
+        timeoutMs: FIRST_PAINT_TIMEOUT_MS,
+        isCurrent: () => isCurrentAttempt(id),
+      }).then((status) => {
+        if (!isCurrentAttempt(id)) return;
+        probeInFlightRef.current = null;
+        if (status === "painted") {
+          readyKeyRef.current = key;
+          setReadyKey((ready) => (ready === key ? ready : key));
+          return;
+        }
+        if (status === "stale") return;
+        setViewError({
+          key,
+          message:
+            status === "unsupported"
+              ? `Unable to confirm ${entry.displayName} finished loading.`
+              : `Unable to load ${entry.displayName}.`,
+          canRetry: true,
+        });
+      });
     };
+    const ready = () => startProbe();
     const failed = (event: Event) => {
       const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
       if (!details.isMainFrame || details.errorCode === -3) return;
+      invalidateAttempt();
       // Latch the failure for this attempt; an error document's follow-up
       // dom-ready/did-finish-load must not clear it.
       setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
@@ -502,6 +624,9 @@ export function WorkspaceAppSurface({
       // error screen, so it is not treated as success.
       if (isPlaceholder(url)) return;
       if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) return;
+      // A committed navigation is a new document: the previous probe's paint no
+      // longer describes what is on screen, so it must not reveal the overlay.
+      if (readyKeyRef.current !== key) invalidateAttempt();
       setViewError((error) => (error?.key === key ? null : error));
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
     };
@@ -543,6 +668,8 @@ export function WorkspaceAppSurface({
     // dom-ready cannot land before the readiness handler is registered.
     if (guest.getAttribute("src") !== entry.url) guest.setAttribute("src", entry.url);
     return () => {
+      disposed = true;
+      invalidateAttempt();
       guest.removeEventListener("dom-ready", ready);
       guest.removeEventListener("did-finish-load", ready);
       guest.removeEventListener("did-fail-load", failed);
@@ -553,6 +680,8 @@ export function WorkspaceAppSurface({
   }, [key, current?.partition, entry.displayName, entry.url]);
   const retry = useCallback(() => {
     setViewError(null);
+    attemptRef.current += 1;
+    probeInFlightRef.current = null;
     const guest = guestRef.current;
     if (current?.partition && guest) {
       setReadyKey(null);

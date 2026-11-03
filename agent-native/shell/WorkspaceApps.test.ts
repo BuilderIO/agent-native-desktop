@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { CachedWorkspaceApp } from "./WorkspaceApps";
+import {
+  FIRST_PAINT_SCRIPT,
+  FIRST_PAINT_TIMEOUT_MS,
+  probeGuestFirstPaint,
+  type CachedWorkspaceApp,
+} from "./WorkspaceApps";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -50,6 +55,73 @@ async function setup(
   const selection = () => stored.get("agent-native.workspace-app");
   return { ...apps, entries, selection };
 }
+
+describe("workspace app first-paint readiness", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("confirms a buffered first paint from the guest without waiting", async () => {
+    const executeJavaScript = vi.fn(async () => true);
+    await expect(
+      probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true }),
+    ).resolves.toBe("painted");
+    expect(executeJavaScript).toHaveBeenCalledWith(FIRST_PAINT_SCRIPT, false);
+  });
+
+  it("waits for a paint that lands after DOM readiness", async () => {
+    let resolvePaint!: (value: boolean) => void;
+    const executeJavaScript = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePaint = resolve;
+        }),
+    );
+    const pending = probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true });
+    resolvePaint(true);
+    await expect(pending).resolves.toBe("painted");
+  });
+
+  it("reports unsupported instead of faking readiness without executeJavaScript", async () => {
+    await expect(probeGuestFirstPaint({}, { isCurrent: () => true })).resolves.toBe("unsupported");
+  });
+
+  it("times out a guest that reports readiness but never paints", async () => {
+    vi.useFakeTimers();
+    const executeJavaScript = vi.fn(() => new Promise<boolean>(() => {}));
+    const pending = probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true });
+    await vi.advanceTimersByTimeAsync(FIRST_PAINT_TIMEOUT_MS);
+    await expect(pending).resolves.toBe("timeout");
+  });
+
+  it("surfaces a guest rejection and discards a late paint after the attempt moved on", async () => {
+    await expect(
+      probeGuestFirstPaint(
+        {
+          executeJavaScript: async () => {
+            throw new Error("guest detached");
+          },
+        },
+        { isCurrent: () => true },
+      ),
+    ).resolves.toBe("error");
+
+    let current = true;
+    let resolvePaint!: (value: boolean) => void;
+    const pending = probeGuestFirstPaint(
+      {
+        executeJavaScript: () =>
+          new Promise<boolean>((resolve) => {
+            resolvePaint = resolve;
+          }),
+      },
+      { isCurrent: () => current },
+    );
+    current = false;
+    resolvePaint(true);
+    await expect(pending).resolves.toBe("stale");
+  });
+});
 
 describe("workspace selection close protection", () => {
   it("preserves browser-only close and switch behavior", async () => {
@@ -422,4 +494,17 @@ it("restores a persisted dynamic selection when its catalog arrives", async () =
   changed();
   expect(app.useWorkspaceApp()?.appId).toBe("local-app");
   expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual(["local-app"]);
+});
+
+it("surfaces a synchronous detached-guest paint bridge failure", async () => {
+  await expect(
+    probeGuestFirstPaint(
+      {
+        executeJavaScript: () => {
+          throw new Error("Guest is detached");
+        },
+      },
+      { isCurrent: () => true },
+    ),
+  ).resolves.toBe("error");
 });
