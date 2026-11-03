@@ -1,3 +1,4 @@
+import { WorkspaceAppTooltipProvider } from "@agent-native/shell";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -6,6 +7,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type ReactElement,
 } from "react";
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
@@ -64,6 +66,17 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+
+function renderWorkspaceAppTooltip(label: string, control: ReactElement) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={control} />
+      <TooltipPopup side="bottom" role="tooltip">
+        {label}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -472,7 +485,9 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <ThreadSidebar routeReveal={sidebarRouteReveal} />
           <SidebarRail onDoubleClick={resetSidebarWidth} />
         </Sidebar>
-        {children}
+        <WorkspaceAppTooltipProvider render={renderWorkspaceAppTooltip}>
+          {children}
+        </WorkspaceAppTooltipProvider>
         <BackgroundThreadAnnouncer />
         <SidebarControl />
         {isElectron ? <HistorySwipeNavigation /> : null}
