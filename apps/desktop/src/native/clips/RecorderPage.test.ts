@@ -75,6 +75,7 @@ class Element {
     this.listeners.forEach((listener) => listener());
   }
   setAttribute() {}
+  removeAttribute() {}
   append() {}
   replaceChildren() {}
   click() {
@@ -158,6 +159,10 @@ function setup(
     camera?: Stream;
     copyLink?: () => Promise<void>;
     saveLocal?: () => Promise<{ status: string } | undefined>;
+    nativeUi?: boolean;
+    countdown?: Promise<boolean> | boolean;
+    region?: Promise<unknown> | unknown;
+    display?: () => Stream;
     sources?: { id: string; name: string }[];
     systemAudio?: boolean;
     systemTrackEnded?: boolean;
@@ -305,7 +310,9 @@ function setup(
     readonly stream: Stream;
     ondataavailable?: (event: { data: Blob }) => void;
     onstop?: () => void;
+    readonly createdCommands: string[];
     constructor(input: Stream, config: { mimeType: string }) {
+      this.createdCommands = requests.map((item) => item.command);
       recorder = this;
       this.stream = input;
       this.mimeType = config.mimeType;
@@ -332,7 +339,12 @@ function setup(
   }
   let commandListener: (command: string) => void = () => {};
   let uploadAttempts = 0;
-  const script = recorderHtml().match(/<script>([\s\S]*)<\/script>/)?.[1];
+  const html = recorderHtml(
+    options.nativeUi ? { script: "file:///fixture.js", styles: "file:///fixture.css" } : undefined,
+  );
+  const script = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((body) => body?.includes("const bridge = window.recorder"));
   if (!script) throw new Error("Recorder has no renderer script");
   NodeVM.runInNewContext(script, {
     window: {
@@ -340,6 +352,9 @@ function setup(
         async request(command: string, payload?: Record<string, unknown>) {
           requests.push({ command, payload });
           requestListeners.forEach((listener) => listener());
+          if (command === "countdown") return options.countdown ?? true;
+          if (command === "selectRegion")
+            return options.region ?? { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
           if (command === "sources")
             return options.sources ?? [{ id: "screen:qa", name: "QA display" }];
           if (command === "upload") {
@@ -362,6 +377,7 @@ function setup(
     },
     document: {
       getElementById: node,
+      querySelector: () => null,
       createElement,
       body: { appendChild() {} },
       addEventListener(type: string, listener: (event: { key: string }) => void) {
@@ -373,7 +389,9 @@ function setup(
       mediaDevices: {
         getDisplayMedia: () => {
           captureRequested.resolve();
-          return options.permission ?? Promise.resolve(stream);
+          return options.display
+            ? Promise.resolve(options.display())
+            : (options.permission ?? Promise.resolve(stream));
         },
         getUserMedia: () => options.permission ?? Promise.resolve(options.camera ?? stream),
       },
@@ -463,6 +481,61 @@ function setup(
 }
 
 describe("recorder page lifecycle", () => {
+  it("presents native countdown before starting the recorder", async () => {
+    const f = setup({ nativeUi: true });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    expect(f.recorder()!.createdCommands).toContain("countdown");
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+  });
+  it("cancels native countdown without starting and releases the capture", async () => {
+    const countdown = Promise.withResolvers<boolean>();
+    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("countdown");
+    expect(f.recorder()).toBeUndefined();
+    countdown.resolve(false);
+    await f.changed("start", "disabled", false);
+    expect(f.track.stopped).toBe(1);
+    expect(f.requests.some((item) => item.command === "recording")).toBe(false);
+  });
+  it("uses the native region selection and decoded source size before countdown", async () => {
+    const countdown = Promise.withResolvers<boolean>();
+    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.requested("selectRegion");
+    await f.requested("countdown");
+    expect(f.recorder()).toBeUndefined();
+    expect(f.drawings.at(-1)?.slice(1)).toEqual([320, 180, 640, 360, 0, 0, 640, 360]);
+    countdown.resolve(true);
+    const recording = await f.requested("recording");
+    expect(recording.payload?.region).toEqual({ x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+  });
+  it("restarts from the control intent without uploading the discarded attempt", async () => {
+    const tracks = [new Track(), new Track()];
+    let display = 0;
+    const f = setup({ nativeUi: true, display: () => new Stream([tracks[display++]!]) });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("restart");
+    await f.requested("recording", 2);
+    expect(f.requests.filter((item) => item.command === "countdown")).toHaveLength(2);
+    expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(0);
+    expect(tracks[0]!.stopped).toBe(1);
+    expect(tracks[1]!.stopped).toBe(0);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(1);
+    expect(tracks[1]!.stopped).toBe(1);
+  });
   it("selects the default display when more than one screen is available", async () => {
     const f = setup({
       sources: [
