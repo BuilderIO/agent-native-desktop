@@ -191,6 +191,21 @@ const denied = {
   calendar: "unknown",
 } as const;
 
+NodeTest.test("calendar connection cannot expose an OS calendar permission repair", async () => {
+  const f = fixture();
+  try {
+    await f.auxiliary.showPermissions(denied, "calendar", {
+      calendar: "not-connected",
+      notifications: "unknown",
+    });
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Calendar connection/);
+    NodeAssert.doesNotMatch(markup(window), /Open Calendar settings|\/open\/calendar/);
+  } finally {
+    f.auxiliary.dispose();
+  }
+});
+
 NodeTest.test("auxiliary windows are local, background, and torn down on dispose", async () => {
   const f = fixture();
   await f.auxiliary.showStatus({ title: "Status", body: "Body" });
@@ -233,7 +248,7 @@ NodeTest.test("background proof hides every surface instead of presenting it", a
 });
 
 NodeTest.test(
-  "permission guide shows four statuses and one selected-permission action",
+  "permission guide shows capture statuses and one selected-permission action",
   async () => {
     const f = fixture();
     await f.auxiliary.showPermissions(denied, "system-audio");

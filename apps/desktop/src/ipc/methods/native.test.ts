@@ -496,7 +496,6 @@ describe("native IPC", () => {
           expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
             status: "ok",
             rows: [
-              { appId: "app", appName: "App", permission: "calendar", state: "denied" },
               { appId: "app", appName: "App", permission: "input-monitoring", state: "granted" },
             ],
           });
@@ -509,9 +508,11 @@ describe("native IPC", () => {
           ).rejects.toThrow();
           expect(input).not.toHaveBeenCalled();
           await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "input-monitoring");
-          await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "calendar");
+          await expect(
+            invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "calendar"),
+          ).rejects.toThrow();
           expect(input).toHaveBeenCalledOnce();
-          expect(calendar).toHaveBeenCalledOnce();
+          expect(calendar).not.toHaveBeenCalled();
         },
         {
           calendarStatus: async () => ({ status: "ok", granted: false, permission: "denied" }),

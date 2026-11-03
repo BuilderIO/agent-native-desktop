@@ -17,8 +17,6 @@ mod chunk_audio;
 #[cfg(target_os = "macos")]
 mod echo_guard;
 #[cfg(target_os = "macos")]
-mod eventkit;
-#[cfg(target_os = "macos")]
 mod meetings;
 #[cfg(target_os = "macos")]
 mod meetings_watcher;
@@ -362,30 +360,12 @@ fn remove_meeting_calendar(_: &mut WatcherState, _: &Value) -> Result<Value, Val
 }
 
 fn calendar_status() -> Value {
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::permission_state();
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<&str, String> = Err("Calendar requires macOS".into());
-    match result {
-        Ok(permission) => {
-            json!({"status":"ok", "granted":permission == "granted", "permission":permission})
-        }
-        Err(reason) => json!({"status":"unavailable", "reason":reason}),
-    }
+    // Older clients must never fall back to an OS calendar or mistake this for a grant.
+    json!({"status":"unavailable", "granted":false, "reason":"Connect a calendar provider in your workspace"})
 }
 
 fn calendar_request_access() -> Value {
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::request_access_impl();
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<bool, String> = Err("Calendar requires macOS".into());
-    match result {
-        Ok(true) => json!({"status":"ok"}),
-        Ok(false) => {
-            json!({"status":"unavailable", "kind":"denied", "reason":"Calendar access denied"})
-        }
-        Err(reason) => json!({"status":"unavailable", "reason":reason}),
-    }
+    calendar_status()
 }
 
 fn calendar_list(request: &Value) -> Result<Value, Value> {
@@ -395,14 +375,10 @@ fn calendar_list(request: &Value) -> Result<Value, Value> {
         .and_then(Value::as_u64)
         .filter(|hours| (1..=720).contains(hours))
         .ok_or_else(|| json!({"code":-32602,"message":"withinHours must be between 1 and 720"}))?;
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::list_events_impl(hours as u32);
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<Vec<Value>, String> = {
-        let _ = hours;
-        Err("Calendar requires macOS".into())
-    };
-    Ok(calendar_result(result))
+    let _ = hours;
+    Ok(calendar_result::<Value>(Err(
+        "Connect a calendar provider in your workspace".into(),
+    )))
 }
 
 fn calendar_result<T: serde::Serialize>(result: Result<Vec<T>, String>) -> Value {
@@ -776,12 +752,17 @@ mod detection_tests {
 mod calendar_tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn helper_calendar_status_has_usage_descriptions() {
+    fn helper_calendar_endpoints_never_request_or_grant_local_access() {
         let status = calendar_status();
-        assert_eq!(status["status"], "ok");
-        assert!(status["granted"].is_boolean());
+        assert_eq!(status["status"], "unavailable");
+        assert_eq!(status["granted"], false);
+        assert_eq!(calendar_request_access(), status);
+        let listed = calendar_list(&json!({"params":{"withinHours":24}})).unwrap();
+        assert_eq!(listed["status"], "unavailable");
+        assert!(listed.get("events").is_none());
+        assert_eq!(listed["reason"], status["reason"]);
+        assert!(calendar_list(&json!({"params":{"withinHours":0}})).is_err());
     }
 
     #[test]

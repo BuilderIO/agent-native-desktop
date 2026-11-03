@@ -130,7 +130,6 @@ const defaultPermissionKinds: readonly PermissionKind[] = [
   "microphone",
   "system-audio",
   "accessibility",
-  "calendar",
 ];
 const permissionLabels: Record<PermissionKind, string> = {
   microphone: "Microphone",
@@ -330,7 +329,9 @@ function parseAction(
  * snapshot.
  */
 export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingAuxiliary {
-  const permissionKinds = options.permissionKinds ?? defaultPermissionKinds;
+  const permissionKinds = (options.permissionKinds ?? defaultPermissionKinds).filter(
+    (kind) => kind !== "calendar",
+  );
   let disposed = false;
   let generation = 0;
   let renderToken = 0;
@@ -1003,7 +1004,9 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       permissionsStatuses = { ...statuses };
       const firstOpen = permissionKinds.find((kind) => permissionsStatuses[kind] !== "granted");
       permissionsSelected =
-        focusPermission && permissionsStatuses[focusPermission] !== "granted"
+        focusPermission &&
+        permissionKinds.some((kind) => kind === focusPermission) &&
+        permissionsStatuses[focusPermission] !== "granted"
           ? focusPermission
           : firstOpen;
       if (firstOpen === undefined && !setupState) {
