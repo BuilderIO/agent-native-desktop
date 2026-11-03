@@ -1,5 +1,6 @@
 import {
   WorkspaceAppHost,
+  WorkspaceAppLayout,
   useWorkspaceApp,
   useWorkspaceAppCache,
   useWorkspaceAppMode,
@@ -151,7 +152,7 @@ function ChatRouteLayout() {
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
       {/* One host keeps every opened guest mounted; only visibility toggles. */}
-      <div className="relative flex h-dvh min-h-0 min-w-0">
+      <WorkspaceAppLayout>
         <div
           className={
             visibleWorkspaceApp && !modalOpen
@@ -187,7 +188,7 @@ function ChatRouteLayout() {
             mode={appMode}
           />
         </div>
-      </div>
+      </WorkspaceAppLayout>
       {!workspaceApp && workspaceAppError ? (
         <div
           role="alert"

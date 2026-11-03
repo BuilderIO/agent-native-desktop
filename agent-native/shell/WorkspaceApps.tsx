@@ -1,5 +1,5 @@
 import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
@@ -597,4 +597,8 @@ export function WorkspaceAppHost({
       })}
     </div>
   );
+}
+
+export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
+  return <div className="relative flex h-dvh min-h-0 min-w-0 flex-1">{children}</div>;
 }

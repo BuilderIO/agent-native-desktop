@@ -3,6 +3,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   WorkspaceAppHost,
+  WorkspaceAppLayout,
   AppCatalog,
   shellAppKey,
   useWorkspaceApp,
@@ -136,4 +137,18 @@ it("renders an app with an older bridge without per-guest cache support", async 
   });
   const guest = screen.container.querySelector("webview");
   expect(guest?.getAttribute("src")).toBe(entries[1]!.url);
+});
+
+it("fills the main column beside the sidebar when the retained guests are absolutely positioned", async () => {
+  await using screen = await render(
+    <div style={{ display: "flex", width: 1000 }}>
+      <aside style={{ width: 240, flexShrink: 0 }} />
+      <WorkspaceAppLayout>
+        <div className="absolute inset-0" data-testid="retained-pane" />
+      </WorkspaceAppLayout>
+    </div>,
+    { router: false },
+  );
+  const pane = screen.container.querySelector('[data-testid="retained-pane"]')!;
+  expect(pane.getBoundingClientRect().width).toBe(760);
 });
