@@ -2572,3 +2572,13 @@ code {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+
+/* Framework sidebar aliases share the same generated palette as the shell. */
+html[data-theme-id="agent-native"] {
+  --sidebar-background: var(--app-theme-sidebar);
+  --sidebar-primary: var(--app-theme-message-action);
+  --sidebar-primary-foreground: var(--app-theme-message-action-foreground);
+  --sidebar-accent: var(--app-theme-sidebar-row-hover);
+  --sidebar-accent-foreground: var(--app-theme-accent-surface-foreground);
+  --sidebar-ring: var(--app-theme-focus);
+}
