@@ -137,17 +137,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
-  const voiceOrigin = "https://beta.voice-2.agent-native.com";
-  const meetingOrigin = "https://beta.meeting-notes-2.agent-native.com";
-  const calendarOrigin = "https://beta.calendar-2.agent-native.com";
-  const clipsOrigin = "https://beta.clips.agent-native.com";
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const routes = createNativeAppRoutes(catalog);
+  const voiceOrigin = routes.appUrl("voice");
+  const meetingOrigin = routes.appUrl("meeting-notes");
+  const calendarOrigin = routes.appUrl("calendar");
+  const clipsOrigin = routes.appUrl("clips");
   const fixture = createMeetingHostFixture(args);
   let bindingsReadable = true;
   const bindingStorage = privateFileStorage(
     path.join(environment.stateDir, "native-app-sessions.json"),
   );
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
-  const routes = createNativeAppRoutes(catalog);
   const profileOrigin = routes.originForProfile;
   const bindings = yield* Effect.promise(async () => {
     try {
@@ -556,8 +556,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
   const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", requested: URL) => {
-    const target = routes.route(requested);
-    const nativeOrigin = requested.origin;
+    const target = routes.route(requested, appId);
+    const nativeOrigin = routes.appUrl(appId);
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     pendingPaths.set(nativeOrigin, target.href);
@@ -1380,7 +1380,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     let origin: string;
     try {
       origin =
-        [calendarOrigin, voiceOrigin, meetingOrigin].find((candidate) =>
+        [calendarOrigin, voiceOrigin, meetingOrigin, clipsOrigin].find((candidate) =>
           routes.matches(contents.getURL(), candidate),
         ) ?? new URL(contents.getURL()).origin;
     } catch {

@@ -38,7 +38,11 @@ vi.mock("electron", () => ({
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as BrowserSession from "./BrowserSession.ts";
-import { registerAuthPopup, unregisterAuthPopup } from "@agent-native/shell/authPolicy";
+import {
+  registerAuthPopup,
+  unregisterAuthPopup,
+  allowGoogleNavigation,
+} from "@agent-native/shell/authPolicy";
 
 const { showMessageBox } = vi.hoisted(() => ({
   showMessageBox: vi.fn<
@@ -129,7 +133,7 @@ describe("BrowserSession", () => {
         {
           resourceType: "subFrame",
           webContentsId: 12,
-          url: "https://accounts.youtube.com/accounts/CheckConnection",
+          url: "https://accounts.youtube.com.evil.invalid/accounts/CheckConnection",
         },
         cancel,
       );
@@ -142,6 +146,33 @@ describe("BrowserSession", () => {
       assert.deepStrictEqual(cancel.mock.calls[1], [{ cancel: true }]);
       assert.strictEqual(reports, 1);
       unregisterAuthPopup(browserSession, 12);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("allows required verification relay hosts only in the registered app auth popup", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      const session = yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      registerAuthPopup(session, 12, { parentId: 10, parentIsValid: () => true });
+      for (const host of ["accounts.google.com", "accounts.youtube.com", "gds.google.com"]) {
+        assert.strictEqual(
+          allowGoogleNavigation(session, 12, `https://${host}/accounts/CheckConnection`, false),
+          true,
+        );
+        assert.strictEqual(
+          allowGoogleNavigation(session, 99, `https://${host}/accounts/CheckConnection`, false),
+          false,
+        );
+        assert.strictEqual(
+          allowGoogleNavigation(session, 12, `https://${host}.evil.invalid/`, false),
+          false,
+        );
+      }
+      unregisterAuthPopup(session, 12);
     }).pipe(Effect.provide(layer)),
   );
 

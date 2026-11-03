@@ -1,3 +1,10 @@
+import {
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+  appSessionScope,
+} from "@agent-native/shell/appProfile";
+import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { describe, it, expect } from "vite-plus/test";
 import { createAppSessionBindings, resolveBackgroundAppScope } from "./AppSessionBindings.ts";
 describe("app session bindings", () => {
@@ -71,4 +78,30 @@ it("resolves the real durable environment instead of the virtual backend slot", 
       throw new Error("not initialized");
     }),
   ).rejects.toThrow();
+});
+
+it("reinterprets saved beta-era app scopes through current catalog URLs without reading another profile", async () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const apps = entries.filter((entry) =>
+    ["voice", "meeting-notes", "calendar"].includes(entry.appId),
+  );
+  const scopes = apps.map((entry) => JSON.stringify(["existing-env", entry.profileId]));
+  let writes = 0;
+  const bindings = await createAppSessionBindings(
+    {
+      load: async () => JSON.stringify({ version: 1, scopes }),
+      replace: async () => {
+        writes++;
+      },
+    },
+    createNativeAppRoutes(entries).originForProfile,
+  );
+  for (let index = 0; index < apps.length; index++) {
+    expect(bindings.scope(apps[index]!.url)).toBe(scopes[index]);
+    expect(
+      bindings.scope(`https://beta.${apps[index]!.catalogId}.agent-native.com`),
+    ).toBeUndefined();
+  }
+  expect(new Set(scopes.map(appSessionScope)).size).toBe(1);
+  expect(writes).toBe(0);
 });

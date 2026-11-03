@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - Guards the shipped native host's catalog origin configuration.
+import * as NodeFS from "node:fs";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -59,4 +61,55 @@ describe("native workspace routing", () => {
       "https://beta.clips.agent-native.com/record",
     );
   });
+});
+
+it("maps every saved Labs app profile to its catalog URL instead of a beta host", () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const routes = createNativeAppRoutes(entries);
+  for (const entry of entries.filter(
+    (candidate) => new URL(candidate.url).origin === "https://labs.agent-native.com",
+  )) {
+    expect(routes.originForProfile(entry.profileId)).toBe(entry.url);
+    expect(new URL(routes.originForProfile(entry.profileId)!).origin).toBe(
+      "https://labs.agent-native.com",
+    );
+  }
+});
+
+it("uses explicit catalog paths for native actions, cookies and navigation on the shared origin", async () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const routes = createNativeAppRoutes(entries);
+  const fetch = vi.fn(async () => new Response("{}"));
+  const get = vi.fn(async () => []);
+  const raw = { fetch, cookies: { get } } as unknown as Session;
+  registerAppSession(raw, "https://labs.agent-native.com");
+  for (const appId of ["voice", "meeting-notes", "calendar"]) {
+    const entry = entries.find((candidate) => candidate.appId === appId)!;
+    const address = routes.appUrl(appId);
+    expect(address).toBe(entry.url);
+    const owned = routes.session(raw, address);
+    await owned.fetch("https://labs.agent-native.com/_agent-native/auth/session");
+    expect(fetch).toHaveBeenLastCalledWith(`${address}/_agent-native/auth/session`, undefined);
+    await owned.cookies.get({ url: address });
+    expect(get).toHaveBeenLastCalledWith({ url: address });
+    expect(routes.ownsGuest(`${address}/home`, address, raw)).toBe(true);
+    expect(routes.route(new URL("/settings", address), appId).href).toBe(`${address}/settings`);
+    expect(() =>
+      owned.fetch("https://labs.agent-native.com/mail-2/_agent-native/auth/session"),
+    ).toThrow("crossed its app path");
+    expect(() => owned.cookies.set({ url: address, name: "qa_test", value: "synthetic" })).toThrow(
+      "cookie writes are unsupported",
+    );
+  }
+  expect(routes.appUrl("clips")).toBe("https://beta.clips.agent-native.com/");
+});
+
+it("keeps the native host free of per-app beta URLs for every Labs catalog app", () => {
+  const host = NodeFS.readFileSync(new URL("./DesktopNative.ts", import.meta.url), "utf8");
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  for (const entry of entries.filter(
+    (app) => new URL(app.url).origin === "https://labs.agent-native.com",
+  )) {
+    expect(host).not.toContain(`https://beta.${entry.catalogId}.agent-native.com`);
+  }
 });
