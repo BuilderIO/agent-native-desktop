@@ -665,7 +665,16 @@ export const make = Effect.gen(function* () {
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
           contents.setWindowOpenHandler(({ url }) => {
-            if (!parentIsValid() || popup || !isInitialPopupUrl(url, expectedOrigin)) {
+            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)) {
+              // Any other link a page opens in a new window goes to the default browser, like a standard browser tab.
+              if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+                void runPromise(electronShell.openExternal(url));
+              } else {
+                reportAppNavigationError();
+              }
+              return { action: "deny" };
+            }
+            if (!parentIsValid() || popup) {
               reportAppNavigationError();
               return { action: "deny" };
             }

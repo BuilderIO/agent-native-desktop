@@ -311,6 +311,32 @@ export async function createRecorderHost(options: {
       return;
     }
     if (
+      command === "resize" &&
+      object(payload) &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed()) {
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window.setSize(320, Math.max(180, Math.min(Math.ceil(payload.height), area.height)));
+      }
+      return;
+    }
+    if (command === "library") {
+      if (!options.openLibrary) throw new Error("Library is unavailable. Try reopening the app.");
+      options.openLibrary();
+      return;
+    }
+    if (command === "settings") {
+      if (!options.openSettings)
+        throw new Error("Settings are unavailable. Try reopening the app.");
+      options.openSettings();
+      return;
+    }
+    if (
       command === "sources" &&
       object(payload) &&
       ["screen", "window"].includes(String(payload.kind))
