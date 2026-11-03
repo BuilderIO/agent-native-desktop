@@ -10,7 +10,7 @@ html,body{margin:0;background:transparent}body{overflow:hidden}@scope (#popover,
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
 .region{display:flex;flex-direction:column;gap:8px}.region-stage{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#171717;touch-action:none;cursor:crosshair}.region-stage video{display:block;width:100%;height:auto}.region-box{position:absolute;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}.region-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.region-fields label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.region-fields input{min-width:0;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:inherit}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
-}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>document.documentElement.dataset.recorderUi = location.hash === "#popover" ? "true" : "false"; if (location.hash !== "#popover") document.querySelector("link[rel=stylesheet]").disabled = true;</script>` : ""}</head><body>
+}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>const enabled = ["#popover", "#controls", "#countdown", "#region", "#guides", "#border"].includes(location.hash.split("?")[0]); document.documentElement.dataset.recorderUi = String(enabled); document.querySelector("link[rel=stylesheet]").disabled = !enabled;</script>` : ""}</head><body>
 ${assets ? '<div id="recorder-root"></div>' : ""}
 <main id="popover" class="popover" hidden>
 <header class="header"><h1>New recording</h1><button id="close" class="close" aria-label="Close recorder">Close</button></header>
@@ -41,6 +41,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   const $ = (id) => document.getElementById(id);
   const route = location.hash.slice(1).split('?');
   const mode = route[0] || 'popover';
+  if (!['popover', 'controls', 'bubble'].includes(mode)) return;
   const surface = $(mode);
   if (!surface || !bridge) return;
   surface.hidden = false;
@@ -88,6 +89,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let durationMs = 0;
   let phase = 'idle';
   let discardRequested = false;
+  let restartSetup;
   let activeSince = 0;
   let accumulatedMs = 0;
   let cameraGeneration = 0;
@@ -100,7 +102,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let saveSequence = 0;
   const micDialog = $('mic-off');
   const elapsed = () => accumulatedMs + (phase === 'recording' ? Date.now() - activeSince : 0);
-  const publish = () => bridge.request('status', { phase, elapsedMs: elapsed() }).catch(() => {});
+  const publish = () => bridge.request('status', { phase, elapsedMs: elapsed(), micLevel: Math.min(1, (parseFloat($('level').style.width) || 0) / 100) }).catch(() => {});
   const busy = (value) => { $('setup').inert = value; $('start').disabled = value; $('close').disabled = value; };
   const setMessage = (text) => { $('message').textContent = text; $('message').hidden = !text; };
   const toggleLabel = (id, enabled) => { $(id).setAttribute('aria-pressed', String(enabled)); $(id).textContent = enabled ? 'On' : 'Off'; };
@@ -269,6 +271,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
         addCleanup(() => { if (typeof video.removeEventListener === 'function') video.removeEventListener(type, listener); });
       };
       let playResolved = false;
+      let nativeRegionRequested = false;
       const measure = () => {
         if (!regionActive || generation !== captureGeneration) return false;
         if (!playResolved) return false;
@@ -281,6 +284,16 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
         regionRect = { x: 0, y: 0, width, height };
         if (deadline !== undefined) { clearTimeout(deadline); deadline = undefined; }
         syncRegionInputs(); renderRegionBox();
+        if (window.recorderUi && !nativeRegionRequested) {
+          nativeRegionRequested = true;
+          void bridge.request('selectRegion').then((value) => {
+            if (!regionActive || generation !== captureGeneration) return;
+            if (value === false) { cancelRegion(); return; }
+            if (!value || !['x', 'y', 'width', 'height'].every((key) => Number.isFinite(value[key])) || value.x < 0 || value.y < 0 || value.width <= 0 || value.height <= 0 || value.x + value.width > 1.000001 || value.y + value.height > 1.000001) { fail(new Error('The selected region was invalid. Try selecting a region again.')); return; }
+            regionRect = { x: value.x * width, y: value.y * height, width: value.width * width, height: value.height * height };
+            syncRegionInputs(); completeRegion();
+          }, (error) => fail(error));
+        }
         return true;
       };
       const sourceTrack = display.getVideoTracks()[0];
@@ -420,10 +433,22 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
     captureGeneration++;
     durationMs = elapsed(); phase = 'stopping'; clearInterval(timer); timer = undefined;
     const wasDiscarded = discardRequested;
+    const restart = restartSetup; restartSetup = undefined;
     if (!wasDiscarded) pendingBlob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
     resetAfterCapture(); recorder = undefined;
     try { await bridge.request('idle'); } catch (error) { showError(error); }
-    if (wasDiscarded) { chunks = []; pendingBlob = undefined; pendingMetadata = undefined; phase = 'idle'; busy(false); $('start-label').textContent = 'Start Recording'; $('copy').hidden = true; setMessage('Recording discarded.'); return; }
+    if (wasDiscarded) {
+      chunks = []; pendingBlob = undefined; pendingMetadata = undefined; phase = 'idle'; busy(false); $('start-label').textContent = 'Start Recording'; $('copy').hidden = true; setMessage('Recording discarded.');
+      if (restart) {
+        const generation = captureGeneration;
+        try {
+          if (restart.camera) await enableCamera(true);
+          if (restart.mic) await enableMic(true);
+          if (generation === captureGeneration && !disposed && !recordingRevoked) await beginCapture(restart.title);
+        } catch (error) { showError(error, 'recording'); await bridge.request('show').catch(() => {}); }
+      }
+      return;
+    }
     if (!pendingBlob.size) { phase = 'idle'; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('The recording was empty. Choose a capture source and try again.')); return; }
     await upload();
   }
@@ -517,6 +542,13 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       if (!current()) return;
       const stream = new MediaStream([...video.getVideoTracks(), ...audioTracks]);
       const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
+      if (window.recorderUi) {
+        phase = 'countdown';
+        const proceed = await bridge.request('countdown');
+        if (!current()) return;
+        if (proceed === false) { phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; await bridge.request('idle'); return; }
+        phase = 'preparing';
+      }
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const settings = video.getVideoTracks()[0].getSettings();
       pendingMetadata = { hasCamera: !!cameraStream, hasAudio: audioTracks.length > 0, width: regionCapture ? regionCapture.width : settings.width, height: regionCapture ? regionCapture.height : settings.height, title };
@@ -536,10 +568,10 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
         sourceEndedCleanup = () => { previous(); if (typeof endedTrack.removeEventListener === 'function') endedTrack.removeEventListener('ended', stopOnSourceEnd); };
       };
       watchEnded(sourceStream || capture);
-      recorder.start(1000); phase = 'recording'; stopMeter();
-      await bridge.request('recording', { camera: captureMode !== 'camera' && !!cameraStream, cameraDeviceId: cameraStream ? cameraStream.getVideoTracks()[0].getSettings().deviceId || $('camera-device').value : '' });
+      recorder.start(1000); phase = 'recording'; if (!window.recorderUi) stopMeter();
+      await bridge.request('recording', { ...(regionCapture ? { region: { x: regionCapture.x / regionCapture.sourceWidth, y: regionCapture.y / regionCapture.sourceHeight, width: regionCapture.width / regionCapture.sourceWidth, height: regionCapture.height / regionCapture.sourceHeight } } : {}), camera: captureMode !== 'camera' && !!cameraStream, cameraDeviceId: cameraStream ? cameraStream.getVideoTracks()[0].getSettings().deviceId || $('camera-device').value : '' });
       if (!current()) return;
-      await publish(); if (current()) timer = setInterval(publish, 1000);
+      await publish(); if (current()) timer = setInterval(publish, window.recorderUi ? 100 : 1000);
     } catch (error) {
       if (!current()) return;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); }
@@ -568,10 +600,12 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       setMessage('');
       captureGeneration++;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); }
-      else if (phase === 'preparing' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
+      else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
       return;
     }
     if (!recorder) return;
+    if (action === 'toggle-pause') action = phase === 'paused' ? 'resume' : 'pause';
+    if (action === 'restart' && (phase === 'recording' || phase === 'paused')) { restartSetup = { camera: !!cameraStream, mic: !!micStream, title: readTitle() }; action = 'discard'; }
     if (action === 'pause' && phase === 'recording') { accumulatedMs = elapsed(); recorder.pause(); phase = 'paused'; await publish(); }
     else if (action === 'resume' && phase === 'paused') { recorder.resume(); activeSince = Date.now(); phase = 'recording'; await publish(); }
     else if ((action === 'stop' || action === 'discard') && (phase === 'recording' || phase === 'paused')) { discardRequested = action === 'discard'; durationMs = elapsed(); accumulatedMs = durationMs; phase = 'stopping'; recorder.stop(); }

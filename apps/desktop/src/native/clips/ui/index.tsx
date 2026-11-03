@@ -1,3 +1,4 @@
+import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
 import { useState, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
@@ -145,7 +146,7 @@ function Recorder() {
             meterActive={!state.disabled}
           />
         </div>
-        <div ref={regionRef} hidden={!state.region} />
+        <div ref={regionRef} hidden />
         <button
           className="primary start"
           disabled={state.disabled}
@@ -220,9 +221,20 @@ function Recorder() {
     </div>
   );
 }
-if (location.hash === "#popover") {
+const route = location.hash.slice(1).split("?")[0];
+if (route === "popover") {
   document.documentElement.dataset.clipsRoute = "popover";
   document.body.dataset.clipsRoute = "popover";
   installController();
   createRoot(element("recorder-root")).render(<Recorder />);
+} else if (["controls", "countdown", "region", "guides", "border"].includes(route || "")) {
+  const routeNames: Record<string, string> = {
+    controls: "toolbar",
+    region: "region-capture-selector",
+    guides: "region-guides",
+    border: "region-record-border",
+  };
+  document.documentElement.dataset.clipsRoute = routeNames[route!] || route!;
+  document.body.dataset.clipsRoute = routeNames[route!] || route!;
+  createRoot(element("recorder-root")).render(<OverlayRoot mode={route as RecorderOverlayMode} />);
 }

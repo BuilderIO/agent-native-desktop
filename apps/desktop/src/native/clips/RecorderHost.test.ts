@@ -44,6 +44,7 @@ vi.mock("electron", () => ({
     isRegistered: mocks.isRegistered,
   },
   screen: {
+    getAllDisplays: () => [],
     getPrimaryDisplay: () => ({ id: 1 }),
     getCursorScreenPoint: () => ({ x: 1000, y: 0 }),
     getDisplayNearestPoint: () => ({
@@ -81,7 +82,10 @@ async function fixture(conflict = false) {
       setContentProtection: vi.fn(),
       setPosition: vi.fn(),
       setSize: vi.fn(),
+      setBounds: vi.fn(),
+      setIgnoreMouseEvents: vi.fn(),
       showInactive: vi.fn(),
+      isVisible: vi.fn(() => true),
       hide: vi.fn(),
       loadFile: vi.fn(async (file: string, options: { hash: string }) => {
         url = `file://${file}#${options.hash}`;
@@ -255,6 +259,10 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.hide).toHaveBeenCalledOnce();
     expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
     expect(f.windows[2]!.showInactive).toHaveBeenCalledOnce();
+    f.windows[1]!.isVisible.mockReturnValue(false);
+    await expect(f.invoke(1, "overlayState")).resolves.toMatchObject({ visible: false });
+    f.windows[1]!.isVisible.mockReturnValue(true);
+    await expect(f.invoke(1, "overlayState")).resolves.toMatchObject({ visible: true });
     await f.invoke(1, "control", { action: "pause" });
     expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "pause");
     await expect(f.invoke(1, "upload", {})).rejects.toThrow("unavailable");
@@ -264,7 +272,12 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
     f.host.dispose();
     f.host.dispose();
-    expect(mocks.unregister).toHaveBeenCalledExactlyOnceWith("CommandOrControl+Shift+L");
+    expect(mocks.unregister.mock.calls).toEqual([
+      ["Alt+Shift+P"],
+      ["Alt+Shift+R"],
+      ["Alt+Shift+C"],
+      ["CommandOrControl+Shift+L"],
+    ]);
   });
   it("rejects foreign callers and refuses display capture without an explicit selection", async () => {
     await using f = await fixture();
