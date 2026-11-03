@@ -618,9 +618,10 @@ export const make = Effect.gen(function* () {
       if (isRegisteredAppSession(contents.session)) registerWorkspaceGuest(contents, window);
       const reportAppNavigationError = (
         kind: "blocked" | "preparation" | "timeout" = "blocked",
+        host?: string,
       ) => {
         if (window.isDestroyed() || contents.isDestroyed()) return;
-        const detail = JSON.stringify({ guestId: contents.id, kind });
+        const detail = JSON.stringify({ guestId: contents.id, kind, host });
         void window.webContents
           .executeJavaScript(
             `window.dispatchEvent(new CustomEvent("agent-native-app-navigation-error", { detail: ${detail} }))`,
@@ -631,7 +632,7 @@ export const make = Effect.gen(function* () {
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
-          reportAppNavigationError,
+          (host) => reportAppNavigationError("blocked", host),
         );
         contents.once("destroyed", detachReporter);
       }
@@ -704,8 +705,8 @@ export const make = Effect.gen(function* () {
                   !registerAuthPopup(appSession, child.webContents.id, {
                     parentId: contents.id,
                     parentIsValid: valid,
-                    onBlockedNavigation: () => {
-                      reportAppNavigationError();
+                    onBlockedNavigation: (host) => {
+                      reportAppNavigationError("blocked", host);
                       close();
                     },
                   })

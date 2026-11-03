@@ -703,14 +703,17 @@ export function WorkspaceAppSurface({
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
     };
     const blocked = (event: Event) => {
-      const detail = (event as CustomEvent<{ guestId?: number; kind?: string }>).detail;
+      const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
+        .detail;
       if (detail?.guestId !== webviewId()) return;
       const message =
         detail.kind === "timeout"
           ? "Sign-in timed out. Try again."
           : detail.kind === "preparation"
             ? "Unable to prepare app sign-in. Reload the app."
-            : "App navigation blocked. Try signing in again.";
+            : detail.host
+              ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
+              : "App navigation blocked. Try signing in again.";
       // A guest that already reported readiness keeps running: warn without a
       // full overlay so its own content and controls stay reachable.
       if (readyKeyRef.current === key) {
