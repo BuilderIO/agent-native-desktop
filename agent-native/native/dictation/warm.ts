@@ -80,6 +80,8 @@ export function createWarmVoiceCapture(options: {
       await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       const outputRoot = await NodeFSP.realpath(root);
       if (disposed) throw new Error("Warm microphone closed");
+      if (options.currentSession && options.currentSession() !== identity.session)
+        throw new Error("Voice session changed");
       const capture =
         options.createCapture?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
@@ -205,9 +207,12 @@ export function createWarmVoiceCapture(options: {
       if (!current && !disposed) await enable();
       const owner = current;
       if (disposed || !owner) throw new Error("Enable voice before dictating");
-      if (options.currentSession && options.currentSession() !== owner.session) {
-        await close(owner);
-        throw new Error("Voice session changed");
+      try {
+        if (options.currentSession && options.currentSession() !== owner.session)
+          throw new Error("Voice session changed");
+      } catch (error) {
+        await close(owner).catch(options.onError);
+        throw error;
       }
       await owner.capture.request("capture.voice.mark", {});
       if (current !== owner || disposed) throw new Error("Voice session changed");

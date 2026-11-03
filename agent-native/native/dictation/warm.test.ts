@@ -296,3 +296,23 @@ it("retries the selected device on the next press after a failed refresh, withou
     ),
   ).toHaveLength(2);
 });
+
+it("does not arm a stale session after an in-flight identity check", async () => {
+  const f = await fixture();
+  const pending = deferred<{ session: object; key: string }>();
+  f.identity.mockReturnValueOnce(pending.promise);
+  const enabling = f.warm.enable();
+  f.setSession({});
+  pending.resolve({ session: f.session, key: "user" });
+  await expect(enabling).rejects.toThrow("Voice session changed");
+  expect(f.createCapture).not.toHaveBeenCalled();
+});
+
+it("disarms when the session accessor throws during a press", async () => {
+  const f = await fixture();
+  await f.warm.enable();
+  f.failSession();
+  await expect(f.warm.mark()).rejects.toThrow("Session unavailable");
+  expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(f.stop).toHaveBeenCalledOnce();
+});
