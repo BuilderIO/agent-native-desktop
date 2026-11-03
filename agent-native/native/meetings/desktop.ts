@@ -1,3 +1,9 @@
+import {
+  createMeetingPreferencesStore,
+  defaultMeetingPreferences,
+  parseMeetingPreferences,
+  type MeetingPreferences,
+} from "./preferences.ts";
 import { readLiveMeetingNote, type LiveMeetingNote } from "./live-note.ts";
 import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
@@ -16,7 +22,7 @@ type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
   Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
 export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated"> & {
-  permissionGranted(): Promise<boolean>;
+  permissionGranted(sources?: { systemAudio: boolean }): Promise<boolean>;
   detectionPermissionGranted?(): Promise<boolean>;
   createDetectionHelper?: DetectionOptions["createHelper"];
   /** The Electron adapter supplies windows and a dedicated tray. */
@@ -36,6 +42,7 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   calendarPolling?: boolean;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
+  preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
 };
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
@@ -46,6 +53,11 @@ const sourceKey = detectionKeyFor;
  */
 export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const origin = new URL(options.origin).origin;
+  let preferences = defaultMeetingPreferences();
+  let preferenceStore: ReturnType<typeof createMeetingPreferencesStore> | undefined;
+  let settingsQueue: Promise<void> = Promise.resolve();
+  let pausingDetection = false;
+  let calendarSnapshot: Record<string, unknown>[] = [];
   let epoch = 0,
     disposed = false;
   let owner: Owner | undefined;
@@ -114,6 +126,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(report);
   const revoke = async () => {
     epoch++;
+    preferences = defaultMeetingPreferences();
+    preferenceStore = undefined;
+    calendarSnapshot = [];
     recordingEpoch++;
     clearLive();
     clearPlannedEnd();
@@ -223,6 +238,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   }
   const flow = (options.createFlow ?? createMeetingFlow)({
     ...options,
+    captureSources: () => ({ systemAudio: preferences.systemAudio }),
     onRecordingNote(id) {
       if (!flowOwner || !current(flowOwner)) return;
       clearLive();
@@ -271,12 +287,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     session: options.session,
     identity: (session) => readMeetingIdentity(session, origin),
     permissionGranted: options.detectionPermissionGranted ?? options.permissionGranted,
+    notificationLeadSeconds: () => preferences.notificationLeadSeconds,
     onError: report,
     createHelper:
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
     onNotice(notice) {
-      if (!current() || recording || captureStarting) return;
+      if (!current() || !preferences.autoDetect || recording || captureStarting) return;
       pendingNotice = notice;
       const meeting = notice.event.meeting as { title?: unknown } | undefined;
       const title =
@@ -305,7 +322,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onClear(reason) {
       pendingNotice = undefined;
       surfaces?.hideNotice();
-      if (reason === "revoked" && owner && !detection.owner()) void revoke().catch(report);
+      if (reason === "revoked" && !pausingDetection && owner && !detection.owner())
+        void revoke().catch(report);
     },
   });
   function promptEnded() {
@@ -348,7 +366,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (recording) throw new Error("A meeting is already recording");
       const run = await authorize(expected);
       const notice = pendingNotice;
-      if (!(await options.permissionGranted()))
+      if (!(await options.permissionGranted({ systemAudio: preferences.systemAudio })))
         throw new Error("Meeting capture permission required");
       await authorize(run);
       await notice?.authorize();
@@ -467,7 +485,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (disposed) throw new Error("Meeting desktop disposed");
     if (owner) {
       const run = await authorize();
-      if (!detection.owner()) {
+      if (preferences.autoDetect && !detection.owner()) {
         await detection.enable();
         await authorize(run);
       }
@@ -480,12 +498,25 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const identity = await readMeetingIdentity(session, origin);
       if (disposed || token !== epoch || options.session() !== session)
         throw new MeetingIdentityRevokedError();
-      if (!(await (options.detectionPermissionGranted ?? options.permissionGranted)()))
+      const store =
+        options.preferencesStore?.(identity) ??
+        (options.stateDir
+          ? createMeetingPreferencesStore(options.stateDir, options.origin, identity)
+          : undefined);
+      const saved = store ? await store.load() : defaultMeetingPreferences();
+      if (disposed || token !== epoch || options.session() !== session)
+        throw new MeetingIdentityRevokedError();
+      if (
+        saved.autoDetect &&
+        !(await (options.detectionPermissionGranted ?? options.permissionGranted)())
+      )
         throw new Error("Meeting detection permission required");
       if (disposed || token !== epoch || options.session() !== session)
         throw new MeetingIdentityRevokedError();
       const run = { session, identity, epoch: token };
       owner = run;
+      preferenceStore = store;
+      preferences = saved;
       try {
         await authorize(run);
         assertCurrent(run);
@@ -534,7 +565,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               : {}),
           },
         });
-        await detection.enable();
+        if (preferences.autoDetect) await detection.enable();
         await authorize(run);
         assertCurrent(run);
         await draw();
@@ -560,10 +591,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const updateCalendar = async (meetings: Record<string, unknown>[], expected = owner) => {
     const run = await authorize(expected);
-    await detection.updateCalendar(meetings);
+    calendarSnapshot = meetings.map((event) => ({ ...event }));
+    const selected = preferences.calendarIds;
+    const visible =
+      selected === null
+        ? meetings
+        : meetings.filter(
+            (event) => typeof event.calendarId === "string" && selected.includes(event.calendarId),
+          );
+    if (preferences.autoDetect && detection.owner()) await detection.updateCalendar(visible);
     await authorize(run);
     assertCurrent(run);
-    upcoming = meetings.flatMap((event) =>
+    upcoming = visible.flatMap((event) =>
       typeof event.id === "string" && typeof event.title === "string"
         ? [
             {
@@ -615,7 +654,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (pendingFinish) throw new Error("Retry finishing the previous recording first");
       if (recording) throw new Error("A meeting is already recording");
       const run = await authorize();
-      if (!(await options.permissionGranted()))
+      if (!(await options.permissionGranted({ systemAudio: preferences.systemAudio })))
         throw new Error("Meeting capture permission required");
       await authorize(run);
       if (!flow.startForNote) throw new Error("Calendar capture unavailable");
@@ -655,6 +694,47 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   return {
     enable,
     isEnabled: () => current(),
+    isDetecting: () => current() && !!detection.owner(),
+    async preferences(): Promise<MeetingPreferences> {
+      await authorize();
+      return parseMeetingPreferences(preferences);
+    },
+    async updatePreferences(input: unknown): Promise<MeetingPreferences> {
+      const next = parseMeetingPreferences(input);
+      const run = await authorize();
+      const store = preferenceStore;
+      const work = settingsQueue
+        .catch(() => {})
+        .then(async () => {
+          await authorize(run);
+          if (store)
+            await store.save(next, async () => {
+              await authorize(run);
+            });
+          await authorize(run);
+          preferences = next;
+          pendingNotice = undefined;
+          surfaces?.hideNotice();
+          if (!next.autoDetect && detection.owner()) {
+            pausingDetection = true;
+            try {
+              await detection.disable();
+            } finally {
+              pausingDetection = false;
+            }
+          } else if (next.autoDetect && !detection.owner()) {
+            await detection.enable();
+          }
+          await authorize(run);
+          await updateCalendar(calendarSnapshot, run);
+          return parseMeetingPreferences(preferences);
+        });
+      settingsQueue = work.then(
+        () => {},
+        () => {},
+      );
+      return work;
+    },
     startRecording: () => startRecording(),
     startRecordingNote,
     finish: () => finish(),

@@ -321,13 +321,23 @@ fn update_meeting_calendar(watcher: &mut WatcherState, request: &Value) -> Resul
         .ok_or_else(
             || json!({"code":-32602,"message":"meetings must be an array of at most 200 items"}),
         )?;
+    let lead_seconds = match request
+        .get("params")
+        .and_then(|p| p.get("notificationLeadSeconds"))
+    {
+        None => 60,
+        Some(value) => value
+            .as_i64()
+            .filter(|value| [0, 60, 300, 600].contains(value))
+            .ok_or_else(|| json!({"code":-32602,"message":"invalid notification lead time"}))?,
+    };
     let meetings = serde_json::from_value(Value::Array(events.clone()))
         .map_err(|_| json!({"code":-32602,"message":"invalid meetings"}))?;
     let watcher = watcher
         .as_ref()
         .ok_or_else(|| json!({"code":-32000,"message":"meeting detection not active"}))?;
     watcher
-        .update_calendar(owner.to_string(), meetings)
+        .update_calendar(owner.to_string(), meetings, lead_seconds)
         .map_err(|message| json!({"code":-32603,"message":message}))?;
     Ok(json!({"updated":true}))
 }

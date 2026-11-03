@@ -22,6 +22,7 @@ export function createMeetingFlow(options: {
   origin: string;
   session(): VoiceSession;
   selectedNoteId(): string | null;
+  captureSources?(): { systemAudio: boolean };
   onState(state: MeetingState, message?: string): void;
   onNoteCreated?: (noteId: string) => void;
   onRecordingNote?: (noteId: string) => void;
@@ -191,14 +192,16 @@ export function createMeetingFlow(options: {
           return response;
         },
       };
+      const sources = options.captureSources?.() ?? { systemAudio: true };
       run.recording = new MeetingChunkRecording(
-        createMeetingCaptureRouter(host, options.stateDir),
+        createMeetingCaptureRouter(host, options.stateDir, sources),
         () => (owner === run && !run.abort.signal.aborted ? context : null),
         bound.fetch,
         options.stateDir,
         report,
         async () => host.terminateSession(),
         async () => bound,
+        sources,
       );
       owner = run;
       try {

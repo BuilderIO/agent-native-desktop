@@ -1,3 +1,4 @@
+import { defaultMeetingPreferences } from "./preferences.ts";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import {
@@ -104,6 +105,7 @@ type FixtureActions = Pick<
   | "dismissPrivacy"
   | "connectCalendar"
   | "enableNotifications"
+  | "updateMeetingPreferences"
 > & {
   openPermissionSettings?: (permission: PermissionKind) => void | Promise<void>;
 };
@@ -126,6 +128,9 @@ function fixture(
         ...(provided.recheckPermissions ? { recheckPermissions: provided.recheckPermissions } : {}),
         ...(provided.openNotes ? { openNotes: provided.openNotes } : {}),
         ...(provided.connectCalendar ? { connectCalendar: provided.connectCalendar } : {}),
+        ...(provided.updateMeetingPreferences
+          ? { updateMeetingPreferences: provided.updateMeetingPreferences }
+          : {}),
         ...(provided.enableNotifications
           ? { enableNotifications: provided.enableNotifications }
           : {}),
@@ -634,6 +639,37 @@ NodeTest.test(
     release();
     await flush();
     NodeAssert.equal(window.shown, shows);
+    f.auxiliary.dispose();
+  },
+);
+
+NodeTest.test(
+  "meeting settings show confirmed values, preserve failed edits and allow one retry",
+  async () => {
+    let calls = 0;
+    const f = fixture({
+      actions: {
+        async updateMeetingPreferences(input) {
+          calls++;
+          if (calls === 1) throw new Error("private storage detail");
+          return input;
+        },
+      },
+    });
+    await f.auxiliary.showSettings(defaultMeetingPreferences());
+    const window = f.windows[0]!;
+    const click = href(window, "/audio");
+    window.navigate(click);
+    window.navigate(click);
+    await flush();
+    NodeAssert.equal(calls, 1);
+    NodeAssert.match(markup(window), /Could not save settings/);
+    NodeAssert.match(markup(window), /Microphone \+ system/);
+    NodeAssert.doesNotMatch(markup(window), /private storage detail/);
+    window.navigate(href(window, "/audio"));
+    await flush();
+    NodeAssert.equal(calls, 2);
+    NodeAssert.match(markup(window), /Microphone only/);
     f.auxiliary.dispose();
   },
 );
