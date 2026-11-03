@@ -1,0 +1,73 @@
+import { useSyncExternalStore } from "react";
+
+export const element = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id) as T;
+export const click = (id: string) => element(id).click();
+export function change(id: string, value: string) {
+  const input = element<HTMLSelectElement>(id);
+  input.value = value;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  refresh();
+}
+const options = (id: string) =>
+  Array.from(element<HTMLSelectElement>(id).options)
+    .filter((item) => item.value)
+    .map((item) => ({ id: item.value, label: item.textContent || "" }));
+function read() {
+  return {
+    camera: element("camera").getAttribute("aria-pressed") === "true",
+    mic: element("mic").getAttribute("aria-pressed") === "true",
+    cameraId: element<HTMLSelectElement>("camera-device").value,
+    micId: element<HTMLSelectElement>("mic-device").value,
+    cameras: options("camera-device"),
+    mics: options("mic-device"),
+    sources: options("source"),
+    sourceId: element<HTMLSelectElement>("source").value,
+    capture: element<HTMLSelectElement>("mode").value,
+    disabled: element<HTMLButtonElement>("start").disabled,
+    label: element("start-label").textContent || "Start recording",
+    confirm: element("mic-off").hasAttribute("open"),
+    error: element("error").hidden ? "" : element("error").textContent || "",
+    message: element("message").hidden ? "" : element("message").textContent || "",
+    recovery: !element("recovery").hidden,
+    retry: !element("retry").hidden,
+    copy: !element("copy").hidden,
+    save: !element("save").hidden,
+    region: !element("region").hidden,
+  };
+}
+let snapshot: ReturnType<typeof read>;
+let key = "";
+const listeners = new Set<() => void>();
+function refresh() {
+  const next = read();
+  const nextKey = JSON.stringify(next);
+  if (key === nextKey) return;
+  key = nextKey;
+  snapshot = next;
+  for (const listener of listeners) listener();
+}
+export function installController() {
+  refresh();
+  const observer = new MutationObserver(refresh);
+  observer.observe(element("popover"), {
+    attributes: true,
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  window.addEventListener("unload", () => observer.disconnect(), { once: true });
+}
+export function useRecorder() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    () => snapshot,
+  );
+}
+export type RecorderBridge = { request(command: string, payload?: unknown): Promise<unknown> };
+export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;

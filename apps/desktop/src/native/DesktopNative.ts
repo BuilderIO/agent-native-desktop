@@ -603,6 +603,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
       session: () => selectSession(clipsOrigin),
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
+      openLibrary: () => openApp("clips", new URL("/", clipsOrigin)),
+      openSettings: () => openShell("native-settings"),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
       onError: report,
     }),
