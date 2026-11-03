@@ -20,20 +20,25 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+      readonly setDisplayMediaRequestHandler: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
     }
   >(),
 }));
 
-const { fromWebContents } = vi.hoisted(() => ({
+const { fromWebContents, mediaStatus, askForMediaAccess } = vi.hoisted(() => ({
   fromWebContents: vi.fn<(webContents: unknown) => unknown>(() => null),
+  mediaStatus: vi.fn<(kind: string) => string>(() => "granted"),
+  askForMediaAccess: vi.fn<(kind: string) => Promise<boolean>>(() => Promise.resolve(true)),
 }));
 
 vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents },
+  desktopCapturer: { getSources: vi.fn(() => Promise.resolve([])) },
   session: {
     fromPartition,
   },
+  systemPreferences: { getMediaAccessStatus: mediaStatus, askForMediaAccess },
 }));
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -72,6 +77,7 @@ describe("BrowserSession", () => {
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        setDisplayMediaRequestHandler: vi.fn(),
         setUserAgent: vi.fn(),
       };
       sessions.set(partition, browserSession);
@@ -246,6 +252,7 @@ describe("BrowserSession", () => {
           getUserAgent: vi.fn(() => userAgent),
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
+          setDisplayMediaRequestHandler: vi.fn(),
           setUserAgent: vi.fn((next: string) => {
             userAgent = next;
           }),
@@ -261,6 +268,57 @@ describe("BrowserSession", () => {
       const browserSession = sessions.get(partition);
       assert.isDefined(browserSession);
       assert.strictEqual(browserSession.getUserAgent(), nativeUserAgent);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("lets our own app pages record, prompting macOS once when access is undecided", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const ask = (mediaTypes: string[]) =>
+        new Promise<boolean>((resolve) => request(null, "media", resolve, { mediaTypes }));
+      mediaStatus.mockReturnValue("granted");
+      assert.isTrue(yield* Effect.promise(() => ask(["audio"])));
+      assert.isTrue(check(null, "media", "https://beta.crm-2.agent-native.com") as boolean);
+      mediaStatus.mockReturnValue("not-determined");
+      askForMediaAccess.mockClear();
+      assert.isTrue(yield* Effect.promise(() => ask(["audio", "video"])));
+      assert.deepStrictEqual(
+        askForMediaAccess.mock.calls.map(([kind]) => kind),
+        ["microphone", "camera"],
+      );
+      mediaStatus.mockReturnValue("denied");
+      assert.isFalse(yield* Effect.promise(() => ask(["audio"])));
+      assert.strictEqual(mock.setDisplayMediaRequestHandler.mock.calls.length, 1);
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("never gives an untrusted preview microphone, camera or screen capture", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const partition = yield* browserSessions.getPartition("scope-b");
+      yield* browserSessions.getSession("scope-b");
+      const mock = sessions.get(partition)!;
+      let granted: boolean | undefined;
+      mock.setPermissionRequestHandler.mock.calls[0]?.[0](
+        null,
+        "media",
+        (v: boolean) => {
+          granted = v;
+        },
+        { mediaTypes: ["audio"] },
+      );
+      assert.isFalse(granted);
+      assert.isFalse(mock.setPermissionCheckHandler.mock.calls[0]?.[0](null, "media") as boolean);
+      assert.strictEqual(mock.setDisplayMediaRequestHandler.mock.calls.length, 0);
     }).pipe(Effect.provide(layer)),
   );
 
