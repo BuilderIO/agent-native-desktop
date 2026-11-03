@@ -9,6 +9,31 @@ const isNotice = (p: string) =>
   /(?:^|\/)(?:licen[cs]e[^/]*|notice[^/]*|third[-_ ]party[^/]*)(?:\/|$)/i.test(p);
 const textFile = /\.(?:c?js|mjs|json|html|css|xml|plist|yml|yaml|desktop|txt)$/i;
 
+// Only the approved team GitHub feed survives branding. Any other publish shape -- an
+// arbitrary URL, a different repo, credentials, or unknown keys -- is stripped to null.
+const APPROVED_FEED_OWNER = "BuilderIO";
+const APPROVED_FEED_REPO = "agent-native-desktop-releases";
+const APPROVED_FEED_KEYS = new Set(["provider", "owner", "repo", "releaseType", "channel"]);
+
+function resolveApprovedFeed(publish: unknown): Record<string, unknown> | null {
+  if (publish === null || typeof publish !== "object" || Array.isArray(publish)) return null;
+  const feed = publish as Record<string, unknown>;
+  if (Object.keys(feed).some((key) => !APPROVED_FEED_KEYS.has(key))) return null;
+  if (feed.provider !== "github") return null;
+  if (feed.owner !== APPROVED_FEED_OWNER || feed.repo !== APPROVED_FEED_REPO) return null;
+  if (feed.releaseType !== "release" && feed.releaseType !== "prerelease") return null;
+  if (feed.channel !== undefined && feed.channel !== "latest" && feed.channel !== "nightly")
+    return null;
+  const resolved: Record<string, unknown> = {
+    provider: "github",
+    owner: APPROVED_FEED_OWNER,
+    repo: APPROVED_FEED_REPO,
+    releaseType: feed.releaseType,
+  };
+  if (feed.channel !== undefined) resolved.channel = feed.channel;
+  return resolved;
+}
+
 export async function transformStage(root: string) {
   if ((await NodeFSP.lstat(root)).isSymbolicLink()) throw new Error("Stage must not be a symlink");
   const dir = await NodeFSP.realpath(root);
@@ -107,7 +132,7 @@ export async function transformStage(root: string) {
           pkg.build.productName = brand.name;
           pkg.build.artifactName = "Agent-Native-${version}-${arch}.${ext}";
           pkg.build.extraMetadata = { ...pkg.build.extraMetadata, productName: brand.name };
-          pkg.build.publish = null;
+          pkg.build.publish = resolveApprovedFeed(pkg.build.publish);
           pkg.build.protocols = [{ name: brand.name, schemes: [brand.scheme] }];
           for (const platform of ["mac", "linux", "win"]) {
             if (pkg.build[platform]?.protocols) {
@@ -129,7 +154,14 @@ export async function transformStage(root: string) {
           }
         }
         text = `${JSON.stringify(pkg, null, 2)}\n`;
-        changes.push({ path: rel, rule: "packaging identity and no feed", count: 1 });
+        changes.push({
+          path: rel,
+          rule:
+            pkg.build.publish === null
+              ? "packaging identity and no feed"
+              : "packaging identity and approved feed",
+          count: 1,
+        });
       }
       if (text !== before) await NodeFSP.writeFile(full, text);
     }
