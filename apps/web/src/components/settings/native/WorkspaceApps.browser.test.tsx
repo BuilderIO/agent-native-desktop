@@ -151,6 +151,55 @@ it("keeps Mail mounted while switching Mail to Calendar and back", async () => {
   expect(closeWorkspaceApp).not.toHaveBeenCalled();
 });
 
+it("keeps an existing guest wrapper in place when a warm switch reorders the retained cache", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const mailWrapper = appSurface(screen.container, mail).parentElement!;
+  const host = mailWrapper.parentElement!;
+  const mailGuest = loadedGuest(screen.container, mail);
+
+  // A moved host wrapper detaches an Electron <webview> guest even though the DOM
+  // node identity survives, so observe the host's own child list. Opening Calendar
+  // inserts its wrapper before Mail in intrinsic key order; the warm switches then
+  // churn the least-recently-used cache without any visible reorder.
+  const detached: Node[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records) detached.push(...record.removedNodes);
+  });
+  observer.observe(host, { childList: true });
+
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  for (const record of observer.takeRecords()) detached.push(...record.removedNodes);
+  observer.disconnect();
+
+  expect(detached.filter((node) => node === mailWrapper)).toHaveLength(0);
+  expect(detached).toHaveLength(0);
+  expect(appSurface(screen.container, mail).querySelector("webview")?.isSameNode(mailGuest)).toBe(
+    true,
+  );
+  expect(closeWorkspaceApps).not.toHaveBeenCalled();
+  expect(closeWorkspaceApp).not.toHaveBeenCalled();
+});
+
 function SelectedCatalog() {
   const selected = useWorkspaceApp();
   return (

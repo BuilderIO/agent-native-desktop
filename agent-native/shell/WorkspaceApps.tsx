@@ -716,6 +716,15 @@ export function WorkspaceAppHost({
       />
     ) : null;
   if (!apps.length) return null;
+  // Sort host wrappers by intrinsic key so React never moves an existing wrapper
+  // when the least-recently-used cache order changes; a moved wrapper detaches
+  // and recreates its Electron guest. The cache array itself stays
+  // least-recently-used-first for eviction.
+  const orderedApps = [...apps].sort((left, right) => {
+    const leftKey = shellAppKey(left.entry);
+    const rightKey = shellAppKey(right.entry);
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+  });
   return (
     <div className="relative h-full min-h-0 min-w-0">
       {error ? (
@@ -726,7 +735,7 @@ export function WorkspaceAppHost({
           {error}
         </div>
       ) : null}
-      {apps.map((app) => {
+      {orderedApps.map((app) => {
         const key = shellAppKey(app.entry);
         const isActive =
           key === activeKey &&
