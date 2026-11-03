@@ -1019,6 +1019,9 @@ importers:
       '@agent-native/chrome':
         specifier: workspace:*
         version: link:../../agent-native/chrome
+      '@anthropic-ai/sdk':
+        specifier: 0.93.0
+        version: 0.93.0(zod@4.6.5)
       '@effect/graphql-generator':
         specifier: 'catalog:'
         version: 4.0.5(@effect/platform-node@4.0.5(bufferutil@4.1.0)(effect@4.0.5)(redis@6.2.1)(utf-8-validate@6.0.6))(effect@4.0.5)
