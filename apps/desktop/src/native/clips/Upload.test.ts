@@ -12,6 +12,7 @@ function fixture(
     expectedIdentity?: () => string | undefined;
     finalFailureOnce?: boolean;
     createFailureOnce?: boolean;
+    checkpoint?: boolean;
   } = {},
 ) {
   const requests: { url: URL; init: RequestInit | undefined }[] = [];
@@ -23,6 +24,7 @@ function fixture(
   let refusal = 0;
   let finalCalls = 0;
   let createCalls = 0;
+  let serverId = "";
   const input = {
     bytes: new Uint8Array([1, 2, 3]).buffer,
     mimeType: "video/webm",
@@ -42,8 +44,9 @@ function fixture(
         expect(saved).toHaveLength(
           requests.filter((request) => request.url.pathname.endsWith("/create-recording")).length,
         );
+        serverId = JSON.parse(String(init?.body)).id;
         return Response.json({
-          result: { id: JSON.parse(String(init?.body)).id, uploadMode: options.mode ?? "buffered" },
+          result: { id: serverId, uploadMode: options.mode ?? "buffered" },
         });
       }
       const receipt = {
@@ -54,18 +57,27 @@ function fixture(
       };
       if (url.endsWith("/status")) {
         if ((options.finalFailureOnce && finalCalls === 1) || options.createFailureOnce)
-          return Response.json({ recording: { status: "uploading" } });
-        return Response.json({ recording: receipt });
+          return Response.json({ recording: { id: serverId, status: "uploading" } });
+        return Response.json({ recording: { id: serverId, ...receipt } });
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
         if (options.finalFailureOnce && finalCalls === 1)
           throw new Error("Final request not accepted");
       }
+      const params = new URL(url).searchParams;
+      if (params.get("isFinal") !== "1")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(params.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
       return Response.json({ ok: true, finalized: ready, ...receipt });
     },
   };
   const uploader = createClipUpload({
+    ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
     session: () => session,
     isCurrent: () => current,
@@ -145,6 +157,20 @@ describe("desktop clip upload", () => {
     await f.uploader.upload(f.input);
     expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(posts);
     expect(f.opened).toHaveLength(1);
+    expect(f.saved).toHaveLength(1);
+  });
+
+  it("checks status only after a checkpointed final acknowledgment is pending", async () => {
+    const f = fixture({ pending: true, checkpoint: true });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    const posts = f.requests.filter((r) => r.init?.method === "POST").length;
+    const originalId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
+    f.setReady();
+    const result = await f.uploader.upload(f.input);
+    expect(result.id).toBe(originalId);
+    expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(posts);
+    expect(f.requests.filter((r) => r.url.pathname.endsWith("/status"))).toHaveLength(1);
+    expect(f.opened).toEqual([originalId]);
     expect(f.saved).toHaveLength(1);
   });
 
@@ -283,27 +309,26 @@ describe("desktop clip upload", () => {
     expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(0);
   });
 
-  it("rechecks uploading status then resends only the same final index after a user retry", async () => {
+  it("never resends an uncertain final request after a user retry", async () => {
     const f = fixture({ finalFailureOnce: true });
     await expect(f.uploader.upload(f.input)).rejects.toThrow("Final request not accepted");
-    await f.uploader.upload(f.input);
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("uncertain");
     const creates = f.requests.filter((r) => r.url.pathname.endsWith("/create-recording"));
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(creates).toHaveLength(1);
-    expect(finals).toHaveLength(2);
-    expect(finals[0]!.url.href).toBe(finals[1]!.url.href);
+    expect(finals).toHaveLength(1);
     expect(
       f.requests.filter(
         (r) => r.url.pathname.endsWith("/chunk") && r.url.searchParams.get("isFinal") === "0",
       ),
     ).toHaveLength(1);
-    expect(f.opened).toHaveLength(1);
+    expect(f.opened).toHaveLength(0);
   });
 
   it("keeps an uncertain creation recover-only when upload mode cannot be recovered", async () => {
     const f = fixture({ createFailureOnce: true });
     await expect(f.uploader.upload(f.input)).rejects.toThrow("Create response lost");
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("creation was not confirmed");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("uncertain");
     expect(f.requests.filter((r) => r.init?.method === "POST")).toHaveLength(1);
     expect(f.saved).toHaveLength(1);
     expect(f.opened).toHaveLength(0);

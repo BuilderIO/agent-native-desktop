@@ -31,6 +31,7 @@ function read() {
     error: element("error").hidden ? "" : element("error").textContent || "",
     message: element("message").hidden ? "" : element("message").textContent || "",
     recovery: !element("recovery").hidden,
+    recoveryRetained: element("recovery").getAttribute("data-retained") === "true",
     retryUpload: !element("retry").hidden,
     copy: !element("copy").hidden,
     save: !element("save").hidden,

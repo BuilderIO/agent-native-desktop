@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Main owns the local recorder document and private recovery files.
 import * as Electron from "electron";
+import { DateTime } from "effect";
+import { createBubbleHost } from "./BubbleHost.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -7,7 +9,10 @@ import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
-import { createClipUpload } from "./Upload.ts";
+import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
+import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
+import { createDurableSpool } from "./DurableSpool.ts";
+import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Mode = "popover" | "controls" | "bubble" | OverlayMode;
@@ -75,14 +80,31 @@ export async function createRecorderHost(options: {
   let active = false;
   let selected: Electron.DesktopCapturerSource | undefined;
   let selectedAudio = false;
+  let bubbleCameraDeviceId: string | undefined;
+  let bubbleCutout = false;
   let ownedSession: Electron.Session | undefined;
   let captureIdentity: string | undefined;
+  let retainedCaptureIdentity: string | undefined;
   let captureId: string | undefined;
   let spooled = false;
-  let completed: { url: string; epoch: number } | undefined;
+  let completed: { id: string; url: string; epoch: number } | undefined;
+  let completionState:
+    | {
+        doneStage: "finishing" | "uploading" | "uploaded" | "failed";
+        durationMs: number;
+        savedLocally: boolean;
+        viewUrl?: string;
+      }
+    | undefined;
   let stopWatching = () => {};
   let uploadEpoch = 0;
   let saving = false;
+  let uploadInFlight = false;
+  let restoreOperation: { id: string; controller: AbortController } | undefined;
+  const spool = createDurableSpool(dir);
+  const recovery = createRecoveryStore(dir);
+  const liveSpool = createLiveCaptureSpool(dir);
+  let liveCaptureAttempted = false;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
   const current = () => {
     if (disposed || !ownedSession) return false;
@@ -99,18 +121,32 @@ export async function createRecorderHost(options: {
     },
     isCurrent: current,
     expectedIdentity: () => captureIdentity,
-    open: options.openClip,
-    async save(bytes, metadata) {
-      if (!spooled || !captureId) throw new Error("Local recording recovery copy unavailable");
-      await NodeFSP.writeFile(
-        NodePath.join(dir, `${metadata.id}.json`),
-        JSON.stringify({ ...metadata, localFile: `${captureId}.webm`, bytes: bytes.byteLength }),
-        {
-          mode: 0o600,
-        },
-      );
+    open: (id) => {
+      try {
+        options.openClip(id);
+      } catch {
+        options.onError(new Error("The recording was saved but could not be opened."));
+      }
+    },
+    async save(_bytes, metadata) {
+      if (!spooled || !captureId || !captureIdentity)
+        throw new Error("Local recording recovery copy unavailable");
+      const id = captureId;
+      const identity = captureIdentity;
+      await spool.attachUpload(id, metadata.id, identity, () => assertCapture(id, identity));
+    },
+    async checkpoint(value) {
+      if (!captureId || !captureIdentity)
+        throw new Error("Local recording recovery copy unavailable");
+      const id = captureId;
+      const identity = captureIdentity;
+      await spool.checkpoint(id, value, () => assertCapture(id, identity));
     },
   });
+  function assertCapture(id: string, identity: string) {
+    if (!current() || captureId !== id || captureIdentity !== identity)
+      throw new Error("Recording workspace changed; the local recording was kept");
+  }
   const trusted = (contents: Electron.WebContents) =>
     [...windows.values()].some(
       (window) => !window.isDestroyed() && window.webContents === contents,
@@ -121,9 +157,31 @@ export async function createRecorderHost(options: {
       trusted(contents) &&
       (permission === "media" || permission === "display-capture"),
   );
-  captureSession.setPermissionRequestHandler((contents, permission, callback) =>
-    callback(trusted(contents) && (permission === "media" || permission === "display-capture")),
-  );
+  captureSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const allowed = () =>
+      !disposed && trusted(contents) && contents.getURL().startsWith(`${baseUrl}#`);
+    if (!allowed() || (permission !== "media" && permission !== "display-capture"))
+      return callback(false);
+    if (permission !== "media" || options.platform !== "darwin") return callback(true);
+    const types = "mediaTypes" in details ? details.mediaTypes : undefined;
+    if (!types?.length || types.some((kind) => kind !== "audio" && kind !== "video"))
+      return callback(false);
+    const grant = async () => {
+      for (const type of types) {
+        if (!allowed()) return false;
+        const kind = type === "audio" ? "microphone" : "camera";
+        const status = Electron.systemPreferences.getMediaAccessStatus(kind);
+        if (status === "granted") continue;
+        if (
+          status !== "not-determined" ||
+          !(await Electron.systemPreferences.askForMediaAccess(kind))
+        )
+          return false;
+      }
+      return allowed();
+    };
+    void grant().then(callback, () => callback(false));
+  });
   captureSession.setDisplayMediaRequestHandler((request, callback) => {
     const owner = windows.get("popover");
     if (disposed || !owner || request.frame !== owner.webContents.mainFrame || !selected)
@@ -137,6 +195,44 @@ export async function createRecorderHost(options: {
     const window = windows.get(mode);
     if (window && !window.isDestroyed()) window.webContents.send(commandChannel, command);
   };
+  async function loadBubbleSize(): Promise<"small" | "medium"> {
+    const text = await NodeFSP.readFile(NodePath.join(dir, "bubble-size.json"), "utf8").catch(
+      () => "null",
+    );
+    try {
+      return JSON.parse(text) === "medium" ? "medium" : "small";
+    } catch {
+      return "small";
+    }
+  }
+  const bubbleHost = createBubbleHost({
+    window: () => windows.get("bubble"),
+    cameraDeviceId: () => bubbleCameraDeviceId,
+    cutout: () => bubbleCutout,
+    close: () => {
+      send("popover", "camera-off");
+      windows.get("bubble")?.destroy();
+    },
+    notify: (state) => send("bubble", JSON.stringify(state)),
+    loadSize: loadBubbleSize,
+    saveSize: async (size) => {
+      const temp = NodePath.join(dir, `.${NodeCrypto.randomUUID()}.tmp`);
+      const file = await NodeFSP.open(temp, "wx", 0o600);
+      try {
+        await file.writeFile(JSON.stringify(size));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await NodeFSP.rename(temp, NodePath.join(dir, "bubble-size.json"));
+      const directory = await NodeFSP.open(dir, "r");
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
+    },
+  });
   function captureDisplay() {
     return (
       Electron.screen
@@ -152,6 +248,18 @@ export async function createRecorderHost(options: {
     if (existing && !existing.isDestroyed()) return existing;
     const work = (async () => {
       const fullSurface = ["countdown", "region", "guides", "border"].includes(mode);
+      const bubbleExtent = mode === "bubble" && (await loadBubbleSize()) === "medium" ? 288 : 216;
+      if (mode === "bubble") {
+        bubbleCameraDeviceId = cameraDeviceId;
+        try {
+          const value: unknown = JSON.parse(
+            await NodeFSP.readFile(NodePath.join(dir, "settings.json"), "utf8"),
+          );
+          bubbleCutout = object(value) && value.cameraCutout === true;
+        } catch {
+          bubbleCutout = false;
+        }
+      }
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
         width: fullSurface
@@ -160,14 +268,14 @@ export async function createRecorderHost(options: {
             ? 320
             : mode === "controls"
               ? 193
-              : 180,
+              : bubbleExtent,
         height: fullSurface
           ? display.bounds.height
           : mode === "popover"
             ? 540
             : mode === "controls"
               ? 42
-              : 180,
+              : bubbleExtent + 40,
         show: false,
         frame: false,
         resizable: false,
@@ -192,7 +300,15 @@ export async function createRecorderHost(options: {
       window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
+      if (mode === "popover")
+        window.webContents.once("render-process-gone", () => {
+          if (windows.get("popover") === window) windows.delete("popover");
+          idle();
+          releaseCapture();
+          window.destroy();
+        });
       window.on("closed", () => {
+        if (mode === "bubble") bubbleHost.stop();
         if (windows.get(mode) === window) windows.delete(mode);
       });
       if (mode === "popover")
@@ -261,6 +377,108 @@ export async function createRecorderHost(options: {
     window.setPosition(position.x, position.y);
     window.showInactive();
   }
+  const publishCompletion = () => {
+    if (completionState) send("controls", JSON.stringify(completionState));
+  };
+  async function recoveryIdentity() {
+    if (!current()) {
+      if (uploadInFlight || (spooled && !completed)) throw new Error("Recording workspace changed");
+      stopWatching();
+      ownedSession = options.session();
+      ++uploadEpoch;
+      const owner = ownedSession;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+    }
+    const owner = ownedSession!;
+    const epoch = uploadEpoch;
+    const assert = () => {
+      if (!current() || owner !== ownedSession || epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+    };
+    assert();
+    const response = await owner.fetch(
+      "https://beta.clips.agent-native.com/_agent-native/auth/session",
+      { credentials: "include", redirect: "error" },
+    );
+    assert();
+    if (!response.ok) throw new Error("Sign into Clips before recovering a recording");
+    const value: unknown = await response.json();
+    assert();
+    if (!object(value) || typeof value.email !== "string" || !value.email.trim())
+      throw new Error("Sign into Clips before recovering a recording");
+    const identity = JSON.stringify([
+      value.email.trim().toLowerCase(),
+      value.userId ?? value.authUserId ?? null,
+      value.orgId ?? null,
+    ]);
+    if (captureIdentity && captureIdentity !== identity) {
+      invalidate();
+      throw new Error("Recorder workspace changed");
+    }
+    captureIdentity = identity;
+    return { identity, owner, epoch, assert };
+  }
+  async function copyRecording(
+    assertBound: () => void,
+    openSource: () => Promise<{ handle: NodeFSP.FileHandle; size: number }>,
+  ) {
+    if (saving) throw new Error("A local recording save is already running");
+    saving = true;
+    try {
+      const owner = windows.get("popover");
+      const dialogOptions = { title: "Save recording", defaultPath: "Recording.webm" };
+      assertBound();
+      const choice = owner
+        ? await Electron.dialog.showSaveDialog(owner, dialogOptions)
+        : await Electron.dialog.showSaveDialog(dialogOptions);
+      assertBound();
+      if (choice.canceled || !choice.filePath) return { status: "cancelled" };
+      const source = await openSource();
+      try {
+        await exportRecordingFile(choice.filePath, source, assertBound);
+      } catch {
+        assertBound();
+        throw new Error("Could not save a local copy; the recording was kept");
+      } finally {
+        await source.handle.close().catch(() => {});
+      }
+      assertBound();
+      return { status: "saved" };
+    } finally {
+      saving = false;
+    }
+  }
+  async function openLocal(id: string) {
+    const source = NodePath.join(dir, `${id}.webm`);
+    const constants = NodeFSP.constants;
+    if (typeof constants.O_NOFOLLOW !== "number")
+      throw new Error("Local recording copy unavailable");
+    const initial = await NodeFSP.lstat(source).catch(() => undefined);
+    if (!initial?.isFile() || initial.size <= 0 || initial.size > 512 * 1024 * 1024)
+      throw new Error("Local recording copy unavailable");
+    const handle = await NodeFSP.open(source, constants.O_RDONLY | constants.O_NOFOLLOW).catch(
+      () => undefined,
+    );
+    if (!handle) throw new Error("Local recording copy unavailable");
+    try {
+      const stat = await handle.stat();
+      if (
+        !stat.isFile() ||
+        stat.dev !== initial.dev ||
+        stat.ino !== initial.ino ||
+        stat.size !== initial.size
+      )
+        throw new Error("Local recording copy unavailable");
+      return { handle, size: stat.size };
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
   const handler = async (
     event: Electron.IpcMainInvokeEvent,
     command: unknown,
@@ -274,9 +492,19 @@ export async function createRecorderHost(options: {
     )
       throw new Error("Untrusted recorder caller");
     const mode = [...windows].find(([, window]) => window.webContents === event.sender)?.[0];
+    if (command === "bubble" && mode === "bubble") {
+      const owner = windows.get(mode);
+      const epoch = uploadEpoch;
+      const result = await bubbleHost.handle(payload);
+      if (object(payload) && payload.operation === "close") return result;
+      if (disposed || epoch !== uploadEpoch || windows.get(mode) !== owner)
+        throw new Error("Camera bubble closed");
+      return result;
+    }
     if (command === "overlayState" && mode !== "popover" && mode !== "bubble")
       return {
         ...JSON.parse(lastStatus),
+        ...completionState,
         ...overlays.state(),
         visible: mode ? windows.get(mode)?.isVisible() === true : false,
       };
@@ -317,7 +545,50 @@ export async function createRecorderHost(options: {
       send("popover", String(payload.action));
       return;
     }
+    if (
+      command === "completion" &&
+      mode === "controls" &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      ["dismiss", "copy", "open"].includes(String(payload.action))
+    ) {
+      if (payload.action === "dismiss") {
+        windows.get("controls")?.destroy();
+        windows.delete("controls");
+        completionState = undefined;
+        return;
+      }
+      if (!current() || !completed || completed.epoch !== uploadEpoch)
+        throw new Error("No completed recording available");
+      const link = completed;
+      if (payload.action === "copy") await Electron.clipboard.writeText(link.url);
+      else options.openClip(link.id);
+      if (!current() || completed !== link || link.epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+      return;
+    }
     if (mode !== "popover") throw new Error("Recorder operation unavailable");
+    if (
+      [
+        "countdown",
+        "selectRegion",
+        "recording",
+        "status",
+        "finishing",
+        "idle",
+        "discardPending",
+        "discardCapture",
+        "appendCapture",
+        "upload",
+        "pendingCaptureState",
+        "releasePending",
+      ].includes(String(command))
+    ) {
+      if (!captureId || !object(payload) || payload.captureToken !== captureId)
+        throw new Error("Recorder workspace changed");
+      const { captureToken: _token, ...fields } = payload;
+      payload = Object.keys(fields).length ? fields : undefined;
+    }
     if (command === "show") return show();
     if (command === "countdown" || command === "selectRegion") {
       if (!current() || !captureIdentity)
@@ -325,12 +596,21 @@ export async function createRecorderHost(options: {
       return overlays.open(command === "countdown" ? "countdown" : "region");
     }
     if (command === "prepare") {
+      if (
+        active ||
+        uploadInFlight ||
+        (retainedCaptureIdentity && !current()) ||
+        (spooled && !completed)
+      )
+        throw new Error("Finish or discard the pending recording before starting another");
       const epoch = ++uploadEpoch;
       stopWatching();
       ownedSession = options.session();
       captureIdentity = undefined;
+      retainedCaptureIdentity = undefined;
       captureId = NodeCrypto.randomUUID();
       spooled = false;
+      liveCaptureAttempted = false;
       completed = undefined;
       const owner = ownedSession;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -355,8 +635,12 @@ export async function createRecorderHost(options: {
         value.userId ?? value.authUserId ?? null,
         value.orgId ?? null,
       ]);
+      retainedCaptureIdentity = captureIdentity;
+      completionState = undefined;
+      windows.get("controls")?.destroy();
+      windows.delete("controls");
       lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
-      return;
+      return { captureToken: captureId };
     }
     if (command === "permissions") return recorderPermissions(options.platform);
     if (command === "openPermission" && object(payload))
@@ -490,15 +774,51 @@ export async function createRecorderHost(options: {
       send("controls", lastStatus);
       return;
     }
+    if (
+      command === "finishing" &&
+      object(payload) &&
+      typeof payload.durationMs === "number" &&
+      Number.isFinite(payload.durationMs) &&
+      payload.durationMs >= 0
+    ) {
+      if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
+      active = false;
+      overlays.clear();
+      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+      controlShortcuts.clear();
+      windows.get("bubble")?.destroy();
+      windows.delete("bubble");
+      completionState = {
+        doneStage: "finishing",
+        durationMs: payload.durationMs,
+        savedLocally: false,
+      };
+      const controls = await windowFor("controls");
+      if (!current()) throw new Error("Recorder workspace changed");
+      controls.setSize(340, 79);
+      controls.showInactive();
+      publishCompletion();
+      return;
+    }
     if (command === "idle") {
       idle();
       await show();
       return;
     }
+    if (command === "pendingCaptureState" && payload === undefined)
+      return { savedLocally: spooled };
+    if (command === "releasePending" && payload === undefined) {
+      if (!spooled || uploadInFlight) throw new Error("Local recording copy is not confirmed");
+      releaseCapture();
+      send("popover", "recovery-changed");
+      return;
+    }
     if (command === "discardPending") {
+      if (uploadInFlight) throw new Error("An upload is already running");
       uploader.discardPending();
       spooled = false;
       captureId = undefined;
+      retainedCaptureIdentity = captureIdentity;
       completed = undefined;
       return;
     }
@@ -515,110 +835,213 @@ export async function createRecorderHost(options: {
     }
     if (command === "saveLocal") {
       if (payload !== undefined) throw new Error("Invalid recorder operation");
-      if (saving) throw new Error("A local recording save is already running");
       if (!current() || !spooled || !captureId) throw new Error("Local recording copy unavailable");
-      const epoch = uploadEpoch;
-      const snapshotId = captureId;
-      const source = NodePath.join(dir, `${snapshotId}.webm`);
-      const owner = windows.get("popover");
-      saving = true;
+      const epoch = uploadEpoch,
+        id = captureId;
+      const assert = () => {
+        if (!current() || epoch !== uploadEpoch || captureId !== id || !spooled)
+          throw new Error("Recorder workspace changed");
+      };
+      return copyRecording(assert, () => openLocal(id));
+    }
+    if (
+      command === "recoveryCancel" &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      bound.assert();
+      if (restoreOperation?.id !== payload.id) return { status: "not-running" };
+      restoreOperation.controller.abort();
+      return { status: "cancelled" };
+    }
+    if (command === "recoveryList" && payload === undefined) {
       try {
-        const assertBound = () => {
-          if (
-            disposed ||
-            !current() ||
-            epoch !== uploadEpoch ||
-            captureId !== snapshotId ||
-            !spooled
-          )
-            throw new Error("Recorder workspace changed");
-        };
-        const failed = () => new Error("Could not save a local copy; the recording was kept");
-        const dialogOptions = { title: "Save recording", defaultPath: "Recording.webm" };
-        const choice = owner
-          ? await Electron.dialog.showSaveDialog(owner, dialogOptions)
-          : await Electron.dialog.showSaveDialog(dialogOptions);
-        assertBound();
-        if (choice.canceled || !choice.filePath) return { status: "cancelled" };
-        const constants = NodeFSP.constants;
-        if (typeof constants.O_NOFOLLOW !== "number")
-          throw new Error("Local recording copy unavailable");
-        const initial = await NodeFSP.lstat(source).catch(() => undefined);
-        if (!initial?.isFile() || !(initial.size > 0) || initial.size > 512 * 1024 * 1024)
-          throw new Error("Local recording copy unavailable");
-        const sourceHandle = await NodeFSP.open(
-          source,
-          constants.O_RDONLY | constants.O_NOFOLLOW,
-        ).catch(() => undefined);
-        if (!sourceHandle) throw new Error("Local recording copy unavailable");
-        let destinationHandle: Awaited<ReturnType<typeof NodeFSP.open>> | undefined;
-        let destinationCloseAttempted = false;
-        try {
-          const opened = await sourceHandle.stat();
-          if (
-            !opened.isFile() ||
-            opened.dev !== initial.dev ||
-            opened.ino !== initial.ino ||
-            !(opened.size > 0) ||
-            opened.size > 512 * 1024 * 1024
-          )
-            throw new Error("Local recording copy unavailable");
-          assertBound();
-          destinationHandle = await NodeFSP.open(
-            choice.filePath,
-            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+        const bound = await recoveryIdentity();
+        const entries = await recovery.list(bound.identity);
+        bound.assert();
+        return entries.filter((entry) => !(active && entry.id === captureId));
+      } catch (error) {
+        if (error instanceof Error && error.message === "Recorder workspace changed") return [];
+        throw error;
+      }
+    }
+    if (
+      (command === "recoveryOpenFolder" || command === "recoveryOpenLogs") &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      const file = await recovery.openExport(payload.id, bound.identity);
+      let target = NodePath.join(dir, file.metadata.localFile);
+      try {
+        bound.assert();
+        if (command === "recoveryOpenLogs") {
+          target = NodePath.join(dir, `${file.metadata.id}.log`);
+          const log = await NodeFSP.open(
+            target,
+            NodeFSP.constants.O_WRONLY |
+              NodeFSP.constants.O_CREAT |
+              NodeFSP.constants.O_APPEND |
+              NodeFSP.constants.O_NOFOLLOW,
             0o600,
-          ).catch(() => undefined);
-          if (!destinationHandle) throw failed();
-          let position = 0;
-          while (position < opened.size) {
-            assertBound();
-            const length = Math.min(64 * 1024, opened.size - position);
-            const chunk = Buffer.alloc(length);
-            const bytesRead = await sourceHandle
-              .read(chunk, 0, length, position)
-              .then((result) => result.bytesRead)
-              .catch(() => 0);
-            if (bytesRead <= 0) throw failed();
-            assertBound();
-            let written = 0;
-            while (written < bytesRead) {
-              assertBound();
-              const bytesWritten = await destinationHandle
-                .write(chunk, written, bytesRead - written)
-                .then((result) => result.bytesWritten)
-                .catch(() => 0);
-              if (bytesWritten <= 0) throw failed();
-              written += bytesWritten;
-            }
-            position += bytesRead;
-          }
-          assertBound();
+          );
           try {
-            await destinationHandle.sync();
-          } catch {
-            throw failed();
+            bound.assert();
+            await log.writeFile(
+              JSON.stringify({
+                event: "recovery-inspected",
+                phase: file.metadata.phase,
+                at: DateTime.formatIso(DateTime.nowUnsafe()),
+              }) + "\n",
+            );
+            await log.sync();
+          } finally {
+            await log.close();
           }
-          assertBound();
-          destinationCloseAttempted = true;
-          try {
-            await destinationHandle.close();
-          } catch {
-            throw failed();
-          }
-        } finally {
-          if (destinationHandle && !destinationCloseAttempted)
-            await destinationHandle.close().catch(() => {});
-          await sourceHandle.close().catch(() => {});
         }
-        assertBound();
-        return { status: "saved" };
+        bound.assert();
+        Electron.shell.showItemInFolder(target);
+        return { status: "opened" };
       } finally {
-        saving = false;
+        await file.handle.close();
+      }
+    }
+    if (
+      (command === "recoveryExport" || command === "recoveryRestore") &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      const id = payload.id;
+      if (command === "recoveryExport")
+        return copyRecording(bound.assert, async () => {
+          const file = await recovery.openExport(id, bound.identity);
+          try {
+            bound.assert();
+            return file;
+          } catch (error) {
+            await file.handle.close();
+            throw error;
+          }
+        });
+      if (uploadInFlight) throw new Error("An upload is already running");
+      uploadInFlight = true;
+      const controller = new AbortController();
+      const operation = { id, controller };
+      restoreOperation = operation;
+      const assertRestore = () => {
+        bound.assert();
+        if (controller.signal.aborted) throw new Error("Recovery cancelled");
+      };
+      try {
+        const file = await recovery.openExport(id, bound.identity);
+        try {
+          assertRestore();
+          const capture = file.metadata.localFile.slice(0, -5);
+          return await spool.withCaptureLock(capture, async () => {
+            assertRestore();
+            const row = await spool.read(id, bound.identity);
+            assertRestore();
+            const saved = row.checkpoint;
+            if (!saved) return { status: "needs-local-export" };
+            if (saved.state === "refused") return { status: "stopped" };
+            const bytes = await file.handle.readFile();
+            assertRestore();
+            if (bytes.byteLength !== file.size) return { status: "needs-local-export" };
+            const input: ClipUploadInput = {
+              bytes: Uint8Array.from(bytes).buffer,
+              mimeType: saved.mimeType,
+              durationMs: saved.durationMs,
+              ...(saved.operationId === undefined ? {} : { operationId: saved.operationId }),
+              ...(saved.title === undefined ? {} : { title: saved.title }),
+              ...(saved.hasCamera === undefined ? {} : { hasCamera: saved.hasCamera }),
+              ...(saved.hasAudio === undefined ? {} : { hasAudio: saved.hasAudio }),
+              ...(saved.width === undefined ? {} : { width: saved.width }),
+              ...(saved.height === undefined ? {} : { height: saved.height }),
+            };
+            const restored = createClipUpload({
+              session: () => bound.owner,
+              signal: controller.signal,
+              isCurrent: () => {
+                try {
+                  assertRestore();
+                  return true;
+                } catch {
+                  return false;
+                }
+              },
+              expectedIdentity: () => bound.identity,
+              open: (recordingId) => {
+                assertRestore();
+                options.openClip(recordingId);
+              },
+              save: async () => {
+                throw new Error("Recovery cannot create a recording");
+              },
+              checkpoint: async (value) => {
+                assertRestore();
+                await spool.checkpoint(capture, value, assertRestore);
+              },
+            });
+            return restored.restore(input, saved);
+          });
+        } finally {
+          await file.handle.close();
+        }
+      } finally {
+        uploadInFlight = false;
+        if (restoreOperation === operation) restoreOperation = undefined;
+        send("popover", "recovery-changed");
       }
     }
     if (command === "close") {
       windows.get("popover")?.hide();
+      return;
+    }
+    if (
+      command === "appendCapture" &&
+      object(payload) &&
+      payload.bytes instanceof ArrayBuffer &&
+      typeof payload.sequence === "number" &&
+      typeof payload.mimeType === "string" &&
+      typeof payload.durationMs === "number"
+    ) {
+      if (!captureId || !retainedCaptureIdentity || uploadInFlight)
+        throw new Error("Recording capture unavailable");
+      const id = captureId;
+      const identity = retainedCaptureIdentity;
+      const assertLocal = () => {
+        if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+      };
+      liveCaptureAttempted = true;
+      return liveSpool.append(
+        {
+          captureId: id,
+          identity,
+          sequence: payload.sequence,
+          bytes: payload.bytes,
+          mimeType: payload.mimeType,
+          durationMs: payload.durationMs,
+          title: normalizeTitle(payload.title) ?? "Desktop recording",
+          savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+        },
+        assertLocal,
+      );
+    }
+    if (command === "discardCapture" && payload === undefined) {
+      if (liveCaptureAttempted && captureId && retainedCaptureIdentity) {
+        const id = captureId;
+        const identity = retainedCaptureIdentity;
+        await liveSpool.discard(id, identity, () => {
+          if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+            throw new Error("Recording workspace changed");
+        });
+      }
       return;
     }
     if (
@@ -634,30 +1057,18 @@ export async function createRecorderHost(options: {
       payload.durationMs > 0
     ) {
       const title = normalizeTitle(payload.title);
-      idle();
-      const window = await windowFor("popover");
-      window.showInactive();
+      if (!retainedCaptureIdentity) throw new Error("Recording workspace changed");
+      if (uploadInFlight) throw new Error("An upload is already running");
       const epoch = uploadEpoch;
       if (!captureId) captureId = NodeCrypto.randomUUID();
-      if (!spooled) {
-        await NodeFSP.writeFile(
-          NodePath.join(dir, `${captureId}.webm`),
-          new Uint8Array(payload.bytes),
-          { mode: 0o600, flag: "wx" },
-        );
-        spooled = true;
-        await NodeFSP.writeFile(
-          NodePath.join(dir, `${captureId}.json`),
-          JSON.stringify({
-            mimeType: payload.mimeType,
-            durationMs: payload.durationMs,
-            bytes: payload.bytes.byteLength,
-            ...(title === undefined ? {} : { title }),
-          }),
-          { mode: 0o600, flag: "wx" },
-        );
-      }
-      const result = await uploader.upload({
+      const snapshotId = captureId;
+      const identity = retainedCaptureIdentity;
+      const localAssert = () => {
+        if (disposed || captureId !== snapshotId || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+      };
+      const input: ClipUploadInput = {
+        operationId: snapshotId,
         bytes: payload.bytes,
         mimeType: payload.mimeType,
         durationMs: payload.durationMs,
@@ -666,10 +1077,71 @@ export async function createRecorderHost(options: {
         ...(typeof payload.width === "number" ? { width: payload.width } : {}),
         ...(typeof payload.height === "number" ? { height: payload.height } : {}),
         ...(title === undefined ? {} : { title }),
-      });
-      if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
-      completed = { url: result.url, epoch };
-      return result;
+      };
+      uploadInFlight = true;
+      try {
+        if (!completionState) {
+          idle();
+          const window = await windowFor("popover");
+          window.showInactive();
+        } else {
+          completionState = { ...completionState, doneStage: "uploading" };
+          publishCompletion();
+        }
+        return await spool.withCaptureLock(snapshotId, async () => {
+          if (!spooled) {
+            if (liveCaptureAttempted) {
+              await liveSpool.finalize(
+                {
+                  captureId: snapshotId,
+                  identity,
+                  bytes: input.bytes,
+                  mimeType: input.mimeType,
+                  durationMs: input.durationMs,
+                  title: title ?? "Desktop recording",
+                },
+                localAssert,
+              );
+            } else
+              await spool.createCapture(
+                {
+                  captureId: snapshotId,
+                  identity,
+                  bytes: payload.bytes as ArrayBuffer,
+                  mimeType: payload.mimeType as string,
+                  durationMs: payload.durationMs as number,
+                  title: title ?? "Desktop recording",
+                  savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+                },
+                localAssert,
+              );
+            spooled = true;
+            if (completionState) {
+              completionState = { ...completionState, savedLocally: true };
+              publishCompletion();
+            }
+          }
+          assertCapture(snapshotId, identity);
+          const result = await uploader.upload(input);
+          if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
+          completed = { id: result.id, url: result.url, epoch };
+          if (completionState) {
+            completionState = { ...completionState, doneStage: "uploaded", viewUrl: result.url };
+            windows.get("controls")?.setSize(340, 161);
+            publishCompletion();
+          }
+          return result;
+        });
+      } catch (error) {
+        if (completionState && epoch === uploadEpoch) {
+          completionState = { ...completionState, doneStage: "failed" };
+          publishCompletion();
+        }
+        throw error;
+      } finally {
+        uploadInFlight = false;
+        send("popover", "recovery-changed");
+      }
     }
     throw new Error("Invalid recorder operation");
   };
@@ -681,13 +1153,28 @@ export async function createRecorderHost(options: {
       void show().catch(options.onError);
     });
   if (!registered) options.onError(new Error("Clips shortcut is already in use"));
+  function releaseCapture() {
+    if (uploadInFlight) return;
+    uploader.discardPending();
+    captureId = undefined;
+    retainedCaptureIdentity = undefined;
+    spooled = false;
+    liveCaptureAttempted = false;
+    send("popover", "release-capture");
+  }
   function invalidate() {
+    const retainingActiveCapture = active || uploadInFlight || (liveCaptureAttempted && !spooled);
+    stopWatching();
+    stopWatching = () => {};
+    restoreOperation?.controller.abort();
     uploadEpoch++;
     captureIdentity = undefined;
     completed = undefined;
     send("popover", "revoke");
     idle();
     ownedSession = undefined;
+    completionState = undefined;
+    if (!retainingActiveCapture) releaseCapture();
   }
   return {
     show,
@@ -695,9 +1182,11 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      restoreOperation?.controller.abort();
       completed = undefined;
       stopWatching();
       overlays.clear();
+      bubbleHost.stop();
       for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
       controlShortcuts.clear();
       if (registered) Electron.globalShortcut.unregister(shortcut);

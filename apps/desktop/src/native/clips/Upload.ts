@@ -8,6 +8,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 export interface ClipUploadInput {
   bytes: ArrayBuffer;
+  operationId?: string;
   mimeType: string;
   durationMs: number;
   title?: string;
@@ -23,11 +24,36 @@ export interface ClipUploadBackup {
   durationMs: number;
   title: string;
 }
+export type ClipUploadCheckpoint = {
+  id: string;
+  identity: string;
+  operationId?: string;
+  sha256: string;
+  bytes: number;
+  mimeType: string;
+  durationMs: number;
+  title?: string;
+  hasCamera?: boolean;
+  hasAudio?: boolean;
+  width?: number;
+  height?: number;
+} & (
+  | { state: "in-flight" | "refused" | "completed" }
+  | { state: "boundary"; mode: "streaming" | "buffered"; offset: number; index: number }
+);
+export type ClipUploadRestoreResult =
+  | { status: "completed"; id: string; url: string }
+  | { status: "needs-local-export" }
+  | { status: "stopped" };
+
 interface UploadSession {
   fetch(url: string, options?: RequestInit): Promise<Response>;
 }
 interface Pending {
   input: ClipUploadInput;
+  sha256: string;
+  key: string;
+  finalAcknowledged?: boolean;
   bytes: Uint8Array<ArrayBuffer>;
   id: string;
   session: UploadSession;
@@ -42,15 +68,50 @@ interface Pending {
 }
 
 export function createClipUpload(options: {
+  signal?: AbortSignal;
   session(): UploadSession;
   isCurrent(): boolean;
   expectedIdentity?(): string | undefined;
   open(id: string): void;
   save(bytes: ArrayBuffer, metadata: ClipUploadBackup): Promise<void>;
+  /** Must atomically replace and durably sync checkpoint before resolving. */
+  checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
 }) {
   let pending: Pending | undefined;
   let busy = false;
   let stopped: Error | undefined;
+  let stoppedKey: string | undefined;
+  let activeKey: string | undefined;
+  const fences = new Map<string, Error>();
+  const digest = (bytes: Uint8Array) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const keyFor = (input: ClipUploadInput, sha: string) =>
+    input.operationId ? `operation:${input.operationId}` : `sha256:${sha}`;
+  const fence = (key: string, error: Error) => {
+    fences.set(key, error);
+  };
+  const checkpoint = async (
+    state: Pending,
+    detail:
+      | Pick<ClipUploadCheckpoint, "state">
+      | { state: "boundary"; mode: "streaming" | "buffered"; offset: number; index: number },
+  ) => {
+    if (!options.checkpoint) return;
+    await options.checkpoint({
+      id: state.id,
+      identity: state.identity,
+      sha256: state.sha256,
+      operationId: state.input.operationId,
+      bytes: state.bytes.byteLength,
+      mimeType: state.input.mimeType,
+      durationMs: state.input.durationMs,
+      title: state.input.title,
+      hasCamera: state.input.hasCamera,
+      hasAudio: state.input.hasAudio,
+      width: state.input.width,
+      height: state.input.height,
+      ...detail,
+    } as ClipUploadCheckpoint);
+  };
   const scope = (session: UploadSession) => {
     if (!options.isCurrent() || options.session() !== session)
       throw new Error("Recording session changed; the local recording was kept");
@@ -59,6 +120,7 @@ export function createClipUpload(options: {
     scope(session);
     const response = await session.fetch(new URL(path, origin).href, {
       ...init,
+      ...(options.signal ? { signal: options.signal } : {}),
       credentials: "include",
       redirect: "error",
     });
@@ -79,7 +141,16 @@ export function createClipUpload(options: {
       stopped = new Error(
         `Upload stopped: request refused (${response.status}); the local recording was kept`,
       );
-      if (pending) pending.blocked = stopped;
+      if (activeKey) {
+        stoppedKey = activeKey;
+        fence(activeKey, stopped);
+      }
+      if (pending) {
+        pending.blocked = stopped;
+        stoppedKey = pending.key;
+        fence(pending.key, stopped);
+        await checkpoint(pending, { state: "refused" });
+      }
       throw stopped;
     }
     if (!response.ok)
@@ -111,9 +182,21 @@ export function createClipUpload(options: {
   };
   const write = async (state: Pending, path: string, init: RequestInit) => {
     await recheck(state);
+    // Fence before both the durable write and the network request.
+    state.blocked = new Error("Upload outcome is uncertain; the local recording was kept");
+    await checkpoint(state, { state: "in-flight" });
     const value = await readJson(state.session, path, { ...init, method: "POST" });
     await recheck(state);
     return value;
+  };
+  const commitBoundary = async (state: Pending) => {
+    await checkpoint(state, {
+      state: "boundary",
+      mode: state.mode,
+      offset: state.offset,
+      index: state.index,
+    });
+    delete state.blocked;
   };
   const verify = (state: Pending, receipt: Record<string, unknown>) => {
     if (receipt.status === "failed" || receipt.status === "waiting_storage")
@@ -140,8 +223,12 @@ export function createClipUpload(options: {
     await recheck(state);
     if (!record(result.recording))
       throw new Error("Invalid recording status; the local recording was kept");
+    if (result.recording.id !== state.id)
+      throw new Error("Recording status did not match; the local recording was kept");
     if (result.recording.status === "uploading") {
-      if (state.phase === "uncertain")
+      if (options.checkpoint && result.recording.recoveryEnabled === false)
+        throw new Error("Recording recovery is disabled; the local recording was kept");
+      if (state.phase === "uncertain" || state.finalAcknowledged)
         throw new Error(
           "Recording creation was not confirmed; recover the retained local recording before continuing",
         );
@@ -150,9 +237,10 @@ export function createClipUpload(options: {
     verify(state, result.recording);
     return true;
   };
-  const sameInput = (state: Pending, input: ClipUploadInput) => {
+  const sameInput = (state: Pending, input: ClipUploadInput, sha256: string) => {
     const bytes = new Uint8Array(input.bytes);
     return (
+      state.input.operationId === input.operationId &&
       state.input.mimeType === input.mimeType &&
       state.input.durationMs === input.durationMs &&
       state.input.hasCamera === input.hasCamera &&
@@ -161,22 +249,166 @@ export function createClipUpload(options: {
       state.input.height === input.height &&
       state.input.title === input.title &&
       state.bytes.byteLength === bytes.byteLength &&
-      state.bytes.every((byte, index) => byte === bytes[index])
+      state.sha256 === sha256
     );
   };
   return {
     discardPending(): void {
       if (busy) throw new Error("An upload is already running");
+      if (pending)
+        fence(
+          pending.key,
+          pending.blocked ?? new Error("Upload outcome is uncertain; the local recording was kept"),
+        );
       pending = undefined;
-      stopped = undefined;
+    },
+    async restore(
+      input: ClipUploadInput,
+      saved: ClipUploadCheckpoint,
+    ): Promise<ClipUploadRestoreResult> {
+      if (!options.checkpoint) throw new Error("Durable checkpoints unavailable");
+      if (busy || pending) throw new Error("An upload is already running");
+      const sha256 = digest(new Uint8Array(input.bytes));
+      const key = keyFor(input, sha256);
+      const exportOnly = () => {
+        fence(key, new Error("Upload outcome is uncertain; the local recording was kept"));
+        return { status: "needs-local-export" } as const;
+      };
+      if (saved.state === "refused") {
+        const error = new Error("Upload stopped: request refused; the local recording was kept");
+        stopped = error;
+        stoppedKey = key;
+        fence(key, error);
+        return { status: "stopped" };
+      }
+      if (
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saved.id) ||
+        !saved.identity ||
+        !/^[a-f0-9]{64}$/.test(saved.sha256) ||
+        (input.operationId !== undefined &&
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            input.operationId,
+          )) ||
+        !Number.isFinite(input.durationMs) ||
+        input.durationMs <= 0 ||
+        input.bytes.byteLength <= 0 ||
+        input.bytes.byteLength > 512 * 1024 * 1024 ||
+        !/^video\/(webm|mp4)(?:;[^\r\n]*)?$/.test(input.mimeType) ||
+        saved.bytes !== input.bytes.byteLength ||
+        saved.sha256 !== sha256 ||
+        saved.operationId !== input.operationId ||
+        saved.mimeType !== input.mimeType ||
+        saved.durationMs !== input.durationMs ||
+        saved.title !== input.title ||
+        saved.hasCamera !== input.hasCamera ||
+        saved.hasAudio !== input.hasAudio ||
+        saved.width !== input.width ||
+        saved.height !== input.height
+      )
+        return exportOnly();
+      if (
+        saved.state === "boundary" &&
+        (!Number.isSafeInteger(saved.index) ||
+          saved.index < 0 ||
+          !Number.isSafeInteger(saved.offset) ||
+          saved.offset < 0 ||
+          saved.offset > saved.bytes ||
+          !["streaming", "buffered"].includes(saved.mode) ||
+          (saved.mode === "streaming"
+            ? saved.offset !== saved.index * chunkBytes
+            : saved.offset !== Math.min(saved.index * chunkBytes, saved.bytes) ||
+              (saved.index > 0 && (saved.index - 1) * chunkBytes >= saved.bytes)))
+      )
+        return exportOnly();
+      if (!["boundary", "in-flight", "completed"].includes(saved.state)) return exportOnly();
+      busy = true;
+      activeKey = key;
+      try {
+        // GET may itself be refused; a crash before recording that refusal must
+        // not leave a resumable checkpoint behind.
+        await options.checkpoint({ ...saved, state: "in-flight" });
+        const session = options.session();
+        let owner: { email: string; key: string };
+        try {
+          owner = await identity(session);
+        } catch (error) {
+          if (stopped) {
+            stoppedKey = key;
+            fence(key, stopped);
+            await options.checkpoint({ ...saved, state: "refused" });
+          }
+          throw error;
+        }
+        if (owner.key !== saved.identity)
+          throw new Error("Recording session changed; the local recording was kept");
+        const state: Pending = {
+          input: { ...input },
+          sha256,
+          key,
+          bytes: new Uint8Array(input.bytes.slice(0)),
+          id: saved.id,
+          session,
+          identity: owner.key,
+          email: owner.email,
+          saved: true,
+          phase: "verify",
+          mode: saved.state === "boundary" ? saved.mode : "buffered",
+          offset: saved.state === "boundary" ? saved.offset : 0,
+          index: saved.state === "boundary" ? saved.index : 0,
+        };
+        pending = state;
+        let ready: boolean;
+        try {
+          ready = await checkStatus(state);
+        } catch (error) {
+          pending = undefined;
+          throw error;
+        }
+        if (ready) {
+          await recheck(state);
+          await checkpoint(state, { state: "completed" });
+          options.open(state.id);
+          pending = undefined;
+          return {
+            status: "completed",
+            id: state.id,
+            url: `${origin}/r/${encodeURIComponent(state.id)}`,
+          };
+        }
+        if (saved.state !== "boundary") {
+          pending = undefined;
+          return exportOnly();
+        }
+        state.phase = "chunks";
+        await commitBoundary(state);
+        busy = false;
+        const result = await this.upload(input);
+        return { status: "completed", ...result };
+      } catch (error) {
+        if (!fences.has(key))
+          fence(key, new Error("Upload outcome is uncertain; the local recording was kept"));
+        throw error;
+      } finally {
+        activeKey = undefined;
+        busy = false;
+      }
     },
     async upload(input: ClipUploadInput): Promise<{ id: string; url: string }> {
       if (busy) throw new Error("An upload is already running");
+      const sha256 = digest(new Uint8Array(input.bytes));
+      const key = keyFor(input, sha256);
+      if (stopped && stoppedKey !== key) stopped = undefined;
       if (stopped) throw stopped;
+      const fenced = fences.get(key);
+      if (fenced) throw fenced;
       if (pending?.blocked) throw pending.blocked;
-      if (pending && !sameInput(pending, input))
+      if (pending && !sameInput(pending, input, sha256))
         throw new Error("Finish the pending recording before uploading another capture");
       if (
+        (input.operationId !== undefined &&
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            input.operationId,
+          )) ||
         !Number.isFinite(input.durationMs) ||
         input.durationMs <= 0 ||
         input.bytes.byteLength === 0 ||
@@ -185,12 +417,15 @@ export function createClipUpload(options: {
       )
         throw new Error("Invalid recording");
       busy = true;
+      activeKey = key;
       try {
         if (!pending) {
           const session = options.session();
           const owner = await identity(session);
           pending = {
             input: { ...input },
+            sha256,
+            key,
             bytes: new Uint8Array(input.bytes.slice(0)),
             id: NodeCrypto.randomUUID(),
             session,
@@ -248,6 +483,7 @@ export function createClipUpload(options: {
               throw new Error("Invalid recording creation response; the local recording was kept");
             state.mode = created.uploadMode === "streaming" ? "streaming" : "buffered";
             state.phase = "chunks";
+            await commitBoundary(state);
           }
           const send = async (final: boolean, end: number) => {
             const params = new URLSearchParams({
@@ -273,9 +509,17 @@ export function createClipUpload(options: {
             (state.mode === "buffered" || state.bytes.byteLength - state.offset >= chunkBytes)
           ) {
             const end = Math.min(state.bytes.byteLength, state.offset + chunkBytes);
-            await send(false, end);
+            const receipt = await send(false, end);
+            if (
+              receipt.ok !== true ||
+              receipt.finalized !== false ||
+              receipt.index !== state.index ||
+              receipt.bytes !== end - state.offset
+            )
+              throw new Error("Chunk receipt was not confirmed; the local recording was kept");
             state.offset = end;
             state.index++;
+            await commitBoundary(state);
           }
           state.phase = "verify";
           const receipt = await send(true, state.bytes.byteLength);
@@ -286,13 +530,18 @@ export function createClipUpload(options: {
             throw new Error(
               "Recording finalization was not confirmed; the local recording was kept",
             );
+          state.finalAcknowledged = true;
+          delete state.blocked;
           verify(state, receipt);
         }
         await recheck(state);
+        await checkpoint(state, { state: "completed" });
         options.open(state.id);
         pending = undefined;
         return { id: state.id, url: `${origin}/r/${encodeURIComponent(state.id)}` };
       } finally {
+        if (pending?.blocked) fence(pending.key, pending.blocked);
+        activeKey = undefined;
         busy = false;
       }
     },
