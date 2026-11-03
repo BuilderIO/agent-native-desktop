@@ -159,6 +159,7 @@ export function bootMeetingDesktopElectron(
           : {}),
         actions,
         isOwnerCurrent,
+        cursorPoint: () => electron.screen.getCursorScreenPoint(),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         ...(options.backgroundProof === undefined

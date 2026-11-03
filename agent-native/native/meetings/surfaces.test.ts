@@ -10,6 +10,7 @@ import {
 function fixture(
   submit: boolean | ((prompt: string) => Promise<void>) = false,
   notifications?: { show(title: string, start: () => void): { close(): void } },
+  cursorPoint?: () => { x: number; y: number },
 ) {
   let owner = true,
     destroyed = 0,
@@ -27,6 +28,10 @@ function fixture(
     gate?: Promise<void>;
     onLoad?: () => void;
     webContents = {
+      executeJavaScript: async () => {
+        await this.measurementGate;
+        return { x: 12, y: 12, width: 380, height: 66 };
+      },
       on: (_: "will-navigate", listener: NonNullable<FakeWindow["listener"]>) => {
         this.listener = listener;
       },
@@ -34,6 +39,11 @@ function fixture(
         NodeAssert.equal(fn().action, "deny");
       },
     };
+    measurementGate?: Promise<void>;
+    mouseIgnored: boolean[] = [];
+    setIgnoreMouseEvents(ignore: boolean) {
+      this.mouseIgnored.push(ignore);
+    }
     setFocusable(_value: boolean) {}
     bounds?: { x: number; y: number; width: number; height: number };
     setBounds(bounds: { x: number; y: number; width: number; height: number }) {
@@ -83,6 +93,7 @@ function fixture(
   }
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
+    ...(cursorPoint ? { cursorPoint } : {}),
     ...(notifications ? { notifications } : {}),
     createWindow(options) {
       optionsSeen.push(options);
@@ -428,8 +439,119 @@ NodeTest.test("live transcript refresh preserves the meeting-end decision", asyn
 NodeTest.test("notice anchors below menu bar and recording pill stays at right edge", async () => {
   const f = fixture();
   await f.surfaces.showAskToRecord("QA test geometry");
-  NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 600, y: 0, width: 400, height: 400 });
+  NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
   NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 367, width: 36, height: 66 });
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "notice transparent region forwards mouse input and stops watching on dismissal",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    let point = { x: 700, y: 250 };
+    const f = fixture(false, undefined, () => point);
+    await f.surfaces.showAskToRecord("QA test hit region");
+    const w = f.windows[0]!;
+    NodeAssert.deepEqual(w.mouseIgnored, [true]);
+    point = { x: 700, y: 40 };
+    t.mock.timers.tick(50);
+    NodeAssert.equal(w.mouseIgnored.at(-1), false);
+    point = { x: 700, y: 250 };
+    t.mock.timers.tick(50);
+    NodeAssert.equal(w.mouseIgnored.at(-1), true);
+    f.surfaces.hideNotice();
+    const count = w.mouseIgnored.length;
+    point = { x: 700, y: 40 };
+    t.mock.timers.tick(50);
+    NodeAssert.equal(w.mouseIgnored.length, count);
+    f.surfaces.dispose();
+  },
+);
+NodeTest.test(
+  "finish recovery retains Collapse and Open note without a false listening status",
+  async () => {
+    const f = fixture();
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    const w = f.windows[0]!;
+    w.navigate(w.action("transcript"));
+    await f.surfaces.update(state);
+    await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
+    let html = decodeURIComponent(w.loads.at(-1)!);
+    NodeAssert.match(html, /Recording stopped/);
+    NodeAssert.doesNotMatch(html, /Listening\. Transcript/);
+    NodeAssert.ok(w.action("notes"));
+    w.navigate(w.action("transcript"));
+    await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
+    html = decodeURIComponent(w.loads.at(-1)!);
+    NodeAssert.equal([...html.matchAll(/href="[^"]+\/stop"/g)].length, 1);
+    await f.surfaces.showAskToRecord("QA test another call");
+    NodeAssert.equal(f.windows.length, 1);
+    f.surfaces.dispose();
+  },
+);
+NodeTest.test(
+  "upcoming notice advances at the meeting start and a hidden notice never returns",
+  async (t) => {
+    const now = Date.UTC(2027, 0, 5, 18);
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA test phase", "upcoming", now + 60000);
+    NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Starting soon/);
+    t.mock.timers.tick(60000);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
+    await f.surfaces.showAskToRecord("QA test hidden", "upcoming", now + 120000);
+    f.surfaces.hideNotice();
+    const count = f.windows[0]!.loads.length;
+    t.mock.timers.tick(60000);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.equal(f.windows[0]!.loads.length, count);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "ownership loss during notice measurement tears down an already visible surface",
+  async () => {
+    const f = fixture(false, undefined, () => ({ x: 0, y: 0 }));
+    await f.surfaces.showAskToRecord("QA test visible");
+    const w = f.windows[0]!;
+    let release!: () => void;
+    w.measurementGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const work = f.surfaces.showAskToRecord("QA test replacement");
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+    f.revokeOwner();
+    release();
+    await work;
+    NodeAssert.equal(w.destroyed, true);
+    NodeAssert.equal(f.destroyed(), 1);
+    f.surfaces.dispose();
+  },
+);
+NodeTest.test(
+  "an upcoming notice that finishes loading after the start transitions immediately",
+  async (t) => {
+    const now = Date.UTC(2027, 0, 5, 18);
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now });
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA test first");
+    const w = f.windows[0]!;
+    let release!: () => void;
+    w.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const work = f.surfaces.showAskToRecord("QA test slow render", "upcoming", now + 1000);
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    t.mock.timers.tick(2000);
+    release();
+    await work;
+    t.mock.timers.tick(0);
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+    NodeAssert.match(decodeURIComponent(w.loads.at(-1)!), /Meeting detected/);
+    f.surfaces.dispose();
+  },
+);

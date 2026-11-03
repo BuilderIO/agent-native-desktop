@@ -45,13 +45,21 @@ function ActionLink({
     children ?? action[1],
   );
 }
-function Transcript({ note }: { note?: LiveMeetingNote | undefined }) {
+function Transcript({
+  note,
+  pendingFinish,
+}: {
+  note?: LiveMeetingNote | undefined;
+  pendingFinish: boolean;
+}) {
   const message =
     note?.phase === "unavailable"
       ? "Transcript unavailable. Open the note or wait for retry."
       : note?.phase === "loading"
         ? "Loading transcript…"
-        : "Listening. Transcript appears as audio is processed.";
+        : pendingFinish
+          ? "Recording stopped. Retry finishing to save the note."
+          : "Listening. Transcript appears as audio is processed.";
   return h(
     "div",
     { className: "transcript", role: "log", "aria-label": "Live transcript" },
@@ -75,29 +83,24 @@ function MeetingNotice(props: Props & { prefix: string }) {
     "section",
     { className: "notice-card", "aria-label": phase },
     h(
-      "div",
-      { className: "notice-content" },
-      h(
-        "span",
-        { className: "app-mark", "aria-hidden": true },
-        h(IconNotes, { size: 22, stroke: 1.7 }),
-      ),
-      h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
-      h(
-        ActionLink,
-        { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
-        h(IconX, { size: 14 }),
-      ),
+      "span",
+      { className: "app-mark", "aria-hidden": true },
+      h(IconNotes, { size: 22, stroke: 1.7 }),
+    ),
+    h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
+    h(
+      ActionLink,
+      { action: props.links[0]!, prefix: props.prefix, className: "primary" },
+      props.links[0]![0] === "start"
+        ? "Take notes"
+        : props.links[0]![0] === "notes"
+          ? "Open note"
+          : "Finish",
     ),
     h(
-      "div",
-      { className: "notice-footer" },
-      h(
-        "span",
-        null,
-        props.noticePhase === "ended" ? "Ready to wrap up?" : "Take notes for this meeting?",
-      ),
-      h(ActionLink, { action: props.links[0]!, prefix: props.prefix, className: "primary" }),
+      ActionLink,
+      { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
+      h(IconX, { size: 12 }),
     ),
   );
 }
@@ -118,7 +121,9 @@ function RecordingPill(props: Props & { prefix: string }) {
             ActionLink,
             { action: toggle, prefix: props.prefix, className: "pill-open" },
             h(IconChevronLeft, { size: 14 }),
-            h("span", { className: "recording-dot", "aria-hidden": true }),
+            props.pendingFinish
+              ? h(IconRotateClockwise, { size: 13 })
+              : h("span", { className: "recording-dot", "aria-hidden": true }),
           )
         : h(
             ActionLink,
@@ -140,7 +145,9 @@ function RecordingPill(props: Props & { prefix: string }) {
     h(
       "header",
       null,
-      h("span", { className: "recording-dot", "aria-hidden": true }),
+      props.pendingFinish
+        ? h(IconRotateClockwise, { size: 13 })
+        : h("span", { className: "recording-dot", "aria-hidden": true }),
       h("strong", null, props.title),
       toggle
         ? h(
@@ -151,7 +158,7 @@ function RecordingPill(props: Props & { prefix: string }) {
         : null,
     ),
     h("p", { className: "transcript-label" }, "Live transcript"),
-    h(Transcript, { note: props.liveNote }),
+    h(Transcript, { note: props.liveNote, pendingFinish: props.pendingFinish }),
     h(
       "footer",
       null,

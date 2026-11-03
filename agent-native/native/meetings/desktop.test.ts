@@ -51,6 +51,7 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   let stopHook: (() => Promise<void>) | undefined;
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
+  const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
     ...options,
     executable: "fixture",
@@ -92,8 +93,9 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
           views.push(view);
           viewHook?.();
         },
-        showAskToRecord: async (title: string) => {
+        showAskToRecord: async (title: string, phase?: "upcoming" | "started") => {
           notices.push(title);
+          noticePhases.push(phase);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -135,6 +137,7 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     },
     calls,
     notices,
+    noticePhases,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -562,6 +565,9 @@ NodeTest.test("failed finish exposes retry and keeps the same capture owner", as
   await NodeAssert.rejects(f.desktop.finish(), /finish unavailable/);
   NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, true);
   await NodeAssert.rejects(f.desktop.startRecording(), /Retry finishing/);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "other" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
   f.setStopHook(undefined);
   await f.desktop.finish();
   NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, false);
@@ -851,5 +857,26 @@ NodeTest.test("a settings save cannot change a replacement account's runtime", a
   release();
   await rejected;
   NodeAssert.equal(f.desktop.isEnabled(), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("failed upcoming recording start retains its scheduled notice phase", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const scheduledStart = "2027-01-05T18:00:00Z";
+  const meeting = { id: "qa-phase", title: "QA test planning", scheduledStart };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.deepEqual(f.noticePhases, ["upcoming"]);
+  f.setStartHook(async () => {
+    throw new Error("start unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  NodeAssert.deepEqual(f.noticePhases, ["upcoming", "upcoming"]);
   await f.desktop.dispose();
 });

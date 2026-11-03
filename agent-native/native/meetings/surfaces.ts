@@ -3,6 +3,7 @@ import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
 export interface SurfaceWindow {
   webContents: {
+    executeJavaScript?(script: string): Promise<unknown>;
     on(
       event: "will-navigate",
       listener: (event: { preventDefault(): void }, url: string) => void,
@@ -10,6 +11,7 @@ export interface SurfaceWindow {
     setWindowOpenHandler?(handler: () => { action: "deny" }): void;
   };
   setFocusable(value: boolean): void;
+  setIgnoreMouseEvents?(ignore: boolean, options?: { forward: boolean }): void;
   setAlwaysOnTop?(value: boolean, level?: "floating" | "screen-saver" | "pop-up-menu"): void;
   setVisibleOnAllWorkspaces?(
     value: boolean,
@@ -110,6 +112,7 @@ export interface MeetingSurfacesOptions {
   notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
+  cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -121,7 +124,7 @@ export interface MeetingSurfaces {
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
   }): Promise<void>;
-  showAskToRecord(title: string, phase?: "upcoming" | "started"): Promise<void>;
+  showAskToRecord(title: string, phase?: "upcoming" | "started", startsAt?: number): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -135,7 +138,7 @@ export interface MeetingSurfaces {
 type Kind = "dock" | "notice" | "quick" | "corner";
 const dimensions: Record<Kind, [number, number]> = {
   dock: [36, 66],
-  notice: [400, 400],
+  notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
 };
@@ -148,8 +151,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     lastCorner = -Infinity;
   let nativeNotice: { close(): void } | undefined;
   let noticeToken = 0;
+  let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
+  let pointerTimer: ReturnType<typeof setInterval> | undefined;
+  function stopPointerWatch() {
+    if (pointerTimer) clearInterval(pointerTimer);
+    pointerTimer = undefined;
+  }
   function clearNativeNotice() {
+    if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
+    noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
     const notice = nativeNotice;
@@ -190,7 +201,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
   };
   function hide(kind: Kind) {
-    if (kind === "notice") clearNativeNotice();
+    if (kind === "notice") {
+      clearNativeNotice();
+      stopPointerWatch();
+    }
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
@@ -327,15 +341,25 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const w = getWindow(kind),
           area = options.workArea(),
           [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
-        w.setBounds({
-          x: Math.max(area.x, area.x + area.width - width - (kind === "dock" ? 4 : 0)),
+        const bounds = {
+          x: Math.max(
+            area.x,
+            area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
+          ),
           y:
-            kind === "corner" || kind === "notice"
-              ? area.y
-              : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+            kind === "notice"
+              ? area.y + 4
+              : kind === "corner"
+                ? area.y
+                : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
-        });
+        };
+        w.setBounds(bounds);
+        if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch();
+          w.setIgnoreMouseEvents?.(true, { forward: true });
+        }
         active.set(kind, {
           version,
           window: w,
@@ -364,6 +388,58 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        if (kind === "notice" && w.webContents.executeJavaScript) {
+          // Read only our local component's hit region. The rest of this transparent
+          // window must let clicks reach the application underneath it.
+          const value = await w.webContents.executeJavaScript(
+            "(()=>{const r=document.querySelector('.notice-card')?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (!value || typeof value !== "object")
+            throw new Error("Meeting notice bounds unavailable");
+          const rect = value as { x: number; y: number; width: number; height: number };
+          if (
+            ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+            rect.width <= 0 ||
+            rect.height <= 0
+          )
+            throw new Error("Invalid meeting notice bounds");
+          bounds.height = Math.min(Math.max(1, area.height - 4), Math.ceil(rect.height) + 24);
+          w.setBounds(bounds);
+          let ignored = true;
+          const sample = () => {
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (versions.get(kind) !== version || w.isDestroyed()) {
+              stopPointerWatch();
+              return;
+            }
+            const point = options.cursorPoint!();
+            const x = point.x - bounds.x,
+              y = point.y - bounds.y;
+            const next = !(
+              x >= rect.x &&
+              x < rect.x + rect.width &&
+              y >= rect.y &&
+              y < rect.y + rect.height
+            );
+            if (next !== ignored) {
+              ignored = next;
+              w.setIgnoreMouseEvents?.(next, { forward: true });
+            }
+          };
+          if (options.cursorPoint) sample();
+          if (options.cursorPoint && !options.backgroundProof) {
+            pointerTimer = setInterval(sample, 50);
+            pointerTimer.unref();
+          }
+        }
         if (options.backgroundProof) w.hide();
         else w.showInactive();
       });
@@ -373,6 +449,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function revoke() {
     if (disposed) return;
     disposed = true;
+    stopPointerWatch();
     clearNativeNotice();
     generation++;
     active.clear();
@@ -423,7 +500,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           ? state.liveNote?.title || "Listening"
           : "Meeting Notes",
       pendingFinish
-        ? [["stop", "Retry finishing"]]
+        ? [
+            ["transcript", expanded ? "Collapse" : "Live"],
+            ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+            ["stop", "Retry finishing"],
+          ]
         : state.recording
           ? ([
               ["transcript", expanded ? "Collapse" : "Live"],
@@ -438,7 +519,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started") {
+    async showAskToRecord(title, phase = "started", startsAt) {
+      if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
       const token = noticeToken;
@@ -447,6 +529,29 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         ["start", "Start recording"],
         ["dismiss", "Dismiss"],
       ]);
+      const delay = startsAt === undefined ? NaN : startsAt - Date.now();
+      if (
+        current() &&
+        token === noticeToken &&
+        recordingOffer &&
+        phase === "upcoming" &&
+        Number.isFinite(delay) &&
+        delay <= 2_147_483_647
+      ) {
+        noticePhaseTimer = setTimeout(
+          () => {
+            noticePhaseTimer = undefined;
+            if (!current() || token !== noticeToken || !recordingOffer || pendingFinish) return;
+            noticePhase = "started";
+            void render("notice", title, [
+              ["start", "Start recording"],
+              ["dismiss", "Dismiss"],
+            ]).catch(() => {});
+          },
+          Math.max(0, delay),
+        );
+        noticePhaseTimer.unref();
+      }
       if (!current() || token !== noticeToken || !recordingOffer || options.backgroundProof) return;
       nativeNotice = options.notifications?.show(title, () => {
         if (token === noticeToken) acceptRecording();

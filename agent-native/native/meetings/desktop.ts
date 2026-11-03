@@ -293,7 +293,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
     onNotice(notice) {
-      if (!current() || !preferences.autoDetect || recording || captureStarting) return;
+      if (!current() || !preferences.autoDetect || recording || captureStarting || pendingFinish)
+        return;
       pendingNotice = notice;
       const meeting = notice.event.meeting as
         | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
@@ -305,7 +306,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
       const phase =
         typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
-      void surfaces?.showAskToRecord(title, phase).catch(report);
+      void surfaces
+        ?.showAskToRecord(title, phase, typeof start === "string" ? Date.parse(start) : undefined)
+        .catch(report);
     },
     onEnd(notice) {
       if (!current()) return;
@@ -427,10 +430,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             const meeting = notice.event.meeting as
               | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
               | undefined;
+            const rawStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
+            const startsAt = typeof rawStart === "string" ? Date.parse(rawStart) : undefined;
             await surfaces?.showAskToRecord(
               typeof meeting?.title === "string"
                 ? meeting.title
                 : "Recording could not start. Try again?",
+              startsAt !== undefined && startsAt > Date.now() ? "upcoming" : "started",
+              startsAt,
             );
           } catch {
             /* An ended or revoked notice must not return. */
