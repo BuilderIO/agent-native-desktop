@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../index.html?raw";
 import {
+  AGENT_NATIVE_THEME,
   CUSTOM_THEMES_STORAGE_KEY,
   getDefaultThemeColors,
   getThemeColorsForMode,
@@ -374,9 +375,26 @@ describe("index.html boot script", () => {
   it("follows the OS appearance when storage is unavailable", () => {
     const light = runBootScript({ storageThrows: true, prefersDark: false });
     expect(light.isDark).toBe(false);
-    expect(light.themeId).toBeUndefined();
+    expect(light.themeId).toBe("agent-native");
 
     const dark = runBootScript({ storageThrows: true, prefersDark: true });
     expect(dark.isDark).toBe(true);
+  });
+});
+
+// A new workspace adopts the framework palette before React paints.
+describe("framework default boot", () => {
+  it.each([false, true])("starts with the framework colors for dark OS=%s", (prefersDark) => {
+    const boot = runBootScript({ prefersDark });
+    const expected = prefersDark ? AGENT_NATIVE_THEME.variants!.dark! : AGENT_NATIVE_THEME.colors;
+    expect(boot.themeId).toBe("agent-native");
+    expect(boot.isDark).toBe(prefersDark);
+    expect(boot.backgroundColor).toBe(expected.chrome);
+    expect(boot.bootVariables["--boot-background"]).toBe(expected.canvas);
+  });
+  it("retains an explicit selection of the previous standard palette", () => {
+    const boot = runBootScript({ prefersDark: true, storage: { [THEME_STORAGE_KEY]: "system" } });
+    expect(boot.themeId).toBeUndefined();
+    expect(boot.backgroundColor).toBe("#000000");
   });
 });

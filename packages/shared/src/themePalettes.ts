@@ -1,3 +1,7 @@
+import { FRAMEWORK_THEME_TOKENS } from "./frameworkTheme.generated.js";
+
+export { FRAMEWORK_THEME_TOKENS };
+
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
@@ -6,6 +10,7 @@ export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS]
 
 /** Reserve appearance keywords, built-ins, and legacy aliases so custom themes cannot capture stored preferences. */
 export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
+  "agent-native",
   "system",
   "light",
   "dark",
@@ -231,6 +236,75 @@ export const T3_CODE_DARK_THEME_COLORS: ThemeColors = {
   terminalSelection: "#343a47",
   terminalScrollbar: "#222222",
   terminalScrollbarHover: "#363636",
+};
+
+/** One mapping from the framework semantic vocabulary to shell surface roles. */
+function frameworkColors(appearance: ThemeAppearance): ThemeColors {
+  const t = FRAMEWORK_THEME_TOKENS[appearance];
+  const base = appearance === "dark" ? T3_CODE_DARK_THEME_COLORS : T3_CODE_LIGHT_THEME_COLORS;
+  return {
+    ...base,
+    canvas: t.background,
+    chrome: t.background,
+    toolbar: t.background,
+    toolbarForeground: t.foreground,
+    toolbarBorder: t.border,
+    toolbarControl: t.popover,
+    toolbarControlForeground: t["popover-foreground"],
+    toolbarControlHover: t.accent,
+    surface: t.card,
+    surfaceRaised: t.card,
+    surfaceOverlay: t.popover,
+    text: t.foreground,
+    textMuted: t["muted-foreground"],
+    border: t.border,
+    input: t.input,
+    focus: t.ring,
+    accent: t.primary,
+    accentForeground: t["primary-foreground"],
+    secondary: t.secondary,
+    secondaryForeground: t["secondary-foreground"],
+    muted: t.muted,
+    mutedForeground: t["muted-foreground"],
+    placeholder: t["muted-foreground"],
+    secondaryLabel: t["muted-foreground"],
+    iconMuted: t["muted-foreground"],
+    error: t.destructive,
+    errorForeground: t["destructive-foreground"],
+    errorSurface: t.muted,
+    update: t.primary,
+    updateForeground: t.foreground,
+    accentSurface: t.accent,
+    accentSurfaceForeground: t["accent-foreground"],
+    messageSurface: t.muted,
+    messageForeground: t.foreground,
+    messageAction: t.primary,
+    messageActionForeground: t["primary-foreground"],
+    messageActionHover: t.ring,
+    codeBackground: t.card,
+    codeForeground: t.foreground,
+    sidebar: t["sidebar-background"],
+    sidebarForeground: t["sidebar-foreground"],
+    sidebarMutedForeground: t["sidebar-foreground"],
+    sidebarControlSurface: t["sidebar-accent"],
+    sidebarRowHover: t["sidebar-accent"],
+    sidebarRowActive: t["sidebar-accent"],
+    sidebarRowSelected: t["sidebar-accent"],
+    sidebarBorder: t["sidebar-border"],
+    terminalBackground: t.background,
+    terminalForeground: t.foreground,
+    terminalCursor: t.foreground,
+    terminalSelection: t.accent,
+  };
+}
+
+export const AGENT_NATIVE_THEME: ThemeDefinition = {
+  id: "agent-native",
+  label: "Agent-Native",
+  appearance: "light",
+  colors: frameworkColors("light"),
+  variants: { dark: frameworkColors("dark") },
+  sidebarArtwork: false,
 };
 
 export const T3_CHAT_THEME: ThemeDefinition = {
