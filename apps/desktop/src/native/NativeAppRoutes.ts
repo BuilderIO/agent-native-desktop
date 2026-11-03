@@ -64,6 +64,8 @@ export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
   return {
     entryFor,
     appUrl,
+    activationOnly: (appId: string, target: URL) =>
+      normalized(target.href) === normalized(appUrl(appId)),
     route,
     matches,
     ownsGuest(url: string, origin: string, session: object): boolean {

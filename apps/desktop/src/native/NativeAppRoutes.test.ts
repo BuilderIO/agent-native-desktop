@@ -113,3 +113,21 @@ it("keeps the native host free of per-app beta URLs for every Labs catalog app",
     expect(host).not.toContain(`https://beta.${entry.catalogId}.agent-native.com`);
   }
 });
+
+it("classifies menu activation separately from note and event deep links", () => {
+  const routes = createNativeAppRoutes(
+    resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries,
+  );
+  for (const appId of ["voice", "meeting-notes", "calendar", "clips"]) {
+    const home = routes.route(new URL(routes.appUrl(appId)), appId);
+    expect(routes.activationOnly(appId, home)).toBe(true);
+    const deep = routes.route(new URL("/home?date=2026-11-02", routes.appUrl(appId)), appId);
+    expect(routes.activationOnly(appId, deep)).toBe(false);
+  }
+  const note = routes.route(
+    new URL("/meeting/qa-test", routes.appUrl("meeting-notes")),
+    "meeting-notes",
+  );
+  expect(note.href).toBe("https://labs.agent-native.com/meeting-notes-2/meeting/qa-test");
+  expect(routes.activationOnly("meeting-notes", note)).toBe(false);
+});

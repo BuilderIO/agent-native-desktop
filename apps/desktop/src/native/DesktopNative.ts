@@ -560,9 +560,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const nativeOrigin = routes.appUrl(appId);
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
-    pendingPaths.set(nativeOrigin, target.href);
+    const activationOnly = routes.activationOnly(appId, target);
+    if (activationOnly) pendingPaths.delete(nativeOrigin);
+    else pendingPaths.set(nativeOrigin, target.href);
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
     main.showInactive();
+    if (activationOnly) return;
     for (const contents of Electron.webContents.getAllWebContents()) {
       if (
         !contents.isDestroyed() &&
@@ -571,13 +574,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
       ) {
         pendingPaths.delete(nativeOrigin);
-        void contents.loadURL(target.href).catch(report);
+        if (contents.getURL() !== target.href) void contents.loadURL(target.href).catch(report);
         return;
       }
     }
   };
   const openCalendar = (event?: CalendarEvent) => {
-    const target = new URL("/home", calendarOrigin);
+    const target = event ? new URL("/home", calendarOrigin) : new URL(calendarOrigin);
     if (event) {
       target.searchParams.set("date", event.startAt.slice(0, 10));
       target.searchParams.set("eventId", event.id);
