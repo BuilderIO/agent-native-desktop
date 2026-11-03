@@ -2775,6 +2775,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: backgroundProof ? "com.agentnative.nativeproof" : "com.agentnative.app",
+    copyright: "Builder.io",
     productName: "Agent-Native",
     extraMetadata: { productName: "Agent-Native" },
     artifactName: "Agent-Native-${version}-${arch}.${ext}",
@@ -2814,7 +2815,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && !signed) buildConfig.forceCodeSigning = false;
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
-  buildConfig.publish = null;
+  // Only an explicit T3CODE_DESKTOP_UPDATE_REPOSITORY gets a feed: it writes app-update.yml and latest-mac.yml, so the app
+  // can update itself. The GITHUB_REPOSITORY fallback would point installs at a repository users may not be able to read.
+  const explicitUpdateRepository = yield* Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(
+    Config.option,
+  );
+  buildConfig.publish = Option.isSome(explicitUpdateRepository)
+    ? ((yield* resolveGitHubPublishConfig(updateChannel)) ?? null)
+    : null;
 
   if (platform === "mac") {
     const path = yield* Path.Path;
@@ -3903,10 +3911,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "Agent-Native is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: "https://www.builder.io/",
+    author: "Builder.io",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,

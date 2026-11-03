@@ -20,20 +20,30 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+      readonly setDisplayMediaRequestHandler: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
     }
   >(),
 }));
 
-const { fromWebContents } = vi.hoisted(() => ({
-  fromWebContents: vi.fn<(webContents: unknown) => unknown>(() => null),
-}));
+const { fromWebContents, fromFrame, mediaStatus, askForMediaAccess, getSources } = vi.hoisted(
+  () => ({
+    fromWebContents: vi.fn<(webContents: unknown) => unknown>(() => null),
+    fromFrame: vi.fn<(frame: unknown) => unknown>(() => undefined),
+    mediaStatus: vi.fn<(kind: string) => string>(() => "granted"),
+    askForMediaAccess: vi.fn<(kind: string) => Promise<boolean>>(() => Promise.resolve(true)),
+    getSources: vi.fn<() => Promise<ReadonlyArray<unknown>>>(() => Promise.resolve([])),
+  }),
+);
 
 vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents },
+  desktopCapturer: { getSources },
   session: {
     fromPartition,
   },
+  systemPreferences: { getMediaAccessStatus: mediaStatus, askForMediaAccess },
+  webContents: { fromFrame },
 }));
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
@@ -60,10 +70,66 @@ const layer = BrowserSession.layer.pipe(
   Layer.provide(Layer.merge(NodeServices.layer, layerDialog)),
 );
 
+// The real origin of `anapp-4-beta-3-crm` (`appOriginForProfile` maps non-Clips apps
+// to the Labs origin). Using the true value is what makes this an owned-frame test.
+const CRM_APP_ORIGIN = "https://labs.agent-native.com";
+
+/**
+ * A live app main-frame WebContents. Electron passes the real object, so the
+ * guard reads its session, mainFrame url, and liveness rather than trusting the
+ * partition-scoped `appOrigin` closure. `url` is mutated to simulate a navigation
+ * that lands between an await and the callback.
+ */
+const appWebContents = (options: {
+  readonly browserSession: unknown;
+  readonly url?: string;
+  readonly destroyed?: boolean;
+  readonly frameOrigin?: string;
+}) => {
+  const frame = {
+    get url() {
+      return frameUrl;
+    },
+    get origin() {
+      return options.frameOrigin ?? new URL(frameUrl).origin;
+    },
+    isDestroyed: () => false,
+  };
+  let frameUrl = options.url ?? `${CRM_APP_ORIGIN}/apps/crm`;
+  const navigationListeners = new Set<(event: unknown) => void>();
+  const contents = {
+    isDestroyed: () => options.destroyed === true,
+    get session() {
+      return options.browserSession;
+    },
+    get mainFrame() {
+      return frame;
+    },
+    frame,
+    on: (event: string, listener: (event: unknown) => void) => {
+      if (event === "did-start-navigation") navigationListeners.add(listener);
+      return contents;
+    },
+    off: (event: string, listener: (event: unknown) => void) => {
+      if (event === "did-start-navigation") navigationListeners.delete(listener);
+      return contents;
+    },
+    /** Drives a real navigation event the way Electron would. */
+    navigate: (url: string) => {
+      frameUrl = url;
+      for (const listener of navigationListeners) listener({ url });
+    },
+    navigationListeners,
+  };
+  return contents;
+};
+
 describe("BrowserSession", () => {
   beforeEach(() => {
     sessions.clear();
     fromPartition.mockReset();
+    fromFrame.mockReset();
+    fromFrame.mockImplementation(() => undefined);
     fromPartition.mockImplementation((partition: string) => {
       const browserSession = {
         webRequest: { onBeforeRequest: vi.fn() },
@@ -72,6 +138,7 @@ describe("BrowserSession", () => {
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        setDisplayMediaRequestHandler: vi.fn(),
         setUserAgent: vi.fn(),
       };
       sessions.set(partition, browserSession);
@@ -246,6 +313,7 @@ describe("BrowserSession", () => {
           getUserAgent: vi.fn(() => userAgent),
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
+          setDisplayMediaRequestHandler: vi.fn(),
           setUserAgent: vi.fn((next: string) => {
             userAgent = next;
           }),
@@ -261,6 +329,644 @@ describe("BrowserSession", () => {
       const browserSession = sessions.get(partition);
       assert.isDefined(browserSession);
       assert.strictEqual(browserSession.getUserAgent(), nativeUserAgent);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  // The old fixtures passed `null` webContents and no request origin. That only
+  // proved the partition closure had an appOrigin; it never modelled a live app
+  // document, which is what the guard now requires. These are realistic owned
+  // main-frame requests.
+  it.effect("lets our own app pages record, prompting macOS once when access is undecided", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const contents = appWebContents({ browserSession: mock });
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const ask = (mediaTypes: Array<"audio" | "video">) =>
+        new Promise<boolean>((resolve) =>
+          request(contents, "media", resolve, {
+            mediaTypes,
+            isMainFrame: true,
+            securityOrigin: CRM_APP_ORIGIN,
+            requestingUrl: contents.frame.url,
+          }),
+        );
+      const query = (mediaType: "audio" | "video" | "unknown") =>
+        check(contents, "media", CRM_APP_ORIGIN, {
+          isMainFrame: true,
+          mediaType,
+          securityOrigin: CRM_APP_ORIGIN,
+          requestingUrl: contents.frame.url,
+        }) as boolean;
+      mediaStatus.mockReturnValue("granted");
+      assert.isTrue(yield* Effect.promise(() => ask(["audio"])));
+      assert.isTrue(query("audio"));
+      mediaStatus.mockReturnValue("not-determined");
+      askForMediaAccess.mockClear();
+      assert.isTrue(yield* Effect.promise(() => ask(["audio", "video"])));
+      assert.deepStrictEqual(
+        askForMediaAccess.mock.calls.map(([kind]) => kind),
+        ["microphone", "camera"],
+      );
+      mediaStatus.mockReturnValue("denied");
+      assert.isFalse(yield* Effect.promise(() => ask(["audio"])));
+      assert.strictEqual(mock.setDisplayMediaRequestHandler.mock.calls.length, 1);
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("never gives an untrusted preview microphone, camera or screen capture", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const partition = yield* browserSessions.getPartition("scope-b");
+      yield* browserSessions.getSession("scope-b");
+      const mock = sessions.get(partition)!;
+      let granted: boolean | undefined;
+      mock.setPermissionRequestHandler.mock.calls[0]?.[0](
+        null,
+        "media",
+        (v: boolean) => {
+          granted = v;
+        },
+        { mediaTypes: ["audio"] },
+      );
+      assert.isFalse(granted);
+      assert.isFalse(mock.setPermissionCheckHandler.mock.calls[0]?.[0](null, "media") as boolean);
+      assert.strictEqual(mock.setDisplayMediaRequestHandler.mock.calls.length, 0);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("denies a media grant unless a live app main-frame document asks", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const ask = (
+        contents: unknown,
+        details: { mediaTypes?: Array<"audio" | "video">; securityOrigin?: string },
+      ) =>
+        new Promise<boolean>((resolve) =>
+          request(contents, "media", resolve, {
+            ...details,
+            isMainFrame: true,
+            ...(contents
+              ? { requestingUrl: (contents as { frame: { url: string } }).frame.url }
+              : {}),
+          }),
+        );
+      const query = (contents: unknown, origin: string, details: Record<string, unknown> = {}) =>
+        check(contents, "media", origin, {
+          isMainFrame: true,
+          requestingUrl: (contents as { frame: { url: string } }).frame.url,
+          ...details,
+        }) as boolean;
+      mediaStatus.mockReturnValue("granted");
+
+      // Foreign origin page sharing this partition.
+      const foreign = appWebContents({
+        browserSession: mock,
+        url: "https://evil.invalid/apps/crm",
+      });
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask(foreign, { mediaTypes: ["audio"], securityOrigin: "https://evil.invalid" }),
+        ),
+      );
+      assert.isFalse(query(foreign, "https://evil.invalid", { mediaType: "audio" }));
+
+      // Same-prefix lookalike host must not pass an exact-origin comparison.
+      const lookalike = appWebContents({
+        browserSession: mock,
+        url: "https://beta.crm-2.agent-native.com.evil.invalid/",
+      });
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask(lookalike, {
+            mediaTypes: ["audio"],
+            securityOrigin: "https://beta.crm-2.agent-native.com.evil.invalid",
+          }),
+        ),
+      );
+
+      // A destroyed WebContents is gone even if its last url matched.
+      const destroyed = appWebContents({ browserSession: mock, destroyed: true });
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask(destroyed, { mediaTypes: ["audio"], securityOrigin: CRM_APP_ORIGIN }),
+        ),
+      );
+
+      // A WebContents that belongs to a different session cannot borrow this grant.
+      const otherSession = appWebContents({ browserSession: { other: true } });
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask(otherSession, { mediaTypes: ["audio"], securityOrigin: CRM_APP_ORIGIN }),
+        ),
+      );
+
+      // A cross-origin subframe inside a legitimate app page must not inherit it.
+      assert.isFalse(
+        check(appWebContents({ browserSession: mock }), "media", "https://evil.invalid", {
+          isMainFrame: false,
+          mediaType: "audio",
+          securityOrigin: "https://evil.invalid",
+          embeddingOrigin: CRM_APP_ORIGIN,
+        }) as boolean,
+      );
+      // A service-worker check (no document) has requestingUrl undefined and must not pass.
+      assert.isFalse(
+        check(appWebContents({ browserSession: mock }), "media", CRM_APP_ORIGIN, {
+          isMainFrame: true,
+          mediaType: "unknown",
+        }) as boolean,
+      );
+
+      // The legitimate own main-frame document still passes, including Chromium's
+      // pre-request `unknown` mediaType capability query.
+      const own = appWebContents({ browserSession: mock });
+      assert.isTrue(yield* Effect.promise(() => ask(own, { mediaTypes: ["audio"] })));
+      assert.isTrue(query(own, CRM_APP_ORIGIN, { mediaType: "unknown" }));
+      assert.isTrue(query(own, CRM_APP_ORIGIN, { mediaType: "video" }));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("denies media when the page navigates away while macOS is still asking", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("not-determined");
+      let resolveAsk: ((value: boolean) => void) | undefined;
+      askForMediaAccess.mockImplementation(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveAsk = resolve;
+          }),
+      );
+      const granted = new Promise<boolean>((resolve) =>
+        request(contents, "media", resolve, {
+          mediaTypes: ["audio"],
+          isMainFrame: true,
+          securityOrigin: CRM_APP_ORIGIN,
+          requestingUrl: contents.frame.url,
+        }),
+      );
+      // The tab navigates to a foreign page while the OS prompt is open.
+      contents.navigate("https://evil.invalid/");
+      resolveAsk?.(true);
+      assert.isFalse(yield* Effect.promise(() => granted));
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("denies a grant reused across a same-origin reload or same-URL navigation", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("not-determined");
+      const asks: Array<(value: boolean) => void> = [];
+      askForMediaAccess.mockImplementation(
+        () => new Promise<boolean>((resolve) => asks.push(resolve)),
+      );
+      const askFor = () =>
+        new Promise<boolean>((resolve) =>
+          request(contents, "media", resolve, {
+            mediaTypes: ["audio"],
+            isMainFrame: true,
+            securityOrigin: CRM_APP_ORIGIN,
+            requestingUrl: `${CRM_APP_ORIGIN}/apps/crm`,
+          }),
+        );
+
+      // A different same-origin document loads while macOS is asking.
+      const pageB = askFor();
+      contents.navigate(`${CRM_APP_ORIGIN}/apps/other`);
+      asks[0]?.(true);
+      assert.isFalse(yield* Effect.promise(() => pageB));
+
+      // A reload of the exact same URL is still a new document and must not reuse the grant.
+      asks.length = 0;
+      const reload = askFor();
+      contents.navigate(`${CRM_APP_ORIGIN}/apps/crm`);
+      asks[0]?.(true);
+      assert.isFalse(yield* Effect.promise(() => reload));
+      assert.strictEqual(contents.navigationListeners.size, 0);
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("denies media when the origin fields contradict each other", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("granted");
+      const ask = (details: Record<string, unknown>) =>
+        new Promise<boolean>((resolve) => request(contents, "media", resolve, details as never));
+      // A live app frame but a request that claims a different origin must be denied.
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask({
+            mediaTypes: ["audio"],
+            isMainFrame: true,
+            securityOrigin: "https://evil.invalid",
+            requestingUrl: `${CRM_APP_ORIGIN}/apps/crm`,
+          }),
+        ),
+      );
+      // A check where the positional origin and the detail origin disagree is denied.
+      assert.isFalse(
+        check(contents, "media", "https://evil.invalid", {
+          isMainFrame: true,
+          mediaType: "audio",
+          securityOrigin: CRM_APP_ORIGIN,
+          requestingUrl: `${CRM_APP_ORIGIN}/apps/crm`,
+        }) as boolean,
+      );
+      // Missing origin/url context is denied rather than inferred from the partition.
+      assert.isFalse(
+        check(contents, "media", "", {
+          isMainFrame: true,
+          mediaType: "audio",
+        }) as boolean,
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("fails the media callback false exactly once when macOS rejects the ask", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("not-determined");
+      askForMediaAccess.mockImplementation(() => Promise.reject(new Error("ask failed")));
+      const answers: boolean[] = [];
+      request(contents, "media", (v: boolean) => answers.push(v), {
+        mediaTypes: ["audio"],
+        isMainFrame: true,
+        securityOrigin: CRM_APP_ORIGIN,
+        requestingUrl: contents.frame.url,
+      });
+      yield* Effect.promise(() => Promise.resolve());
+      yield* Effect.promise(() => Promise.resolve());
+      assert.deepStrictEqual(answers, [false]);
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("does not treat an unknown media kind as a microphone grant", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("not-determined");
+      askForMediaAccess.mockClear();
+      const granted = yield* Effect.promise(
+        () =>
+          new Promise<boolean>((resolve) =>
+            request(contents, "media", resolve, {
+              mediaTypes: ["unknown" as never],
+              isMainFrame: true,
+              securityOrigin: CRM_APP_ORIGIN,
+              requestingUrl: contents.frame.url,
+            }),
+          ),
+      );
+      assert.isFalse(granted);
+      assert.deepStrictEqual(askForMediaAccess.mock.calls, []);
+      mediaStatus.mockReturnValue("granted");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("denies display capture for a foreign or stale frame", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+      assert.isFunction(display);
+      const call = (request: Record<string, unknown>) =>
+        new Promise<unknown>((resolve) => display(request, resolve));
+      const owned = appWebContents({ browserSession: mock });
+
+      // Foreign frame: no sources enumerated, callback denied.
+      const foreign = yield* Effect.promise(() =>
+        call({
+          frame: {
+            url: "https://evil.invalid/",
+            isDestroyed: () => false,
+            origin: "https://evil.invalid",
+          },
+          securityOrigin: "https://evil.invalid",
+          videoRequested: true,
+          audioRequested: false,
+          userGesture: true,
+        }),
+      );
+      assert.deepStrictEqual(foreign, {});
+
+      // Same-origin iframe: the URL and origin both look like the app, but the frame is
+      // not the contents' main frame, so it must not receive capture.
+      const iframe = {
+        url: `${CRM_APP_ORIGIN}/apps/clips`,
+        origin: CRM_APP_ORIGIN,
+        isDestroyed: () => false,
+      };
+      fromFrame.mockReturnValue(owned);
+      assert.deepStrictEqual(
+        yield* Effect.promise(() =>
+          call({
+            frame: iframe,
+            securityOrigin: CRM_APP_ORIGIN,
+            videoRequested: true,
+            audioRequested: false,
+            userGesture: true,
+          }),
+        ),
+        {},
+      );
+
+      // The frame belongs to a different partition's contents: denied even though the
+      // origin text matches.
+      fromFrame.mockReturnValue(appWebContents({ browserSession: { other: true } }));
+      assert.deepStrictEqual(
+        yield* Effect.promise(() =>
+          call({
+            frame: owned.frame,
+            securityOrigin: CRM_APP_ORIGIN,
+            videoRequested: true,
+            audioRequested: false,
+            userGesture: true,
+          }),
+        ),
+        {},
+      );
+      fromFrame.mockReturnValue(undefined);
+
+      // No live frame (navigated/destroyed): denied.
+      const nullFrame = yield* Effect.promise(() =>
+        call({
+          frame: null,
+          securityOrigin: CRM_APP_ORIGIN,
+          videoRequested: true,
+          audioRequested: false,
+          userGesture: true,
+        }),
+      );
+      assert.deepStrictEqual(nullFrame, {});
+
+      // No user gesture: denied.
+      const noGesture = yield* Effect.promise(() =>
+        call({
+          frame: {
+            url: `${CRM_APP_ORIGIN}/apps/clips`,
+            isDestroyed: () => false,
+            origin: CRM_APP_ORIGIN,
+          },
+          securityOrigin: CRM_APP_ORIGIN,
+          videoRequested: true,
+          audioRequested: false,
+          userGesture: false,
+        }),
+      );
+      assert.deepStrictEqual(noGesture, {});
+
+      // Audio-only display request: denied, we only capture video screens.
+      const audioOnly = yield* Effect.promise(() =>
+        call({
+          frame: {
+            url: `${CRM_APP_ORIGIN}/apps/clips`,
+            isDestroyed: () => false,
+            origin: CRM_APP_ORIGIN,
+          },
+          securityOrigin: CRM_APP_ORIGIN,
+          videoRequested: false,
+          audioRequested: true,
+          userGesture: true,
+        }),
+      );
+      assert.deepStrictEqual(audioOnly, {});
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("never silently picks the first source and respects the user's choice or cancel", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+      // A real owned main-frame request: `fromFrame` maps the requesting frame back to the
+      // live contents whose mainFrame it is, and whose session is this partition.
+      const contents = appWebContents({
+        browserSession: mock,
+        url: `${CRM_APP_ORIGIN}/apps/clips`,
+      });
+      const frame = contents.frame;
+      fromFrame.mockReturnValue(contents);
+      getSources.mockResolvedValue([
+        { id: "screen:0:0", name: "Entire Screen", thumbnail: null },
+        { id: "window:1:0", name: "Window", thumbnail: null },
+      ] as never);
+      const call = () =>
+        new Promise<unknown>((resolve) =>
+          display(
+            {
+              frame,
+              securityOrigin: CRM_APP_ORIGIN,
+              videoRequested: true,
+              audioRequested: false,
+              userGesture: true,
+            },
+            resolve,
+          ),
+        );
+
+      // Cancel (the last button, index === sources.length) must not fall through to a source.
+      showMessageBox.mockReset();
+      showMessageBox.mockReturnValueOnce(2);
+      assert.deepStrictEqual(yield* Effect.promise(call), {});
+      const cancelOptions = showMessageBox.mock.calls[0]?.[0];
+      assert.strictEqual(cancelOptions?.cancelId, cancelOptions?.defaultId);
+
+      // Explicit selection returns that source and preserves system audio semantics.
+      showMessageBox.mockReset();
+      showMessageBox.mockReturnValueOnce(1);
+      const selected = yield* Effect.promise(
+        () =>
+          new Promise<unknown>((resolve) =>
+            display(
+              {
+                frame,
+                securityOrigin: CRM_APP_ORIGIN,
+                videoRequested: true,
+                audioRequested: true,
+                userGesture: true,
+              },
+              resolve,
+            ),
+          ),
+      );
+      assert.deepStrictEqual(selected, {
+        video: { id: "window:1:0", name: "Window", thumbnail: null },
+        // Electron only delivers programmatic loopback audio on Windows; on other
+        // platforms `audio` must be absent rather than a broken promise.
+        ...(selected !== null && typeof selected === "object" && "audio" in selected
+          ? { audio: "loopback" }
+          : {}),
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("applies the same owned-frame policy to display-capture and keeps the picker", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({ browserSession: mock });
+      mediaStatus.mockReturnValue("granted");
+      const ask = (permission: string, details: Record<string, unknown> = {}) =>
+        new Promise<boolean>((resolve) =>
+          request(contents, permission, resolve, {
+            isMainFrame: true,
+            requestingUrl: `${CRM_APP_ORIGIN}/apps/clips`,
+            ...details,
+          } as never),
+        );
+
+      // Our own app main frame gets display-capture without an askForMediaAccess call.
+      askForMediaAccess.mockClear();
+      assert.isTrue(yield* Effect.promise(() => ask("display-capture")));
+      assert.deepStrictEqual(askForMediaAccess.mock.calls, []);
+      assert.isTrue(
+        check(contents, "display-capture", CRM_APP_ORIGIN, {
+          isMainFrame: true,
+          requestingUrl: `${CRM_APP_ORIGIN}/apps/clips`,
+        }) as boolean,
+      );
+
+      // A subframe, a foreign page, and a different-session contents stay denied.
+      assert.isFalse(
+        check(null, "display-capture", CRM_APP_ORIGIN, {
+          isMainFrame: false,
+          requestingUrl: `${CRM_APP_ORIGIN}/apps/clips`,
+        }) as boolean,
+      );
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          ask("display-capture", { securityOrigin: "https://evil.invalid" }),
+        ),
+      );
+      assert.isFalse(
+        check(
+          appWebContents({ browserSession: { other: true } }),
+          "display-capture",
+          CRM_APP_ORIGIN,
+          {
+            isMainFrame: true,
+            requestingUrl: `${CRM_APP_ORIGIN}/apps/clips`,
+          },
+        ) as boolean,
+      );
+      // The native picker path is still configured.
+      assert.deepStrictEqual(mock.setDisplayMediaRequestHandler.mock.calls[0]?.[1], {
+        useSystemPicker: true,
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("does not bind a chosen display source to a frame that navigated mid-dialog", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+      const contents = appWebContents({
+        browserSession: mock,
+        url: `${CRM_APP_ORIGIN}/apps/clips`,
+      });
+      fromFrame.mockReturnValue(contents);
+      getSources.mockResolvedValue([
+        { id: "screen:0:0", name: "Screen", thumbnail: null },
+      ] as never);
+      showMessageBox.mockReset();
+      showMessageBox.mockReturnValueOnce(0);
+      const capture = new Promise<unknown>((resolve) =>
+        display(
+          {
+            frame: contents.frame,
+            securityOrigin: CRM_APP_ORIGIN,
+            videoRequested: true,
+            audioRequested: false,
+            userGesture: true,
+          },
+          resolve,
+        ),
+      );
+      // A same-URL reload lands while the source dialog is open.
+      contents.navigate(`${CRM_APP_ORIGIN}/apps/clips`);
+      assert.deepStrictEqual(yield* Effect.promise(() => capture), {});
     }).pipe(Effect.provide(layer)),
   );
 
@@ -422,4 +1128,128 @@ describe("BrowserSession", () => {
       assert.strictEqual(vi.mocked(other.clearStorageData).mock.calls.length, 0);
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("refuses an opaque main document even when its URL names the app origin", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const contents = appWebContents({ browserSession: mock, frameOrigin: "null" });
+      const check = mock.setPermissionCheckHandler.mock.calls[0]?.[0];
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      assert.isFalse(
+        check(contents, "media", CRM_APP_ORIGIN, {
+          isMainFrame: true,
+          requestingUrl: contents.frame.url,
+          securityOrigin: CRM_APP_ORIGIN,
+        }),
+      );
+      const granted = yield* Effect.promise(
+        () =>
+          new Promise<boolean>((resolve) =>
+            request(contents, "media", resolve, {
+              isMainFrame: true,
+              requestingUrl: contents.frame.url,
+              mediaTypes: ["audio"],
+            }),
+          ),
+      );
+      assert.isFalse(granted);
+      assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stops asking for the next device when the requesting document navigates", () =>
+    Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const contents = appWebContents({ browserSession: mock });
+      const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+      mediaStatus.mockReturnValue("not-determined");
+      let resolveAsk!: (value: boolean) => void;
+      askForMediaAccess.mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveAsk = resolve;
+          }),
+      );
+      const granted = new Promise<boolean>((resolve) =>
+        request(contents, "media", resolve, {
+          mediaTypes: ["audio", "video"],
+          isMainFrame: true,
+          requestingUrl: contents.frame.url,
+          securityOrigin: CRM_APP_ORIGIN,
+        }),
+      );
+      contents.navigate(contents.frame.url);
+      resolveAsk(true);
+      assert.isFalse(yield* Effect.promise(() => granted));
+      assert.deepStrictEqual(
+        askForMediaAccess.mock.calls.map(([kind]) => kind),
+        ["microphone"],
+      );
+      assert.strictEqual(contents.navigationListeners.size, 0);
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("denies a source selection after navigation while the chooser is actually open", () => {
+    const opened = Promise.withResolvers<void>();
+    const selection = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+    const dialog = Layer.succeed(ElectronDialog.ElectronDialog, {
+      pickFolder: () => Effect.die("unused"),
+      pickFiles: () => Effect.die("unused"),
+      showMessageBox: () =>
+        Effect.promise(() => {
+          opened.resolve();
+          return selection.promise;
+        }),
+      showErrorBox: () => Effect.void,
+    });
+    const ownLayer = BrowserSession.layer.pipe(
+      Layer.provide(Layer.merge(NodeServices.layer, dialog)),
+    );
+    return Effect.gen(function* () {
+      const service = yield* BrowserSession.BrowserSession;
+      yield* service.getSession(
+        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+        true,
+        "agent-native-app",
+      );
+      const mock = [...sessions.values()][0]!;
+      const contents = appWebContents({ browserSession: mock });
+      fromFrame.mockReturnValue(contents);
+      getSources.mockResolvedValue([{ id: "screen:1:0", name: "QA screen" }]);
+      const handler = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+      const callback = vi.fn();
+      const result = new Promise<unknown>((resolve) =>
+        handler(
+          {
+            frame: contents.frame,
+            securityOrigin: CRM_APP_ORIGIN,
+            userGesture: true,
+            videoRequested: true,
+            audioRequested: false,
+          },
+          (streams: unknown) => {
+            callback(streams);
+            resolve(streams);
+          },
+        ),
+      );
+      yield* Effect.promise(() => opened.promise);
+      contents.navigate(`${CRM_APP_ORIGIN}/another-document`);
+      selection.resolve({ response: 0, checkboxChecked: false });
+      assert.deepStrictEqual(yield* Effect.promise(() => result), {});
+      assert.strictEqual(callback.mock.calls.length, 1);
+      assert.strictEqual(contents.navigationListeners.size, 0);
+    }).pipe(Effect.provide(ownLayer));
+  });
 });

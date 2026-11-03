@@ -77,6 +77,7 @@ import {
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
+import { isRegisteredAppSession } from "@agent-native/shell/authPolicy";
 
 export type PreviewNavStatus =
   | { kind: "Idle" }
@@ -2995,6 +2996,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
 
   // Only serve the tab armed by startRecording; pages must not capture independently.
   const installDisplayMediaRequestHandler = (session: Session) => {
+    // App sessions own a handler that serves their recorders; replacing it would deny every app capture again.
+    if (isRegisteredAppSession(session)) return;
     if (displayMediaHandlerSessions.has(session)) return;
     displayMediaHandlerSessions.add(session);
     session.setDisplayMediaRequestHandler((request, callback) => {
