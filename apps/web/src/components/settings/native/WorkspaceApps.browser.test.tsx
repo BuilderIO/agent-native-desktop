@@ -164,6 +164,21 @@ function dispatchCloseBlocked(guest: Element) {
   );
 }
 
+// The pending overlay must stay high-but-not-opaque so the native guest is not
+// fully occluded while it paints. Parse the alpha out of whichever color form
+// Chromium serializes the compiled opacity utility as: rgba(), oklab/oklch with
+// a slash alpha, color(srgb ... / a), or the `transparent` keyword.
+function computedBackgroundAlpha(color: string): number {
+  const value = color.trim().toLowerCase();
+  if (value === "transparent") return 0;
+  const match =
+    value.match(/\/\s*([0-9]*\.?[0-9]+)\s*(%?)\s*\)$/) ??
+    value.match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([0-9]*\.?[0-9]+)\s*(%?)\s*\)$/);
+  if (!match) return 1;
+  const alpha = Number(match[1]);
+  return match[2] === "%" ? alpha / 100 : alpha;
+}
+
 it("keeps Mail mounted while switching Mail to Calendar and back", async () => {
   installBridge();
   await using screen = await render(
@@ -782,6 +797,31 @@ it("renders a spinner beside the named loading status while the guest is pending
   const spinner = status?.querySelector("svg");
   expect(spinner).not.toBeNull();
   expect(spinner?.getAttribute("class") ?? "").toContain("animate-spin");
+});
+
+it("keeps the pending loading overlay translucent so the native guest is not fully occluded", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const status = appSurface(screen.container, entry).querySelector<HTMLElement>('[role="status"]');
+  if (!status) throw new Error("Missing pending loading overlay");
+  // Keep the named loading indicator visible while checking the backdrop.
+  expect(status.textContent).toContain(`Loading ${entry.displayName}`);
+  expect(status.querySelector("svg")).not.toBeNull();
+  // Assert the compiled utility, not the class name: the overlay must leave the
+  // guest partly visible instead of fully occluding its first paint.
+  const background = getComputedStyle(status).backgroundColor;
+  const alpha = computedBackgroundAlpha(background);
+  const detail = `pending loading overlay backdrop must be translucent, computed background was "${background}" (alpha ${alpha})`;
+  expect(alpha, detail).toBeGreaterThan(0);
+  expect(alpha, detail).toBeLessThan(1);
+  expect(alpha, detail).toBeGreaterThanOrEqual(0.9);
 });
 
 it("latches a main-frame load failure across an error document and recovers on Retry", async () => {
