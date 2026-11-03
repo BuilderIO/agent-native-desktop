@@ -158,9 +158,11 @@ export function NativeSettings() {
     setSetupPending(true);
     setVoiceError(null);
     try {
-      await setupClient.open();
+      const result = await setupClient.open();
       if (generation === setupGeneration.current)
-        setSetupController(new VoiceOnboardingController(setupClient.host));
+        setSetupController(
+          new VoiceOnboardingController(setupClient.host, undefined, result.progress),
+        );
     } catch (failure) {
       if (generation === setupGeneration.current)
         setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");

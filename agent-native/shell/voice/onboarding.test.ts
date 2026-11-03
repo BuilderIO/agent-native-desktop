@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { VoiceOnboardingController, type VoiceSetupHost, type VoiceSetupEvent } from "./onboarding";
 
-function fixture(now?: () => number) {
+type SavedProgress = {
+  version: 1;
+  step: "welcome" | "microphone" | "accessibility" | "shortcut" | "practice" | "complete";
+  shortcut: "fn" | "control+space" | "option+space";
+};
+function fixture(now?: () => number, progress?: SavedProgress) {
   let emit: (event: VoiceSetupEvent) => void = () => {};
   const permissions = {
     microphone: "granted",
@@ -17,6 +22,7 @@ function fixture(now?: () => number) {
     endPractice: vi.fn(async () => {}),
     cancelPractice: vi.fn(async () => {}),
     saveCompletion: vi.fn(async () => {}),
+    saveProgress: vi.fn(async () => {}),
     subscribe: (listener) => {
       emit = listener;
       return () => {
@@ -24,7 +30,7 @@ function fixture(now?: () => number) {
       };
     },
   };
-  const controller = new VoiceOnboardingController(host, now);
+  const controller = new VoiceOnboardingController(host, now, progress);
   controller.connect();
   return { host, controller, emit: (event: VoiceSetupEvent) => emit(event) };
 }
@@ -67,7 +73,7 @@ describe("voice first run", () => {
   it("changing shortcut clears previous proof and registration failures permit retry", async () => {
     const f = fixture();
     await shortcutReady(f);
-    f.controller.back();
+    await f.controller.back();
     vi.mocked(f.host.registerShortcut).mockRejectedValueOnce(new Error("Shortcut is in use"));
     await f.controller.chooseShortcut("control+space");
     expect(f.controller.getSnapshot()).toMatchObject({
@@ -253,7 +259,7 @@ describe("voice first run", () => {
   it("background permission refresh does not erase a registration error", async () => {
     const f = fixture();
     await shortcutReady(f);
-    f.controller.back();
+    await f.controller.back();
     vi.mocked(f.host.registerShortcut).mockRejectedValueOnce(new Error("Shortcut unavailable"));
     await f.controller.chooseShortcut("fn");
     await f.controller.refreshPermissions();
@@ -327,5 +333,201 @@ describe("voice first run", () => {
       preparing: false,
     });
     expect(f.host.beginPractice).not.toHaveBeenCalled();
+  });
+  it("restores saved partial progress and shortcut into a fresh controller", () => {
+    const f = fixture(undefined, {
+      version: 1,
+      step: "accessibility",
+      shortcut: "control+space",
+    });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "accessibility",
+      shortcut: "control+space",
+      registered: false,
+      shortcutTested: false,
+      transcript: "",
+      permissions: {
+        microphone: "unknown",
+        accessibility: "unknown",
+        inputMonitoring: "unknown",
+      },
+    });
+  });
+  it("restores a completed setup without resetting to welcome", () => {
+    const f = fixture(undefined, { version: 1, step: "complete", shortcut: "option+space" });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "complete",
+      shortcut: "option+space",
+    });
+  });
+  it("resumes a saved practice step at the shortcut so the real key is proven again", () => {
+    const f = fixture(undefined, { version: 1, step: "practice", shortcut: "fn" });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "shortcut",
+      shortcut: "fn",
+      registered: false,
+      shortcutTested: false,
+    });
+  });
+  it("persists each navigation boundary and shortcut selection before claiming it", async () => {
+    const f = fixture();
+    await f.controller.next();
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "microphone", shortcut: "fn" },
+      expect.any(AbortSignal),
+    );
+    expect(f.controller.getSnapshot().step).toBe("microphone");
+    await f.controller.next();
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "accessibility", shortcut: "fn" },
+      expect.any(AbortSignal),
+    );
+    await f.controller.next();
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "shortcut", shortcut: "fn" },
+      expect.any(AbortSignal),
+    );
+    await f.controller.chooseShortcut("control+space");
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "shortcut", shortcut: "control+space" },
+      expect.any(AbortSignal),
+    );
+    f.emit({ type: "key", shortcut: "control+space", phase: "down" });
+    f.emit({ type: "key", shortcut: "control+space", phase: "up" });
+    await f.controller.next();
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "practice", shortcut: "control+space" },
+      expect.any(AbortSignal),
+    );
+    expect(f.controller.getSnapshot().step).toBe("practice");
+    await f.controller.back();
+    expect(f.host.saveProgress).toHaveBeenLastCalledWith(
+      { version: 1, step: "shortcut", shortcut: "control+space" },
+      expect.any(AbortSignal),
+    );
+    expect(f.controller.getSnapshot().step).toBe("shortcut");
+  });
+  it("keeps the current step and surfaces a retryable error when a progress write fails", async () => {
+    const f = fixture();
+    vi.mocked(f.host.saveProgress).mockRejectedValueOnce(new Error("Progress unavailable"));
+    await f.controller.next();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "welcome",
+      error: "Progress unavailable",
+      busy: false,
+    });
+    await f.controller.next();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "microphone",
+      error: null,
+      busy: false,
+    });
+  });
+  it("resets a restored later step to its missing prerequisite on a permission recheck", async () => {
+    const f = fixture(undefined, { version: 1, step: "shortcut", shortcut: "fn" });
+    f.host.checkPermissions = vi.fn(async () => ({
+      microphone: "denied",
+      accessibility: "granted",
+      inputMonitoring: "granted",
+    }));
+    await f.controller.refreshPermissions();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "microphone",
+      shortcutTested: false,
+      transcript: "",
+    });
+  });
+  it("back from a completed restored setup returns to the shortcut for a fresh retake", async () => {
+    const f = fixture(undefined, { version: 1, step: "complete", shortcut: "option+space" });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "complete",
+      registered: false,
+      shortcutTested: false,
+    });
+    await f.controller.back();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "shortcut",
+      shortcut: "option+space",
+      registered: false,
+      shortcutTested: false,
+    });
+    await f.controller.chooseShortcut("option+space");
+    expect(f.controller.getSnapshot().registered).toBe(true);
+    f.controller.disconnect();
+  });
+  it("clears prior proof when retaking a just-completed setup", async () => {
+    const f = fixture();
+    await shortcutReady(f);
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+    const attempt = vi.mocked(f.host.beginPractice).mock.calls[0]![0];
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    await vi.waitFor(() => expect(f.host.endPractice).toHaveBeenCalledOnce());
+    f.emit({ type: "transcript", attempt, text: "A real result" });
+    await f.controller.finish();
+    expect(f.controller.getSnapshot()).toMatchObject({ step: "complete", shortcutTested: true });
+    await f.controller.back();
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "shortcut",
+      registered: false,
+      shortcutTested: false,
+      transcript: "",
+    });
+    const preparations = vi.mocked(f.host.preparePractice).mock.calls.length;
+    await f.controller.next();
+    expect(vi.mocked(f.host.preparePractice).mock.calls.length).toBe(preparations);
+    expect(f.controller.getSnapshot().step).toBe("shortcut");
+    f.controller.disconnect();
+  });
+  it("cancels owned practice immediately when back is accepted while recording", async () => {
+    const f = fixture();
+    await shortcutReady(f);
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+    const attempt = vi.mocked(f.host.beginPractice).mock.calls[0]![0];
+
+    let resolveSave!: () => void;
+    vi.mocked(f.host.saveProgress).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    const backPromise = f.controller.back();
+    expect(f.host.cancelPractice).toHaveBeenCalledWith(attempt);
+
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    f.emit({ type: "transcript", attempt, text: "Late transcript" });
+    expect(f.controller.getSnapshot().transcript).toBe("");
+
+    resolveSave();
+    await backPromise;
+    expect(f.controller.getSnapshot().step).toBe("shortcut");
+    f.controller.disconnect();
+  });
+  it("keeps practice retryable with a cancelled attempt when the back save fails", async () => {
+    const f = fixture();
+    await shortcutReady(f);
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+    const attempt = vi.mocked(f.host.beginPractice).mock.calls[0]![0];
+
+    vi.mocked(f.host.saveProgress).mockRejectedValueOnce(new Error("Progress unavailable"));
+    await f.controller.back();
+
+    expect(f.controller.getSnapshot()).toMatchObject({
+      step: "practice",
+      error: "Progress unavailable",
+      busy: false,
+      phase: "ready",
+    });
+    expect(f.host.cancelPractice).toHaveBeenCalledWith(attempt);
+
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    f.emit({ type: "transcript", attempt, text: "Late transcript" });
+    expect(f.controller.getSnapshot().transcript).toBe("");
+
+    f.controller.disconnect();
   });
 });

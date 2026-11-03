@@ -1175,6 +1175,23 @@ const VoiceSetupCompletion = Schema.Struct({
   version: Schema.Literal(1),
   shortcut: VoiceSetupShortcut,
 });
+const VoiceSetupProgress = Schema.Struct({
+  version: Schema.Literal(1),
+  step: Schema.Literals(["welcome", "microphone", "accessibility", "shortcut", "practice"]),
+  shortcut: VoiceSetupShortcut,
+});
+const VoiceSetupSavedProgress = Schema.Struct({
+  version: Schema.Literal(1),
+  step: Schema.Literals([
+    "welcome",
+    "microphone",
+    "accessibility",
+    "shortcut",
+    "practice",
+    "complete",
+  ]),
+  shortcut: VoiceSetupShortcut,
+});
 const VoiceSetupAttempt = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128));
 export const DesktopVoiceSetupCommandSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literals(["open", "close", "checkPermissions"]) }),
@@ -1191,6 +1208,7 @@ export const DesktopVoiceSetupCommandSchema = Schema.Union([
     attempt: VoiceSetupAttempt,
   }),
   Schema.Struct({ type: Schema.Literal("saveCompletion"), value: VoiceSetupCompletion }),
+  Schema.Struct({ type: Schema.Literal("saveProgress"), value: VoiceSetupProgress }),
 ]);
 export type DesktopVoiceSetupCommand = typeof DesktopVoiceSetupCommandSchema.Type;
 export const DesktopVoiceSetupRequestSchema = Schema.Union([
@@ -1201,6 +1219,7 @@ export const DesktopVoiceSetupResultSchema = Schema.Struct({
   status: Schema.Literals(["ok", "unavailable", "error"]),
   message: Schema.optional(Schema.String),
   completion: Schema.optional(Schema.NullOr(VoiceSetupCompletion)),
+  progress: Schema.optional(Schema.NullOr(VoiceSetupSavedProgress)),
   permissions: Schema.optional(
     Schema.Struct({
       microphone: Schema.Literals(["granted", "denied", "unknown", "unavailable"]),

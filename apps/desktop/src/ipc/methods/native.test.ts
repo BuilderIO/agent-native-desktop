@@ -615,6 +615,26 @@ describe("guided voice setup IPC", () => {
               command: { type: "open" },
             }),
           ).toEqual({ status: "ok" });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "progress",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "shortcut", shortcut: "fn" },
+              },
+            }),
+          ).toEqual({ status: "ok" });
+          const calls = setup.mock.calls.length;
+          await expect(
+            invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "forged-completion",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "complete", shortcut: "fn" },
+              },
+            }),
+          ).rejects.toThrow();
+          expect(setup.mock.calls.length).toBe(calls);
           const event = { type: "key" as const, shortcut: "fn" as const, phase: "down" as const };
           emit?.(event);
           expect(window.webContents.send).toHaveBeenCalledWith(

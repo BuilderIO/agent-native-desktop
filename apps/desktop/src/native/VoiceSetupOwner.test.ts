@@ -5,6 +5,12 @@ import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
 type SetupHostOptions = Parameters<typeof createVoiceSetupHost>[0];
 type RuntimeOptions = Parameters<typeof createVoiceRuntime>[0];
 type Scope = { workspaceId: string; accountId: string };
+type Completion = { version: 1; shortcut: "fn" | "control+space" | "option+space" };
+type Progress = {
+  version: 1;
+  step: "welcome" | "microphone" | "accessibility" | "shortcut" | "practice" | "complete";
+  shortcut: "fn" | "control+space" | "option+space";
+};
 
 type TestRuntime = {
   options: RuntimeOptions;
@@ -17,8 +23,12 @@ type TestRuntime = {
 type TestStore = {
   directory: string;
   scope: Scope;
+  loadState: ReturnType<typeof vi.fn>;
   load: ReturnType<typeof vi.fn>;
   save: ReturnType<typeof vi.fn>;
+  loadProgress: ReturnType<typeof vi.fn>;
+  saveProgress: ReturnType<typeof vi.fn>;
+  flush: ReturnType<typeof vi.fn>;
 };
 type TestHost = { options: SetupHostOptions; dispose: ReturnType<typeof vi.fn> };
 
@@ -26,7 +36,14 @@ const state = vi.hoisted(() => ({
   hosts: [] as TestHost[],
   stores: [] as TestStore[],
   runtimes: [] as TestRuntime[],
-  store: {} as { load?: () => Promise<unknown>; save?: (...args: unknown[]) => Promise<void> },
+  store: {} as {
+    loadState?: () => Promise<{ completion: Completion | null; progress: Progress | null }>;
+    load?: () => Promise<Completion | null>;
+    save?: (value: Completion, signal: AbortSignal) => Promise<void>;
+    loadProgress?: () => Promise<Progress | null>;
+    saveProgress?: (value: Progress, signal: AbortSignal) => Promise<void>;
+    flush?: () => Promise<void>;
+  },
   runtime: {} as { warm?: () => Promise<void>; enable?: () => Promise<void> },
 }));
 
@@ -38,11 +55,44 @@ vi.mock("@agent-native/native/voice", () => ({
     return host;
   },
   createVoiceSetupStore: (directory: string, scope: Scope) => {
+    let progress: unknown = null;
+    let writes: Promise<void> = Promise.resolve();
+
+    const defaultSaveProgress = async (value: unknown) => {
+      const pending = writes.then(async () => {
+        progress = value;
+      });
+      writes = pending.catch(() => {});
+      await pending;
+    };
+
+    const saveProgress = vi.fn(state.store.saveProgress ?? defaultSaveProgress);
+
+    const load = vi.fn(state.store.load ?? (async () => null));
+    const loadProgress = vi.fn(state.store.loadProgress ?? (async () => progress));
+    const save = vi.fn(state.store.save ?? (async () => {}));
+
+    const defaultLoadState = async () => ({
+      completion: await load(),
+      progress: await loadProgress(),
+    });
+
+    const defaultFlush = async () => {
+      await writes;
+    };
+
+    const loadState = vi.fn(state.store.loadState ?? defaultLoadState);
+    const flush = vi.fn(state.store.flush ?? defaultFlush);
+
     const store: TestStore = {
       directory,
       scope,
-      load: vi.fn(state.store.load ?? (async () => null)),
-      save: vi.fn(state.store.save ?? (async () => {})),
+      loadState,
+      load,
+      save,
+      loadProgress,
+      saveProgress,
+      flush,
     };
     state.stores.push(store);
     return store;
@@ -343,4 +393,237 @@ it("forwards model preparation bytes and drops late progress after close", async
   gate.resolve();
   expect(await pending).toBeInstanceOf(Error);
   await fixture.owner.dispose();
+});
+
+type ProgressWriter = {
+  saveProgress?: (value: Progress, signal: AbortSignal) => Promise<void>;
+};
+
+function progressWriter(
+  fixture: { owner: unknown },
+  result: { host: unknown },
+): (value: Progress, signal: AbortSignal) => Promise<void> {
+  const owner = fixture.owner as ProgressWriter;
+  if (typeof owner.saveProgress === "function") return owner.saveProgress.bind(owner);
+  const host = hostOf(result);
+  const options = host.options as SetupHostOptions & ProgressWriter;
+  if (typeof options.saveProgress === "function") return options.saveProgress.bind(options);
+  const method = host as unknown as ProgressWriter;
+  if (typeof method.saveProgress === "function") return method.saveProgress.bind(method);
+  throw new Error("saveProgress is not implemented");
+}
+
+function writeProgress(
+  fixture: { owner: unknown },
+  result: { host: unknown },
+  value: Progress,
+  signal = new AbortController().signal,
+): Promise<void> {
+  return progressWriter(fixture, result)(value, signal);
+}
+
+it("opens with the persisted progress and an unchanged completion", async () => {
+  state.store.load = async () => ({ version: 1, shortcut: "fn" });
+  state.store.loadProgress = async () => ({ version: 1, step: "complete", shortcut: "fn" });
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  expect(result.completion).toEqual({ version: 1, shortcut: "fn" });
+  expect(result.progress).toEqual({ version: 1, step: "complete", shortcut: "fn" });
+  await fixture.owner.dispose();
+});
+
+it("saves progress through the active owner and refreshes the cached progress", async () => {
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  expect(result.progress).toBeNull();
+  const store = state.stores[0]!;
+  await writeProgress(fixture, result, { version: 1, step: "microphone", shortcut: "fn" });
+  expect(store.saveProgress).toHaveBeenCalledOnce();
+  expect(store.saveProgress.mock.calls[0]![0]).toEqual({
+    version: 1,
+    step: "microphone",
+    shortcut: "fn",
+  });
+  expect(store.saveProgress.mock.calls[0]![1]).toBeInstanceOf(AbortSignal);
+  const writeOrder = store.saveProgress.mock.invocationCallOrder[0]!;
+  const authOrders = fixture.authorize.mock.invocationCallOrder;
+  expect(authOrders.some((order) => order < writeOrder)).toBe(true);
+  expect(authOrders.some((order) => order > writeOrder)).toBe(true);
+  const reopened = await fixture.owner.open(new AbortController().signal);
+  expect(reopened.host).toBe(result.host);
+  expect(reopened.progress).toEqual({ version: 1, step: "microphone", shortcut: "fn" });
+  await fixture.owner.dispose();
+});
+
+it("restores saved progress after close and reopen for the same account", async () => {
+  let persisted: Progress | null = null;
+  state.store.loadProgress = async () => persisted;
+  state.store.saveProgress = async (value: Progress) => {
+    persisted = value;
+  };
+  const fixture = setup();
+  const first = await fixture.owner.open(new AbortController().signal);
+  expect(first.progress).toBeNull();
+  await writeProgress(fixture, first, { version: 1, step: "shortcut", shortcut: "option+space" });
+  await fixture.owner.close();
+  const second = await fixture.owner.open(new AbortController().signal);
+  expect(second.completion).toBeNull();
+  expect(second.progress).toEqual({ version: 1, step: "shortcut", shortcut: "option+space" });
+  await fixture.owner.dispose();
+});
+
+it("rejects progress writes once the owner is closed", async () => {
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  const store = state.stores[0]!;
+  await fixture.owner.close();
+  await expect(
+    writeProgress(fixture, result, { version: 1, step: "welcome", shortcut: "fn" }),
+  ).rejects.toThrow();
+  expect(store.saveProgress).not.toHaveBeenCalled();
+  await fixture.owner.dispose();
+});
+
+it("rejects and does not cache progress when the account changes during the write", async () => {
+  const writeStarted = deferred<void>();
+  const gate = deferred<void>();
+  state.store.saveProgress = () => {
+    writeStarted.resolve();
+    return gate.promise;
+  };
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  const pending = writeProgress(fixture, result, {
+    version: 1,
+    step: "accessibility",
+    shortcut: "fn",
+  });
+  await writeStarted.promise;
+  fixture.setKey("key-b");
+  gate.resolve();
+  await expect(pending).rejects.toThrow("Voice account changed");
+  const reopened = await fixture.owner.open(new AbortController().signal);
+  expect(reopened.progress).toBeNull();
+  await fixture.owner.dispose();
+});
+
+it("refuses to write progress when authorization fails before the store write", async () => {
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  const store = state.stores[0]!;
+  fixture.setKey("key-b");
+  await expect(
+    writeProgress(fixture, result, { version: 1, step: "welcome", shortcut: "fn" }),
+  ).rejects.toThrow("Voice account changed");
+  expect(store.saveProgress).not.toHaveBeenCalled();
+  await fixture.owner.dispose();
+});
+
+it("does not write progress for an already aborted signal", async () => {
+  const fixture = setup();
+  const result = await fixture.owner.open(new AbortController().signal);
+  const store = state.stores[0]!;
+  const aborted = new AbortController();
+  aborted.abort();
+  await expect(
+    writeProgress(fixture, result, { version: 1, step: "welcome", shortcut: "fn" }, aborted.signal),
+  ).rejects.toThrow();
+  expect(store.saveProgress).not.toHaveBeenCalled();
+  await fixture.owner.dispose();
+});
+
+it("reopens with committed completion after a save is aborted", async () => {
+  let committed: Completion | null = null;
+  let savedProgress: Progress | null = null;
+
+  state.store.loadState = async () => ({
+    completion: committed,
+    progress: savedProgress,
+  });
+
+  state.store.save = async (value: Completion, _signal: AbortSignal) => {
+    // Simulate commit followed by a failure (e.g. rename failure or abort).
+    committed = value;
+    savedProgress = { ...value, step: "complete" };
+    throw new Error("write aborted after commit");
+  };
+
+  const fixture = setup();
+  const first = await fixture.owner.open(new AbortController().signal);
+  expect(first.completion).toBeNull();
+  expect(first.progress).toBeNull();
+
+  const host = hostOf(first);
+  const signal = new AbortController().signal;
+  await expect(host.options.saveCompletion({ version: 1, shortcut: "fn" }, signal)).rejects.toThrow(
+    "write aborted after commit",
+  );
+
+  // Reopen without close; committed completion and complete progress are returned.
+  const second = await fixture.owner.open(new AbortController().signal);
+  expect(second.completion).toEqual({ version: 1, shortcut: "fn" });
+  expect(second.progress).toEqual({ version: 1, step: "complete", shortcut: "fn" });
+  expect(second.host).toBe(first.host);
+  await fixture.owner.dispose();
+});
+
+it("waits for store flush during close", async () => {
+  const flushStarted = deferred<void>();
+  const flushGate = deferred<void>();
+  state.store.flush = () => {
+    flushStarted.resolve();
+    return flushGate.promise;
+  };
+
+  const fixture = setup();
+  await fixture.owner.open(new AbortController().signal);
+
+  const closing = fixture.owner.close();
+  await flushStarted.promise;
+
+  let closed = false;
+  void closing.then(() => {
+    closed = true;
+  });
+  await Promise.resolve();
+  expect(closed).toBe(false);
+
+  flushGate.resolve();
+  await closing;
+  expect(closed).toBe(true);
+
+  await fixture.owner.dispose();
+});
+
+it("holds an overlapping reopen behind the old owner's flush", async () => {
+  const gate = deferred<void>();
+  const flushing = deferred<void>();
+  const events: string[] = [];
+  state.store.loadState = async () => {
+    events.push("load");
+    return { completion: null, progress: null };
+  };
+  state.store.flush = async () => {
+    flushing.resolve();
+    await gate.promise;
+    events.push("flushed");
+  };
+  const f = setup();
+  await f.owner.open(new AbortController().signal);
+  vi.useFakeTimers();
+  try {
+    const close = f.owner.close();
+    await flushing.promise;
+    const reopen = f.owner.open(new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual(["load"]);
+    gate.resolve();
+    await close;
+    await reopen;
+    expect(events).toEqual(["load", "flushed", "load"]);
+  } finally {
+    gate.resolve();
+    vi.useRealTimers();
+    await f.owner.dispose();
+  }
 });

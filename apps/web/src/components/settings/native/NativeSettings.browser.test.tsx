@@ -119,6 +119,7 @@ function installBridge() {
 async function setup(
   approvals: readonly DesktopNativeApproval[] = [],
   voice: unknown = { status: "unavailable" },
+  progress: unknown = null,
 ) {
   state.listWorkspaces.mockReset().mockResolvedValue([{ connection, label: "Design workspace" }]);
   state.snapshot.mockReset().mockResolvedValue({
@@ -143,7 +144,7 @@ async function setup(
             inputMonitoring: "granted",
           },
         }
-      : { status: "ok", completion: null },
+      : { status: "ok", completion: null, progress },
   );
   state.abortVoiceSetup.mockReset().mockResolvedValue({ status: "ok" });
   installBridge();
@@ -349,6 +350,38 @@ it("keeps the authenticated voice snapshot and retries after an unavailable enab
   });
   await page.getByRole("button", { name: "Enable voice dictation" }).click();
   await expect.element(page.getByRole("button", { name: "Disable voice dictation" })).toBeVisible();
+});
+
+it("restores a saved setup step instead of resetting to welcome", async () => {
+  await using screen = await setup(
+    [],
+    {
+      status: "ok",
+      setupRequired: true,
+      enabled: false,
+      state: "Voice disabled",
+      preferences: voicePreferences,
+    },
+    { version: 1, step: "shortcut", shortcut: "control+space" },
+  );
+  await expect.element(page.getByRole("heading", { name: "Make it a habit." })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Speak your next sentence.");
+});
+
+it("shows a completed setup result instead of resetting to welcome", async () => {
+  await using screen = await setup(
+    [],
+    {
+      status: "ok",
+      setupRequired: true,
+      enabled: false,
+      state: "Voice disabled",
+      preferences: voicePreferences,
+    },
+    { version: 1, step: "complete", shortcut: "fn" },
+  );
+  await expect.element(page.getByText("That’s your voice.")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Speak your next sentence.");
 });
 
 it("opens guarded voice setup when enabling reports setup is required", async () => {

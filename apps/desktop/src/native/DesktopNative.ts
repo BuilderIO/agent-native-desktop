@@ -521,11 +521,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           for (const listener of voiceSetupEvents) listener(event);
         });
         voiceSetupRequired = result.completion === null;
-        return { status: "ok", completion: result.completion };
+        return { status: "ok", completion: result.completion, progress: result.progress };
       }
       const host = voiceSetupHost;
       if (!host) throw new Error("Open voice setup first");
       switch (command.type) {
+        case "saveProgress":
+          await voiceSetupOwner.saveProgress(command.value, signal);
+          break;
         case "checkPermissions":
           return { status: "ok", permissions: await host.checkPermissions(signal) };
         case "requestPermission":

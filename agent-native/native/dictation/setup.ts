@@ -16,11 +16,17 @@ type Event =
   | { type: "transcript"; attempt: string; text: string }
   | { type: "error"; attempt: string; message: string };
 type Practice = { down(): Promise<void>; up(): Promise<void>; dispose(): Promise<void> };
+type Progress = {
+  version: 1;
+  step: "welcome" | "microphone" | "accessibility" | "shortcut" | "practice";
+  shortcut: Shortcut;
+};
 
 export function createVoiceSetupHost(options: {
   shortcutHelper: string;
   permissions: Pick<PermissionStateAdapter, "state" | "openGrantHelp">;
   authorize(signal: AbortSignal): Promise<void>;
+  suspendNormal(signal: AbortSignal): Promise<void>;
   preparePractice(
     shortcut: Shortcut,
     signal: AbortSignal,
@@ -33,6 +39,7 @@ export function createVoiceSetupHost(options: {
     report: (message: string) => void,
   ): Promise<Practice>;
   saveCompletion(value: { version: 1; shortcut: Shortcut }, signal: AbortSignal): Promise<void>;
+  saveProgress(value: Progress, signal: AbortSignal): Promise<void>;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
   const listeners = new Set<(event: Event) => void>();
@@ -118,6 +125,8 @@ export function createVoiceSetupHost(options: {
       pressed = false;
       tested = false;
       dictated = false;
+      await options.suspendNormal(signal);
+      await authorize(signal);
       const permissions = await grants(signal);
       if (Object.values(permissions).some((state) => state !== "granted"))
         throw new Error("Allow microphone, Accessibility and Input Monitoring first");
@@ -204,6 +213,12 @@ export function createVoiceSetupHost(options: {
       }
     },
     cancelPractice,
+    async saveProgress(value: Progress, input: AbortSignal) {
+      const signal = signalFor(input);
+      await authorize(signal);
+      await options.saveProgress(value, signal);
+      await authorize(signal);
+    },
     async saveCompletion(value: { version: 1; shortcut: Shortcut }, input: AbortSignal) {
       const signal = signalFor(input);
       await authorize(signal);

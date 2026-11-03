@@ -4,6 +4,20 @@ export type VoiceSetupPermissions = Record<
   "granted" | "denied" | "unknown" | "unavailable"
 >;
 export type VoiceSetupShortcut = "fn" | "control+space" | "option+space";
+export type VoiceSetupStep = "welcome" | "microphone" | "accessibility" | "shortcut" | "practice";
+export type VoiceSetupSavedStep = VoiceSetupStep | "complete";
+/** Screen and shortcut the native setup owner reports when reopening an existing setup record. */
+export type VoiceSetupProgress = {
+  version: 1;
+  step: VoiceSetupSavedStep;
+  shortcut: VoiceSetupShortcut;
+};
+/** Navigation boundary the renderer persists; `complete` stays reserved for a real completion. */
+export type VoiceSetupSavedProgress = {
+  version: 1;
+  step: VoiceSetupStep;
+  shortcut: VoiceSetupShortcut;
+};
 export type VoiceSetupEvent =
   | {
       type: "modelProgress";
@@ -27,10 +41,11 @@ export interface VoiceSetupHost {
     value: { version: 1; shortcut: VoiceSetupShortcut },
     signal: AbortSignal,
   ): Promise<void>;
+  saveProgress(value: VoiceSetupSavedProgress, signal: AbortSignal): Promise<void>;
   subscribe(listener: (event: VoiceSetupEvent) => void): () => void;
 }
 export type VoiceSetupSnapshot = {
-  step: "welcome" | "microphone" | "accessibility" | "shortcut" | "practice" | "complete";
+  step: VoiceSetupSavedStep;
   permissions: VoiceSetupPermissions;
   shortcut: VoiceSetupShortcut;
   registered: boolean;
@@ -75,9 +90,21 @@ export class VoiceOnboardingController {
   private readonly now: () => number;
   private recordingStarted: number | undefined;
   private recordingDuration = 0;
-  constructor(host: VoiceSetupHost, now: () => number = () => performance.now()) {
+  constructor(
+    host: VoiceSetupHost,
+    now: () => number = () => performance.now(),
+    progress?: VoiceSetupProgress | null,
+  ) {
     this.host = host;
     this.now = now;
+    if (progress) {
+      this.state = {
+        ...this.state,
+        // A saved practice step resumes at the shortcut so the real held key is proven again.
+        step: progress.step === "practice" ? "shortcut" : progress.step,
+        shortcut: progress.shortcut,
+      };
+    }
   }
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -146,6 +173,9 @@ export class VoiceOnboardingController {
       if (!lifetime.signal.aborted) this.update({ busy: false });
     }
   }
+  private async persist(step: VoiceSetupStep, shortcut: VoiceSetupShortcut = this.state.shortcut) {
+    await this.bounded((signal) => this.host.saveProgress({ version: 1, step, shortcut }, signal));
+  }
   private async check() {
     const permissions = await this.bounded((signal) => this.host.checkPermissions(signal));
     this.lifetime.signal.throwIfAborted();
@@ -190,12 +220,19 @@ export class VoiceOnboardingController {
     this.run(async () => {
       const step = this.state.step;
       await this.check();
-      if (step === "welcome") this.update({ step: "microphone" });
-      else if (step === "microphone" && this.state.permissions.microphone === "granted")
+      if (step === "welcome") {
+        await this.persist("microphone");
+        this.lifetime.signal.throwIfAborted();
+        this.update({ step: "microphone" });
+      } else if (step === "microphone" && this.state.permissions.microphone === "granted") {
+        await this.persist("accessibility");
+        this.lifetime.signal.throwIfAborted();
         this.update({ step: "accessibility" });
-      else if (step === "accessibility" && granted(this.state.permissions))
+      } else if (step === "accessibility" && granted(this.state.permissions)) {
+        await this.persist("shortcut");
+        this.lifetime.signal.throwIfAborted();
         this.update({ step: "shortcut" });
-      else if (
+      } else if (
         step === "shortcut" &&
         this.state.step === step &&
         this.state.registered &&
@@ -208,30 +245,50 @@ export class VoiceOnboardingController {
             600000,
           );
           await this.check();
-          if (granted(this.state.permissions) && this.state.shortcutTested)
+          if (granted(this.state.permissions) && this.state.shortcutTested) {
+            await this.persist("practice");
+            this.lifetime.signal.throwIfAborted();
             this.update({ step: "practice" });
+          }
         } finally {
           this.update({ preparing: false, modelProgress: null });
         }
       }
     });
-  back = () => {
-    if (this.state.busy) return;
-    this.cancel();
-    const previous = {
-      microphone: "welcome",
-      accessibility: "microphone",
-      shortcut: "accessibility",
-      practice: "shortcut",
-      complete: "practice",
-      welcome: "welcome",
-    } as const;
-    this.update({ step: previous[this.state.step], error: null });
-  };
+  back = () =>
+    this.run(async () => {
+      const restarting = this.state.step === "complete";
+      const previous = {
+        microphone: "welcome",
+        accessibility: "microphone",
+        shortcut: "accessibility",
+        practice: "shortcut",
+        complete: "shortcut",
+        welcome: "welcome",
+      } as const;
+      const target = previous[this.state.step];
+      this.cancel();
+      if (target !== this.state.step) await this.persist(target);
+      this.lifetime.signal.throwIfAborted();
+      this.update({
+        step: target,
+        error: null,
+        ...(restarting
+          ? {
+              registered: false,
+              shortcutTested: false,
+              transcript: "",
+              speakingWordsPerMinute: null,
+            }
+          : {}),
+      });
+    });
   chooseShortcut = (shortcut: VoiceSetupShortcut) =>
     this.run(async () => {
       if (this.state.step !== "shortcut") return;
       this.pressSeen = false;
+      await this.persist("shortcut", shortcut);
+      this.lifetime.signal.throwIfAborted();
       this.update({
         shortcut,
         registered: false,
