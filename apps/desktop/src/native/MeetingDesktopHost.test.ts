@@ -6,7 +6,10 @@ import { readMeetingPermissionStatuses } from "./MeetingPermissionStatus.ts";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
 const area = { x: 0, y: 0, width: 1200, height: 900 };
-function fixture(setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"]) {
+function fixture(
+  setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"],
+  backgroundProof = true,
+) {
   const windows: Window[] = [];
   class Window {
     destroyed = false;
@@ -67,7 +70,7 @@ function fixture(setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"]
       },
     } as unknown as Pick<typeof Electron, "BrowserWindow" | "nativeImage" | "screen">,
     platform: "darwin",
-    backgroundProof: true,
+    backgroundProof,
     owner: () => ({ contents: contents as unknown as Electron.WebContents, key, scope }),
     capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility: "granted" }),
     permissions,
@@ -111,6 +114,33 @@ function fixture(setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"]
     },
   };
 }
+
+it("opens an explicit access status view with all grants and no setup provider", async () => {
+  const f = fixture(undefined, false);
+  f.permissions.mockResolvedValue({
+    microphone: "granted",
+    "system-audio": "granted",
+    accessibility: "granted",
+    calendar: "granted",
+  });
+  try {
+    await f.host.showPermissions();
+    expect(f.windows).toHaveLength(1);
+    const guide = f.windows[0]!;
+    expect(guide.html).toContain("Meeting access");
+    expect(guide.showInactive).toHaveBeenCalledOnce();
+    expect(guide.hide).not.toHaveBeenCalled();
+    expect(f.open).not.toHaveBeenCalled();
+    f.action(guide, "/refresh");
+    await vi.waitFor(() => expect(guide.showInactive).toHaveBeenCalledTimes(2));
+    expect(f.permissions).toHaveBeenCalledTimes(2);
+    expect(guide.hide).not.toHaveBeenCalled();
+    f.action(guide, "/dismiss");
+    await vi.waitFor(() => expect(guide.hide).toHaveBeenCalledOnce());
+  } finally {
+    f.host.dispose();
+  }
+});
 
 it("binds Settings tracking to the current guide and destroys its overlays on note or account invalidation", async () => {
   const f = fixture();

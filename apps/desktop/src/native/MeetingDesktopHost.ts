@@ -195,7 +195,7 @@ export function createMeetingDesktopHost(options: {
           setup = { calendar: "unavailable", notifications: "unknown" };
         }
       }
-      if (current()) await auxiliary.showPermissions(statuses, undefined, setup);
+      if (current()) await auxiliary.showPermissions(statuses, undefined, setup, "status");
     }
     const permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {

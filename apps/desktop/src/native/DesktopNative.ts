@@ -1345,11 +1345,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       await Electron.shell.openExternal(target.href);
     },
     requestPermissions: async () => {
-      const epoch = bindingEpoch;
-      const owned = background.get(meetingOrigin);
-      await captureAccess.fix(
-        () => !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned,
-      );
+      if (disposed) return;
+      if (!meetingHost) throw new Error("Open Meeting Notes first");
+      await meetingHost.showPermissions();
     },
     startRecordingNote: async (id, event) => {
       if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")

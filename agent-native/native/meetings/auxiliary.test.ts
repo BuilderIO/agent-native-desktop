@@ -296,6 +296,38 @@ NodeTest.test("all-granted permissions hide the guide without inferring anything
   NodeAssert.deepEqual(f.calls, []);
 });
 
+NodeTest.test(
+  "explicit access status stays visible when every OS permission is granted",
+  async () => {
+    const f = fixture();
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "granted",
+      },
+      undefined,
+      undefined,
+      "status",
+    );
+    NodeAssert.equal(f.windows.length, 1);
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Meeting access/);
+    NodeAssert.match(markup(window), /Microphone/);
+    NodeAssert.doesNotMatch(markup(window), /Select a permission, then open settings/);
+    NodeAssert.equal(window.hidden, 0);
+    NodeAssert.equal(
+      hrefs(window).some((url) => url.includes("/open/")),
+      false,
+    );
+    window.navigate(href(window, "/dismiss"));
+    await flush();
+    NodeAssert.equal(window.hidden, 1);
+    NodeAssert.deepEqual(f.calls, []);
+  },
+);
+
 NodeTest.test("an action from an older render cannot dispatch on a reused window", async () => {
   const f = fixture();
   const statuses = {

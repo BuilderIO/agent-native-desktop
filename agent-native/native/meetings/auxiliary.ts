@@ -110,10 +110,12 @@ export interface MeetingAuxiliaryOptions {
 
 export interface MeetingAuxiliary {
   showSettings(preferences: MeetingPreferences): Promise<void>;
+  /** Explicit status views remain visible after repair is complete. */
   showPermissions(
     statuses: PermissionStatuses,
     focusPermission?: PermissionKind,
     setup?: MeetingSetupState,
+    display?: "repair" | "status",
   ): Promise<void>;
   showPresence(state: PresenceState): Promise<void>;
   showPrivacy(state: PrivacyState): Promise<void>;
@@ -846,8 +848,13 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         setup.calendar === "connected" &&
         setup.notifications === "granted" &&
         permissionKinds.every((kind) => statuses[kind] === "granted");
+      const summary = ready
+        ? "Ready to take notes. Recording starts only when you choose it."
+        : !setup && permissionKinds.every((kind) => statuses[kind] === "granted")
+          ? "All requested device permissions are allowed."
+          : "Select a permission, then open settings.";
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">${escapeHtml(setup ? "Set up Meeting Notes" : "Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml(ready ? "Ready to take notes. Recording starts only when you choose it." : "Select a permission, then open settings.")}</p><ul class="list">${rows}${setupRows}</ul>${setupBusy ? '<p class="sub" role="status">Checking access…</p>' : setupFailed ? '<p class="error" role="alert">Could not update setup. Try again.</p>' : ""}<div class="actions">${actions.join("")}</div></div>`,
+        `<div class="card"><div class="head"><h1 class="title">${escapeHtml(setup ? "Set up Meeting Notes" : "Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml(summary)}</p><ul class="list">${rows}${setupRows}</ul>${setupBusy ? '<p class="sub" role="status">Checking access…</p>' : setupFailed ? '<p class="error" role="alert">Could not update setup. Try again.</p>' : ""}<div class="actions">${actions.join("")}</div></div>`,
       );
       return {
         html,
@@ -996,7 +1003,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       meetingSettings = parseMeetingPreferences(preferences);
       return renderSettings();
     },
-    showPermissions(statuses, focusPermission, setup) {
+    showPermissions(statuses, focusPermission, setup, display = "repair") {
       setupAttempt++;
       setupBusy = false;
       setupFailed = false;
@@ -1009,7 +1016,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         permissionsStatuses[focusPermission] !== "granted"
           ? focusPermission
           : firstOpen;
-      if (firstOpen === undefined && !setupState) {
+      if (firstOpen === undefined && !setupState && display === "repair") {
         hide("permissions");
         return Promise.resolve();
       }
