@@ -71,7 +71,11 @@ export function unregisterAuthPopup(session: object, id: number): void {
 }
 // Google's own sign-in chain: after a challenge such as 2-Step Verification it sets the session on
 // accounts.youtube.com and can show follow-up prompts on gds.google.com before returning to the app.
-const GOOGLE_SIGN_IN_HOSTS = new Set(["accounts.google.com", "accounts.youtube.com", "gds.google.com"]);
+const GOOGLE_SIGN_IN_HOSTS = new Set([
+  "accounts.google.com",
+  "accounts.youtube.com",
+  "gds.google.com",
+]);
 export function allowGoogleNavigation(
   session: object,
   id: number | undefined,

@@ -24,7 +24,9 @@ describe("desktop preload bundle verifier", () => {
 
   it("accepts a preload that registers a window listener at load", () => {
     assert.doesNotThrow(() =>
-      verifyPreloadBundle(`${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`),
+      verifyPreloadBundle(
+        `${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`,
+      ),
     );
   });
 
