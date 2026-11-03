@@ -1,19 +1,20 @@
-export function recorderHtml(): string {
+export function recorderHtml(assets?: { script: string; styles: string }): string {
   return String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src data:">
-<title>Clips recorder</title><style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src data:">
+<title>Clips recorder</title><style>@layer engine {
 :root{color-scheme:light dark;--bg:#fff;--surface:#f7f7f7;--hover:#f0f0f0;--fg:#171717;--muted:#737373;--border:#e5e5e5;--brand:#1a1a1a;--on-brand:#fff;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--fg)}
 @media(prefers-color-scheme:dark){:root{--bg:#212121;--surface:#262626;--hover:#2e2e2e;--fg:#f5f5f5;--muted:#b0b0b0;--border:#3d3d3d;--brand:#f5f5f5;--on-brand:#171717}}
-*{box-sizing:border-box}html,body{margin:0;background:transparent}body{overflow:hidden}button,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled,select:disabled{cursor:default;opacity:.55}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}button{border:0;background:none;border-radius:6px;padding:6px 8px}button:hover{background:var(--hover)}[hidden]{display:none!important}
+html,body{margin:0;background:transparent}body{overflow:hidden}@scope (#popover,#controls,#bubble){*{box-sizing:border-box}html,body{margin:0;background:transparent}body{overflow:hidden}button,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled,select:disabled{cursor:default;opacity:.55}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}button{border:0;background:none;border-radius:6px;padding:6px 8px}button:hover{background:var(--hover)}[hidden]{display:none!important}
 .popover{width:320px;max-width:100vw;background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100vh;overflow:auto}.header{display:flex;align-items:center;justify-content:space-between;gap:8px}.header h1{font-size:14px;font-weight:600;margin:0}.close{font-size:12px;color:var(--muted)}.row{min-height:40px;display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px}.row:hover{background:var(--surface)}.row label{width:65px;flex-shrink:0}.row select{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.row select option{background:var(--bg)}.row input{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.device-label{flex:1}.toggle{font-size:12px;padding:4px 9px;min-width:40px;border:1px solid var(--border)}.toggle[aria-pressed=true]{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}.preview{width:100%;height:146px;object-fit:cover;transform:scaleX(-1);border-radius:8px;background:#171717}.meter-row{display:flex;align-items:center;gap:8px;padding:0 8px;color:var(--muted);font-size:11px}.meter{height:4px;flex:1;background:var(--border);border-radius:4px;overflow:hidden}.meter-fill{width:0;height:100%;background:#16a34a}.primary{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--brand);color:var(--on-brand);min-height:40px;width:100%;font-weight:500;border-radius:8px}.primary:hover{opacity:.9;background:var(--brand)}.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;flex-shrink:0}.note{font-size:11px;color:var(--muted);margin:0}.error{color:#b91c1c;font-size:12px;margin:0;overflow-wrap:anywhere}.message{font-size:12px;margin:0}.actions{display:flex;gap:6px}.actions button{flex:1;border:1px solid var(--border)}dialog.mic-off[open]{width:min(320px,calc(100vw - 24px));border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--fg);padding:16px;display:flex;flex-direction:column;gap:10px}dialog.mic-off::backdrop{background:rgba(0,0,0,.45)}dialog.mic-off h2{margin:0;font-size:14px;font-weight:600}dialog.mic-off p{margin:0;font-size:12px;color:var(--muted)}dialog.mic-off .actions button{min-height:36px;border-radius:8px}
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
 .region{display:flex;flex-direction:column;gap:8px}.region-stage{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#171717;touch-action:none;cursor:crosshair}.region-stage video{display:block;width:100%;height:auto}.region-box{position:absolute;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}.region-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.region-fields label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.region-fields input{min-width:0;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:inherit}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
-</style></head><body>
+}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>document.documentElement.dataset.recorderUi = location.hash === "#popover" ? "true" : "false"; if (location.hash !== "#popover") document.querySelector("link[rel=stylesheet]").disabled = true;</script>` : ""}</head><body>
+${assets ? '<div id="recorder-root"></div>' : ""}
 <main id="popover" class="popover" hidden>
 <header class="header"><h1>New recording</h1><button id="close" class="close" aria-label="Close recorder">Close</button></header>
-<div id="setup"><div class="row"><label for="title">Title</label><input id="title" type="text" maxlength="200" value="Desktop recording" placeholder="Desktop recording" aria-label="Recording title"></div>
+<input id="system-audio" type="checkbox" hidden checked><div id="setup"><div class="row"><label for="title">Title</label><input id="title" type="text" maxlength="200" value="Desktop recording" placeholder="Desktop recording" aria-label="Recording title"></div>
 <div class="row"><label for="mode">Capture</label><select id="mode"><option value="screen">Full screen</option><option value="region">Region</option><option value="window">Window</option><option value="camera">Camera only</option></select></div>
 <div class="row" id="source-row"><label for="source">Source</label><select id="source" aria-label="Screen or window"><option value="">Choose a source</option></select><button id="refresh" aria-label="Refresh capture sources">Refresh</button></div>
 <div class="row"><label for="camera-device">Camera</label><select id="camera-device" aria-label="Camera device"><option value="">Default camera</option></select><button id="camera" class="toggle" aria-label="Enable camera" aria-pressed="false">Off</button></div>
@@ -35,6 +36,7 @@ export function recorderHtml(): string {
 <script>
 'use strict';
 (() => {
+  window.recorderUi = ${assets ? "true" : "false"};
   const bridge = window.recorder;
   const $ = (id) => document.getElementById(id);
   const route = location.hash.slice(1).split('?');
@@ -52,6 +54,7 @@ export function recorderHtml(): string {
   let timer;
   let meterTimer;
   let audioContext;
+  let captureAudioContext;
   let compositorCleanup = () => {};
   let sourceEndedCleanup = () => {};
   let disposed = false;
@@ -60,7 +63,7 @@ export function recorderHtml(): string {
   let regionSource = { width: 0, height: 0 };
   let regionResolve;
   let regionCleanup = () => {};
-  const release = () => { clearInterval(timer); clearInterval(meterTimer); compositorCleanup(); compositorCleanup = () => {}; sourceEndedCleanup(); sourceEndedCleanup = () => {}; endRegionUi(); for (const stream of streams) stopStream(stream); if (audioContext) void audioContext.close().catch(() => {}); audioContext = undefined; };
+  const release = () => { clearInterval(timer); clearInterval(meterTimer); compositorCleanup(); compositorCleanup = () => {}; sourceEndedCleanup(); sourceEndedCleanup = () => {}; endRegionUi(); for (const stream of streams) stopStream(stream); if (audioContext) void audioContext.close().catch(() => {}); audioContext = undefined; if (captureAudioContext) void captureAudioContext.close().catch(() => {}); captureAudioContext = undefined; };
   window.addEventListener('unload', () => { disposed = true; unsubscribe(); release(); });
   if (mode === 'controls') {
     let paused = false;
@@ -388,7 +391,7 @@ export function recorderHtml(): string {
       const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = sources.length ? 'Choose a ' + (sourceKind === 'screen' ? 'screen' : 'window') : 'No sources available'; $('source').append(placeholder);
       for (const source of sources) { const option = document.createElement('option'); option.value = source.id; option.textContent = source.name; $('source').append(option); }
       if (sources.some((source) => source.id === previous)) $('source').value = previous;
-      else if (sources.length === 1) $('source').value = sources[0].id;
+      else if (sources.length === 1 || (sourceKind === 'screen' && sources.length > 0)) $('source').value = sources[0].id;
     } catch (error) { if (generation === sourceGeneration) showError(error); }
     finally { if (generation === sourceGeneration) $('source').disabled = false; }
   }
@@ -432,7 +435,7 @@ export function recorderHtml(): string {
   function closeMicConfirm() {
     if (!micConfirmOpen) return;
     micConfirmOpen = false;
-    if (micDialog && typeof micDialog.close === 'function') { try { micDialog.close(); } catch {} }
+    if (micDialog && typeof micDialog.close === 'function') { try { if (window.recorderUi) micDialog.removeAttribute('open'); else micDialog.close(); } catch {} }
   }
   function confirmMicOff() {
     if (!micConfirmOpen) return;
@@ -450,7 +453,7 @@ export function recorderHtml(): string {
       if (micConfirmOpen) return;
       if (!micDialog || typeof micDialog.showModal !== 'function') { showError(new Error('The microphone confirmation dialog is unavailable. Turn on the microphone or try again.')); return; }
       micConfirmOpen = true;
-      try { micDialog.showModal(); } catch (error) { micConfirmOpen = false; showError(error); }
+      try { if (window.recorderUi) micDialog.setAttribute('open', ''); else micDialog.showModal(); } catch (error) { micConfirmOpen = false; showError(error); }
       return;
     }
     void beginCapture(title);
@@ -465,6 +468,8 @@ export function recorderHtml(): string {
       recordingRevoked = false;
       $('save-copy').disabled = false;
       const captureMode = $('mode').value;
+      const systemAudio = $('system-audio').checked === true;
+      if (captureMode === 'camera' && systemAudio) throw new Error('Turn off Record system audio for a camera-only recording.');
       let capture;
       let sourceStream;
       let regionCapture;
@@ -481,9 +486,9 @@ export function recorderHtml(): string {
         capture = cameraStream;
       } else {
         if (!$('source').value) throw new Error('Choose a screen or window before recording.');
-        await bridge.request('select', { id: $('source').value });
+        await bridge.request('select', { id: $('source').value, systemAudio });
         if (!current()) return;
-        const display = keep(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }));
+        const display = keep(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: systemAudio }));
         if (!current()) { stopStream(display); return; }
         sourceStream = display;
         if (captureMode === 'region') {
@@ -498,11 +503,23 @@ export function recorderHtml(): string {
       }
       if (!current()) { stopStream(capture); return; }
       const video = captureMode !== 'camera' && cameraStream ? compositeCamera(capture, cameraStream) : capture;
-      const stream = new MediaStream([...video.getVideoTracks(), ...(micStream ? micStream.getAudioTracks() : [])]);
+      const systemTracks = systemAudio ? (sourceStream || capture).getAudioTracks() : [];
+      if (systemAudio && (!systemTracks.length || systemTracks.some((track) => track.readyState === 'ended'))) throw new Error('System audio recording permission required. Open System Settings and allow System Audio Recording, or turn off Record system audio.');
+      let audioTracks = [...systemTracks, ...(micStream ? micStream.getAudioTracks() : [])];
+      if (audioTracks.length > 1) {
+        captureAudioContext = new AudioContext();
+        const mixed = captureAudioContext.createMediaStreamDestination();
+        for (const track of audioTracks) captureAudioContext.createMediaStreamSource(new MediaStream([track])).connect(mixed);
+        keep(mixed.stream);
+        await captureAudioContext.resume();
+        audioTracks = mixed.stream.getAudioTracks();
+      }
+      if (!current()) return;
+      const stream = new MediaStream([...video.getVideoTracks(), ...audioTracks]);
       const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const settings = video.getVideoTracks()[0].getSettings();
-      pendingMetadata = { hasCamera: !!cameraStream, hasAudio: !!micStream && micStream.getAudioTracks().length > 0, width: regionCapture ? regionCapture.width : settings.width, height: regionCapture ? regionCapture.height : settings.height, title };
+      pendingMetadata = { hasCamera: !!cameraStream, hasAudio: audioTracks.length > 0, width: regionCapture ? regionCapture.width : settings.width, height: regionCapture ? regionCapture.height : settings.height, title };
       chunks = []; recordedBytes = 0; pendingBlob = undefined; discardRequested = false; accumulatedMs = 0; activeSince = Date.now(); $('note').textContent = 'Your recording starts after you choose a source.';
       recorder.ondataavailable = (event) => { if (event.data.size) { chunks.push(event.data); recordedBytes += event.data.size; } if (recordedBytes >= 480 * 1024 * 1024 && recorder && recorder.state !== 'inactive') { $('note').textContent = 'Recording stopped at the size limit to save your clip.'; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); } };
       recorder.onstop = () => { void finishCapture().catch(showError); };
@@ -575,9 +592,9 @@ export function recorderHtml(): string {
   $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; $('recovery').hidden = true; $('retry').hidden = false; $('save').hidden = true; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
   $('save-copy').onclick = async () => { if ($('save').hidden) return; const generation = captureGeneration; const sequence = ++saveSequence; const current = () => !disposed && generation === captureGeneration && !recordingRevoked && !$('save').hidden; $('save-copy').disabled = true; try { const result = await bridge.request('saveLocal'); if (!current()) return; if (result && result.status === 'saved') { clearError(); setMessage('Local copy saved.'); } else if (!result || result.status !== 'cancelled') throw new Error('The local copy was not confirmed. Try saving again.'); } catch (error) { if (current()) showError(error); } finally { if (sequence === saveSequence) $('save-copy').disabled = false; } };
   unsubscribe = bridge.onCommand((action) => { void control(action).catch(showError); });
-  document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; if (micConfirmOpen) closeMicConfirm(); else if (regionActive) cancelRegion(); else if (phase === 'idle') $('close').click(); });
+  document.addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.defaultPrevented) return; if (window.recorderUi && document.querySelector('[role=menu], [role=alertdialog]')) return; if (micConfirmOpen) closeMicConfirm(); else if (regionActive) cancelRegion(); else if (phase === 'idle') $('close').click(); });
   void loadSources();
   void loadDevices().catch(showError);
 })();
-</script></body></html>`;
+</script>${assets ? `<script src="${assets.script}"></script>` : ""}</body></html>`;
 }

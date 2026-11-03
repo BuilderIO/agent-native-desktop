@@ -44,6 +44,7 @@ vi.mock("electron", () => ({
     isRegistered: mocks.isRegistered,
   },
   screen: {
+    getPrimaryDisplay: () => ({ id: 1 }),
     getCursorScreenPoint: () => ({ x: 1000, y: 0 }),
     getDisplayNearestPoint: () => ({
       bounds: { x: 0, y: 0, width: 1440, height: 900 },
@@ -79,6 +80,7 @@ async function fixture(conflict = false) {
       setVisibleOnAllWorkspaces: vi.fn(),
       setContentProtection: vi.fn(),
       setPosition: vi.fn(),
+      setSize: vi.fn(),
       showInactive: vi.fn(),
       hide: vi.fn(),
       loadFile: vi.fn(async (file: string, options: { hash: string }) => {
@@ -98,6 +100,8 @@ async function fixture(conflict = false) {
   });
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
   const openClip = vi.fn();
+  const openLibrary = vi.fn();
+  const openSettings = vi.fn();
   const onError = vi.fn();
   const registered = vi.fn();
   const cookies = new NodeEvents.EventEmitter();
@@ -115,6 +119,8 @@ async function fixture(conflict = false) {
       return selectedSession;
     },
     openClip,
+    openLibrary,
+    openSettings,
     registerWindow: registered,
     onError,
   });
@@ -138,6 +144,8 @@ async function fixture(conflict = false) {
     windows,
     invoke,
     openClip,
+    openLibrary,
+    openSettings,
     onError,
     registered,
     async spoolFile() {
@@ -164,6 +172,53 @@ async function stoppedUpload(f: Fixture, bytes = new Uint8Array([9, 8, 7, 6, 5])
 }
 
 describe("recorder surfaces", () => {
+  it("keeps recorder resizing and navigation confined to its trusted popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "resize", { height: 342 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 342);
+    await f.invoke(0, "resize", { height: 10_000 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 875);
+    await f.invoke(0, "resize", { height: 0 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 180);
+    await expect(f.invoke(0, "resize", { height: Number.NaN })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    await f.invoke(0, "library");
+    await f.invoke(0, "settings");
+    expect(f.openLibrary).toHaveBeenCalledOnce();
+    expect(f.openSettings).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "resize", { height: 400 })).rejects.toThrow(
+      "Recorder operation unavailable",
+    );
+    await expect(f.invoke(1, "library")).rejects.toThrow("Recorder operation unavailable");
+    await expect(f.invoke(1, "settings")).rejects.toThrow("Recorder operation unavailable");
+    expect(f.openLibrary).toHaveBeenCalledOnce();
+    expect(f.openSettings).toHaveBeenCalledOnce();
+  });
+  it("defaults to the primary display and grants only requested system audio", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const other = { id: "screen:other", name: "Other", display_id: "2" };
+    const primary = { id: "screen:primary", name: "Primary", display_id: "1" };
+    mocks.sources.mockResolvedValue([other, primary]);
+    await expect(f.invoke(0, "sources", { kind: "screen" })).resolves.toEqual([
+      { id: primary.id, name: primary.name },
+      { id: other.id, name: other.name },
+    ]);
+    await f.invoke(0, "select", { id: primary.id, systemAudio: true });
+    const callback = vi.fn();
+    const grant = mocks.display.mock.calls[0]![0];
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary, audio: "loopback" });
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: false }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary });
+    await f.invoke(0, "select", { id: primary.id, systemAudio: false });
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary });
+  });
   it("anchors at the tray and clamps on a negative-coordinate display", () => {
     expect(
       recorderPosition(
