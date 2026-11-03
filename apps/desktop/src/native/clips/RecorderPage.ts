@@ -8,18 +8,20 @@ export function recorderHtml(): string {
 *{box-sizing:border-box}html,body{margin:0;background:transparent}body{overflow:hidden}button,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled,select:disabled{cursor:default;opacity:.55}button:focus-visible,select:focus-visible{outline:2px solid #2563eb;outline-offset:2px}button{border:0;background:none;border-radius:6px;padding:6px 8px}button:hover{background:var(--hover)}[hidden]{display:none!important}
 .popover{width:320px;max-width:100vw;background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100vh;overflow:auto}.header{display:flex;align-items:center;justify-content:space-between;gap:8px}.header h1{font-size:14px;font-weight:600;margin:0}.close{font-size:12px;color:var(--muted)}.row{min-height:40px;display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px}.row:hover{background:var(--surface)}.row label{width:65px;flex-shrink:0}.row select{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.row select option{background:var(--bg)}.row input{min-width:0;flex:1;background:transparent;border:0;padding:6px 2px;text-overflow:ellipsis}.device-label{flex:1}.toggle{font-size:12px;padding:4px 9px;min-width:40px;border:1px solid var(--border)}.toggle[aria-pressed=true]{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}.preview{width:100%;height:146px;object-fit:cover;transform:scaleX(-1);border-radius:8px;background:#171717}.meter-row{display:flex;align-items:center;gap:8px;padding:0 8px;color:var(--muted);font-size:11px}.meter{height:4px;flex:1;background:var(--border);border-radius:4px;overflow:hidden}.meter-fill{width:0;height:100%;background:#16a34a}.primary{display:flex;gap:8px;align-items:center;justify-content:center;background:var(--brand);color:var(--on-brand);min-height:40px;width:100%;font-weight:500;border-radius:8px}.primary:hover{opacity:.9;background:var(--brand)}.dot{width:9px;height:9px;border-radius:50%;background:#ef4444;flex-shrink:0}.note{font-size:11px;color:var(--muted);margin:0}.error{color:#b91c1c;font-size:12px;margin:0;overflow-wrap:anywhere}.message{font-size:12px;margin:0}.actions{display:flex;gap:6px}.actions button{flex:1;border:1px solid var(--border)}dialog.mic-off[open]{width:min(320px,calc(100vw - 24px));border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--fg);padding:16px;display:flex;flex-direction:column;gap:10px}dialog.mic-off::backdrop{background:rgba(0,0,0,.45)}dialog.mic-off h2{margin:0;font-size:14px;font-weight:600}dialog.mic-off p{margin:0;font-size:12px;color:var(--muted)}dialog.mic-off .actions button{min-height:36px;border-radius:8px}
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
+.region{display:flex;flex-direction:column;gap:8px}.region-stage{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#171717;touch-action:none;cursor:crosshair}.region-stage video{display:block;width:100%;height:auto}.region-box{position:absolute;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}.region-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.region-fields label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.region-fields input{min-width:0;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:inherit}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
 </style></head><body>
 <main id="popover" class="popover" hidden>
 <header class="header"><h1>New recording</h1><button id="close" class="close" aria-label="Close recorder">Close</button></header>
 <div id="setup"><div class="row"><label for="title">Title</label><input id="title" type="text" maxlength="200" value="Desktop recording" placeholder="Desktop recording" aria-label="Recording title"></div>
-<div class="row"><label for="mode">Capture</label><select id="mode"><option value="screen">Full screen</option><option value="window">Window</option><option value="camera">Camera only</option></select></div>
+<div class="row"><label for="mode">Capture</label><select id="mode"><option value="screen">Full screen</option><option value="region">Region</option><option value="window">Window</option><option value="camera">Camera only</option></select></div>
 <div class="row" id="source-row"><label for="source">Source</label><select id="source" aria-label="Screen or window"><option value="">Choose a source</option></select><button id="refresh" aria-label="Refresh capture sources">Refresh</button></div>
 <div class="row"><label for="camera-device">Camera</label><select id="camera-device" aria-label="Camera device"><option value="">Default camera</option></select><button id="camera" class="toggle" aria-label="Enable camera" aria-pressed="false">Off</button></div>
 <video id="preview" class="preview" autoplay playsinline muted hidden aria-label="Camera preview"></video>
 <div class="row"><label for="mic-device">Microphone</label><select id="mic-device" aria-label="Microphone device"><option value="">Default microphone</option></select><button id="mic" class="toggle" aria-label="Enable microphone" aria-pressed="false">Off</button></div>
 <div class="meter-row"><span id="mic-label">Microphone off</span><div class="meter" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="meter-fill" id="level"></div></div></div>
 </div>
+<div id="region" class="region" hidden aria-label="Region capture selection"><p class="note" id="region-help">Drag on the preview or enter coordinates, then confirm the region to record.</p><div id="region-stage" class="region-stage"><video id="region-video" autoplay playsinline muted aria-label="Screen source preview"></video><div id="region-box" class="region-box" aria-hidden="true"></div></div><div class="region-fields"><label for="region-x">X <input id="region-x" type="number" min="0" step="1" inputmode="numeric" aria-label="Region left coordinate"></label><label for="region-y">Y <input id="region-y" type="number" min="0" step="1" inputmode="numeric" aria-label="Region top coordinate"></label><label for="region-w">Width <input id="region-w" type="number" min="1" step="1" inputmode="numeric" aria-label="Region width"></label><label for="region-h">Height <input id="region-h" type="number" min="1" step="1" inputmode="numeric" aria-label="Region height"></label></div><p id="region-error" class="error" role="alert" hidden></p><div class="actions"><button id="region-cancel" type="button">Cancel</button><button id="region-confirm" type="button">Record region</button></div></div>
 <button id="start" class="primary"><span class="dot" aria-hidden="true"></span><span id="start-label">Start Recording</span></button>
 <p id="message" class="message" role="status" hidden></p><p id="error" class="error" role="alert" hidden></p>
 <div id="recovery" class="actions" hidden><button id="retry">Retry upload</button><button id="discard-saved">Discard recording</button></div>
@@ -41,7 +43,7 @@ export function recorderHtml(): string {
   surface.hidden = false;
   const streams = new Set();
   const keep = (stream) => { streams.add(stream); return stream; };
-  const stopStream = (stream) => { if (!stream) return; stream.getTracks().forEach((track) => track.stop()); streams.delete(stream); };
+  const stopStream = (stream) => { if (!stream) return; for (const track of stream.getTracks()) { if (track.readyState === 'ended') continue; track.stop(); } streams.delete(stream); };
   const showError = (error) => { const target = mode === 'controls' ? $('controls-error') : mode === 'bubble' ? $('bubble-error') : $('error'); target.textContent = error instanceof Error ? error.message : String(error); target.hidden = false; };
   const clearError = () => { $('error').hidden = true; $('error').textContent = ''; };
   const timeLabel = (ms) => { const seconds = Math.floor(ms / 1000); return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0'); };
@@ -50,8 +52,14 @@ export function recorderHtml(): string {
   let meterTimer;
   let audioContext;
   let compositorCleanup = () => {};
+  let sourceEndedCleanup = () => {};
   let disposed = false;
-  const release = () => { clearInterval(timer); clearInterval(meterTimer); compositorCleanup(); compositorCleanup = () => {}; for (const stream of streams) stopStream(stream); if (audioContext) void audioContext.close().catch(() => {}); audioContext = undefined; };
+  let regionActive = false;
+  let regionRect = { x: 0, y: 0, width: 0, height: 0 };
+  let regionSource = { width: 0, height: 0 };
+  let regionResolve;
+  let regionCleanup = () => {};
+  const release = () => { clearInterval(timer); clearInterval(meterTimer); compositorCleanup(); compositorCleanup = () => {}; sourceEndedCleanup(); sourceEndedCleanup = () => {}; endRegionUi(); for (const stream of streams) stopStream(stream); if (audioContext) void audioContext.close().catch(() => {}); audioContext = undefined; };
   window.addEventListener('unload', () => { disposed = true; unsubscribe(); release(); });
   if (mode === 'controls') {
     let paused = false;
@@ -83,6 +91,8 @@ export function recorderHtml(): string {
   let sourceGeneration = 0;
   let captureGeneration = 0;
   let micConfirmOpen = false;
+  let retainFatalError = false;
+  let recordingRevoked = false;
   const micDialog = $('mic-off');
   const elapsed = () => accumulatedMs + (phase === 'recording' ? Date.now() - activeSince : 0);
   const publish = () => bridge.request('status', { phase, elapsedMs: elapsed() }).catch(() => {});
@@ -119,7 +129,201 @@ export function recorderHtml(): string {
     };
     let output;
     let frameLoop;
-    compositorCleanup = () => { clearInterval(frameLoop); if (output) stopStream(output); for (const video of [display, webcam]) { video.pause(); video.srcObject = null; video.remove(); } };
+    const previousCleanup = compositorCleanup;
+    compositorCleanup = () => { previousCleanup(); clearInterval(frameLoop); if (output) stopStream(output); for (const video of [display, webcam]) { video.pause(); video.srcObject = null; video.remove(); } };
+    output = keep(canvas.captureStream(30));
+    frameLoop = setInterval(draw, Math.round(1000 / 30));
+    draw();
+    return output;
+  }
+  function normalizeRect(rect, sourceWidth, sourceHeight) {
+    const maxWidth = Math.max(1, Math.round(sourceWidth) || 1);
+    const maxHeight = Math.max(1, Math.round(sourceHeight) || 1);
+    const width = Math.max(1, Math.min(maxWidth, Math.round(rect.width) || 1));
+    const height = Math.max(1, Math.min(maxHeight, Math.round(rect.height) || 1));
+    const x = Math.max(0, Math.min(maxWidth - width, Math.round(rect.x) || 0));
+    const y = Math.max(0, Math.min(maxHeight - height, Math.round(rect.y) || 0));
+    return { x, y, width, height };
+  }
+  function showRegionError(error) { const target = $('region-error'); if (!target) return; target.textContent = error instanceof Error ? error.message : String(error); target.hidden = false; }
+  function syncRegionInputs() { $('region-x').value = String(regionRect.x); $('region-y').value = String(regionRect.y); $('region-w').value = String(regionRect.width); $('region-h').value = String(regionRect.height); }
+  function renderRegionBox() {
+    const box = $('region-box');
+    if (!box) return;
+    const width = regionSource.width || 1, height = regionSource.height || 1;
+    box.style.left = (regionRect.x / width * 100) + '%'; box.style.top = (regionRect.y / height * 100) + '%';
+    box.style.width = (regionRect.width / width * 100) + '%'; box.style.height = (regionRect.height / height * 100) + '%';
+  }
+  function readRegionRect() {
+    const read = (id, fallback) => { const raw = $(id).value.trim(); if (raw === '') return fallback; const value = Number(raw); return Number.isFinite(value) ? value : fallback; };
+    const width = read('region-w', undefined);
+    const height = read('region-h', undefined);
+    if (width === undefined || height === undefined) return undefined;
+    return normalizeRect({ x: read('region-x', regionRect.x), y: read('region-y', regionRect.y), width, height }, regionSource.width, regionSource.height);
+  }
+  function endRegionUi() {
+    const pending = regionResolve;
+    regionActive = false;
+    regionResolve = undefined;
+    if (typeof pending === 'function') pending(undefined);
+    const cleanup = regionCleanup;
+    regionCleanup = () => {};
+    if (typeof cleanup === 'function') cleanup();
+    const video = $('region-video');
+    if (video) { try { if (typeof video.pause === 'function') video.pause(); } catch {} video.srcObject = null; }
+    const region = $('region');
+    if (region) region.hidden = true;
+    const error = $('region-error');
+    if (error) error.hidden = true;
+  }
+  function cancelRegion() {
+    if (!regionActive) return;
+    endRegionUi();
+  }
+  function completeRegion() {
+    if (!regionActive || typeof regionResolve !== 'function') return;
+    if (!(regionSource.width > 0) || !(regionSource.height > 0)) { showRegionError(new Error('The screen preview is still loading. Wait for the preview before confirming the region.')); return; }
+    const next = readRegionRect();
+    if (!next) { showRegionError(new Error('Enter a positive width and height for the region.')); return; }
+    const resolve = regionResolve;
+    regionRect = next;
+    syncRegionInputs(); renderRegionBox();
+    resolve({ x: regionRect.x, y: regionRect.y, width: regionRect.width, height: regionRect.height, sourceWidth: regionSource.width, sourceHeight: regionSource.height });
+    endRegionUi();
+  }
+  function wireRegionInteractions(addCleanup, generation) {
+    const stage = $('region-stage');
+    const video = $('region-video');
+    const current = () => regionActive && generation === captureGeneration;
+    const toSource = (clientX, clientY) => {
+      const bounds = video && typeof video.getBoundingClientRect === 'function' ? video.getBoundingClientRect() : undefined;
+      const renderedWidth = bounds && bounds.width > 0 ? bounds.width : regionSource.width || 1;
+      const renderedHeight = bounds && bounds.height > 0 ? bounds.height : regionSource.height || 1;
+      const scaleX = regionSource.width > 0 ? regionSource.width / renderedWidth : 1;
+      const scaleY = regionSource.height > 0 ? regionSource.height / renderedHeight : 1;
+      return { x: (clientX - (bounds ? bounds.left : 0)) * scaleX, y: (clientY - (bounds ? bounds.top : 0)) * scaleY };
+    };
+    const applyDrag = (start, end) => {
+      regionRect = normalizeRect({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) }, regionSource.width, regionSource.height);
+      syncRegionInputs(); renderRegionBox();
+    };
+    if (stage) {
+      let dragging = false;
+      let origin = { x: 0, y: 0 };
+      stage.onpointerdown = (event) => {
+        if (!current()) return;
+        event.preventDefault?.();
+        dragging = true;
+        origin = toSource(event.clientX, event.clientY);
+        applyDrag(origin, origin);
+        try { if (typeof stage.setPointerCapture === 'function') stage.setPointerCapture(event.pointerId); } catch {}
+      };
+      stage.onpointermove = (event) => { if (!current() || !dragging) return; applyDrag(origin, toSource(event.clientX, event.clientY)); };
+      stage.onpointerup = (event) => { if (!current() || !dragging) return; dragging = false; applyDrag(origin, toSource(event.clientX, event.clientY)); };
+      addCleanup(() => { stage.onpointerdown = undefined; stage.onpointermove = undefined; stage.onpointerup = undefined; });
+    }
+    for (const id of ['region-x', 'region-y', 'region-w', 'region-h']) {
+      const input = $(id);
+      if (!input) continue;
+      const previous = input.onchange;
+      input.onchange = () => {
+        if (!current()) return;
+        const next = readRegionRect();
+        if (!next) { showRegionError(new Error('Enter a positive width and height for the region.')); return; }
+        regionRect = next; syncRegionInputs(); renderRegionBox();
+      };
+      addCleanup(() => { input.onchange = previous; });
+    }
+    const confirm = $('region-confirm');
+    const cancel = $('region-cancel');
+    if (confirm) { confirm.onclick = () => { if (!current()) return; completeRegion(); }; addCleanup(() => { confirm.onclick = undefined; }); }
+    if (cancel) { cancel.onclick = () => { if (!current()) return; cancelRegion(); }; addCleanup(() => { cancel.onclick = undefined; }); }
+  }
+  function openRegionSelector(display, generation) {
+    return new Promise((resolve, reject) => {
+      regionActive = true;
+      regionSource = { width: 0, height: 0 };
+      regionRect = { x: 0, y: 0, width: 0, height: 0 };
+      phase = 'region';
+      const video = $('region-video');
+      let settled = false;
+      let deadline;
+      const settle = (fn) => {
+        if (settled) return false;
+        settled = true;
+        if (deadline !== undefined) { clearTimeout(deadline); deadline = undefined; }
+        fn();
+        return true;
+      };
+      regionResolve = (value) => { settle(() => resolve(value)); };
+      const addCleanup = (fn) => { const previous = regionCleanup; regionCleanup = () => { previous(); fn(); }; };
+      const fail = (error) => { if (settle(() => reject(error))) endRegionUi(); };
+      const addVideoListener = (type, listener) => {
+        if (!video || typeof video.addEventListener !== 'function') return;
+        video.addEventListener(type, listener);
+        addCleanup(() => { if (typeof video.removeEventListener === 'function') video.removeEventListener(type, listener); });
+      };
+      let playResolved = false;
+      const measure = () => {
+        if (!regionActive || generation !== captureGeneration) return false;
+        if (!playResolved) return false;
+        if (!video || !(video.readyState >= 2)) return false;
+        const width = video.videoWidth ? Math.round(video.videoWidth) : 0;
+        const height = video.videoHeight ? Math.round(video.videoHeight) : 0;
+        if (!(width > 0) || !(height > 0)) return false;
+        if (regionSource.width === width && regionSource.height === height) return true;
+        regionSource = { width, height };
+        regionRect = { x: 0, y: 0, width, height };
+        if (deadline !== undefined) { clearTimeout(deadline); deadline = undefined; }
+        syncRegionInputs(); renderRegionBox();
+        return true;
+      };
+      const sourceTrack = display.getVideoTracks()[0];
+      if (sourceTrack && typeof sourceTrack.addEventListener === 'function') {
+        const onSourceEnded = () => { fail(new Error('The screen source ended before recording started.')); };
+        sourceTrack.addEventListener('ended', onSourceEnded);
+        addCleanup(() => { if (typeof sourceTrack.removeEventListener === 'function') sourceTrack.removeEventListener('ended', onSourceEnded); });
+      }
+      deadline = setTimeout(() => { fail(new Error('The screen preview did not become ready in time. Try again.')); }, 5000);
+      if (video) {
+        video.srcObject = display;
+        addVideoListener('loadedmetadata', measure);
+        addVideoListener('loadeddata', measure);
+        addVideoListener('error', () => { fail(new Error('The screen preview could not be displayed. Try again.')); });
+        let played;
+        try { played = typeof video.play === 'function' ? video.play() : undefined; } catch (error) { played = Promise.reject(error); }
+        if (played && typeof played.then === 'function') played.then(() => { playResolved = true; measure(); }, (error) => { fail(error instanceof Error ? error : new Error('The screen preview could not be played. Try again.')); });
+      }
+      $('region').hidden = false;
+      $('region-error').hidden = true;
+      clearError(); setMessage('');
+      measure();
+      wireRegionInteractions(addCleanup, generation);
+    });
+  }
+  function cropDisplay(displayStream, rect, onResolutionMismatch) {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context || typeof canvas.captureStream !== 'function') throw new Error('Region cropping is unavailable. Choose a screen and try again.');
+    const sourceWidth = rect.sourceWidth;
+    const sourceHeight = rect.sourceHeight;
+    const region = normalizeRect(rect, sourceWidth, sourceHeight);
+    canvas.width = region.width; canvas.height = region.height;
+    const attach = (stream) => {
+      const video = document.createElement('video'); video.muted = true; video.playsInline = true; video.autoplay = true; video.srcObject = stream;
+      Object.assign(video.style, { position: 'fixed', left: '-10000px', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
+      document.body.appendChild(video); void video.play().catch(() => {}); return video;
+    };
+    const source = attach(displayStream);
+    const draw = () => {
+      if (source.readyState < 2 || !(source.videoWidth > 0) || !(source.videoHeight > 0)) return;
+      if (source.videoWidth !== sourceWidth || source.videoHeight !== sourceHeight) { if (typeof onResolutionMismatch === 'function') onResolutionMismatch(); return; }
+      context.drawImage(source, region.x, region.y, region.width, region.height, 0, 0, canvas.width, canvas.height);
+    };
+    const previousCleanup = compositorCleanup;
+    let output;
+    let frameLoop;
+    compositorCleanup = () => { previousCleanup(); clearInterval(frameLoop); if (output) stopStream(output); source.pause(); source.srcObject = null; source.remove(); };
     output = keep(canvas.captureStream(30));
     frameLoop = setInterval(draw, Math.round(1000 / 30));
     draw();
@@ -170,15 +374,16 @@ export function recorderHtml(): string {
   async function loadSources() {
     const generation = ++sourceGeneration;
     const kind = $('mode').value;
+    const sourceKind = kind === 'region' ? 'screen' : kind;
     $('source-row').hidden = kind === 'camera';
     if (kind === 'camera') return;
     $('source').disabled = true;
     try {
-      const sources = await bridge.request('sources', { kind });
+      const sources = await bridge.request('sources', { kind: sourceKind });
       if (disposed || generation !== sourceGeneration) return;
       const previous = $('source').value;
       $('source').replaceChildren();
-      const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = sources.length ? 'Choose a ' + (kind === 'screen' ? 'screen' : 'window') : 'No sources available'; $('source').append(placeholder);
+      const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = sources.length ? 'Choose a ' + (sourceKind === 'screen' ? 'screen' : 'window') : 'No sources available'; $('source').append(placeholder);
       for (const source of sources) { const option = document.createElement('option'); option.value = source.id; option.textContent = source.name; $('source').append(option); }
       if (sources.some((source) => source.id === previous)) $('source').value = previous;
       else if (sources.length === 1) $('source').value = sources[0].id;
@@ -194,16 +399,17 @@ export function recorderHtml(): string {
     const generation = captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
     const revoked = () => new Error('Upload stopped: recording account or workspace changed. Your local recording was kept.');
-    clearError(); phase = 'uploading'; busy(true); $('recovery').hidden = true; $('copy').hidden = true; $('start-label').textContent = 'Uploading…'; setMessage('Uploading your recording…');
+    if (retainFatalError) retainFatalError = false; else clearError();
+    phase = 'uploading'; busy(true); $('recovery').hidden = true; $('copy').hidden = true; $('start-label').textContent = 'Uploading…'; setMessage('Uploading your recording…');
     try {
       const bytes = await pendingBlob.arrayBuffer();
       if (!current()) throw revoked();
       const result = await bridge.request('upload', { bytes, mimeType: pendingBlob.type, durationMs, ...pendingMetadata });
-      if (!current()) throw revoked();
+      if (!current() || recordingRevoked) throw revoked();
       if (!result || typeof result.url !== 'string') throw new Error('The upload did not return a finished clip. Your recording is still available to retry.');
       pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; setMessage('Recording uploaded. Your clip is ready.');
       $('start-label').textContent = 'Start Recording'; busy(false); $('copy').hidden = false;
-    } catch (error) { const failure = current() ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; }
+    } catch (error) { const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); phase = refused ? 'refused' : 'failed'; showError(failure); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; }
   }
   async function finishCapture() {
     captureGeneration++;
@@ -254,8 +460,19 @@ export function recorderHtml(): string {
     try {
       await bridge.request('prepare');
       if (!current()) return;
+      recordingRevoked = false;
       const captureMode = $('mode').value;
       let capture;
+      let sourceStream;
+      let regionCapture;
+      const stopForResolutionChange = () => {
+        if (disposed || generation !== captureGeneration) return;
+        if (!recorder || recorder.state === 'inactive') return;
+        discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping';
+        retainFatalError = true;
+        showError(new Error('The screen source resolution changed. The recording was stopped to keep the selected region exact.'));
+        recorder.stop();
+      };
       if (captureMode === 'camera') {
         if (!cameraStream) await enableCamera(true);
         capture = cameraStream;
@@ -263,7 +480,18 @@ export function recorderHtml(): string {
         if (!$('source').value) throw new Error('Choose a screen or window before recording.');
         await bridge.request('select', { id: $('source').value });
         if (!current()) return;
-        capture = keep(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }));
+        const display = keep(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }));
+        if (!current()) { stopStream(display); return; }
+        sourceStream = display;
+        if (captureMode === 'region') {
+          const region = await openRegionSelector(display, generation);
+          if (!current()) { stopStream(display); return; }
+          if (!region) { stopStream(display); setMessage(''); phase = 'idle'; busy(false); $('start-label').textContent = 'Start Recording'; return; }
+          regionCapture = region;
+          capture = cropDisplay(display, region, stopForResolutionChange);
+        } else {
+          capture = display;
+        }
       }
       if (!current()) { stopStream(capture); return; }
       const video = captureMode !== 'camera' && cameraStream ? compositeCamera(capture, cameraStream) : capture;
@@ -271,12 +499,23 @@ export function recorderHtml(): string {
       const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((type) => MediaRecorder.isTypeSupported(type));
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const settings = video.getVideoTracks()[0].getSettings();
-      pendingMetadata = { hasCamera: !!cameraStream, hasAudio: !!micStream && micStream.getAudioTracks().length > 0, width: settings.width, height: settings.height, title };
+      pendingMetadata = { hasCamera: !!cameraStream, hasAudio: !!micStream && micStream.getAudioTracks().length > 0, width: regionCapture ? regionCapture.width : settings.width, height: regionCapture ? regionCapture.height : settings.height, title };
       chunks = []; recordedBytes = 0; pendingBlob = undefined; discardRequested = false; accumulatedMs = 0; activeSince = Date.now(); $('note').textContent = 'Your recording starts after you choose a source.';
       recorder.ondataavailable = (event) => { if (event.data.size) { chunks.push(event.data); recordedBytes += event.data.size; } if (recordedBytes >= 480 * 1024 * 1024 && recorder && recorder.state !== 'inactive') { $('note').textContent = 'Recording stopped at the size limit to save your clip.'; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); } };
       recorder.onstop = () => { void finishCapture().catch(showError); };
       recorder.onerror = () => { showError(new Error('Recording stopped unexpectedly. Any captured video will be kept for upload.')); if (recorder && recorder.state !== 'inactive') recorder.stop(); };
-      capture.getVideoTracks()[0].addEventListener('ended', () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); });
+      const stopOnSourceEnd = () => {
+        if (!current() || !recorder || recorder.state === 'inactive') return;
+        discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop();
+      };
+      const watchEnded = (endedStream) => {
+        const endedTrack = endedStream && endedStream.getVideoTracks()[0];
+        if (!endedTrack || typeof endedTrack.addEventListener !== 'function') return;
+        endedTrack.addEventListener('ended', stopOnSourceEnd);
+        const previous = sourceEndedCleanup;
+        sourceEndedCleanup = () => { previous(); if (typeof endedTrack.removeEventListener === 'function') endedTrack.removeEventListener('ended', stopOnSourceEnd); };
+      };
+      watchEnded(sourceStream || capture);
       recorder.start(1000); phase = 'recording'; stopMeter();
       await bridge.request('recording', { camera: captureMode !== 'camera' && !!cameraStream, cameraDeviceId: cameraStream ? cameraStream.getVideoTracks()[0].getSettings().deviceId || $('camera-device').value : '' });
       if (!current()) return;
@@ -290,13 +529,24 @@ export function recorderHtml(): string {
   }
   async function control(action) {
     if (action === 'hide' && phase === 'idle') { closeMicConfirm(); resetAfterCapture(); return; }
+    if (action === 'hide' && phase === 'region') {
+      closeMicConfirm();
+      captureGeneration++;
+      if (regionActive) cancelRegion();
+      phase = 'idle';
+      resetAfterCapture();
+      busy(false);
+      $('start-label').textContent = 'Start Recording';
+      return;
+    }
     if (action === 'revoke') {
       closeMicConfirm();
+      recordingRevoked = true;
       $('copy').hidden = true;
       setMessage('');
       captureGeneration++;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); phase = 'stopping'; recorder.stop(); }
-      else if (phase === 'preparing' || phase === 'idle') { phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
+      else if (phase === 'preparing' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); phase = 'idle'; resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
       return;
     }
     if (!recorder) return;
@@ -319,7 +569,7 @@ export function recorderHtml(): string {
   $('copy-link').onclick = async () => { const generation = captureGeneration; const current = () => generation === captureGeneration && !$('copy').hidden; clearError(); $('copy-link').disabled = true; try { await bridge.request('copyLink'); if (current()) setMessage('Link copied.'); } catch (error) { if (current()) { setMessage(''); showError(error); } } finally { $('copy-link').disabled = false; } };
   $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; phase = 'idle'; $('recovery').hidden = true; $('retry').hidden = false; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
   unsubscribe = bridge.onCommand((action) => { void control(action).catch(showError); });
-  document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; if (micConfirmOpen) closeMicConfirm(); else if (phase === 'idle') $('close').click(); });
+  document.addEventListener('keydown', (event) => { if (event.key !== 'Escape') return; if (micConfirmOpen) closeMicConfirm(); else if (regionActive) cancelRegion(); else if (phase === 'idle') $('close').click(); });
   void loadSources();
   void loadDevices().catch(showError);
 })();
