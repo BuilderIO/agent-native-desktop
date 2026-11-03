@@ -1,6 +1,7 @@
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
+  isWebNavigation,
   registerAppSession,
   notifyBlockedNavigation,
 } from "@agent-native/shell/authPolicy";
@@ -375,7 +376,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   .finally(() => callback({ cancel: !ownsGuest() }));
                 return;
               }
-              const blocked = leavingApp && !toGoogle;
+              const blocked = leavingApp && !toGoogle && !isWebNavigation(request.url);
               callback({ cancel: blocked });
               if (blocked && request.resourceType === "mainFrame") {
                 // Host only: the path and query of a sign-in URL can carry tokens.
