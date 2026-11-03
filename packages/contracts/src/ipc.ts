@@ -1283,6 +1283,7 @@ export interface DesktopBridge {
     abortVoiceSetup: (operationId: string) => Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
+    setVoiceEnabled: (enabled: boolean) => Promise<DesktopVoiceResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
     listPermissions: () => Promise<NativePermissionList>;

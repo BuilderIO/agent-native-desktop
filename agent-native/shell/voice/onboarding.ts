@@ -362,8 +362,9 @@ export class VoiceOnboardingController {
       if (this.state.step !== "practice" || !this.state.transcript || this.attempt) return;
       await this.check();
       if (!granted(this.state.permissions) || !this.state.shortcutTested) return;
-      await this.bounded((signal) =>
-        this.host.saveCompletion({ version: 1, shortcut: this.state.shortcut }, signal),
+      await this.bounded(
+        (signal) => this.host.saveCompletion({ version: 1, shortcut: this.state.shortcut }, signal),
+        120000,
       );
       this.lifetime.signal.throwIfAborted();
       this.update({ step: "complete" });

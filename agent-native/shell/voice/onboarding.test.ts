@@ -151,6 +151,41 @@ describe("voice first run", () => {
     await f.controller.finish();
     expect(f.controller.getSnapshot().step).toBe("complete");
   });
+  it("allows cold activation to finish after the ordinary command timeout", async () => {
+    const f = fixture();
+    await shortcutReady(f);
+    f.emit({ type: "key", shortcut: "fn", phase: "down" });
+    await vi.waitFor(() => expect(f.host.beginPractice).toHaveBeenCalledOnce());
+    const attempt = vi.mocked(f.host.beginPractice).mock.calls[0]![0];
+    f.emit({ type: "key", shortcut: "fn", phase: "up" });
+    await vi.waitFor(() => expect(f.host.endPractice).toHaveBeenCalledOnce());
+    f.emit({ type: "transcript", attempt, text: "A real result" });
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error("Timed out")), ms);
+      return controller.signal;
+    });
+    try {
+      let complete!: () => void;
+      vi.mocked(f.host.saveCompletion).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            complete = resolve;
+          }),
+      );
+      const finish = f.controller.finish();
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(f.controller.getSnapshot().busy).toBe(true);
+      complete();
+      await finish;
+      expect(f.controller.getSnapshot().step).toBe("complete");
+    } finally {
+      timeout.mockRestore();
+      vi.useRealTimers();
+      f.controller.disconnect();
+    }
+  });
   it("permission revocation invalidates shortcut and practice proof", async () => {
     const f = fixture();
     await shortcutReady(f);
