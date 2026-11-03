@@ -7,3 +7,5 @@ export * from "./WorkspaceApps";
 export { BrandWordmark } from "./BrandWordmark";
 
 export * from "./useWorkspaceAppEntries";
+
+export { WorkspaceAppRail } from "./AppRail";
