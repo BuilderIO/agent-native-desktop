@@ -211,6 +211,34 @@ describe("voice first run", () => {
     await f.controller.next();
     expect(f.controller.getSnapshot().step).toBe("practice");
   });
+  it("shows preparation progress only during the current preparation", async () => {
+    const f = fixture();
+    await shortcutReady(f, false);
+    let finish = () => {};
+    f.host.preparePractice = vi.fn(
+      async () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = f.controller.next();
+    await vi.waitFor(() => expect(f.controller.getSnapshot().preparing).toBe(true));
+    const progress = {
+      type: "modelProgress",
+      modelId: "cohere",
+      state: "downloading",
+      downloadedBytes: 500,
+      totalBytes: 1000,
+    } as const;
+    f.emit(progress);
+    expect(f.controller.getSnapshot()).toMatchObject({ modelProgress: progress });
+    finish();
+    await pending;
+    expect(f.controller.getSnapshot()).toMatchObject({ step: "practice", modelProgress: null });
+    f.emit(progress);
+    expect(f.controller.getSnapshot()).toMatchObject({ modelProgress: null });
+    f.controller.disconnect();
+  });
   it("closing during model preparation aborts the download and ignores completion", async () => {
     const f = fixture();
     await shortcutReady(f, false);

@@ -5,6 +5,13 @@ type Shortcut = "fn" | "control+space" | "option+space";
 type Permission = "microphone" | "accessibility" | "inputMonitoring";
 type Grant = "granted" | "denied" | "unknown" | "unavailable";
 type Event =
+  | {
+      type: "modelProgress";
+      modelId: string;
+      state: "downloading" | "verifying" | "ready";
+      downloadedBytes?: number;
+      totalBytes?: number;
+    }
   | { type: "key"; shortcut: Shortcut; phase: "down" | "up" }
   | { type: "transcript"; attempt: string; text: string }
   | { type: "error"; attempt: string; message: string };
@@ -14,7 +21,11 @@ export function createVoiceSetupHost(options: {
   shortcutHelper: string;
   permissions: Pick<PermissionStateAdapter, "state" | "openGrantHelp">;
   authorize(signal: AbortSignal): Promise<void>;
-  preparePractice(shortcut: Shortcut, signal: AbortSignal): Promise<void>;
+  preparePractice(
+    shortcut: Shortcut,
+    signal: AbortSignal,
+    report: (progress: Extract<Event, { type: "modelProgress" }>) => void,
+  ): Promise<void>;
   createPractice(
     shortcut: Shortcut,
     deliver: (text: string, signal: AbortSignal) => Promise<void>,
@@ -127,7 +138,9 @@ export function createVoiceSetupHost(options: {
       await authorize(signal);
       if (shortcut !== selected || !tested)
         throw new Error("Test your shortcut before preparing dictation");
-      await options.preparePractice(shortcut, signal);
+      await options.preparePractice(shortcut, signal, (progress) => {
+        if (!signal.aborted) emit(progress);
+      });
       await authorize(signal);
     },
     async beginPractice(id: string, input: AbortSignal) {

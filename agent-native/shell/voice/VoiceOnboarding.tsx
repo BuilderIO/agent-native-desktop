@@ -276,10 +276,34 @@ export function VoiceOnboarding({
             </>
           )}
           {state.preparing && (
-            <p role="status">
-              Preparing your speech engine. The first use may download the selected local model.
-              Keep this window open, or choose Set up later to cancel.
-            </p>
+            <div role="status" aria-live="polite">
+              <p>
+                {state.modelProgress?.state === "downloading"
+                  ? "Downloading your speech model…"
+                  : state.modelProgress?.state === "verifying"
+                    ? "Verifying your speech model…"
+                    : "Preparing your speech engine…"}
+              </p>
+              <progress
+                aria-label="Speech model download"
+                max={state.modelProgress?.totalBytes ?? 1}
+                value={
+                  state.modelProgress?.state === "downloading"
+                    ? state.modelProgress.downloadedBytes
+                    : undefined
+                }
+              />
+              {state.modelProgress?.state === "downloading" && state.modelProgress.totalBytes && (
+                <p>
+                  {Math.floor(
+                    (100 * (state.modelProgress.downloadedBytes ?? 0)) /
+                      state.modelProgress.totalBytes,
+                  )}
+                  % downloaded
+                </p>
+              )}
+              <p>Keep this window open, or choose Set up later to cancel.</p>
+            </div>
           )}
           {state.error && (
             <p className="voice-error" role="alert">

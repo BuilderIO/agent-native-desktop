@@ -8,7 +8,11 @@ export async function createVoiceRuntime(
   options: Omit<Parameters<typeof createVoiceFlow>[0], "preferences" | "localTranscriber"> & {
     localHelper: string;
     scope: { workspaceId: string; accountId: string };
-    onModelProgress?(modelId: string, state: "downloading" | "verifying" | "ready"): void;
+    onModelProgress?(
+      modelId: string,
+      state: "downloading" | "verifying" | "ready",
+      progress?: { downloadedBytes: number; totalBytes: number },
+    ): void;
   },
 ) {
   const preferencesStore = createPreferencesStore(

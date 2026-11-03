@@ -5,6 +5,13 @@ export type VoiceSetupPermissions = Record<
 >;
 export type VoiceSetupShortcut = "fn" | "control+space" | "option+space";
 export type VoiceSetupEvent =
+  | {
+      type: "modelProgress";
+      modelId: string;
+      state: "downloading" | "verifying" | "ready";
+      downloadedBytes?: number;
+      totalBytes?: number;
+    }
   | { type: "key"; shortcut: VoiceSetupShortcut; phase: "down" | "up" }
   | { type: "transcript"; attempt: string; text: string }
   | { type: "error"; attempt: string; message: string };
@@ -33,6 +40,7 @@ export type VoiceSetupSnapshot = {
   transcript: string;
   busy: boolean;
   preparing: boolean;
+  modelProgress: Extract<VoiceSetupEvent, { type: "modelProgress" }> | null;
   error: string | null;
 };
 const granted = (permissions: VoiceSetupPermissions) =>
@@ -50,6 +58,7 @@ export class VoiceOnboardingController {
     transcript: "",
     busy: false,
     preparing: false,
+    modelProgress: null,
     error: null,
   };
   private listeners = new Set<() => void>();
@@ -87,7 +96,13 @@ export class VoiceOnboardingController {
     this.unsubscribe = undefined;
     this.lifetime.abort();
     this.cancel();
-    this.update({ busy: false, preparing: false, registered: false, shortcutTested: false });
+    this.update({
+      busy: false,
+      preparing: false,
+      modelProgress: null,
+      registered: false,
+      shortcutTested: false,
+    });
   };
   private async bounded<T>(
     action: (signal: AbortSignal) => Promise<T>,
@@ -178,7 +193,7 @@ export class VoiceOnboardingController {
         this.state.registered &&
         this.state.shortcutTested
       ) {
-        this.update({ preparing: true });
+        this.update({ preparing: true, modelProgress: null });
         try {
           await this.bounded(
             (signal) => this.host.preparePractice(this.state.shortcut, signal),
@@ -188,7 +203,7 @@ export class VoiceOnboardingController {
           if (granted(this.state.permissions) && this.state.shortcutTested)
             this.update({ step: "practice" });
         } finally {
-          this.update({ preparing: false });
+          this.update({ preparing: false, modelProgress: null });
         }
       }
     });
@@ -224,6 +239,10 @@ export class VoiceOnboardingController {
     });
   private onEvent = (event: VoiceSetupEvent) => {
     if (!this.connected) return;
+    if (event.type === "modelProgress") {
+      if (this.state.preparing) this.update({ modelProgress: event });
+      return;
+    }
     if (event.type !== "key") {
       if (event.attempt !== this.attempt || this.state.step !== "practice") return;
       if (event.type === "transcript" && this.state.phase === "transcribing") {

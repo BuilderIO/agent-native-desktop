@@ -154,8 +154,8 @@ export function createVoiceSetupOwner(options: {
       authorize: async (signal) => {
         await verify(owner, AbortSignal.any([signal, owner.abort.signal, lifetime.signal]));
       },
-      preparePractice: async (shortcut, signal) => {
-        await prepareRuntime(owner, shortcut, signal);
+      preparePractice: async (shortcut, signal, report) => {
+        await prepareRuntime(owner, shortcut, signal, report);
       },
       createPractice: (shortcut, deliver, signal, report) =>
         beginPractice(owner, shortcut, deliver, signal, report),
@@ -192,6 +192,7 @@ export function createVoiceSetupOwner(options: {
     owner: Owner,
     shortcut: Shortcut,
     input: AbortSignal,
+    report?: Parameters<Parameters<typeof createVoiceSetupHost>[0]["preparePractice"]>[2],
   ): Promise<Runtime> => {
     const signal = combine(owner, input);
     const work = owner.runtimeQueue.then(async () => {
@@ -211,6 +212,11 @@ export function createVoiceSetupOwner(options: {
       const created = createVoiceRuntime({
         ...options.runtimeOptions,
         scope: owner.scope,
+        onModelProgress: (modelId, state, progress) => {
+          if (signal.aborted || owner.abort.signal.aborted || disposed) return;
+          options.runtimeOptions.onModelProgress?.(modelId, state, progress);
+          report?.({ type: "modelProgress", modelId, state, ...progress });
+        },
         holdShortcut: shortcut,
         bindGlobalShortcut: false,
         transcriptSink: (text, sinkSignal) => deliver(owner, token, text, sinkSignal),

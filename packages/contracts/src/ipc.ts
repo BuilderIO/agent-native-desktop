@@ -1210,6 +1210,13 @@ export const DesktopVoiceSetupResultSchema = Schema.Struct({
 export type DesktopVoiceSetupResult = typeof DesktopVoiceSetupResultSchema.Type;
 export const DesktopVoiceSetupEventSchema = Schema.Union([
   Schema.Struct({
+    type: Schema.Literal("modelProgress"),
+    modelId: Schema.String,
+    state: Schema.Literals(["downloading", "verifying", "ready"]),
+    downloadedBytes: Schema.optionalKey(Schema.Number),
+    totalBytes: Schema.optionalKey(Schema.Number),
+  }),
+  Schema.Struct({
     type: Schema.Literal("key"),
     shortcut: VoiceSetupShortcut,
     phase: Schema.Literals(["down", "up"]),

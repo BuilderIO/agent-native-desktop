@@ -170,7 +170,7 @@ it("disposes the prepared runtime and rejects when the owner key changes during 
   const result = await fixture.owner.open(new AbortController().signal);
   const host = hostOf(result);
   const preparation = host.options
-    .preparePractice("fn", new AbortController().signal)
+    .preparePractice("fn", new AbortController().signal, () => {})
     .catch((error: unknown) => error);
   await warmStarted.promise;
   const runtime = state.runtimes[0]!;
@@ -194,7 +194,7 @@ it("closes with a pending warm without enabling the microphone", async () => {
   const result = await fixture.owner.open(new AbortController().signal);
   const host = hostOf(result);
   const preparation = host.options
-    .preparePractice("fn", new AbortController().signal)
+    .preparePractice("fn", new AbortController().signal, () => {})
     .catch((error: unknown) => error);
   await warmStarted.promise;
   const runtime = state.runtimes[0]!;
@@ -212,7 +212,7 @@ it("disposes the runtime when enabling practice fails", async () => {
   const fixture = setup();
   const result = await fixture.owner.open(new AbortController().signal);
   const host = hostOf(result);
-  await host.options.preparePractice("fn", new AbortController().signal);
+  await host.options.preparePractice("fn", new AbortController().signal, () => {});
   const runtime = state.runtimes[0]!;
   await expect(
     host.options.createPractice(
@@ -233,7 +233,7 @@ it("delivers practice transcripts only through the transcript sink and current c
   const result = await fixture.owner.open(new AbortController().signal);
   const host = hostOf(result);
   const signal = new AbortController().signal;
-  await host.options.preparePractice("fn", signal);
+  await host.options.preparePractice("fn", signal, () => {});
   const runtime = state.runtimes[0]!;
   const deliver = vi.fn(async () => {});
   const report = vi.fn();
@@ -308,4 +308,38 @@ it("ignores a late failed open after close", async () => {
   await expect(pending).rejects.toThrow();
   await expect(closing).resolves.toBeUndefined();
   expect(state.hosts[0]!.dispose).toHaveBeenCalledOnce();
+});
+
+it("forwards model preparation bytes and drops late progress after close", async () => {
+  const gate = deferred<void>();
+  const started = deferred<void>();
+  state.runtime.warm = () => {
+    started.resolve();
+    return gate.promise;
+  };
+  const fixture = setup();
+  const host = hostOf(await fixture.owner.open(new AbortController().signal));
+  const report = vi.fn();
+  const pending = host.options
+    .preparePractice("fn", new AbortController().signal, report)
+    .catch((error: unknown) => error);
+  await started.promise;
+  const runtime = state.runtimes[0]!;
+  runtime.options.onModelProgress?.("cohere", "downloading", {
+    downloadedBytes: 50,
+    totalBytes: 100,
+  });
+  expect(report).toHaveBeenCalledWith({
+    type: "modelProgress",
+    modelId: "cohere",
+    state: "downloading",
+    downloadedBytes: 50,
+    totalBytes: 100,
+  });
+  await fixture.owner.close();
+  runtime.options.onModelProgress?.("cohere", "ready");
+  expect(report).toHaveBeenCalledOnce();
+  gate.resolve();
+  expect(await pending).toBeInstanceOf(Error);
+  await fixture.owner.dispose();
 });
