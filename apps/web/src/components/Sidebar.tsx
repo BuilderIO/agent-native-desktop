@@ -3628,7 +3628,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             settledCount ===
             0 ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
+              {projects.every((project) =>
+                isScratchProject(
+                  project,
+                  serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot,
+                ),
+              ) ? (
                 <>
                   <span>No projects yet</span>
                   <button
