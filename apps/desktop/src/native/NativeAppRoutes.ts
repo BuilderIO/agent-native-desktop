@@ -1,9 +1,31 @@
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import type { Session } from "electron";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
+import type { NativeCookieFetch } from "./NativeCookieFetch.ts";
 
-export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
+export type NativeCookieFetchFactory = (session: Session, origin: string) => NativeCookieFetch;
+
+export interface NativeAppRouteOptions {
+  createCookieFetch?: NativeCookieFetchFactory;
+}
+
+export function createNativeAppRoutes(
+  entries: readonly ShellAppEntry[],
+  options: NativeAppRouteOptions = {},
+) {
   const adapters = new WeakMap<Session, Map<string, Session>>();
+  const brokers = new Map<Session, Map<string, NativeCookieFetch>>();
+  let disposed = false;
+  const brokerFor = (raw: Session, origin: string): NativeCookieFetch | undefined => {
+    if (!options.createCookieFetch) return undefined;
+    let known = brokers.get(raw);
+    if (!known) brokers.set(raw, (known = new Map()));
+    const existing = known.get(origin);
+    if (existing) return existing;
+    const created = options.createCookieFetch(raw, origin);
+    known.set(origin, created);
+    return created;
+  };
   const legacyOrigin = (entry: ShellAppEntry) => `https://beta.${entry.catalogId}.agent-native.com`;
   const normalized = (url: string) => url.replace(/\/$/, "");
   const appUrl = (appId: string): string => {
@@ -61,7 +83,13 @@ export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
       return false;
     }
   };
+  const dispose = () => {
+    disposed = true;
+    for (const known of brokers.values()) for (const broker of known.values()) broker.dispose();
+    brokers.clear();
+  };
   return {
+    dispose,
     entryFor,
     appUrl,
     activationOnly: (appId: string, target: URL) =>
@@ -105,7 +133,12 @@ export function createNativeAppRoutes(entries: readonly ShellAppEntry[]) {
       const adapter = new Proxy(raw, {
         get(target, key) {
           if (key === "fetch")
-            return (url: string, init?: RequestInit) => target.fetch(scopedUrl(url), init);
+            return (url: string, init?: RequestInit) => {
+              const scoped = scopedUrl(url);
+              if (disposed) return Promise.reject(new Error("Native app routes are closed"));
+              const broker = brokerFor(raw, origin);
+              return broker ? broker.fetch(scoped, init) : target.fetch(scoped, init);
+            };
           if (key === "cookies") return cookies;
           const value = Reflect.get(target, key);
           return typeof value === "function" ? value.bind(target) : value;

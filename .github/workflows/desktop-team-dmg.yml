@@ -1,8 +1,7 @@
 name: Desktop team DMG
 
-# Same signing as the main repo's desktop release: a Developer ID certificate in
-# a throwaway keychain and Apple ID notarization. Without those secrets it still
-# builds, ad-hoc, under an artifact name that says not to share it.
+# Private unattended builds stay ad hoc and never import a signing identity.
+# These artifacts are for local use only and must not be shared.
 on:
   workflow_dispatch:
   push:
@@ -16,8 +15,6 @@ jobs:
   dmg:
     runs-on: macos-latest
     timeout-minutes: 90
-    env:
-      APPLE_TEAM_ID: W3PMF2T3MW
     steps:
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
@@ -54,48 +51,7 @@ jobs:
       - name: Resolve signing
         id: signing
         shell: bash
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          set -euo pipefail
-          present=0
-          for value in "$APPLE_CERTIFICATE" "$APPLE_CERTIFICATE_PASSWORD" "$APPLE_ID" "$APPLE_APP_SPECIFIC_PASSWORD"; do
-            [[ -n "$value" ]] && present=$((present + 1))
-          done
-          case "$present" in
-            4) echo "signed=true" >> "$GITHUB_OUTPUT" ;;
-            0)
-              echo "::warning::No Apple signing secrets: building ad-hoc. Do not share this DMG."
-              echo "signed=false" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Only $present of 4 Apple signing secrets are set." >&2
-              exit 1
-              ;;
-          esac
-
-      - name: Import signing certificate
-        if: steps.signing.outputs.signed == 'true'
-        shell: bash
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
-          security create-keychain -p "" build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p "" build.keychain
-          # A keychain made by the CLI re-locks after 5 idle minutes. codesign
-          # then waits forever for an unlock prompt a headless runner cannot
-          # show, so any build that spends longer than that before signing hangs.
-          security set-keychain-settings -lut 21600 build.keychain
-          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain
-          rm certificate.p12
+        run: echo "signed=false" >> "$GITHUB_OUTPUT"
 
       - name: Fetch local speech runtime
         shell: bash
@@ -113,8 +69,6 @@ jobs:
         shell: bash
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           set -euo pipefail
           args=(--platform mac --target dmg --arch arm64 --verbose)
@@ -126,38 +80,17 @@ jobs:
       - name: Verify preload bundle output
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
-      # The app inside is notarized, but an unsigned DMG fails Gatekeeper on a
-      # downloaded copy before the app is ever reached.
-      - name: Sign, notarize and staple the DMG
-        if: steps.signing.outputs.signed == 'true'
-        shell: bash
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          set -euo pipefail
-          dmg=$(ls release/*.dmg | head -1)
-          codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
-          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
-          xcrun stapler staple "$dmg"
-
-      - name: Verify what a teammate receives
-        if: steps.signing.outputs.signed == 'true'
+      - name: Verify ad-hoc app signature
         shell: bash
         run: |
           set -euo pipefail
           dmg=$(ls release/*.dmg | head -1)
-          xcrun stapler validate "$dmg"
-          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
-          mount="$RUNNER_TEMP/team-dmg"
+          mount="$RUNNER_TEMP/local-dmg"
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
           app=$(ls -d "$mount"/*.app | head -1)
           codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dvv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"
-          codesign -d --entitlements - "$app" | grep -q com.apple.security.device.audio-input
-          xcrun stapler validate "$app"
-          spctl --assess --type execute --verbose=4 "$app"
-          hdiutil detach "$mount"
+          codesign -dvv "$app" 2>&1 | grep -q "Signature=adhoc"
 
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

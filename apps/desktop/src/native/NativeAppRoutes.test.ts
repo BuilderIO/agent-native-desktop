@@ -104,6 +104,65 @@ it("uses explicit catalog paths for native actions, cookies and navigation on th
   expect(routes.appUrl("clips")).toBe("https://beta.clips.agent-native.com/");
 });
 
+it("brokers native fetches through the supplied factory and never falls back to raw fetch", async () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const rawFetch = vi.fn(async () => new Response("raw"));
+  const brokerFetch = vi.fn(async () => new Response("brokered"));
+  const disposeBroker = vi.fn();
+  const createCookieFetch = vi.fn(() => ({ fetch: brokerFetch, dispose: disposeBroker }));
+  const routes = createNativeAppRoutes(entries, { createCookieFetch });
+  const raw = { fetch: rawFetch, cookies: { get: vi.fn(async () => []) } } as unknown as Session;
+  registerAppSession(raw, "https://labs.agent-native.com");
+  const origin = routes.appUrl("calendar");
+  const owned = routes.session(raw, origin);
+  expect(routes.session(raw, origin)).toBe(owned);
+  const response = await owned.fetch(`${origin}/_agent-native/actions/list-events`);
+  expect(await response.text()).toBe("brokered");
+  expect(createCookieFetch).toHaveBeenCalledTimes(1);
+  expect(brokerFetch).toHaveBeenCalledWith(
+    `${origin}/_agent-native/actions/list-events`,
+    undefined,
+  );
+  expect(rawFetch).not.toHaveBeenCalled();
+  const other = routes.session(raw, routes.appUrl("voice"));
+  await other.fetch(`${routes.appUrl("voice")}/_agent-native/actions/list`);
+  expect(createCookieFetch).toHaveBeenCalledTimes(2);
+  expect(rawFetch).not.toHaveBeenCalled();
+  routes.dispose();
+  expect(disposeBroker).toHaveBeenCalledTimes(2);
+  await expect(owned.fetch(`${origin}/_agent-native/actions/list-events`)).rejects.toThrow(
+    /closed/,
+  );
+  await expect(other.fetch(`${routes.appUrl("voice")}/_agent-native/actions/list`)).rejects.toThrow(
+    /closed/,
+  );
+  expect(createCookieFetch).toHaveBeenCalledTimes(2);
+  expect(rawFetch).not.toHaveBeenCalled();
+});
+
+it("tombstones disposed routes and never resurrects a broker or raw fallback", async () => {
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const rawFetch = vi.fn(async () => new Response("raw"));
+  const disposeBroker = vi.fn();
+  const createCookieFetch = vi.fn(() => ({
+    fetch: vi.fn(async () => new Response("brokered")),
+    dispose: disposeBroker,
+  }));
+  const routes = createNativeAppRoutes(entries, { createCookieFetch });
+  const raw = { fetch: rawFetch, cookies: { get: vi.fn(async () => []) } } as unknown as Session;
+  registerAppSession(raw, "https://labs.agent-native.com");
+  const origin = routes.appUrl("calendar");
+  const owned = routes.session(raw, origin);
+  await owned.fetch(`${origin}/_agent-native/actions/list-events`);
+  expect(createCookieFetch).toHaveBeenCalledTimes(1);
+  routes.dispose();
+  await expect(owned.fetch(`${origin}/_agent-native/actions/list-events`)).rejects.toThrow(
+    /closed/,
+  );
+  expect(createCookieFetch).toHaveBeenCalledTimes(1);
+  expect(rawFetch).not.toHaveBeenCalled();
+});
+
 it("keeps the native host free of per-app beta URLs for every Labs catalog app", () => {
   const host = NodeFS.readFileSync(new URL("./DesktopNative.ts", import.meta.url), "utf8");
   const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;

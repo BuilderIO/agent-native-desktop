@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts";
 type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
 import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
@@ -138,7 +139,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     })),
   );
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
-  const routes = createNativeAppRoutes(catalog);
+  const routes = createNativeAppRoutes(catalog, {
+    createCookieFetch: (session, origin) =>
+      createNativeCookieFetch({
+        session,
+        origin,
+        createWindow: (options) => new nativeElectron.BrowserWindow(options),
+      }),
+  });
   const voiceOrigin = routes.appUrl("voice");
   const meetingOrigin = routes.appUrl("meeting-notes");
   const calendarOrigin = routes.appUrl("calendar");
@@ -1442,6 +1450,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    routes.dispose();
     cancelVoiceActivation();
     stopBindings();
     await Effect.runPromiseWith(context)(Fiber.interrupt(backgroundResolution));
