@@ -12,7 +12,7 @@ import {
 } from "@agent-native/shell/appProfile";
 import type { Session, WebContents } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
-import { BrowserWindow, session } from "electron";
+import { BrowserWindow, desktopCapturer, session, systemPreferences } from "electron";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -32,6 +32,21 @@ const PROFILE_PARTITION_MARKER = "profile-";
 export type BrowserSessionPartitionNamespace = "profile" | "agent-native-app";
 
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
+/** Microphone and camera for an app page: a not-yet-decided macOS permission prompts once instead of failing silently. */
+async function grantAppMedia(mediaTypes: ReadonlyArray<string> | undefined): Promise<boolean> {
+  const kinds = (mediaTypes?.length ? mediaTypes : ["audio"]).map((type) =>
+    type === "video" ? ("camera" as const) : ("microphone" as const),
+  );
+  for (const kind of kinds) {
+    // Only macOS and Windows report a media access status; elsewhere Chromium's own grant is the only gate.
+    const status = systemPreferences.getMediaAccessStatus?.(kind) ?? "granted";
+    if (status === "granted") continue;
+    if (status !== "not-determined" || !(await systemPreferences.askForMediaAccess?.(kind)))
+      return false;
+  }
+  return true;
+}
+
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   "clipboard-sanitized-write",
   "geolocation",
@@ -422,6 +437,13 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           // Rewriting Electron's native User-Agent makes Turnstile fail integrity checks with error 600010.
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
+              // Our own apps record and dictate (Voice, Meeting Notes, Clips); untrusted previews never get capture.
+              if (permission === "media" && appOrigin !== undefined) {
+                void grantAppMedia("mediaTypes" in details ? details.mediaTypes : undefined).then(
+                  callback,
+                );
+                return;
+              }
               if (permission === "openExternal") {
                 confirmOpenExternal(
                   webContents,
@@ -444,8 +466,30 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           browserSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
             permission === "clipboard-read"
               ? clipboardReadDecisions.get(permissionOrigin(requestingOrigin) ?? "") === true
-              : ALLOWED_PREVIEW_PERMISSIONS.has(permission),
+              : (permission === "media" && appOrigin !== undefined) ||
+                ALLOWED_PREVIEW_PERMISSIONS.has(permission),
           );
+          if (appOrigin !== undefined) {
+            // getDisplayMedia in an app page (the Clips web recorder) needs a source; macOS shows its own picker.
+            browserSession.setDisplayMediaRequestHandler(
+              (request, callback) => {
+                void desktopCapturer
+                  .getSources({ types: ["screen", "window"] })
+                  .then(([source]) =>
+                    callback(
+                      source
+                        ? {
+                            video: source,
+                            ...(request.audioRequested ? { audio: "loopback" } : {}),
+                          }
+                        : {},
+                    ),
+                  )
+                  .catch(() => callback({}));
+              },
+              { useSystemPicker: true },
+            );
+          }
           const next = new Map(sessions);
           next.set(partition, browserSession);
           if (appOrigin !== undefined) registeredAppPartitions.add(partition);
