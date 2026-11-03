@@ -1,3 +1,4 @@
+import { AGENT_NATIVE_THEME } from "../../themePalette";
 import {
   CheckIcon,
   CopyIcon,
@@ -55,6 +56,7 @@ import {
 import { ThemeWireframe } from "./ThemeWireframe";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
+  AGENT_NATIVE_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
