@@ -160,6 +160,7 @@ function setup(
     copyLink?: () => Promise<void>;
     saveLocal?: () => Promise<{ status: string } | undefined>;
     nativeUi?: boolean;
+    appendCapture?: (payload?: Record<string, unknown>) => Promise<unknown>;
     countdown?: Promise<boolean> | boolean;
     region?: Promise<unknown> | unknown;
     display?: () => Stream;
@@ -344,7 +345,7 @@ function setup(
   );
   const script = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
     .map((match) => match[1])
-    .find((body) => body?.includes("const bridge = window.recorder"));
+    .find((body) => body?.includes("const rawBridge = window.recorder"));
   if (!script) throw new Error("Recorder has no renderer script");
   NodeVM.runInNewContext(script, {
     window: {
@@ -352,6 +353,10 @@ function setup(
         async request(command: string, payload?: Record<string, unknown>) {
           requests.push({ command, payload });
           requestListeners.forEach((listener) => listener());
+          if (command === "appendCapture")
+            return (
+              options.appendCapture?.(payload) ?? { nextSequence: Number(payload?.sequence) + 1 }
+            );
           if (command === "countdown") return options.countdown ?? true;
           if (command === "selectRegion")
             return options.region ?? { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
@@ -1336,6 +1341,56 @@ describe("recorder page lifecycle", () => {
     expect(sources.at(-1)?.payload).toEqual({ kind: "screen" });
   });
 
+  it("durably queues live chunks before sending the completed recording for upload", async () => {
+    const first = Promise.withResolvers<unknown>();
+    const f = setup({
+      nativeUi: true,
+      appendCapture: async (payload) =>
+        Number(payload?.sequence) === 0
+          ? first.promise
+          : { nextSequence: Number(payload?.sequence) + 1 },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.advance(1000);
+    f.recorder()!.emitChunk(12);
+    const chunk = await f.requested("appendCapture");
+    expect(chunk.payload?.sequence).toBe(0);
+    expect(new Uint8Array(chunk.payload?.bytes as ArrayBuffer).byteLength).toBe(12);
+    f.command("stop");
+    await Promise.resolve();
+    expect(f.requests.some((r) => r.command === "upload")).toBe(false);
+    first.resolve({ nextSequence: 1 });
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(
+      f.requests.filter((r) => r.command === "appendCapture").map((r) => r.payload?.sequence),
+    ).toEqual([0, 1]);
+    const uploaded = await f.requested("upload");
+    expect(new Uint8Array(uploaded.payload?.bytes as ArrayBuffer).byteLength).toBe(24);
+  });
+  it("turns off only the camera when its bubble closes during screen recording", async () => {
+    const cameraTrack = new Track();
+    const camera = new Stream([cameraTrack]);
+    const f = setup({ camera });
+    await f.changed("source", "value", "screen:qa");
+    f.node("camera").click();
+    await f.changed("preview", "hidden", false);
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("camera-off");
+    await Promise.resolve();
+    expect(cameraTrack.readyState).toBe("ended");
+    expect(f.track.readyState).toBe("live");
+    expect(f.compositeTrack.readyState).toBe("live");
+    f.drawings.length = 0;
+    for (const tick of f.intervals.values()) tick();
+    expect(
+      f.drawings.some((draw) => (draw[0] as { srcObject?: Stream }).srcObject === camera),
+    ).toBe(false);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
   it("keeps the normal screen and camera flow unchanged when Region is not selected", async () => {
     const cameraTrack = new Track();
     const camera = new Stream([cameraTrack]);

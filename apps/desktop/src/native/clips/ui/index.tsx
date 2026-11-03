@@ -1,3 +1,5 @@
+import { Bubble } from "./overlays/bubble.tsx";
+import { RecoveryRoot } from "./RecoveryRoot.tsx";
 import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
 import { useState, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,7 +26,7 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
     toJSON: () => ({ deviceId: id, kind, label }),
   }));
 }
-function Recorder() {
+function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const state = useRecorder();
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
   const [readinessOpen, setReadinessOpen] = useState(true);
@@ -43,10 +45,6 @@ function Recorder() {
     observer.observe(node);
     resize();
     return () => observer.disconnect();
-  }, []);
-  const regionRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (regionRef.current) regionRef.current.append(element("region"));
   }, []);
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
@@ -68,6 +66,10 @@ function Recorder() {
   const retryFailure = () => {
     if (state.retry === "settings") {
       openPermission(lastPermissionPane.current);
+      return;
+    }
+    if (state.retry === "upload") {
+      click("retry");
       return;
     }
     click(
@@ -146,7 +148,6 @@ function Recorder() {
             meterActive={!state.disabled}
           />
         </div>
-        <div ref={regionRef} hidden />
         <button
           className="primary start"
           disabled={state.disabled}
@@ -158,7 +159,7 @@ function Recorder() {
             {state.label === "Start Recording" ? "Start recording" : state.label}
           </span>
         </button>
-        {state.error ? (
+        {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
             {failure.panes.length ? (
               <PermissionRecoveryBanner
@@ -190,30 +191,8 @@ function Recorder() {
             ) : null}
           </>
         ) : null}
-        {state.message ? (
-          <p className="setup-warning" role="status">
-            {state.message}
-          </p>
-        ) : null}
-        {state.recovery ? (
-          <div className="permission-actions">
-            {state.retryUpload ? (
-              <button onClick={() => click("retry")}>Retry upload</button>
-            ) : null}
-            <button onClick={() => click("discard-saved")}>Discard recording</button>
-          </div>
-        ) : null}
-        {state.copy ? (
-          <button className="secondary" onClick={() => click("copy-link")}>
-            Copy link
-          </button>
-        ) : null}
-        {state.save ? (
-          <button className="secondary" onClick={() => click("save-copy")}>
-            Save copy…
-          </button>
-        ) : null}
       </div>
+      {recoveryEntry}
       <div className="bottom-row">
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
         <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
@@ -226,7 +205,13 @@ if (route === "popover") {
   document.documentElement.dataset.clipsRoute = "popover";
   document.body.dataset.clipsRoute = "popover";
   installController();
-  createRoot(element("recorder-root")).render(<Recorder />);
+  createRoot(element("recorder-root")).render(
+    <RecoveryRoot>{(entry) => <Recorder recoveryEntry={entry} />}</RecoveryRoot>,
+  );
+} else if (route === "bubble") {
+  document.documentElement.dataset.clipsRoute = "bubble";
+  document.body.dataset.clipsRoute = "bubble";
+  createRoot(element("recorder-root")).render(<Bubble />);
 } else if (["controls", "countdown", "region", "guides", "border"].includes(route || "")) {
   const routeNames: Record<string, string> = {
     controls: "toolbar",
