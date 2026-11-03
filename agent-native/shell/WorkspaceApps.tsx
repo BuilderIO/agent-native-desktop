@@ -1,6 +1,7 @@
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import { IconArrowsMaximize, IconLoader2, IconMessageCircle, IconX } from "@tabler/icons-react";
 import {
+  Children,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,9 +9,13 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type CSSProperties,
 } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
+
+import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 const storageKey = "agent-native.workspace-app";
@@ -836,9 +841,10 @@ export function WorkspaceAppSurface({
             ) : null}
           </div>
         ) : isPending ? (
+          // Keep the native guest compositable while waiting for its first paint.
           <div
             role="status"
-            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/95 text-sm text-muted-foreground"
           >
             <IconLoader2
               size={16}
@@ -871,7 +877,7 @@ export function WorkspaceAppHost({
   const activeEntry = useWorkspaceApp();
   const error = useWorkspaceAppError();
   const activeKey = activeEntry ? shellAppKey(activeEntry) : null;
-  // Keep old guests in their original partitions until their close veto permits retirement.
+  // Keep existing guests in their assigned partitions until their close veto permits retirement.
   useEffect(() => {
     setWorkspaceAppEnvironment(environmentId);
   }, [environmentId]);
@@ -939,5 +945,101 @@ export function WorkspaceAppHost({
 }
 
 export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
-  return <div className="relative flex h-dvh min-h-0 min-w-0 flex-1">{children}</div>;
+  const container = useRef<HTMLDivElement>(null);
+  const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
+  const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      return saved === null ? null : Number(saved);
+    } catch {
+      return null;
+    }
+  });
+  const [available, setAvailable] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    const update = () => setAvailable(node.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const width = chatPaneWidth(preferredWidth, available);
+  const save = (next: number | null) => {
+    setPreferredWidth(next);
+    try {
+      if (next === null) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, String(next));
+    } catch {
+      // Resizing remains available when local persistence is unavailable.
+    }
+  };
+  const parts = Children.toArray(children);
+  return (
+    <div
+      ref={container}
+      className="workspace-app-layout relative flex h-dvh min-h-0 min-w-0 flex-1"
+      style={{ "--workspace-chat-width": `${width}px` } as CSSProperties}
+      data-chat-resizing={dragging || undefined}
+    >
+      {parts[0]}
+      <div
+        role="separator"
+        aria-label="Chat width"
+        aria-orientation="vertical"
+        aria-valuemin={chatPaneWidth(0, available)}
+        aria-valuemax={chatPaneWidth(Number.MAX_SAFE_INTEGER, available)}
+        aria-valuenow={width}
+        aria-valuetext={`${Math.round(width)} pixels`}
+        tabIndex={0}
+        className="workspace-chat-resizer"
+        aria-description="Drag or use arrow keys to resize chat. Double-click or press Enter to reset."
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { startX: event.clientX, startWidth: width };
+          setDragging(true);
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current) return;
+          save(
+            chatPaneWidth(drag.current.startWidth + event.clientX - drag.current.startX, available),
+          );
+        }}
+        onPointerUp={(event) => {
+          drag.current = null;
+          setDragging(false);
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        onDoubleClick={() => save(null)}
+        onKeyDown={(event) => {
+          const step = event.shiftKey ? 40 : 10;
+          const next =
+            event.key === "ArrowLeft"
+              ? width - step
+              : event.key === "ArrowRight"
+                ? width + step
+                : event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? Number.MAX_SAFE_INTEGER
+                    : event.key === "Enter"
+                      ? CHAT_PANE_DEFAULT_WIDTH
+                      : null;
+          if (next === null) return;
+          event.preventDefault();
+          save(chatPaneWidth(next, available));
+        }}
+      />
+      {parts.slice(1)}
+    </div>
+  );
 }

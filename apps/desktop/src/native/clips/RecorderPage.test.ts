@@ -2,6 +2,13 @@ import * as NodeVM from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 import { recorderHtml } from "./RecorderPage.ts";
 
+type PointerLike = {
+  clientX: number;
+  clientY: number;
+  pointerId?: number;
+  preventDefault?(): void;
+};
+
 class Element {
   #value = "";
   inert = false;
@@ -9,6 +16,31 @@ class Element {
   parentElement = { setAttribute() {} };
   onclick?: () => unknown;
   onchange?: () => unknown;
+  onpointerdown?: (event: PointerLike) => void;
+  onpointermove?: (event: PointerLike) => void;
+  onpointerup?: (event: PointerLike) => void;
+  videoWidth = 0;
+  videoHeight = 0;
+  readyState = 4;
+  getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };
+  play?: () => Promise<void> | void;
+  pause?: () => void;
+  setPointerCapture?: (pointerId?: number) => void;
+  readonly eventListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  addEventListener(type: string, listener: (...args: unknown[]) => void) {
+    let listeners = this.eventListeners.get(type);
+    if (!listeners) {
+      listeners = new Set();
+      this.eventListeners.set(type, listeners);
+    }
+    listeners.add(listener);
+  }
+  removeEventListener(type: string, listener: (...args: unknown[]) => void) {
+    this.eventListeners.get(type)?.delete(listener);
+  }
+  dispatch(type: string) {
+    this.eventListeners.get(type)?.forEach((listener) => listener());
+  }
   #hidden = true;
   #disabled = false;
   #text = "";
@@ -58,7 +90,7 @@ class DialogElement extends Element {
   close() {
     this.open = false;
   }
-  addEventListener(type: string, listener: () => void) {
+  override addEventListener(type: string, listener: () => void) {
     if (type === "cancel") this.cancelListeners.add(listener);
   }
   cancel() {
@@ -68,17 +100,31 @@ class DialogElement extends Element {
 
 class Track {
   stopped = 0;
+  readyState: "live" | "ended" = "live";
   readonly stoppedSignal = Promise.withResolvers<void>();
   readonly kind: "video" | "audio";
   constructor(kind: "video" | "audio" = "video") {
     this.kind = kind;
   }
   stop() {
+    if (this.readyState === "ended") return;
+    this.readyState = "ended";
     this.stopped++;
     this.stoppedSignal.resolve();
   }
-  addEventListener() {}
-  getSettings() {
+  readonly endedListeners = new Set<() => void>();
+  addEventListener(type: string, listener: () => void) {
+    if (type === "ended") this.endedListeners.add(listener);
+  }
+  removeEventListener(type: string, listener: () => void) {
+    if (type === "ended") this.endedListeners.delete(listener);
+  }
+  end() {
+    if (this.readyState === "ended") return;
+    this.readyState = "ended";
+    for (const listener of Array.from(this.endedListeners)) listener();
+  }
+  getSettings(): { width?: number; height?: number; deviceId: string } {
     return { width: 1280, height: 720, deviceId: "qa-camera" };
   }
 }
@@ -111,6 +157,9 @@ function setup(
     camera?: Stream;
     copyLink?: () => Promise<void>;
     dialogApi?: "missing" | "failing";
+    regionVideoRect?: { left: number; top: number; width: number; height: number };
+    sourceSize?: { width: number; height: number };
+    previewPlay?: () => Promise<void> | void;
   } = {},
 ) {
   const nodes = new Map<string, Element>();
@@ -127,6 +176,15 @@ function setup(
     if (!element) {
       element = id === "mic-off" && options.dialogApi !== "missing" ? makeDialog() : new Element();
       if (id === "mode") element.value = "screen";
+      if (id === "region-video") {
+        const size = options.sourceSize ?? { width: 1280, height: 720 };
+        element.videoWidth = size.width;
+        element.videoHeight = size.height;
+        element.play = options.previewPlay ?? (async () => {});
+        if (options.regionVideoRect)
+          element.getBoundingClientRect = () =>
+            options.regionVideoRect as NonNullable<typeof options.regionVideoRect>;
+      }
       nodes.set(id, element);
     }
     return element;
@@ -153,13 +211,22 @@ function setup(
   const compositeTrack = new Track();
   const compositeStream = new Stream([compositeTrack]);
   const drawings: unknown[][] = [];
-  const videos: { srcObject: Stream | null; removed: boolean }[] = [];
+  const videos: {
+    srcObject: Stream | null;
+    removed: boolean;
+    readyState: number;
+    videoWidth: number;
+    videoHeight: number;
+  }[] = [];
   const intervals = new Map<number, () => void>();
   let nextInterval = 0;
   const keydownListeners = new Set<(event: { key: string }) => void>();
   const context = {
     fillRect() {},
     drawImage(...args: unknown[]) {
+      const source = args[0] as { readyState?: number };
+      if (typeof source?.readyState === "number" && source.readyState < 2)
+        throw new Error("QA video frame is not decoded");
       drawings.push(args);
     },
     save() {},
@@ -184,8 +251,8 @@ function setup(
         style: {},
         srcObject: null as Stream | null,
         readyState: 4,
-        videoWidth: 1280,
-        videoHeight: 720,
+        videoWidth: (options.sourceSize ?? { width: 1280, height: 720 }).width,
+        videoHeight: (options.sourceSize ?? { width: 1280, height: 720 }).height,
         removed: false,
         play: async () => {},
         pause() {},
@@ -200,6 +267,8 @@ function setup(
   };
   let recorder: Recorder | undefined;
   let now = 0;
+  const timeouts = new Map<number, { at: number; callback: () => void }>();
+  let nextTimeout = 0;
   const requests: Request[] = [];
   const requestListeners = new Set<() => void>();
   const requested = (command: string, count = 1) => {
@@ -326,6 +395,14 @@ function setup(
     clearInterval(id: number) {
       intervals.delete(id);
     },
+    setTimeout: (callback: () => void, delay?: number) => {
+      const id = ++nextTimeout;
+      timeouts.set(id, { at: now + (Number(delay) || 0), callback });
+      return id;
+    },
+    clearTimeout(id: number) {
+      timeouts.delete(id);
+    },
   });
   return {
     node,
@@ -343,7 +420,14 @@ function setup(
     command: (value: string) => commandListener(value),
     advance: (ms: number) => {
       now += ms;
+      for (const [id, timer] of Array.from(timeouts)) {
+        if (timer.at <= now) {
+          timeouts.delete(id);
+          timer.callback();
+        }
+      }
     },
+    runIntervals: () => [...intervals.values()].forEach((callback) => callback()),
     recorder: () => recorder,
     dialog: () => nodes.get("mic-off") as DialogElement | undefined,
     confirmStart: () => {
@@ -812,4 +896,727 @@ describe("recorder page lifecycle", () => {
       expect(f.node("start").disabled).toBe(false);
     },
   );
+
+  it("crops a screen recording to the confirmed region only after explicit confirmation", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    f.node("region-x").value = "100";
+    f.node("region-y").value = "50";
+    f.node("region-w").value = "640";
+    f.node("region-h").value = "360";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    expect(f.node("region").hidden).toBe(true);
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([100, 50, 640, 360]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.track.stopped).toBe(1);
+  });
+
+  it("composites the camera over the cropped region stream", async () => {
+    const cameraTrack = new Track();
+    const camera = new Stream([cameraTrack]);
+    const f = setup({ camera });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("camera").click();
+    await f.changed("preview", "hidden", false);
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.node("region-w").value = "400";
+    f.node("region-h").value = "300";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.stream.getVideoTracks()).toEqual([f.compositeTrack]);
+    const cropIndex = f.drawings.findIndex(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    const compositeIndex = f.drawings.findIndex(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.compositeStream,
+    );
+    expect(cropIndex).toBeGreaterThanOrEqual(0);
+    expect(compositeIndex).toBeGreaterThan(cropIndex);
+    expect(f.drawings[cropIndex]?.slice(1, 5)).toEqual([0, 0, 400, 300]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.compositeTrack.stopped).toBe(1);
+    expect(cameraTrack.stopped).toBe(1);
+    expect(f.track.stopped).toBe(1);
+  });
+
+  it("clamps an invalid or out-of-bounds region rectangle to positive in-bounds integers", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.node("region-x").value = "1200";
+    f.node("region-y").value = "700";
+    f.node("region-w").value = "500";
+    f.node("region-h").value = "-5";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.node("region-w").value).toBe("500");
+    expect(f.node("region-h").value).toBe("1");
+    expect(f.node("region-x").value).toBe("780");
+    expect(f.node("region-y").value).toBe("700");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([780, 700, 500, 1]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("cancels region selection without starting a recorder, upload, or alternate capture", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.node("region-cancel").click();
+    await f.track.stoppedSignal.promise;
+    expect(f.track.stopped).toBe(1);
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+    expect(f.node("setup").inert).toBe(false);
+  });
+
+  it("cancels region selection with Escape without closing the recorder", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.escape();
+    await f.track.stoppedSignal.promise;
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.requests.some((request) => request.command === "close")).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.node("start").disabled).toBe(false);
+  });
+
+  it("converts a CSS-scaled preview drag into source-pixel region coordinates", async () => {
+    const f = setup({ regionVideoRect: { left: 0, top: 0, width: 640, height: 360 } });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    const stage = f.node("region-stage");
+    stage.onpointerdown?.({ clientX: 64, clientY: 36, pointerId: 1, preventDefault() {} });
+    stage.onpointerup?.({ clientX: 320, clientY: 180, pointerId: 1 });
+    expect(f.node("region-x").value).toBe("128");
+    expect(f.node("region-y").value).toBe("72");
+    expect(f.node("region-w").value).toBe("512");
+    expect(f.node("region-h").value).toBe("288");
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([128, 72, 512, 288]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("closes and releases an open region selection when the account is revoked", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.command("revoke");
+    await f.track.stoppedSignal.promise;
+    expect(f.track.stopped).toBe(1);
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+    expect(f.node("error").textContent).toContain("account or workspace changed");
+  });
+
+  it("ignores a stale region confirmation or cancel after revocation", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("region", "hidden", false);
+    f.command("revoke");
+    await f.track.stoppedSignal.promise;
+    f.node("region-confirm").click();
+    f.node("region-cancel").click();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.track.stopped).toBe(1);
+    expect(f.node("start").disabled).toBe(false);
+  });
+
+  it("leaves a denied region capture stopped without retry or alternate capture route", async () => {
+    const permission = Promise.withResolvers<Stream>();
+    const f = setup({ permission: permission.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.requested("select");
+    permission.reject(new Error("QA region permission denied"));
+    await f.changed("error", "textContent", "QA region permission denied");
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+  });
+
+  it("requests screen sources for region capture", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("mode").onchange?.();
+    await Promise.resolve();
+    const sources = f.requests.filter((request) => request.command === "sources");
+    expect(sources.at(-1)?.payload).toEqual({ kind: "screen" });
+  });
+
+  it("keeps the normal screen and camera flow unchanged when Region is not selected", async () => {
+    const cameraTrack = new Track();
+    const camera = new Stream([cameraTrack]);
+    const f = setup({ camera });
+    await f.changed("source", "value", "screen:qa");
+    f.node("camera").click();
+    await f.changed("preview", "hidden", false);
+    f.confirmStart();
+    await f.requested("recording");
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()?.stream.getVideoTracks()).toEqual([f.compositeTrack]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect((await f.requested("upload")).payload?.hasCamera).toBe(true);
+  });
+  it("does not guess a capture size or record before region metadata is available", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("region-video").videoWidth = 0;
+    f.node("region-video").videoHeight = 0;
+    f.track.getSettings = () => ({ width: 0, height: 0, deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.node("region-error").hidden).toBe(false);
+    f.node("region-cancel").click();
+    await f.track.stoppedSignal.promise;
+  });
+
+  it.each(["confirm", "cancel"] as const)(
+    "ignores an old region %s handler during a later selection",
+    async (action) => {
+      const f = setup();
+      await f.changed("source", "value", "screen:qa");
+      f.node("mode").value = "region";
+      f.confirmStart();
+      await f.changed("region", "hidden", false);
+      const oldHandler = f.node(`region-${action}`).onclick;
+      f.node("region-cancel").click();
+      await f.track.stoppedSignal.promise;
+      f.confirmStart();
+      await f.changed("region", "hidden", false);
+      oldHandler?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(f.recorder()).toBeUndefined();
+      expect(f.node("region").hidden).toBe(false);
+      expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+      f.node("region-cancel").click();
+    },
+  );
+
+  it("uses preview pixel dimensions when track settings disagree", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ width: 640, height: 360, deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-x").value = "100";
+    f.node("region-y").value = "50";
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([100, 50, 200, 100]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("uses preview dimensions and the exact confirmed rect when track settings are absent", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-x").value = "100";
+    f.node("region-y").value = "50";
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([100, 50, 200, 100]);
+    expect(f.recorder()?.stream.getVideoTracks()).not.toContain(f.track);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("uses preview dimensions when settings report a larger source frame", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ width: 2560, height: 1440, deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-x").value = "100";
+    f.node("region-y").value = "50";
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([100, 50, 200, 100]);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("crops a decoded 320x180 preview 1:1 when settings are missing and reports its dimensions", async () => {
+    const f = setup({ sourceSize: { width: 320, height: 180 } });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-w").value = "100";
+    f.node("region-h").value = "80";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const crop = f.drawings.find(
+      (draw) => (draw[0] as { srcObject: Stream }).srcObject === f.stream,
+    );
+    expect(crop?.slice(1, 5)).toEqual([0, 0, 100, 80]);
+    f.command("stop");
+    const upload = await f.requested("upload");
+    expect(upload.payload).toMatchObject({ width: 100, height: 80 });
+  });
+
+  it("waits for decoded metadata before allowing region confirmation", async () => {
+    const f = setup({ sourceSize: { width: 320, height: 180 } });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("region-video").videoWidth = 0;
+    f.node("region-video").videoHeight = 0;
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.node("region-error").hidden).toBe(false);
+    f.node("region-video").videoWidth = 320;
+    f.node("region-video").videoHeight = 180;
+    f.node("region-video").dispatch("loadedmetadata");
+    expect(f.node("region-w").value).toBe("320");
+    expect(f.node("region-h").value).toBe("180");
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("fails closed when region metadata never arrives before the bounded deadline", async () => {
+    const f = setup({ sourceSize: { width: 0, height: 0 } });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.advance(5000);
+    await f.changed(
+      "error",
+      "textContent",
+      "The screen preview did not become ready in time. Try again.",
+    );
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+    expect(f.node("setup").inert).toBe(false);
+  });
+
+  it("fails closed when the preview cannot play", async () => {
+    const f = setup({ previewPlay: () => Promise.reject(new Error("QA preview failed")) });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("error", "textContent", "QA preview failed");
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+  });
+
+  it("fails closed when the screen source ends while the selector is open", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.track.end();
+    await f.changed("error", "textContent", "The screen source ended before recording started.");
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.node("start").disabled).toBe(false);
+  });
+
+  it("stops a region recording through the retained-chunk flow when the screen source ends", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    f.track.end();
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.recorder()?.state).toBe("inactive");
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+  });
+
+  it("stops a camera-composited region recording when the screen source ends", async () => {
+    const cameraTrack = new Track();
+    const camera = new Stream([cameraTrack]);
+    const f = setup({ camera });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("camera").click();
+    await f.changed("preview", "hidden", false);
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    f.track.end();
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.recorder()?.state).toBe("inactive");
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+  });
+
+  it("stops a region recording when the decoded source resolution changes after confirmation", async () => {
+    const f = setup({ sourceSize: { width: 320, height: 180 } });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    const source = f.videos[0]!;
+    source.videoWidth = 640;
+    source.videoHeight = 360;
+    f.runIntervals();
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.recorder()?.state).toBe("inactive");
+    expect(f.requests.filter((request) => request.command === "upload")).toHaveLength(1);
+    expect(f.node("error").hidden).toBe(false);
+  });
+
+  it("uses screen-or-window wording when a window source is missing", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "window";
+    f.node("source").value = "";
+    f.node("start").click();
+    f.node("mic-off-confirm").click();
+    await f.changed("error", "textContent", "Choose a screen or window before recording.");
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+  });
+
+  it("keeps a decoded region selection open beyond the metadata deadline", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    expect(f.node("region-w").value).toBe("1280");
+    f.advance(5001);
+    await Promise.resolve();
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.node("error").hidden).toBe(true);
+    f.node("region-cancel").click();
+  });
+  it("ignores a previous source ended callback during a newer camera capture", async () => {
+    const f = setup({ camera: new Stream([new Track()]) });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const oldEnded = Array.from(f.track.endedListeners)[0];
+    expect(oldEnded).toBeTypeOf("function");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    f.node("mode").value = "camera";
+    f.confirmStart();
+    await f.requested("recording", 2);
+    oldEnded?.();
+    await Promise.resolve();
+    expect(f.recorder()?.state).toBe("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+  it("does not allow region confirmation until the preview play promise resolves and a frame is decoded", async () => {
+    const play = Promise.withResolvers<void>();
+    const f = setup({
+      sourceSize: { width: 320, height: 180 },
+      previewPlay: () => play.promise,
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("region-video").readyState = 1;
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.node("region-error").hidden).toBe(false);
+    play.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    f.node("region-video").readyState = 4;
+    f.node("region-video").dispatch("loadeddata");
+    expect(f.node("region-w").value).toBe("320");
+    expect(f.node("region-h").value).toBe("180");
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("waits for a decoded crop frame without throwing during metadata-only readiness", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    const source = f.videos[0]!;
+    const before = f.drawings.length;
+    source.readyState = 1;
+    expect(() => f.runIntervals()).not.toThrow();
+    expect(f.drawings).toHaveLength(before);
+    source.readyState = 4;
+    f.runIntervals();
+    expect(f.drawings.length).toBeGreaterThan(before);
+    expect(f.recorder()?.state).toBe("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("cancels an open ready region selection on host hide and releases the display stream", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.command("hide");
+    await f.track.stoppedSignal.promise;
+    expect(f.track.stopped).toBe(1);
+    expect(f.node("region").hidden).toBe(true);
+    expect(f.node("start").disabled).toBe(false);
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.requests.some((request) => request.command === "upload")).toBe(false);
+    expect(f.requests.some((request) => request.command === "idle")).toBe(false);
+  });
+
+  it("cancels a pending region preview on host hide and ignores a late decoded frame", async () => {
+    const play = Promise.withResolvers<void>();
+    const f = setup({ sourceSize: { width: 320, height: 180 }, previewPlay: () => play.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.node("region-video").videoWidth = 0;
+    f.node("region-video").videoHeight = 0;
+    f.track.getSettings = () => ({ deviceId: "qa-screen" });
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.command("hide");
+    await f.track.stoppedSignal.promise;
+    expect(f.node("region").hidden).toBe(true);
+    play.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    f.node("region-video").videoWidth = 320;
+    f.node("region-video").videoHeight = 180;
+    f.node("region-video").dispatch("loadedmetadata");
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.node("region").hidden).toBe(true);
+  });
+
+  it("rejects blank region dimensions inline and keeps the inputs editable until corrected", async () => {
+    const f = setup();
+    await f.changed("source", "value", "screen:qa");
+    f.node("mode").value = "region";
+    f.confirmStart();
+    await f.changed("region", "hidden", false);
+    f.node("region-w").value = "";
+    expect(() => f.node("region-w").onchange?.()).not.toThrow();
+    expect(f.node("region").hidden).toBe(false);
+    f.node("region-confirm").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.requests.some((request) => request.command === "recording")).toBe(false);
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.node("region-error").hidden).toBe(false);
+    f.node("region-h").value = "";
+    f.node("region-confirm").click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()).toBeUndefined();
+    expect(f.node("region").hidden).toBe(false);
+    expect(f.node("region-error").hidden).toBe(false);
+    f.node("region-w").value = "200";
+    f.node("region-h").value = "100";
+    f.node("region-confirm").click();
+    await f.requested("recording");
+    expect(f.recorder()?.state).toBe("recording");
+    expect(f.node("region").hidden).toBe(true);
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+
+  it("preserves an explicit capture while an operating-system chooser temporarily hides preparation", async () => {
+    const permission = Promise.withResolvers<Stream>();
+    const f = setup({ permission: permission.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.captureRequested;
+    f.command("hide");
+    permission.resolve(f.stream);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(f.recorder()?.state).toBe("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+  });
+  it("keeps durable host retention but refuses retry when a revoked capture gets a generic host error", async () => {
+    const opening = Promise.withResolvers<void>();
+    const f = setup({
+      recording: opening.promise,
+      upload: async () => {
+        throw new Error("Clips workspace changed; recording kept locally");
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("revoke");
+    await f.changed("recovery", "hidden", false);
+    opening.resolve();
+    expect((await f.requested("upload")).payload?.bytes).toBeInstanceOf(ArrayBuffer);
+    expect(f.node("retry").hidden).toBe(true);
+    expect(f.node("copy").hidden).toBe(true);
+    expect(f.node("start").disabled).toBe(true);
+    expect(f.node("error").textContent).toContain("workspace changed");
+  });
+  it("does not accept a successful host reply after revocation before the retention request", async () => {
+    const opening = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<{ url: string }>();
+    const f = setup({ recording: opening.promise, upload: () => reply.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("revoke");
+    const upload = await f.requested("upload");
+    const settled = Promise.withResolvers<void>();
+    const observe = () => {
+      if (f.node("recovery").hidden && f.node("copy").hidden) return;
+      f.node("recovery").listeners.delete(observe);
+      f.node("copy").listeners.delete(observe);
+      settled.resolve();
+    };
+    f.node("recovery").listeners.add(observe);
+    f.node("copy").listeners.add(observe);
+    reply.resolve({ url: "https://example.test/r/qa" });
+    await settled.promise;
+    opening.resolve();
+    expect(upload.payload?.bytes).toBeInstanceOf(ArrayBuffer);
+    expect(f.node("recovery").hidden).toBe(false);
+    expect(f.node("copy").hidden).toBe(true);
+    expect(f.node("retry").hidden).toBe(true);
+    expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+  });
 });
