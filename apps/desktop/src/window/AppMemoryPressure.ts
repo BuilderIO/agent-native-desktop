@@ -3,8 +3,9 @@ export function appMemoryPressure(memory: {
   free: number;
   available?: number;
   purgeable?: number;
+  fileBacked?: number;
 }): boolean {
-  const available = memory.available ?? memory.free + (memory.purgeable ?? 0);
+  const available = memory.available ?? memory.free + (memory.fileBacked ?? memory.purgeable ?? 0);
   return (
     Number.isFinite(available) &&
     memory.total > 0 &&

@@ -171,6 +171,7 @@ export class WorkspaceService {
   private closed = false;
   private state: Stored = { version: 1, metadata: [], selections: {} };
   private snapshots = new Map<string, Snapshot>();
+  private readyApps = new Map<string, { identity: Identity; apps: readonly App[] }>();
   private generations = new Map<string, number>();
   private controllers = new Map<string, AbortController>();
   private listeners = new Set<() => void>();
@@ -259,6 +260,7 @@ export class WorkspaceService {
   dispose(): void {
     if (this.closed) return;
     this.closed = true;
+    this.readyApps.clear();
     this.unsubscribe();
     for (const controller of this.controllers.values()) controller.abort();
     this.listeners.clear();
@@ -330,6 +332,7 @@ export class WorkspaceService {
       this.state = next;
       this.controllers.get(key)?.abort();
       this.snapshots.delete(key);
+      this.readyApps.delete(key);
       this.emit();
     });
   }
@@ -346,6 +349,7 @@ export class WorkspaceService {
     this.controllers.set(key, controller);
     const current = readIdentity(this.identities, c);
     if (current.status !== "ok" || !validIdentity(c, current.value)) {
+      this.readyApps.delete(key);
       this.snapshots.set(key, {
         status: current.status === "ok" ? "unauthenticated" : current.status,
         apps: [],
@@ -355,7 +359,17 @@ export class WorkspaceService {
       return;
     }
     const identity = current.value;
-    this.snapshots.set(key, { status: "loading", apps: [], selected: null });
+    const ready = this.readyApps.get(key);
+    const sameIdentity = ready !== undefined && same(ready.identity, identity);
+    const apps = sameIdentity ? ready.apps : [];
+    if (!sameIdentity) this.readyApps.delete(key);
+    const chosen =
+      this.state.selections[key]?.[JSON.stringify([identity.principalId, identity.epoch])] ?? null;
+    this.snapshots.set(key, {
+      status: "loading",
+      apps,
+      selected: apps.some((app) => app.id === chosen) ? chosen : null,
+    });
     this.emit();
     let result: Result<unknown>;
     try {
@@ -367,6 +381,7 @@ export class WorkspaceService {
       return;
     const now = readIdentity(this.identities, c);
     if (now.status !== "ok" || !same(identity, now.value)) {
+      this.readyApps.delete(key);
       this.snapshots.set(key, {
         status: now.status === "ok" ? "revoked" : now.status,
         apps: [],
@@ -376,12 +391,14 @@ export class WorkspaceService {
       return;
     }
     if (result.status !== "ok") {
+      this.readyApps.delete(key);
       this.snapshots.set(key, { status: result.status, apps: [], selected: null });
       this.emit();
       return;
     }
     try {
       const apps = manifest(result.value, c);
+      this.readyApps.set(key, { identity: structuredClone(identity), apps });
       const chosen =
         this.state.selections[key]?.[JSON.stringify([identity.principalId, identity.epoch])] ??
         null;
@@ -391,6 +408,7 @@ export class WorkspaceService {
         selected: apps.some((a) => a.id === chosen) ? chosen : null,
       });
     } catch {
+      this.readyApps.delete(key);
       this.snapshots.set(key, { status: "unreadable", apps: [], selected: null });
     }
     this.emit();
