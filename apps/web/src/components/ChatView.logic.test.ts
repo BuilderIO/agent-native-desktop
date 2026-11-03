@@ -7,6 +7,7 @@ import {
   withMessageContext,
   deriveAvailableRevertTurnCounts,
   deriveWorkspaceMutationId,
+  resolveDraftHeroState,
 } from "./ChatView.logic";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
@@ -1201,6 +1202,51 @@ describe("deriveAvailableRevertTurnCounts", () => {
   it("offers nothing without a provider session to rewind", () => {
     expect(deriveAvailableRevertTurnCounts(projection({ providerSessionId: null })).size).toBe(0);
     expect(deriveAvailableRevertTurnCounts(null).size).toBe(0);
+  });
+});
+
+describe("resolveDraftHeroState", () => {
+  const draftHeroInput = {
+    isLocalDraftThread: true,
+    hasTimelineEntries: false,
+    isWorking: false,
+    draftHeroDockRequested: false,
+    backgroundSubmissionPending: false,
+  } as const;
+
+  it("shows the hero for a fresh local draft thread", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput })).toBe(true);
+  });
+
+  it("still respects the existing hero guards", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput, hasTimelineEntries: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, isWorking: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, draftHeroDockRequested: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, hasWorktreeSetupCard: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, isLocalDraftThread: false })).toBe(false);
+  });
+
+  it("suppresses the hero while an app panel shares the window", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput, appPanelCompact: true })).toBe(false);
+    // The compact panel also overrides the background-submission hero, so no centered composer appears.
+    expect(
+      resolveDraftHeroState({
+        ...draftHeroInput,
+        isLocalDraftThread: false,
+        backgroundSubmissionPending: true,
+        appPanelCompact: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps the background-submission hero when no app panel is docked", () => {
+    expect(
+      resolveDraftHeroState({
+        ...draftHeroInput,
+        isLocalDraftThread: false,
+        backgroundSubmissionPending: true,
+      }),
+    ).toBe(true);
   });
 });
 

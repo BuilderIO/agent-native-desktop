@@ -399,6 +399,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
@@ -410,6 +412,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -425,6 +429,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    compactComposer = false,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
@@ -1596,6 +1601,7 @@ export default function ChatView(props: ChatViewProps) {
     draftHeroDockRequested,
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
+    appPanelCompact: compactComposer,
   });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
@@ -3489,7 +3495,7 @@ export default function ChatView(props: ChatViewProps) {
                 onIsAtEndChange={onIsAtEndChangeStable}
                 onViewportAttach={attachTimelineViewport}
                 onFooterGrow={onTimelineFooterGrowStable}
-                hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                 emptyPlaceholderInset={composerReservedHeight}
                 topFadeEnabled={!hasTimelineTopBanner}
                 {...(threadHistoryControls === undefined

@@ -1,5 +1,13 @@
-import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { IconArrowsMaximize, IconLoader2, IconMessageCircle, IconX } from "@tabler/icons-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
@@ -7,6 +15,8 @@ import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEn
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const retryButton =
+  "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Beyond this many open apps the least recently used hidden guest is closed. */
 export const APP_CACHE_LIMIT = 6;
@@ -394,15 +404,37 @@ export function WorkspaceAppSurface({
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
 }) {
   const guestRef = useRef<HTMLElement | null>(null);
-  const [viewError, setViewError] = useState<{ key: string; message: string } | null>(null);
+  const [viewError, setViewError] = useState<{
+    key: string;
+    message: string;
+    canRetry?: boolean;
+  } | null>(null);
   const [result, setResult] = useState<{ key: string; partition?: string; error?: string } | null>(
     null,
   );
   const key = JSON.stringify([environmentId, shellAppKey(entry)]);
+  // A freshly surfaced guest is pending until the guest reports DOM readiness
+  // (dom-ready/did-finish-load on a real document). This is not a first-paint
+  // claim. Tracking the ready key, not a boolean, means a retained guest
+  // switching away and back keeps its ready key and never replays the overlay.
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  // Readiness as a ref so window event handlers created once per guest can tell
+  // whether the guest is already interactive without re-binding listeners.
+  const readyKeyRef = useRef<string | null>(null);
+  // Close-veto and blocked-navigation notices on a ready guest are non-blocking
+  // and dismissible, so they never cover the guest's own save controls.
+  const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
+  // The effect cleanup cancels the latest request, including a manual Retry,
+  // so a late response cannot replace the next app or environment session.
+  const cancelConfig = useRef<() => void>(() => {});
   // The bridge creates the protected session before Electron attaches the guest.
-  useEffect(() => {
-    if (!environmentId) return;
+  const loadConfig = useCallback(() => {
+    cancelConfig.current();
+    if (!environmentId) return () => {};
     let cancelled = false;
+    cancelConfig.current = () => {
+      cancelled = true;
+    };
     void getConfig(environmentId, entry.profileId).then(
       (config) => {
         if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
@@ -412,62 +444,148 @@ export function WorkspaceAppSurface({
         if (!cancelled) setResult({ key, partition: config.partition });
       },
       () => {
-        if (!cancelled) setResult({ key, error: "Unable to open app." });
+        if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [environmentId, entry.profileId, getConfig, key]);
+    return () => cancelConfig.current();
+  }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
+  useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
   useRegisterGuest(entry, guestRef, current?.partition);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
+    const webviewId = () => {
+      try {
+        return (guest as HTMLElement & { getWebContentsId?: () => number }).getWebContentsId?.();
+      } catch {
+        return undefined;
+      }
+    };
+    const guestUrl = () => {
+      const getUrl = (guest as HTMLElement & { getURL?: () => string }).getURL;
+      if (typeof getUrl === "function") {
+        try {
+          return getUrl.call(guest);
+        } catch {
+          return "";
+        }
+      }
+      return guest.getAttribute("src") ?? "";
+    };
+    // Electron can emit dom-ready for the placeholder about:blank or for the
+    // chrome-error error document before/after a failed load; neither is evidence
+    // the requested page is ready.
+    const isPlaceholder = (url: string) =>
+      url === "" || url.startsWith("about:") || url.startsWith("chrome-error:");
+    // Readiness is DOM readiness, not a first-paint claim. It records that the
+    // guest reported a real document, and it must never clear a latched failure.
+    const complete = () => {
+      readyKeyRef.current = key;
+      setReadyKey((ready) => (ready === key ? ready : key));
+    };
+    const ready = () => {
+      if (!isPlaceholder(guestUrl())) complete();
+    };
     const failed = (event: Event) => {
       const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
-      if (details.isMainFrame && details.errorCode !== -3)
-        setViewError({ key, message: "Unable to load the app page." });
+      if (!details.isMainFrame || details.errorCode === -3) return;
+      // Latch the failure for this attempt; an error document's follow-up
+      // dom-ready/did-finish-load must not clear it.
+      setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
+    };
+    const navigated = (event: Event) => {
+      const details = event as Event & { url?: string; httpResponseCode?: number };
+      const url = details.url ?? "";
+      // A user navigation only proves recovery when it lands on a real document
+      // with a non-error response. An HTTP >= 400 page may be the app's own SPA
+      // error screen, so it is not treated as success.
+      if (isPlaceholder(url)) return;
+      if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) return;
+      setViewError((error) => (error?.key === key ? null : error));
+      setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
     };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string }>).detail;
-      const id = (guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId();
-      if (detail?.guestId === id) {
-        const message =
-          detail.kind === "timeout"
-            ? "Sign-in timed out. Try again."
-            : detail.kind === "preparation"
-              ? "Unable to prepare app sign-in. Reload the app."
-              : "App navigation blocked. Try signing in again.";
-        setViewError({ key, message });
+      if (detail?.guestId !== webviewId()) return;
+      const message =
+        detail.kind === "timeout"
+          ? "Sign-in timed out. Try again."
+          : detail.kind === "preparation"
+            ? "Unable to prepare app sign-in. Reload the app."
+            : "App navigation blocked. Try signing in again.";
+      // A guest that already reported readiness keeps running: warn without a
+      // full overlay so its own content and controls stay reachable.
+      if (readyKeyRef.current === key) {
+        setWarning({ key, message });
+        return;
       }
+      setViewError({ key, message, canRetry: true });
     };
-    const navigated = () => setViewError(null);
     const closeBlocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId: number }>).detail;
-      const id = (guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId();
-      if (detail?.guestId === id)
-        setViewError({
-          key,
-          message:
-            "The app has unsaved changes or is not responding. Save your changes before closing.",
-        });
+      if (detail?.guestId !== webviewId()) return;
+      // A vetoed close means unsaved state: warn without covering the save
+      // controls, and never offer a reload.
+      setWarning({
+        key,
+        message:
+          "The app has unsaved changes or is not responding. Save your changes before closing.",
+      });
     };
+    guest.addEventListener("dom-ready", ready);
+    guest.addEventListener("did-finish-load", ready);
     guest.addEventListener("did-fail-load", failed);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
+    // Release the guest to navigate only after the listeners exist, so a fast
+    // dom-ready cannot land before the readiness handler is registered.
+    if (guest.getAttribute("src") !== entry.url) guest.setAttribute("src", entry.url);
     return () => {
+      guest.removeEventListener("dom-ready", ready);
+      guest.removeEventListener("did-finish-load", ready);
       guest.removeEventListener("did-fail-load", failed);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, current?.partition]);
+  }, [key, current?.partition, entry.displayName, entry.url]);
+  const retry = useCallback(() => {
+    setViewError(null);
+    const guest = guestRef.current;
+    if (current?.partition && guest) {
+      setReadyKey(null);
+      readyKeyRef.current = null;
+      const reload = (guest as HTMLElement & { reload?: () => void }).reload;
+      if (typeof reload !== "function") {
+        // Without reload there is nothing to retry: surface an honest error
+        // instead of a silent no-op that would leave the guest loading forever.
+        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        return;
+      }
+      try {
+        reload.call(guest);
+      } catch {
+        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+      }
+      return;
+    }
+    // Partition setup failed or never finished: rerun getConfig without touching
+    // any keychain, session, or profile state.
+    setResult(null);
+    setReadyKey(null);
+    readyKeyRef.current = null;
+    loadConfig();
+  }, [current?.partition, entry.displayName, key, loadConfig]);
+  const errorMessage =
+    viewError?.key === key ? viewError.message : current?.error ? current.error : null;
+  const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
+  const isPending = environmentId !== null && readyKey !== key && errorMessage === null;
   const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="relative flex h-full min-h-0 flex-col"
       inert={!active}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
@@ -499,26 +617,61 @@ export function WorkspaceAppSurface({
           </div>
         </header>
       ) : null}
-      {viewError?.key === key && (
-        <div role="alert" className="p-4 text-sm">
-          {viewError.message}
-        </div>
-      )}
-      {current?.partition ? (
-        <webview
-          ref={guestRef}
-          {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
-          key={key}
-          src={entry.url}
-          partition={current.partition}
-          webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
-          className="min-h-0 w-full flex-1"
-        />
-      ) : (
-        <div className="p-4 text-sm text-muted-foreground">
-          {!environmentId ? "Desktop connection unavailable." : (current?.error ?? "Opening app…")}
-        </div>
-      )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {!environmentId ? (
+          <div className="p-4 text-sm text-muted-foreground">Desktop connection unavailable.</div>
+        ) : current?.partition ? (
+          <webview
+            ref={guestRef}
+            {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+            key={key}
+            partition={current.partition}
+            webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
+            className="min-h-0 w-full flex-1"
+          />
+        ) : null}
+        {warning?.key === key ? (
+          <div
+            role="alert"
+            className="absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-3 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+          >
+            <p>{warning.message}</p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setWarning(null)}
+              className={headerButton}
+            >
+              <IconX size={16} />
+            </button>
+          </div>
+        ) : null}
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background p-4 text-center text-sm"
+          >
+            <p>{errorMessage}</p>
+            {errorRetryable ? (
+              <button type="button" onClick={retry} className={retryButton}>
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : isPending ? (
+          <div
+            role="status"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
+          >
+            <IconLoader2
+              size={16}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden
+            />
+            Loading {entry.displayName}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -166,6 +166,7 @@ function ChatRouteLayout() {
             <ThreadRouteView
               target={shownTarget}
               background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
+              compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
             />
           ) : modalOpen ? (
             <SidebarInset className="h-dvh" />

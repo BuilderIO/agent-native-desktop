@@ -1,5 +1,6 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -15,6 +16,49 @@ export function NoProjectsHero() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
+  // With an app pane docked beside chat, keep the same surface but skip the full
+  // welcome hero. There is no composer here that can send, so we show an honest
+  // instruction plus the existing project actions anchored to the bottom.
+  const workspaceApp = useWorkspaceApp();
+  const appMode = useWorkspaceAppMode();
+  const compactAppPanel = workspaceApp !== null && appMode === "panel";
+
+  if (compactAppPanel) {
+    return (
+      <SidebarInset
+        {...contentArea}
+        role="main"
+        className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+      >
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+          {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
+          {isElectron ? <WorkspacePageHeader electron /> : null}
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div aria-hidden className="min-h-0 flex-1" />
+            <div className="border-t border-border px-6 py-4">
+              <p className="mb-3 text-center text-xs text-muted-foreground">Start a chat</p>
+              <div className="flex justify-center gap-2">
+                <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
+                  <PlusIcon className="size-4" />
+                  Add project
+                </Button>
+                {scratchTargetEnvironmentId === null ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
+                  >
+                    <MessageSquareDashedIcon className="size-4" />
+                    Start without a project
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </SidebarInset>
+    );
+  }
 
   return (
     <SidebarInset

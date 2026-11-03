@@ -3,6 +3,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   WorkspaceAppHost,
+  WorkspaceAppSurface,
   WorkspaceAppLayout,
   AppCatalog,
   shellAppKey,
@@ -36,6 +37,15 @@ Object.defineProperty(HTMLElement.prototype, "getWebContentsId", {
   },
 });
 
+// The fake guest reports the src it was given so readiness checks can reject the
+// about:blank placeholder Electron emits before the real source loads.
+Object.defineProperty(HTMLElement.prototype, "getURL", {
+  configurable: true,
+  value(this: Element) {
+    return this.getAttribute("src") ?? "";
+  },
+});
+
 function installBridge() {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
@@ -52,6 +62,53 @@ function installBridge() {
 const getConfig = async (_environmentId: EnvironmentId, profileId: string) => ({
   partition: `persist:t3code-preview-agent-native-app-${profileId}`,
 });
+
+function appSurface(container: HTMLElement, entry: (typeof entries)[number]): HTMLElement {
+  const key = shellAppKey(entry);
+  const surface = [...container.querySelectorAll<HTMLElement>("[data-workspace-app]")].find(
+    (element) => element.dataset.workspaceApp === key,
+  );
+  if (!surface) throw new Error(`Missing workspace app surface for ${entry.appId}`);
+  return surface;
+}
+
+function loadedGuest(container: HTMLElement, entry: (typeof entries)[number]): Element {
+  const guest = appSurface(container, entry).querySelector("webview");
+  if (!guest) throw new Error(`Missing workspace app guest for ${entry.appId}`);
+  return guest;
+}
+
+function dispatchFail(guest: Element, isMainFrame: boolean, errorCode: number) {
+  const event = new Event("did-fail-load");
+  Object.assign(event, { isMainFrame, errorCode });
+  guest.dispatchEvent(event);
+}
+
+function dispatchNavigation(guest: Element, url: string, httpResponseCode?: number) {
+  const event = new Event("did-navigate");
+  Object.assign(event, httpResponseCode === undefined ? { url } : { url, httpResponseCode });
+  guest.dispatchEvent(event);
+}
+
+function guestIdOf(guest: Element): number {
+  return (guest as unknown as { getWebContentsId: () => number }).getWebContentsId();
+}
+
+function dispatchBlockedNavigation(guest: Element, kind: "blocked" | "preparation" | "timeout") {
+  window.dispatchEvent(
+    new CustomEvent("agent-native-app-navigation-error", {
+      detail: { guestId: guestIdOf(guest), kind },
+    }),
+  );
+}
+
+function dispatchCloseBlocked(guest: Element) {
+  window.dispatchEvent(
+    new CustomEvent("agent-native-app-close-blocked", {
+      detail: { guestId: guestIdOf(guest) },
+    }),
+  );
+}
 
 it("keeps Mail mounted while switching Mail to Calendar and back", async () => {
   installBridge();
@@ -139,6 +196,408 @@ it("renders an app with an older bridge without per-guest cache support", async 
   expect(guest?.getAttribute("src")).toBe(entries[1]!.url);
 });
 
+it("shows a named loading status immediately and hides it at first DOM readiness", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  // The native guest keeps its real source; readiness never comes from the attribute alone.
+  expect(guest.getAttribute("src")).toBe(entry.url);
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="status"]')?.textContent,
+  ).toContain(`Loading ${entry.displayName}`);
+
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+});
+
+it("completes readiness on did-finish-load when dom-ready never arrives", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
+  await act(async () => {
+    guest.dispatchEvent(new Event("did-finish-load"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
+it("keeps a ready guest mounted without replaying loading on an away/back switch", async () => {
+  installBridge();
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const mailGuest = loadedGuest(screen.container, mail);
+  const reload = vi.fn();
+  (mailGuest as unknown as { reload: () => void }).reload = reload;
+  await act(async () => {
+    mailGuest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, mail).querySelector('[role="status"]')).toBeNull();
+
+  await act(async () => {
+    await openWorkspaceApp(calendar);
+  });
+  await act(async () => {
+    loadedGuest(screen.container, calendar).dispatchEvent(new Event("dom-ready"));
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+
+  expect(appSurface(screen.container, mail).querySelector("webview")?.isSameNode(mailGuest)).toBe(
+    true,
+  );
+  expect(appSurface(screen.container, mail).querySelector('[role="status"]')).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it("reports a named main-frame load failure but ignores subframes and aborts", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    dispatchFail(guest, false, -2);
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+  await act(async () => {
+    dispatchFail(guest, true, -3);
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+  await act(async () => {
+    dispatchFail(guest, true, -2);
+  });
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="alert"]')?.textContent,
+  ).toContain(entry.displayName);
+});
+
+it("reloads the failed attached guest in place when Retry is pressed", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const reload = vi.fn();
+  (guest as unknown as { reload: () => void }).reload = reload;
+  await act(async () => {
+    dispatchFail(guest, true, -2);
+  });
+  const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  const retry = alert?.querySelector("button");
+  expect(retry).not.toBeNull();
+  await act(async () => {
+    (retry as HTMLButtonElement).click();
+  });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(appSurface(screen.container, entry).querySelector("webview")?.isSameNode(guest)).toBe(
+    true,
+  );
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="status"]')?.textContent,
+  ).toContain(`Loading ${entry.displayName}`);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
+it("ignores a blank dom-ready and keeps the honest status until real readiness", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => "about:blank" });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => entry.url });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
+it("reruns partition setup on Retry after getConfig fails", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  const attemptsByProfile = new Map<string, number>();
+  const failing = vi.fn(async (_environmentId: EnvironmentId, profileId: string) => {
+    const attempts = (attemptsByProfile.get(profileId) ?? 0) + 1;
+    attemptsByProfile.set(profileId, attempts);
+    if (profileId === entry.profileId && attempts === 1) {
+      throw new Error("partition unavailable");
+    }
+    return { partition: `persist:t3code-preview-agent-native-app-${profileId}` };
+  });
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={failing} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  expect(attemptsByProfile.get(entry.profileId)).toBe(1);
+  const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain(entry.displayName);
+  expect(appSurface(screen.container, entry).querySelector("webview")).toBeNull();
+  const retry = alert?.querySelector("button");
+  expect(retry).not.toBeNull();
+
+  await act(async () => {
+    (retry as HTMLButtonElement).click();
+  });
+  expect(attemptsByProfile.get(entry.profileId)).toBe(2);
+  expect(appSurface(screen.container, entry).querySelector("webview")).not.toBeNull();
+});
+
+it("renders a spinner beside the named loading status while the guest is pending", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const status = appSurface(screen.container, entry).querySelector('[role="status"]');
+  expect(status?.textContent).toContain(`Loading ${entry.displayName}`);
+  const spinner = status?.querySelector("svg");
+  expect(spinner).not.toBeNull();
+  expect(spinner?.getAttribute("class") ?? "").toContain("animate-spin");
+});
+
+it("latches a main-frame load failure across an error document and recovers on Retry", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const reload = vi.fn();
+  (guest as unknown as { reload: () => void }).reload = reload;
+  await act(async () => {
+    dispatchFail(guest, true, -2);
+  });
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="alert"]')?.textContent,
+  ).toContain(entry.displayName);
+
+  // The failed attempt's error document emits dom-ready; that must not clear the alert.
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(alert).not.toBeNull();
+  const retry = alert?.querySelector("button");
+  expect(retry).not.toBeNull();
+
+  await act(async () => {
+    (retry as HTMLButtonElement).click();
+  });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(appSurface(screen.container, entry).querySelector("webview")?.isSameNode(guest)).toBe(
+    true,
+  );
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="status"]')?.textContent,
+  ).toContain(`Loading ${entry.displayName}`);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+});
+
+it("only clears a latched failure on a verified successful navigation", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    dispatchFail(guest, true, -2);
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
+
+  // An HTTP error page from the app itself is not proof of a successful recovery.
+  await act(async () => {
+    dispatchNavigation(guest, entry.url, 500);
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
+
+  await act(async () => {
+    dispatchNavigation(guest, entry.url, 200);
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+});
+
+it("rejects a chrome-error DOM readiness instead of claiming the page loaded", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  Object.defineProperty(guest, "getURL", {
+    configurable: true,
+    value: () => "chrome-error://chromewebdata/",
+  });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).not.toBeNull();
+});
+
+it("shows a dismissible non-blocking warning for a close veto and keeps it on readiness", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    dispatchCloseBlocked(guest);
+  });
+  const warning = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(warning?.textContent).toContain("unsaved changes");
+  // The dirty guest must stay interactive: the warning is a banner, not a full overlay.
+  expect(warning?.getAttribute("class") ?? "").not.toContain("inset-0");
+  const dismiss = warning?.querySelector('button[aria-label="Dismiss"]');
+  expect(dismiss).not.toBeNull();
+  expect(warning?.textContent).not.toContain("Retry");
+
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).not.toBeNull();
+
+  await act(async () => {
+    (dismiss as HTMLButtonElement).click();
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+});
+
+it("dismisses a blocked navigation warning on a ready guest without reloading", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const reload = vi.fn();
+  (guest as unknown as { reload: () => void }).reload = reload;
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await act(async () => {
+    dispatchBlockedNavigation(guest, "blocked");
+  });
+  const warning = appSurface(screen.container, entry).querySelector('[role="alert"]');
+  expect(warning?.textContent).toContain("navigation blocked");
+  const dismiss = warning?.querySelector('button[aria-label="Dismiss"]');
+  expect(dismiss).not.toBeNull();
+  await act(async () => {
+    (dismiss as HTMLButtonElement).click();
+  });
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
+  expect(appSurface(screen.container, entry).querySelector("webview")?.isSameNode(guest)).toBe(
+    true,
+  );
+});
+
+it("shows an honest error instead of hanging when the failed guest cannot reload", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  await act(async () => {
+    dispatchFail(guest, true, -2);
+  });
+  const retry = appSurface(screen.container, entry)
+    .querySelector('[role="alert"]')
+    ?.querySelector("button");
+  expect(retry).not.toBeNull();
+  await act(async () => {
+    (retry as HTMLButtonElement).click();
+  });
+  expect(
+    appSurface(screen.container, entry).querySelector('[role="alert"]')?.textContent,
+  ).toContain("Unable to reload");
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
+});
+
 it("fills the main column beside the sidebar when the retained guests are absolutely positioned", async () => {
   await using screen = await render(
     <div style={{ display: "flex", width: 1000 }}>
@@ -151,4 +610,39 @@ it("fills the main column beside the sidebar when the retained guests are absolu
   );
   const pane = screen.container.querySelector('[data-testid="retained-pane"]')!;
   expect(pane.getBoundingClientRect().width).toBe(760);
+});
+
+it("ignores late config Retry results after switching the reused surface to another app", async () => {
+  const mail = entries[0]!;
+  const calendar = entries[1]!;
+  let finishRetry!: (config: { partition: string }) => void;
+  let mailCalls = 0;
+  const config = async (_env: EnvironmentId, profile: string) => {
+    if (profile !== mail.profileId)
+      return { partition: `persist:t3code-preview-agent-native-app-${profile}` };
+    if (++mailCalls === 1) throw new Error("first preparation failed");
+    return new Promise<{ partition: string }>((resolve) => {
+      finishRetry = resolve;
+    });
+  };
+  const environmentId = "env-retry-race" as EnvironmentId;
+  await using screen = await render(
+    <WorkspaceAppSurface entry={mail} environmentId={environmentId} getConfig={config} />,
+    { router: false },
+  );
+  const retry = screen.container.querySelector<HTMLButtonElement>('[role="alert"] button');
+  expect(retry).not.toBeNull();
+  await act(async () => {
+    retry!.click();
+  });
+  await screen.rerender(
+    <WorkspaceAppSurface entry={calendar} environmentId={environmentId} getConfig={config} />,
+  );
+  const calendarGuest = screen.container.querySelector("webview");
+  expect(calendarGuest?.getAttribute("src")).toBe(calendar.url);
+  await act(async () => {
+    finishRetry({ partition: `persist:t3code-preview-agent-native-app-${mail.profileId}` });
+  });
+  expect(screen.container.querySelector("webview")).toBe(calendarGuest);
+  expect(calendarGuest?.getAttribute("src")).toBe(calendar.url);
 });

@@ -321,7 +321,15 @@ export function resolveDraftHeroState(input: {
   draftHeroDockRequested: boolean;
   backgroundSubmissionPending: boolean;
   hasWorktreeSetupCard?: boolean;
+  /**
+   * The chat shares its window with a docked app panel. Keep the ordinary
+   * thread/composer layout there instead of the centered new-thread hero.
+   */
+  appPanelCompact?: boolean;
 }): boolean {
+  if (input.appPanelCompact) {
+    return false;
+  }
   if (input.hasWorktreeSetupCard) {
     return false;
   }
