@@ -9,6 +9,9 @@ import {
   shellAppKey,
   useWorkspaceApp,
   openWorkspaceApp,
+  closeWorkspaceApp as closeSelectedWorkspaceApp,
+  forgetWorkspaceAppGuest,
+  selectedWorkspaceAppKey,
   resolveWorkspaceApps,
 } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
@@ -68,6 +71,29 @@ function installBridge() {
       native: {
         closeWorkspaceApps,
         closeWorkspaceApp,
+        onAppMemoryPressure: () => () => {},
+      },
+    },
+  });
+}
+
+// Captures the host's guest-destroyed listener so a test can drive the native
+// broadcast the way the Electron main process does during teardown.
+let closedListener: ((guestId: number) => void) | null = null;
+function installObservableBridge() {
+  closedListener = null;
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    value: {
+      native: {
+        closeWorkspaceApps,
+        closeWorkspaceApp,
+        onWorkspaceAppClosed: (listener: (guestId: number) => void) => {
+          closedListener = listener;
+          return () => {
+            if (closedListener === listener) closedListener = null;
+          };
+        },
         onAppMemoryPressure: () => () => {},
       },
     },
@@ -1043,4 +1069,182 @@ it("starts a new paint probe when a reused surface changes app and environment",
   await flushFirstPaint();
   expect(screen.container.querySelector('[role="status"]')).toBeNull();
   expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("keeps the saved selection when the native host destroys the selected guest", async () => {
+  installObservableBridge();
+  window.localStorage.removeItem("agent-native.workspace-app");
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  // Seed module state to a different app first so opening Mail is a real
+  // transition that writes the saved key even when a prior test left Mail live.
+  await act(async () => {
+    await openWorkspaceApp(entries[1]!);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(closedListener).not.toBeNull();
+
+  // The native host broadcasts guest destruction during teardown. The shell must
+  // drop the dead guest but keep the last-selected intent for the next launch.
+  await act(async () => {
+    closedListener!(guestIdOf(guest));
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>("[data-workspace-app]")].some(
+      (element) => element.dataset.workspaceApp === shellAppKey(mail),
+    ),
+  ).toBe(false);
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+});
+
+it("clears the saved selection on explicit close even when the native callback fires first", async () => {
+  installObservableBridge();
+  window.localStorage.removeItem("agent-native.workspace-app");
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entries[1]!);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+
+  // The native destroyed broadcast reaches the shell before the close promise
+  // resolves, clearing the live selection while the close is still in flight.
+  closeWorkspaceApp.mockImplementationOnce(async () => {
+    forgetWorkspaceAppGuest(guestIdOf(guest));
+    return true;
+  });
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+});
+
+it("deletes the saved selection when an explicit close follows an unexpected guest teardown", async () => {
+  installObservableBridge();
+  window.localStorage.removeItem("agent-native.workspace-app");
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entries[1]!);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+
+  // An unexpected teardown drops the live selection but keeps the saved intent.
+  await act(async () => {
+    closedListener!(guestIdOf(guest));
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+
+  // An explicit close/chat after that teardown must still delete the saved key,
+  // otherwise the next launch reopens an app the user asked to leave.
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>("[data-workspace-app]")].some(
+      (element) => element.dataset.workspaceApp === shellAppKey(mail),
+    ),
+  ).toBe(false);
+});
+
+it("invalidates an in-flight open when an explicit close has no live selection", async () => {
+  installBridge();
+  window.localStorage.removeItem("agent-native.workspace-app");
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  // Start from no live selection so the pending open is the only user intent.
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+
+  const target = entries[2]!;
+  let pending: Promise<void> | undefined;
+  await act(async () => {
+    pending = openWorkspaceApp(target);
+    // The open is parked on its first async yield, before it selects.
+    await closeSelectedWorkspaceApp();
+  });
+  await act(async () => {
+    await pending;
+  });
+  expect(selectedWorkspaceAppKey()).toBeNull();
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBeNull();
+  expect(
+    [...screen.container.querySelectorAll<HTMLElement>("[data-workspace-app]")].some(
+      (element) => element.dataset.workspaceApp === shellAppKey(target),
+    ),
+  ).toBe(false);
+});
+
+it("keeps the selected guest and saved selection when the per-guest close vetoes", async () => {
+  installBridge();
+  window.localStorage.removeItem("agent-native.workspace-app");
+  const mail = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entries[1]!);
+  });
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  const guest = loadedGuest(screen.container, mail);
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+  });
+  await flushFirstPaint();
+  expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+
+  closeWorkspaceApp.mockImplementationOnce(async () => false);
+  await act(async () => {
+    await closeSelectedWorkspaceApp();
+  });
+  expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
+  expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
+  expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
 });

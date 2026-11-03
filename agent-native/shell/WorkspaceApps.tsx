@@ -214,14 +214,20 @@ function setCacheError(message: string | null) {
   cacheError = message;
   notify();
 }
-function setSelected(entry: ShellAppEntry | null) {
-  if (selected === entry) return;
-  try {
-    if (entry) window.localStorage.setItem(storageKey, shellAppKey(entry));
-    else window.localStorage.removeItem(storageKey);
-  } catch (cause) {
-    throw new Error("Unable to save workspace app selection", { cause });
+function setSelected(entry: ShellAppEntry | null, persistSelection = true) {
+  const changed = selected !== entry;
+  // An explicit clear must always delete the saved key, even when an unexpected
+  // native guest teardown already cleared the live selection. A repeated
+  // non-null select of the same entry stays write-free.
+  if (persistSelection && (changed || entry === null)) {
+    try {
+      if (entry) window.localStorage.setItem(storageKey, shellAppKey(entry));
+      else window.localStorage.removeItem(storageKey);
+    } catch (cause) {
+      throw new Error("Unable to save workspace app selection", { cause });
+    }
   }
+  if (!changed) return;
   selected = entry;
   notify();
 }
@@ -242,8 +248,10 @@ export function forgetWorkspaceAppGuest(guestId: number) {
   const removed = cachedApps.filter((app) => app.guestId === guestId);
   if (!removed.length) return;
   cachedApps = cachedApps.filter((app) => app.guestId !== guestId);
+  // The guest is gone, but the selection is user intent that must survive an
+  // unexpected teardown (app quit); only an explicit close clears the saved key.
   if (selected && removed.some((app) => shellAppKey(app.entry) === shellAppKey(selected!)))
-    setSelected(null);
+    setSelected(null, false);
   notify();
 }
 
@@ -371,9 +379,14 @@ export async function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppM
 export async function closeWorkspaceApp() {
   pendingRestoredSelectionKey = null;
   if (hasPerGuestClose()) {
-    const current = selected;
-    if (!current) return;
+    // Bump the request before the null guard so an explicit close/chat also
+    // invalidates an older openWorkspaceApp still parked on makeRoom.
     const request = ++selectionRequest;
+    const current = selected;
+    if (!current) {
+      setSelected(null);
+      return;
+    }
     const cached = cachedApps.find((app) => shellAppKey(app.entry) === shellAppKey(current));
     if (!cached || !(await retireApp(cached)) || request !== selectionRequest) {
       if (request === selectionRequest)
@@ -402,6 +415,9 @@ export async function evictHiddenWorkspaceApps() {
 }
 
 subscribeWorkspaceApps(() => {
+  // A preserved key for an app the catalog later revokes is intentionally left
+  // in storage: lookup() rejects entries outside the live catalog on restore, so
+  // deleting it here would add a dynamic restoration path for no security gain.
   if (selected && !lookup(shellAppKey(selected))) setSelected(null);
   const restored = lookup(pendingRestoredSelectionKey);
   if (restored) {
