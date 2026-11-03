@@ -4,11 +4,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "node:crypto";
+import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
+import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload } from "./Upload.ts";
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type Mode = "popover" | "controls" | "bubble";
+type Mode = "popover" | "controls" | "bubble" | OverlayMode;
 const channel = "desktop:clips-recorder";
 const commandChannel = "desktop:clips-command";
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -68,6 +70,7 @@ export async function createRecorderHost(options: {
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
+  const controlShortcuts = new Set<string>();
   let disposed = false;
   let active = false;
   let selected: Electron.DesktopCapturerSource | undefined;
@@ -134,15 +137,37 @@ export async function createRecorderHost(options: {
     const window = windows.get(mode);
     if (window && !window.isDestroyed()) window.webContents.send(commandChannel, command);
   };
+  function captureDisplay() {
+    return (
+      Electron.screen
+        .getAllDisplays()
+        .find((display) => String(display.id) === selected?.display_id) ??
+      Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
+    );
+  }
   async function windowFor(mode: Mode, cameraDeviceId?: string) {
     const loadingWindow = loading.get(mode);
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
     const work = (async () => {
+      const fullSurface = ["countdown", "region", "guides", "border"].includes(mode);
+      const display = captureDisplay();
       const window = new Electron.BrowserWindow({
-        width: mode === "popover" ? 320 : mode === "controls" ? 340 : 180,
-        height: mode === "popover" ? 540 : mode === "controls" ? 64 : 180,
+        width: fullSurface
+          ? display.bounds.width
+          : mode === "popover"
+            ? 320
+            : mode === "controls"
+              ? 193
+              : 180,
+        height: fullSurface
+          ? display.bounds.height
+          : mode === "popover"
+            ? 540
+            : mode === "controls"
+              ? 42
+              : 180,
         show: false,
         frame: false,
         resizable: false,
@@ -196,8 +221,21 @@ export async function createRecorderHost(options: {
       loading.delete(mode);
     }
   }
+  const overlays = createRecorderOverlays({
+    window: (mode) => windowFor(mode),
+    existing: (mode) => windows.get(mode),
+    display: captureDisplay,
+    hideRecorder: () => windows.get("popover")?.hide(),
+    showRecorder: () => {
+      const window = windows.get("popover");
+      if (!disposed && window && !window.isDestroyed()) window.showInactive();
+    },
+  });
   function idle() {
     active = false;
+    overlays.clear();
+    for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+    controlShortcuts.clear();
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
@@ -236,16 +274,56 @@ export async function createRecorderHost(options: {
     )
       throw new Error("Untrusted recorder caller");
     const mode = [...windows].find(([, window]) => window.webContents === event.sender)?.[0];
+    if (command === "overlayState" && mode !== "popover" && mode !== "bubble")
+      return {
+        ...JSON.parse(lastStatus),
+        ...overlays.state(),
+        visible: mode ? windows.get(mode)?.isVisible() === true : false,
+      };
+    if (
+      command === "completeOverlay" &&
+      (mode === "countdown" || mode === "region") &&
+      object(payload)
+    )
+      return overlays.complete(mode, payload.result);
+    if (
+      command === "overlayLayout" &&
+      mode === "controls" &&
+      object(payload) &&
+      typeof payload.width === "number" &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.width) &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("controls");
+      if (window && !window.isDestroyed()) {
+        const area = captureDisplay().workArea;
+        const width = Math.max(120, Math.min(640, Math.ceil(payload.width)));
+        const height = Math.max(32, Math.min(400, Math.ceil(payload.height)));
+        window.setSize(width, height);
+        window.setPosition(
+          area.x + Math.round((area.width - width) / 2),
+          area.y + area.height - height - 28,
+        );
+      }
+      return;
+    }
     if (
       command === "control" &&
       mode === "controls" &&
       object(payload) &&
-      ["pause", "resume", "stop", "discard"].includes(String(payload.action))
+      ["pause", "resume", "stop", "discard", "restart"].includes(String(payload.action))
     ) {
       send("popover", String(payload.action));
       return;
     }
     if (mode !== "popover") throw new Error("Recorder operation unavailable");
+    if (command === "show") return show();
+    if (command === "countdown" || command === "selectRegion") {
+      if (!current() || !captureIdentity)
+        throw new Error("Recording workspace changed before capture");
+      return overlays.open(command === "countdown" ? "countdown" : "region");
+    }
     if (command === "prepare") {
       const epoch = ++uploadEpoch;
       stopWatching();
@@ -280,6 +358,9 @@ export async function createRecorderHost(options: {
       lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
       return;
     }
+    if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "openPermission" && object(payload))
+      return openRecorderPermission(options.platform, payload.pane);
     if (
       command === "resize" &&
       object(payload) &&
@@ -343,17 +424,37 @@ export async function createRecorderHost(options: {
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
       active = true;
-      const area = Electron.screen.getDisplayNearestPoint(
-        Electron.screen.getCursorScreenPoint(),
-      ).workArea;
+      const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
         idle();
         throw new Error("Recording workspace changed");
       }
-      controls.setPosition(area.x + Math.round((area.width - 340) / 2), area.y + area.height - 90);
+      controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
+      for (const [shortcut, command] of [
+        ["Alt+Shift+P", "toggle-pause"],
+        ["Alt+Shift+R", "confirm-restart"],
+        ["Alt+Shift+C", "confirm-delete"],
+      ] as const) {
+        if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
+          continue;
+        if (
+          Electron.globalShortcut.register(shortcut, () =>
+            command === "toggle-pause" ? send("popover", command) : send("controls", command),
+          )
+        )
+          controlShortcuts.add(shortcut);
+      }
+      if (payload.region !== undefined) {
+        if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
+        await overlays.showBorder(payload.region);
+        if (!current() || epoch !== uploadEpoch) {
+          idle();
+          throw new Error("Recording workspace changed");
+        }
+      }
       if (payload.camera === true) {
         const deviceId =
           typeof payload.cameraDeviceId === "string" && payload.cameraDeviceId.length <= 1024
@@ -378,7 +479,14 @@ export async function createRecorderHost(options: {
       Number.isFinite(payload.elapsedMs) &&
       payload.elapsedMs >= 0
     ) {
-      lastStatus = JSON.stringify({ phase: payload.phase, elapsedMs: payload.elapsedMs });
+      lastStatus = JSON.stringify({
+        phase: payload.phase,
+        elapsedMs: payload.elapsedMs,
+        micLevel:
+          typeof payload.micLevel === "number" && Number.isFinite(payload.micLevel)
+            ? Math.max(0, Math.min(1, payload.micLevel))
+            : 0,
+      });
       send("controls", lastStatus);
       return;
     }
@@ -589,6 +697,9 @@ export async function createRecorderHost(options: {
       disposed = true;
       completed = undefined;
       stopWatching();
+      overlays.clear();
+      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+      controlShortcuts.clear();
       if (registered) Electron.globalShortcut.unregister(shortcut);
       Electron.ipcMain.removeHandler(channel);
       captureSession.setDisplayMediaRequestHandler(null);

@@ -27,10 +27,11 @@ function read() {
     disabled: element<HTMLButtonElement>("start").disabled,
     label: element("start-label").textContent || "Start recording",
     confirm: element("mic-off").hasAttribute("open"),
+    retry: element("error").getAttribute("data-retry") || "sources",
     error: element("error").hidden ? "" : element("error").textContent || "",
     message: element("message").hidden ? "" : element("message").textContent || "",
     recovery: !element("recovery").hidden,
-    retry: !element("retry").hidden,
+    retryUpload: !element("retry").hidden,
     copy: !element("copy").hidden,
     save: !element("save").hidden,
     region: !element("region").hidden,
@@ -69,5 +70,8 @@ export function useRecorder() {
     () => snapshot,
   );
 }
-export type RecorderBridge = { request(command: string, payload?: unknown): Promise<unknown> };
+export type RecorderBridge = {
+  request(command: string, payload?: unknown): Promise<unknown>;
+  onCommand(listener: (command: string) => void): () => void;
+};
 export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;
