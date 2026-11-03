@@ -2,7 +2,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
-import { createVoiceSetupStore } from "./setup-store.ts";
+import { createVoiceSetupStore, saveVoiceSetupShortcut } from "./setup-store.ts";
 
 it("completion survives reload and remains scoped to account and workspace", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-setup-test-"));
@@ -43,5 +43,20 @@ it("invalid and cancelled completions do not write a completion file", async () 
     expect(await NodeFSP.readdir(root)).toEqual([]);
   } finally {
     await NodeFSP.rm(root, { recursive: true });
+  }
+});
+
+it("a repeated setup replaces the persisted settings shortcut without losing other settings", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-setup-shortcut-"));
+  const scope = { workspaceId: "qa", accountId: "qa" };
+  try {
+    await saveVoiceSetupShortcut(directory, scope, "option+space", new AbortController().signal);
+    const { createPreferencesStore } = await import("./preferences.ts");
+    const store = createPreferencesStore(NodePath.join(directory, "voice-preferences"), scope);
+    await store.save({ ...(await store.load()), language: "fr" });
+    await saveVoiceSetupShortcut(directory, scope, "fn", new AbortController().signal);
+    expect(await store.load()).toMatchObject({ holdShortcut: "fn", language: "fr" });
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });

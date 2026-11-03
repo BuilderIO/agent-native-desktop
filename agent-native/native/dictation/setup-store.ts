@@ -1,3 +1,4 @@
+import { createPreferencesStore } from "./preferences.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -57,4 +58,18 @@ export function createVoiceSetupStore(
       }
     },
   };
+}
+
+export async function saveVoiceSetupShortcut(
+  stateDir: string,
+  scope: { workspaceId: string; accountId: string },
+  shortcut: Completion["shortcut"],
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const preferences = createPreferencesStore(NodePath.join(stateDir, "voice-preferences"), scope);
+  const saved = await preferences.load();
+  signal.throwIfAborted();
+  await preferences.save({ ...saved, holdShortcut: shortcut });
+  signal.throwIfAborted();
 }

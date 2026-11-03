@@ -430,7 +430,7 @@ mod capture {
         output_root: PathBuf,
     }
     impl VoiceCapture {
-        pub(crate) fn arm(output_root: &Path) -> Result<Self, String> {
+        pub(crate) fn arm(output_root: &Path, microphone_id: Option<&str>) -> Result<Self, String> {
             let metadata = fs::symlink_metadata(output_root)
                 .map_err(|e| format!("invalid output root: {e}"))?;
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -470,9 +470,10 @@ mod capture {
                 SubscriptionAttempt::NoProducer => return Err("audio producer disappeared".into()),
             };
             let forwarder = producer.clone();
-            let stream = Microphone::start(Arc::new(move |samples| {
-                forwarder.publish_microphone(samples, 48_000.0)
-            }))?;
+            let stream = Microphone::start(
+                Arc::new(move |samples| forwarder.publish_microphone(samples, 48_000.0)),
+                microphone_id,
+            )?;
             Ok(Self {
                 meter,
                 stream: Some(stream),

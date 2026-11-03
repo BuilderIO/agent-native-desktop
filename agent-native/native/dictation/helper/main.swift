@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
@@ -244,6 +245,9 @@ private func handle(_ line: String) {
           let id = request["uuid"] as? String, let command = request["command"] as? String else { return }
     switch command {
     case "isReady": reply(id, true)
+    case "listMicrophones":
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+        reply(id, discovery.devices.map { ["id": $0.uniqueID, "name": $0.localizedName] })
     case "getInputMonitoringStatus": reply(id, CGPreflightListenEventAccess())
     case "requestInputMonitoring": reply(id, CGRequestListenEventAccess())
     case "getScreenCaptureStatus": reply(id, CGPreflightScreenCaptureAccess())

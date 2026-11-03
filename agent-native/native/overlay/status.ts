@@ -66,6 +66,7 @@ export function createStatusOverlay(options: {
 }) {
   let voice: VoiceStatus = "disabled";
   let meeting: MeetingStatus = "disabled";
+  let locked = false;
   let window: StatusWindow | undefined;
   let disposed = false;
   let generation = 0;
@@ -97,6 +98,7 @@ export function createStatusOverlay(options: {
     if (disposed) return Promise.resolve();
     const version = ++generation;
     const label =
+      (voice === "recording" && locked ? "Recording hands-free" : undefined) ??
       (voice !== "ready" ? voiceText[voice] : undefined) ??
       meetingText[meeting] ??
       voiceText[voice];
@@ -122,6 +124,10 @@ export function createStatusOverlay(options: {
   return {
     setVoice(state: VoiceStatus) {
       voice = state;
+      return update();
+    },
+    setVoiceLocked(value: boolean) {
+      locked = value;
       return update();
     },
     async setVoiceLevel(value: number) {

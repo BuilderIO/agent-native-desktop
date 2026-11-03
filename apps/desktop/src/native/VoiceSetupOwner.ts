@@ -2,6 +2,7 @@ import {
   createVoiceRuntime,
   createVoiceSetupHost,
   createVoiceSetupStore,
+  saveVoiceSetupShortcut,
 } from "@agent-native/native/voice";
 
 type Shortcut = "fn" | "control+space" | "option+space";
@@ -295,6 +296,13 @@ export function createVoiceSetupOwner(options: {
     input: AbortSignal,
   ) => {
     const signal = combine(owner, input);
+    await verify(owner, signal);
+    await saveVoiceSetupShortcut(
+      options.runtimeOptions.stateDir,
+      owner.scope,
+      value.shortcut,
+      signal,
+    );
     await verify(owner, signal);
     await owner.store.save(value, signal);
     await verify(owner, signal);

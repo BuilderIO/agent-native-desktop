@@ -19,7 +19,7 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-async function fixture(onLevel?: (level: number) => void) {
+async function fixture(onLevel?: (level: number) => void, microphoneId?: () => string | undefined) {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "warm-voice-"));
   dirs.push(stateDir);
   const session = {};
@@ -42,6 +42,7 @@ async function fixture(onLevel?: (level: number) => void) {
     createCapture,
     onError: vi.fn(),
     ...(onLevel ? { onLevel } : {}),
+    ...(microphoneId ? { microphoneId } : {}),
   });
   captures.push(warm);
   return {
@@ -229,4 +230,21 @@ it("publishes real capture levels only while recording and drops late levels on 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("rearms with the persisted microphone when the device choice changes", async () => {
+  let device = "qa-first";
+  const f = await fixture(undefined, () => device);
+  await f.warm.enable();
+  expect(f.request).toHaveBeenCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-first" }),
+  );
+  device = "qa-second";
+  await f.warm.enable();
+  expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(f.request).toHaveBeenLastCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-second" }),
+  );
 });

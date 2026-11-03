@@ -13,9 +13,13 @@ export async function bindShortcut(
   helper: Helper,
   actions: Actions,
   report: (error: unknown) => void,
-  hotkey: "fn" | "control+space" | "option+space" | (() => "fn" | "control+space" | "option+space") = "fn",
+  hotkey:
+    | "fn"
+    | "control+space"
+    | "option+space"
+    | (() => "fn" | "control+space" | "option+space") = "fn",
 ) {
-  const selected = () => typeof hotkey === "function" ? hotkey() : hotkey;
+  const selected = () => (typeof hotkey === "function" ? hotkey() : hotkey);
   let active = true;
   const invoke = (action: () => void | Promise<void>) => {
     if (!active) return;

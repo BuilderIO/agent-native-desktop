@@ -55,6 +55,11 @@ export async function createVoiceRuntime(
   const lifetime = new AbortController();
   const flow = createVoiceFlow({
     ...options,
+    holdShortcut: () =>
+      preferences.holdShortcut ??
+      (typeof options.holdShortcut === "function"
+        ? options.holdShortcut()
+        : (options.holdShortcut ?? "fn")),
     onDictation: async (text, signal) => {
       try {
         await assertHistoryOwner();
@@ -79,7 +84,36 @@ export async function createVoiceRuntime(
   });
   return {
     ...flow,
-    preferences: () => structuredClone(preferences),
+    preferences: () => ({
+      ...structuredClone(preferences),
+      holdShortcut:
+        preferences.holdShortcut ??
+        (typeof options.holdShortcut === "function"
+          ? options.holdShortcut()
+          : (options.holdShortcut ?? "fn")),
+    }),
+    async microphones() {
+      await assertHistoryOwner();
+      await flow.helper.ready();
+      const rows: unknown = await flow.helper.request("listMicrophones");
+      await assertHistoryOwner();
+      if (
+        !Array.isArray(rows) ||
+        rows.length > 100 ||
+        !rows.every(
+          (row) =>
+            row &&
+            typeof row === "object" &&
+            typeof row.id === "string" &&
+            row.id.length > 0 &&
+            row.id.length <= 512 &&
+            typeof row.name === "string" &&
+            row.name.length <= 512,
+        )
+      )
+        throw new Error("Microphone list unavailable");
+      return rows as { id: string; name: string }[];
+    },
     async history() {
       await assertHistoryOwner();
       const rows = await historyStore.list();
@@ -119,6 +153,7 @@ export async function createVoiceRuntime(
           await flow.cancel();
           await preferencesStore.save(snapshot);
           preferences = await preferencesStore.load();
+          await flow.refreshPreferences();
           await engine.dispose();
           engine = makeEngine();
         } finally {

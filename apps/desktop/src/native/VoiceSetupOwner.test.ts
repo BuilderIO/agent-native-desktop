@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-native/native/voice", () => ({
+  saveVoiceSetupShortcut: vi.fn(async () => {}),
   createVoiceSetupHost: (options: SetupHostOptions) => {
     const host: TestHost = { options, dispose: vi.fn(async () => {}) };
     state.hosts.push(host);

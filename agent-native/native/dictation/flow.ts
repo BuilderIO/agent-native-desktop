@@ -58,7 +58,11 @@ export function createVoiceFlow(options: {
   };
   cleanupTranscript?: (text: string, signal: AbortSignal) => Promise<string>;
   focusedAppId?(): string | undefined;
-  holdShortcut?: "fn" | "control+space" | "option+space";
+  holdShortcut?:
+    | "fn"
+    | "control+space"
+    | "option+space"
+    | (() => "fn" | "control+space" | "option+space");
   bindGlobalShortcut?: boolean;
   transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>;
   createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
@@ -99,6 +103,7 @@ export function createVoiceFlow(options: {
           executable: options.captureHelper,
           stateDir: options.stateDir,
           currentSession: options.session,
+          microphoneId: () => options.preferences?.().microphoneId,
           ...(options.createCapture ? { createCapture: options.createCapture } : {}),
           async identity() {
             const session = options.session();
@@ -493,6 +498,20 @@ export function createVoiceFlow(options: {
     },
     pasteLast() {
       return options.transcriptSink ? Promise.resolve() : enqueueReplay();
+    },
+    async refreshPreferences() {
+      if (!enabled || closing) return;
+      await cancel();
+      const shortcut =
+        typeof options.holdShortcut === "function"
+          ? options.holdShortcut()
+          : (options.holdShortcut ?? "fn");
+      if (
+        options.bindGlobalShortcut !== false &&
+        (await helper.request("setHotkeys", { hotkeys: [shortcut] })) !== true
+      )
+        throw new Error("Shortcut registration failed");
+      await warm?.enable();
     },
     async cancel() {
       await cancel();

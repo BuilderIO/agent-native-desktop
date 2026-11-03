@@ -1143,6 +1143,8 @@ export const DesktopVoicePreferencesSchema = Schema.Struct({
     }),
   ),
   language: Schema.String,
+  holdShortcut: Schema.optionalKey(Schema.Literals(["fn", "control+space", "option+space"])),
+  microphoneId: Schema.optionalKey(Schema.String),
 });
 export type DesktopVoicePreferences = typeof DesktopVoicePreferencesSchema.Type;
 export const DesktopVoiceUnavailableReasonSchema = Schema.Literals([

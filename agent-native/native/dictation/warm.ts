@@ -7,12 +7,21 @@ export function createWarmVoiceCapture(options: {
   executable: string;
   stateDir: string;
   currentSession?(): object;
+  microphoneId?(): string | undefined;
   identity(): Promise<{ session: object; key: string }>;
   createCapture?: (executable: string, stateDir: string) => Capture;
   onError(error: unknown): void;
   onLevel?(level: number): void;
 }) {
-  let current: { capture: Capture; session: object; key: string; recording: boolean } | undefined;
+  let current:
+    | {
+        capture: Capture;
+        session: object;
+        key: string;
+        recording: boolean;
+        microphoneId: string | undefined;
+      }
+    | undefined;
   let loading: Promise<void> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
@@ -60,7 +69,8 @@ export function createWarmVoiceCapture(options: {
     if (failedStop) throw failedStop;
     if (current) {
       await validate();
-      return;
+      if (current?.microphoneId === options.microphoneId?.()) return;
+      await close(current);
     }
     if (loading) return loading;
     const load = async () => {
@@ -73,10 +83,14 @@ export function createWarmVoiceCapture(options: {
       const capture =
         options.createCapture?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
-      const owner = { capture, ...identity, recording: false };
+      const microphoneId = options.microphoneId?.();
+      const owner = { capture, ...identity, recording: false, microphoneId };
       current = owner;
       try {
-        await capture.request("capture.voice.arm", { outputRoot });
+        await capture.request("capture.voice.arm", {
+          outputRoot,
+          ...(microphoneId ? { microphoneId } : {}),
+        });
         await validate();
         if (current !== owner || disposed) throw new Error("Warm microphone changed");
         let checking = false;

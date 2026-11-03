@@ -534,7 +534,16 @@ fn voice_arm(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, V
     if active.is_some() {
         return Err(voice_error("capture already active"));
     }
-    let voice = voice_preroll::VoiceCapture::arm(Path::new(root)).map_err(voice_error)?;
+    let device = match request.get("params").and_then(|p| p.get("microphoneId")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value))
+            if !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control) =>
+        {
+            Some(value.as_str())
+        }
+        _ => return Err(json!({"code":-32602,"message":"invalid microphone selection"})),
+    };
+    let voice = voice_preroll::VoiceCapture::arm(Path::new(root), device).map_err(voice_error)?;
     *active = Some(Session {
         owner: owner.clone(),
         capture: None,

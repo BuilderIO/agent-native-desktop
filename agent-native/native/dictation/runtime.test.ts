@@ -47,7 +47,7 @@ async function fixture(authorized = false) {
 
 it("initializes without starting capture or downloading models", async () => {
   const { runtime, stateDir, onModelProgress } = await fixture();
-  expect(runtime.preferences()).toEqual(defaultPreferences());
+  expect(runtime.preferences()).toEqual({ ...defaultPreferences(), holdShortcut: "fn" });
   expect(await NodeFSP.readdir(stateDir)).toEqual([]);
   expect(onModelProgress).not.toHaveBeenCalled();
 });
@@ -90,7 +90,7 @@ it("rejects queued updates when disposed before they start", async () => {
   await runtime.dispose();
   expect(await result).toBeInstanceOf(Error);
   await expect(runtime.updatePreferences(defaultPreferences())).rejects.toThrow();
-  expect(runtime.preferences()).toEqual(defaultPreferences());
+  expect(runtime.preferences()).toEqual({ ...defaultPreferences(), holdShortcut: "fn" });
 });
 
 it("lists and copies only current account history and rejects after account change or disposal", async () => {
