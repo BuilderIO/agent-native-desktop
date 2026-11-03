@@ -153,9 +153,11 @@ export async function createVoiceRuntime(
           await flow.cancel();
           await preferencesStore.save(snapshot);
           preferences = await preferencesStore.load();
-          await flow.refreshPreferences();
+          // The persisted model must stay authoritative even if the selected device or
+          // shortcut cannot be refreshed. Retrying must never reuse the previous model.
           await engine.dispose();
           engine = makeEngine();
+          await flow.refreshPreferences();
         } finally {
           updating--;
         }

@@ -24,6 +24,7 @@ async function fixture(onLevel?: (level: number) => void, microphoneId?: () => s
   dirs.push(stateDir);
   const session = {};
   let currentSession = session;
+  let sessionError: Error | undefined;
   const identity = vi.fn(async () => ({ session, key: "user" }));
   const request = vi.fn(
     async (
@@ -38,7 +39,10 @@ async function fixture(onLevel?: (level: number) => void, microphoneId?: () => s
     executable: "helper",
     stateDir,
     identity,
-    currentSession: () => currentSession,
+    currentSession: () => {
+      if (sessionError) throw sessionError;
+      return currentSession;
+    },
     createCapture,
     onError: vi.fn(),
     ...(onLevel ? { onLevel } : {}),
@@ -47,6 +51,9 @@ async function fixture(onLevel?: (level: number) => void, microphoneId?: () => s
   captures.push(warm);
   return {
     warm,
+    failSession: () => {
+      sessionError = new Error("Session unavailable");
+    },
     identity,
     request,
     stop,
@@ -247,4 +254,19 @@ it("rearms with the persisted microphone when the device choice changes", async 
     "capture.voice.arm",
     expect.objectContaining({ microphoneId: "qa-second" }),
   );
+});
+
+it("contains a throwing session accessor during level polling and disarms the microphone", async () => {
+  const f = await fixture(vi.fn());
+  await f.warm.enable();
+  vi.useFakeTimers();
+  try {
+    await f.warm.port.request("capture.audio.start", {});
+    f.failSession();
+    await expect(vi.advanceTimersByTimeAsync(100)).resolves.toBe(vi);
+    expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+    expect(f.stop).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -131,8 +131,12 @@ export function createWarmVoiceCapture(options: {
           let reading = false;
           levelPoll = setInterval(() => {
             if (reading || current !== owner || !owner.recording || disposed) return;
-            if (options.currentSession && options.currentSession() !== owner.session) {
+            try {
+              if (options.currentSession && options.currentSession() !== owner.session)
+                throw new Error("Voice session changed");
+            } catch (error) {
               void close(owner).catch(options.onError);
+              options.onError(error);
               return;
             }
             reading = true;

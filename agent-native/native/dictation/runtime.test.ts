@@ -3,6 +3,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVoiceRuntime } from "./runtime.ts";
+import * as VoiceFlow from "./flow.ts";
+import * as LocalSpeech from "./local.ts";
 import { createVoiceHistoryStore } from "./history.ts";
 import { defaultPreferences } from "./preferences.ts";
 
@@ -113,4 +115,41 @@ it("lists and copies only current account history and rejects after account chan
   expect(writeText).toHaveBeenCalledOnce();
   await f.runtime.dispose();
   await expect(f.runtime.history()).rejects.toThrow("unavailable");
+});
+
+it("uses the saved model even when native preference refresh fails, and permits retry", async () => {
+  const realFlow = VoiceFlow.createVoiceFlow;
+  const refresh = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Microphone unavailable"))
+    .mockResolvedValue(undefined);
+  const flowSpy = vi
+    .spyOn(VoiceFlow, "createVoiceFlow")
+    .mockImplementationOnce((options) => ({ ...realFlow(options), refreshPreferences: refresh }));
+  const warmed: string[] = [];
+  let created = 0;
+  const engineSpy = vi.spyOn(LocalSpeech, "createLocalVoiceEngine").mockImplementation(() => {
+    const model = created++ === 0 ? "cohere" : "unified-en";
+    return {
+      warm: async () => {
+        warmed.push(model);
+      },
+      transcribe: async () => "QA test",
+      dispose: async () => {},
+    };
+  });
+  try {
+    const { runtime } = await fixture();
+    const input = { ...defaultPreferences(), modelId: "unified-en" };
+    await expect(runtime.updatePreferences(input)).rejects.toThrow("Microphone unavailable");
+    expect(runtime.preferences().modelId).toBe("unified-en");
+    await runtime.warm(new AbortController().signal);
+    expect(warmed.at(-1)).toBe(runtime.preferences().modelId);
+    await runtime.updatePreferences(input);
+    await runtime.warm(new AbortController().signal);
+    expect(warmed.at(-1)).toBe("unified-en");
+  } finally {
+    flowSpy.mockRestore();
+    engineSpy.mockRestore();
+  }
 });
