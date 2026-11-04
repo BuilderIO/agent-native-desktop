@@ -326,9 +326,8 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   const crypto = yield* Crypto.Crypto;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const hostPlatform = yield* HostProcess.Platform;
-  // Electron 44's `Streams.audio: "loopback"` is documented as Windows-only. macOS system audio
-  // rides the system picker (`useSystemPicker`), which resolves without this fallback.
-  const supportsSystemAudio = hostPlatform === "win32";
+  // Programmatic loopback audio is available on macOS and Windows.
+  const supportsSystemAudio = hostPlatform === "darwin" || hostPlatform === "win32";
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // One prompt at a time, so a page cannot stack dialogs by looping a deep link.
   let permissionPromptOpen = false;
@@ -646,10 +645,8 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             },
           );
           if (appOrigin !== undefined) {
-            // getDisplayMedia in an app page (the Clips web recorder) needs a source. macOS shows
-            // its own picker; elsewhere we enumerate and ask the user, never auto-selecting the
-            // first screen. The native picker can resolve without our callback, so the origin
-            // policy here must already be what keeps foreign frames out.
+            // getDisplayMedia in an app page (the Clips web recorder) needs a source. Enumerate
+            // and ask the user on every platform, never auto-selecting the first screen.
             browserSession.setDisplayMediaRequestHandler(
               (request, callback) => {
                 let settled = false;
@@ -742,7 +739,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   })
                   .catch(() => settleStreams({}));
               },
-              { useSystemPicker: true },
+              { useSystemPicker: false },
             );
           }
           const next = new Map(sessions);

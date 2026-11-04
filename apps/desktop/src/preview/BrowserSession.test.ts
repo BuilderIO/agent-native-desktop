@@ -47,6 +47,7 @@ vi.mock("electron", () => ({
 }));
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as BrowserSession from "./BrowserSession.ts";
 import {
   registerAuthPopup,
@@ -795,76 +796,75 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("never silently picks the first source and respects the user's choice or cancel", () =>
-    Effect.gen(function* () {
-      const service = yield* BrowserSession.BrowserSession;
-      yield* service.getSession(
-        JSON.stringify(["local", "anapp-4-beta-3-crm"]),
-        true,
-        "agent-native-app",
-      );
-      const mock = [...sessions.values()][0]!;
-      const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
-      // A real owned main-frame request: `fromFrame` maps the requesting frame back to the
-      // live contents whose mainFrame it is, and whose session is this partition.
-      const contents = appWebContents({
-        browserSession: mock,
-        url: `${CRM_APP_ORIGIN}/apps/clips`,
-      });
-      const frame = contents.frame;
-      fromFrame.mockReturnValue(contents);
-      getSources.mockResolvedValue([
-        { id: "screen:0:0", name: "Entire Screen", thumbnail: null },
-        { id: "window:1:0", name: "Window", thumbnail: null },
-      ] as never);
-      const call = () =>
-        new Promise<unknown>((resolve) =>
-          display(
-            {
-              frame,
-              securityOrigin: CRM_APP_ORIGIN,
-              videoRequested: true,
-              audioRequested: false,
-              userGesture: true,
-            },
-            resolve,
-          ),
+  it.effect.each(["darwin", "win32", "linux"] as const)(
+    "never silently picks the first source and respects choice or cancel on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const service = yield* BrowserSession.BrowserSession;
+        yield* service.getSession(
+          JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+          true,
+          "agent-native-app",
         );
-
-      // Cancel (the last button, index === sources.length) must not fall through to a source.
-      showMessageBox.mockReset();
-      showMessageBox.mockReturnValueOnce(2);
-      assert.deepStrictEqual(yield* Effect.promise(call), {});
-      const cancelOptions = showMessageBox.mock.calls[0]?.[0];
-      assert.strictEqual(cancelOptions?.cancelId, cancelOptions?.defaultId);
-
-      // Explicit selection returns that source and preserves system audio semantics.
-      showMessageBox.mockReset();
-      showMessageBox.mockReturnValueOnce(1);
-      const selected = yield* Effect.promise(
-        () =>
+        const mock = [...sessions.values()][0]!;
+        const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+        // A real owned main-frame request: `fromFrame` maps the requesting frame back to the
+        // live contents whose mainFrame it is, and whose session is this partition.
+        const contents = appWebContents({
+          browserSession: mock,
+          url: `${CRM_APP_ORIGIN}/apps/clips`,
+        });
+        const frame = contents.frame;
+        fromFrame.mockReturnValue(contents);
+        getSources.mockResolvedValue([
+          { id: "screen:0:0", name: "Entire Screen", thumbnail: null },
+          { id: "window:1:0", name: "Window", thumbnail: null },
+        ] as never);
+        const call = () =>
           new Promise<unknown>((resolve) =>
             display(
               {
                 frame,
                 securityOrigin: CRM_APP_ORIGIN,
                 videoRequested: true,
-                audioRequested: true,
+                audioRequested: false,
                 userGesture: true,
               },
               resolve,
             ),
-          ),
-      );
-      assert.deepStrictEqual(selected, {
-        video: { id: "window:1:0", name: "Window", thumbnail: null },
-        // Electron only delivers programmatic loopback audio on Windows; on other
-        // platforms `audio` must be absent rather than a broken promise.
-        ...(selected !== null && typeof selected === "object" && "audio" in selected
-          ? { audio: "loopback" }
-          : {}),
-      });
-    }).pipe(Effect.provide(layer)),
+          );
+
+        // Cancel (the last button, index === sources.length) must not fall through to a source.
+        showMessageBox.mockReset();
+        showMessageBox.mockReturnValueOnce(2);
+        assert.deepStrictEqual(yield* Effect.promise(call), {});
+        const cancelOptions = showMessageBox.mock.calls[0]?.[0];
+        assert.strictEqual(cancelOptions?.cancelId, cancelOptions?.defaultId);
+
+        // Explicit selection returns that source and preserves system audio semantics.
+        showMessageBox.mockReset();
+        showMessageBox.mockReturnValueOnce(1);
+        const selected = yield* Effect.promise(
+          () =>
+            new Promise<unknown>((resolve) =>
+              display(
+                {
+                  frame,
+                  securityOrigin: CRM_APP_ORIGIN,
+                  videoRequested: true,
+                  audioRequested: true,
+                  userGesture: true,
+                },
+                resolve,
+              ),
+            ),
+        );
+        assert.deepStrictEqual(selected, {
+          video: { id: "window:1:0", name: "Window", thumbnail: null },
+          // Electron provides programmatic loopback on macOS and Windows; Linux remains video-only.
+          ...(platform === "darwin" || platform === "win32" ? { audio: "loopback" } : {}),
+        });
+      }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.Platform, platform)),
   );
 
   it.effect("applies the same owned-frame policy to display-capture and keeps the picker", () =>
@@ -923,9 +923,9 @@ describe("BrowserSession", () => {
           },
         ) as boolean,
       );
-      // The native picker path is still configured.
+      // The app-owned desktopCapturer chooser must run on macOS too.
       assert.deepStrictEqual(mock.setDisplayMediaRequestHandler.mock.calls[0]?.[1], {
-        useSystemPicker: true,
+        useSystemPicker: false,
       });
     }).pipe(Effect.provide(layer)),
   );
