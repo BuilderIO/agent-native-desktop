@@ -184,8 +184,10 @@ export function createStatusOverlay(options: {
       )
         return;
       const level = Math.max(0, Math.min(1, value));
+      // The pill scales its bars with --audio-scale (VoicePill.tsx), so the live
+      // level must write that variable, not a separate --voice-level.
       await target.webContents?.executeJavaScript(
-        `document.querySelector('progress')?.setAttribute('value', '${level}');document.querySelector('.voice-pill__wave')?.style.setProperty('--voice-level', '${level}')`,
+        `document.querySelector('progress')?.setAttribute('value', '${level}');document.querySelector('.voice-pill__wave')?.style.setProperty('--audio-scale', '${Math.max(1, 5 * level)}')`,
       );
     },
     setMeeting(state: MeetingStatus) {
