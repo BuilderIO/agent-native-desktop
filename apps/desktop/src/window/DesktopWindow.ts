@@ -39,6 +39,7 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { PASSKEY_BRIDGE_ARGUMENT } from "../preview/GuestProtocol.ts";
+import { isMeetingRecordingAppUrl } from "../native/MeetingPageRecording.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -527,7 +528,18 @@ export const make = Effect.gen(function* () {
       webPreferences.nodeIntegrationInSubFrames = false;
       const appPartition = params.partition.startsWith("persist:t3code-preview-agent-native-app-");
       webPreferences.contextIsolation = appPartition;
-      if (appPartition) delete webPreferences.preload;
+      if (appPartition) {
+        delete webPreferences.preload;
+        if (
+          environment.platform === "darwin" &&
+          typeof params.src === "string" &&
+          isMeetingRecordingAppUrl(params.src)
+        )
+          webPreferences.preload = environment.preloadPath.replace(
+            /preload\.cjs$/,
+            "meeting-recording-preload.cjs",
+          );
+      }
       webPreferences.disableHtmlFullscreenWindowResize = true;
       if (!appPartition && previewPasskeys.bridgeEnabled) {
         webPreferences.additionalArguments = [

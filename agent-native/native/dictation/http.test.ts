@@ -27,7 +27,6 @@ function provider(overrides: Partial<VoiceRuntimeProvider> = {}): VoiceRuntimePr
       text: "hello world",
       model: input.model || "parakeet-v3",
       language: input.language,
-      timings: { queueMs: 1, transcribeMs: 2, totalMs: 3 },
     }),
     ...overrides,
   };
@@ -120,7 +119,6 @@ it("transcribes audio and returns text with timings", async () => {
           text: "hello world",
           model: input.model || "parakeet-v3",
           language: input.language,
-          timings: { queueMs: 1, transcribeMs: 2, totalMs: 3 },
         };
       },
     }),
@@ -134,11 +132,11 @@ it("transcribes audio and returns text with timings", async () => {
     model: "parakeet-v3",
   });
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
+  expect(await response.json()).toMatchObject({
     text: "hello world",
     model: "parakeet-v3",
     language: "en",
-    timings: { queueMs: 1, transcribeMs: 2, totalMs: 3 },
+    timings: { queueMs: 0, transcribeMs: expect.any(Number) },
   });
   expect(seen).toHaveLength(1);
   expect(seen[0]).toMatchObject({
@@ -196,4 +194,18 @@ it("publishes a private descriptor and removes it on close", async () => {
   expect(mode).toBe(0o600);
   await server.close();
   await expect(NodeFSP.stat(server.descriptorPath)).rejects.toThrow();
+});
+
+it("leaves a replacement descriptor intact when the old runtime closes", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-http-"));
+  cleanups.push(async () => {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  });
+  const first = await createVoiceRuntimeServer({ provider: provider(), directory, token: "one" });
+  const second = await createVoiceRuntimeServer({ provider: provider(), directory, token: "two" });
+  await first.close();
+  const descriptor = JSON.parse(await NodeFSP.readFile(second.descriptorPath, "utf8"));
+  expect(descriptor).toMatchObject({ token: "two", url: second.url });
+  await second.close();
+  await expect(NodeFSP.stat(second.descriptorPath)).rejects.toThrow();
 });

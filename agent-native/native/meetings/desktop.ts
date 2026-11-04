@@ -731,14 +731,31 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       .catch(() => {});
     return work;
   };
-  const startRecordingNote = (id: string, meeting?: Record<string, unknown>) =>
+  const startRecordingNote = (
+    id: string,
+    meeting?: Record<string, unknown>,
+    startupCurrent: () => boolean = () => true,
+  ) =>
     single("start", async () => {
+      const assertStartupCurrent = () => {
+        let current: boolean;
+        try {
+          current = startupCurrent();
+        } catch {
+          current = false;
+        }
+        if (!current) throw new Error("Meeting session changed");
+      };
+      assertStartupCurrent();
       if (pendingFinish) throw new Error("Retry finishing the previous recording first");
       if (recording) throw new Error("A meeting is already recording");
       const run = await authorize();
-      if (!(await options.permissionGranted({ systemAudio: preferences.systemAudio })))
-        throw new Error("Meeting capture permission required");
+      assertStartupCurrent();
+      const permitted = await options.permissionGranted({ systemAudio: preferences.systemAudio });
+      assertStartupCurrent();
+      if (!permitted) throw new Error("Meeting capture permission required");
       await authorize(run);
+      assertStartupCurrent();
       if (!flow.startForNote) throw new Error("Calendar capture unavailable");
       clearPlannedEnd();
       recordingEpoch++;
@@ -749,8 +766,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       flowOwner = run;
       captureStarting = true;
       try {
-        await flow.startForNote(id, run.identity);
-        await authorize(run);
+        await flow.startForNote(id, run.identity, startupCurrent);
         const end =
           typeof meeting?.scheduledEnd === "string" ? Date.parse(meeting.scheduledEnd) : NaN;
         if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
