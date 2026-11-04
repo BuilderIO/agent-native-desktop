@@ -13,6 +13,7 @@ function fixture(
     finalFailureOnce?: boolean;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
+    serviceBaseUrl?: string;
   } = {},
 ) {
   const requests: { url: URL; init: RequestInit | undefined }[] = [];
@@ -77,6 +78,7 @@ function fixture(
     },
   };
   const uploader = createClipUpload({
+    ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
     ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
     session: () => session,
@@ -134,6 +136,19 @@ describe("desktop clip upload", () => {
     expect(f.requests.every((r) => r.url.origin === "https://beta.clips.agent-native.com")).toBe(
       true,
     );
+  });
+
+  it("uses the app-prefixed actions and API with the auth session at the base origin", async () => {
+    const f = fixture({ serviceBaseUrl: "https://labs.agent-native.com/clips" });
+    const result = await f.uploader.upload(f.input);
+    expect(result.url).toBe(`https://labs.agent-native.com/clips/r/${f.opened[0]}`);
+    const urls = f.requests.map((request) => request.url.href);
+    expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
+    expect(urls).toContain(
+      "https://labs.agent-native.com/clips/_agent-native/actions/create-recording",
+    );
+    expect(urls.some((url) => new URL(url).pathname.startsWith("/clips/api/uploads/"))).toBe(true);
+    expect(urls.every((url) => new URL(url).origin === "https://labs.agent-native.com")).toBe(true);
   });
 
   it("sends a short streaming clip in the final request", async () => {
