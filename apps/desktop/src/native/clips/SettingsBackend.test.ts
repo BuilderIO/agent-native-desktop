@@ -186,6 +186,36 @@ test("password authenticates exact source endpoint and verifies intended identit
   NodeAssert.equal(f.calls[0]!.url, "https://beta.clips.agent-native.com/_agent-native/auth/login");
   await rejectsCode(b.password("other@example.test", "secret"), "session_changed");
 });
+test("uses the app-prefixed actions and root auth with a Labs-style service base", async () => {
+  const f = fixture();
+  f.setResponder(async (url) =>
+    url.includes("/auth/login") ? { token: "secret" } : { email: "steve@example.test" },
+  );
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    serviceBaseUrl: "https://labs.agent-native.com/clips",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    validateAuthToken: async () => {},
+    acceptAuthToken: async () => {},
+  });
+  NodeAssert.equal(await b.password("steve@example.test", "secret"), "signed-in");
+  NodeAssert.equal(
+    f.calls.find((call) => call.url.includes("/auth/login"))?.url,
+    "https://labs.agent-native.com/_agent-native/auth/login",
+  );
+  f.setResponder(async (url) =>
+    url.includes("/auth/session")
+      ? { email: "steve@example.test" }
+      : { result: { values: { demo: true } } },
+  );
+  NodeAssert.deepEqual(await b.getLabs(), { values: { demo: true } });
+  NodeAssert.equal(
+    f.calls.find((call) => call.url.includes("/actions/get-lab-states"))?.url,
+    "https://labs.agent-native.com/clips/_agent-native/actions/get-lab-states",
+  );
+});
 test("magic exchange keeps verifier private and rejects wrong identity", async () => {
   const f = fixture();
   f.setResponder(async (url) =>
