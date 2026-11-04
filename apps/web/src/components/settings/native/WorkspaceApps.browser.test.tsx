@@ -1288,3 +1288,40 @@ it("keeps the selected guest and saved selection when the per-guest close vetoes
   expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
 });
+
+it("renders an app's own settings inside its pane when the host supplies them", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      appSettings={() => <div data-testid="voice-settings">Voice app settings</div>}
+    />,
+    { router: false },
+  );
+  // Per-app settings placement: the control lives in the app's pane, hidden until opened.
+  expect(screen.container.querySelector('button[aria-label="App settings"]')).not.toBeNull();
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  await act(async () => {
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="App settings"]')!.click();
+  });
+  expect(screen.container.querySelector("[data-workspace-app-settings]")?.textContent).toContain(
+    "Voice app settings",
+  );
+});
+
+it("shows no app-settings control for an app with no native settings", async () => {
+  installBridge();
+  const mail = entries.find((entry) => entry.appId === "mail")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={mail}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  expect(screen.container.querySelector('button[aria-label="App settings"]')).toBeNull();
+});
