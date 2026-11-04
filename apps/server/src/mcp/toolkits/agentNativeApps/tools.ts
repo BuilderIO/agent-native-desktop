@@ -1,0 +1,135 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { Tool, Toolkit } from "effect/ai";
+
+import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+
+const shared = {
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    AgentNativeApps.AgentNativeApps,
+    McpInvocationContext.McpInvocationContext,
+    PreviewAutomationBroker.PreviewAutomationBroker,
+    ThreadManagementService.ThreadManagementService,
+  ],
+};
+
+const AppName = Schema.String.annotate({
+  description: "App id from agent_native_apps, such as `slides`.",
+});
+
+const NeedsApproval = Schema.Struct({
+  status: Schema.Literal("needs_approval"),
+  verificationUrl: Schema.String,
+  message: Schema.String,
+});
+
+const AppsTool = Tool.make("agent_native_apps", {
+  ...shared,
+  description:
+    "List the user's Agent-Native apps (Slides for presentations and decks, Mail, Calendar, Content, CRM, Analytics and more). Use them when the user asks for something an app makes, such as a deck or slides: you author the content and save it through the app with agent_native_app_tools and agent_native_app_call.",
+  parameters: Tool.EmptyParams,
+  success: Schema.Struct({
+    apps: Schema.Array(
+      Schema.Struct({
+        app: Schema.String,
+        name: Schema.String,
+        url: Schema.String,
+        connected: Schema.Boolean,
+      }),
+    ),
+  }),
+})
+  .annotate(Tool.Title, "List Agent-Native apps")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+const AppToolsTool = Tool.make("agent_native_app_tools", {
+  ...shared,
+  description:
+    "Connect to an Agent-Native app and read its instructions and tools. Without `tools`, returns the app's instructions and every tool name with a one-line summary. Pass `tools` with exact names to get their full descriptions and input schemas before calling them. The first use of an app asks the user to approve access in the app pane and waits for them; if it returns needs_approval, tell the user to approve, then call it again.",
+  parameters: Schema.Struct({
+    app: AppName,
+    tools: Schema.optional(
+      Schema.Array(Schema.String).annotate({
+        description: "Exact tool names to describe in full.",
+      }),
+    ),
+  }),
+  success: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("connected"),
+      instructions: Schema.optional(Schema.String),
+      tools: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          summary: Schema.optional(Schema.String),
+          description: Schema.optional(Schema.String),
+          inputSchema: Schema.optional(Schema.Unknown),
+        }),
+      ),
+      unknownTools: Schema.optional(Schema.Array(Schema.String)),
+    }),
+    NeedsApproval,
+  ]),
+})
+  .annotate(Tool.Title, "Read Agent-Native app tools")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true);
+
+const AppCallTool = Tool.make("agent_native_app_call", {
+  ...shared,
+  description:
+    "Call one tool of an Agent-Native app with arguments that match its input schema from agent_native_app_tools. If you have not read a writing tool with agent_native_app_tools, the first call returns its description and schema instead of running; follow them and call again. Writes land in the user's real app, for example create-deck saves a deck in Slides. Read errors as corrective feedback and retry with fixed arguments. After creating something, open it for the user with agent_native_app_open and share the link the app returned.",
+  parameters: Schema.Struct({
+    app: AppName,
+    tool: Schema.String.annotate({ description: "Exact tool name." }),
+    arguments: Schema.optional(
+      Schema.Record(Schema.String, Schema.Unknown).annotate({
+        description: "Tool arguments as a JSON object.",
+      }),
+    ),
+  }),
+  success: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literals(["ok", "error"]),
+      text: Schema.String,
+      structured: Schema.optional(Schema.Unknown),
+    }),
+    NeedsApproval,
+  ]),
+})
+  .annotate(Tool.Title, "Call Agent-Native app tool")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true);
+
+const AppOpenTool = Tool.make("agent_native_app_open", {
+  ...shared,
+  description:
+    "Show an Agent-Native app to the user in the browser pane beside this chat, signed in as them. Pass `url` with a link the app returned (such as a deck link) or omit it to open the app's home.",
+  parameters: Schema.Struct({
+    app: AppName,
+    url: Schema.optional(
+      Schema.String.annotate({ description: "A link on this app's origin to open." }),
+    ),
+  }),
+  success: Schema.Struct({
+    status: Schema.Literals(["opened", "unavailable"]),
+    url: Schema.String,
+  }),
+})
+  .annotate(Tool.Title, "Open Agent-Native app")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true);
+
+export const AgentNativeAppsToolkit = Toolkit.make(
+  AppsTool,
+  AppToolsTool,
+  AppCallTool,
+  AppOpenTool,
+);

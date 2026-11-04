@@ -1,6 +1,7 @@
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
+  LABS_ORIGIN,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
 import { assert, describe, it } from "@effect/vitest";
@@ -162,8 +163,12 @@ describe("BrowserSession", () => {
         partitions.push(yield* service.getPartition(scope, true, "agent-native-app"));
         appSessions.push(yield* service.getSession(scope, true, "agent-native-app"));
       }
-      assert.strictEqual(new Set(partitions).size, 1);
-      assert.strictEqual(new Set(appSessions).size, 1);
+      const labs = entries.map((entry) => new URL(entry.url).origin === LABS_ORIGIN);
+      assert.strictEqual(new Set(partitions.filter((_, index) => labs[index])).size, 1);
+      assert.strictEqual(new Set(appSessions.filter((_, index) => labs[index])).size, 1);
+      const slides = partitions[labs.indexOf(false)];
+      assert.isDefined(slides);
+      assert.notStrictEqual(slides, partitions[0]);
       const otherEnvironment = yield* service.getPartition(
         JSON.stringify(["remote", entries[0]!.profileId]),
         true,
