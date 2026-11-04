@@ -103,6 +103,11 @@ export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHis
 const OrchestrationV2CreationFields = {
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
+  /**
+   * The workspace app this thread was started from, when it came from that app's pane or its chat
+   * button. Absent or null is a plain chat; a stored value makes the thread that app's own.
+   */
+  originApp: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 } as const;
 
 /**
