@@ -29,7 +29,7 @@ const environmentInput = {
 
 const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   metadata: Effect.die("unexpected metadata read"),
-  name: Effect.succeed("T3 Code"),
+  name: Effect.succeed("Agent-Native"),
   systemLocale: Effect.succeed("en-US"),
   whenReady: Effect.void,
   requestSingleInstanceLock: Effect.succeed(true),
@@ -202,7 +202,6 @@ describe("DesktopApplicationMenu", () => {
   it("names the product in the up-to-date dialog", () => {
     const message = DesktopApplicationMenu.formatUpToDateMessage("Agent-Native", "1.2.3");
     assert.include(message, "Agent-Native 1.2.3");
-    assert.notInclude(message, "T3 Code");
   });
 
   it.effect("never binds Cmd/Ctrl+W to closing the window", () =>

@@ -69,20 +69,20 @@ describe("desktop update button state", () => {
 
 describe("desktop update UI helpers", () => {
   it.each(["owner/repo/extra", "owner#notes/repo", "owner/repo?tab=notes"])(
-    "falls back to upstream for an invalid configured repository: %s",
+    "falls back to the default repository for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases",
+        "https://github.com/BuilderIO/agent-native-desktop-releases/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
+        "https://github.com/BuilderIO/agent-native-desktop-releases/releases/tag/v1.2.3",
       );
     },
   );
 });
 
 describe("desktop update brand names", () => {
-  it("names the product in the Rosetta build warning instead of T3 Code", () => {
+  it("names the product in the Rosetta build warning", () => {
     const state: DesktopUpdateState = {
       ...baseState,
       hostArch: "arm64",
@@ -93,16 +93,14 @@ describe("desktop update brand names", () => {
     };
     const description = getArm64IntelBuildWarningDescription(state);
     expect(description).toContain(APP_DISPLAY_NAME);
-    expect(description).not.toContain("T3 Code");
   });
 
-  it("names the product in the install confirmation instead of T3 Code", () => {
+  it("names the product in the install confirmation", () => {
     const message = getDesktopUpdateInstallConfirmationMessage({
       availableVersion: "1.1.0",
       downloadedVersion: "1.1.0",
     });
     expect(message).toContain(`restart ${APP_DISPLAY_NAME}`);
-    expect(message).not.toContain("T3 Code");
   });
 });
 
