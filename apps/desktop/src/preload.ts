@@ -171,7 +171,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           appId === "meeting-notes" ||
           appId === "clips" ||
           appId === "chat" ||
-          appId === "native-settings"
+          appId === "native-settings" ||
+          appId === "voice-settings"
         )
           listener(appId);
       };
