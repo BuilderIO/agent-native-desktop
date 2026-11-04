@@ -527,7 +527,7 @@
   white-space: nowrap;
 }
 .voice-result__bar--voice {
-  background: #edcff9;
+  background: #f0d7ff;
 }
 .voice-result__speed {
   position: relative;
@@ -542,7 +542,7 @@
   letter-spacing: -0.035em;
 }
 .voice-result__speed em {
-  color: #edcff9;
+  color: #f0d7ff;
 }
 .voice-result__speed p {
   margin: 18px 0 0;
@@ -554,7 +554,7 @@
   bottom: calc(100% + 28px);
   display: flex;
   align-items: center;
-  color: #edcff9;
+  color: #f0d7ff;
   transform: rotate(12deg);
 }
 .voice-result__art > svg:first-child {
@@ -684,7 +684,7 @@
   height: 36px;
   left: 24%;
   top: -32px;
-  color: #edcff9;
+  color: #f0d7ff;
 }
 @media (max-width: 680px) {
   .voice-result__connector {
