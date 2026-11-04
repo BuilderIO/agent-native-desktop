@@ -75,6 +75,38 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect(
+    "routes note-page recording to the native helper without a browser capture",
+    () => {
+      const meetingRecording = vi.fn(async () => ({ state: "recording", active: true }));
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "qa-note",
+            }),
+          ).resolves.toEqual({ state: "recording", active: true });
+          expect(meetingRecording).toHaveBeenCalledOnce();
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "",
+            }),
+          ).rejects.toThrow();
+          expect(meetingRecording).toHaveBeenCalledOnce();
+        },
+        {
+          meetingRecording,
+          calendarStatus: async () => "granted",
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => "granted",
+          requestInputMonitoringAccess: async () => {},
+        },
+      );
+    },
+  );
   effectIt.effect("sets voice enable intent only for the trusted main frame", () => {
     let enabled = false;
     const setVoiceEnabled = vi.fn(async (value: boolean) => {
