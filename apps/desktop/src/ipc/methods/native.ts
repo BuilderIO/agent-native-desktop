@@ -167,6 +167,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     ): Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
+    setVoiceEnabled?(enabled: boolean, signal: AbortSignal): Promise<void>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
     voiceStatus?(): { state: string; enabled: boolean; setupRequired?: boolean; error?: string };
   },
@@ -348,6 +349,22 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         const result = yield* Effect.tryPromise(() =>
           native.updateMenuBarPreferences!(preferences),
         );
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_ENABLED_CHANNEL,
+      payload: Schema.Boolean,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceEnabled")(function* (enabled, event) {
+        yield* trustedSender(event);
+        if (!native?.setVoiceEnabled) return { status: "unavailable" as const };
+        yield* Effect.tryPromise((signal) => native.setVoiceEnabled!(enabled, signal));
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult());
         yield* trustedSender(event);
         return result;
       }),

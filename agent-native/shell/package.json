@@ -16,7 +16,8 @@
     "./settings/browserControl": "./settings/browserControl.tsx",
     "./workspaceBridge": "./workspaceBridge.ts",
     "./workspaceCatalog": "./workspaceCatalog.ts",
-    "./voice": "./voice/index.ts"
+    "./voice": "./voice/index.ts",
+    "./voice/pill": "./voice/VoicePill.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

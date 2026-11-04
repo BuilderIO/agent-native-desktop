@@ -3,6 +3,7 @@ import "./voice.css";
 export type VoiceOverlayProps = {
   phase: "disabled" | "ready" | "starting" | "recording" | "transcribing" | "inserting" | "error";
   locked?: boolean;
+  level?: number;
   partial?: string;
   error?: string | null;
   onRetry?: () => void;
@@ -12,6 +13,7 @@ export type VoiceOverlayProps = {
 export function VoiceOverlay({
   phase,
   locked = false,
+  level = 0,
   partial,
   error,
   onRetry,
@@ -43,6 +45,13 @@ export function VoiceOverlay({
         <span className="voice-overlay__dot" aria-hidden="true" />
         <strong>{label}</strong>
       </div>
+      {phase === "recording" && (
+        <progress
+          aria-label="Microphone level"
+          max={1}
+          value={Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0}
+        />
+      )}
       {phase === "error" && (
         <p>{error || "Your speech could not be transcribed. Try again or cancel."}</p>
       )}

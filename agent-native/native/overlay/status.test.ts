@@ -51,7 +51,10 @@ NodeTest.test(
     NodeAssert.match(decodeURIComponent(fake.urls[1]), /Transcribing voice/);
     await overlay.setVoice("ready");
     NodeAssert.match(decodeURIComponent(fake.urls[2]), /Recording meeting/);
+    // oracle-change: enabled dictation now has an idle indicator; disabled still hides.
     await overlay.setMeeting("ready");
+    NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Ready to dictate/);
+    await overlay.setVoice("disabled");
     NodeAssert.equal(fake.calls.at(-1), "hide");
     await overlay.dispose();
   },
@@ -113,3 +116,72 @@ NodeTest.test("stale load never shows and latest status wins", async () => {
   NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Transcribing voice/);
   await overlay.dispose();
 });
+
+NodeTest.test(
+  "voice errors remain visible with a keyboard retry and listening has a real level",
+  async () => {
+    const fake = new FakeWindow();
+    const overlay = createStatusOverlay({ createWindow: () => fake });
+    await overlay.setVoice("error");
+    NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Hold your shortcut to retry/);
+    await overlay.setVoice("recording");
+    NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Microphone level/);
+    NodeAssert.equal(fake.calls.includes("showInactive"), true);
+    NodeAssert.equal(fake.calls.includes("focusable:true"), false);
+    await overlay.dispose();
+  },
+);
+
+NodeTest.test("level updates are bounded and ignored after the recording ends", async () => {
+  const fake = new FakeWindow();
+  const scripts: string[] = [];
+  const overlay = createStatusOverlay({
+    createWindow: () =>
+      Object.assign(fake, {
+        webContents: {
+          executeJavaScript: async (code: string) => {
+            scripts.push(code);
+          },
+        },
+      }),
+  });
+  await overlay.setVoice("recording");
+  await overlay.setVoiceLevel(2);
+  NodeAssert.match(scripts[0], /'1'/);
+  await overlay.setVoiceLevel(Number.NaN);
+  NodeAssert.equal(scripts.length, 1);
+  await overlay.setVoice("ready");
+  await overlay.setVoiceLevel(0.5);
+  NodeAssert.equal(scripts.length, 1);
+  await overlay.dispose();
+});
+
+NodeTest.test(
+  "component renderer receives voice state while meeting status keeps its own content",
+  async () => {
+    const fake = new FakeWindow();
+    let config: StatusWindowOptions | undefined;
+    const states: { phase: string; locked: boolean; level: number }[] = [];
+    const overlay = createStatusOverlay({
+      createWindow: (options) => {
+        config = options;
+        return fake;
+      },
+      renderVoiceDocument: (state) => {
+        states.push(state);
+        return `<html><body><div role="status">${state.phase}</div></body></html>`;
+      },
+    });
+    await overlay.setVoice("recording");
+    NodeAssert.deepEqual([config?.width, config?.height], [440, 300]);
+    await overlay.setVoiceLocked(true);
+    NodeAssert.deepEqual(states.at(-1), { phase: "recording", locked: true, level: 0 });
+    await overlay.setMeeting("recording");
+    await overlay.setVoice("ready");
+    NodeAssert.match(decodeURIComponent(fake.urls.at(-1)!), /Recording meeting/);
+    await overlay.setMeeting("ready");
+    NodeAssert.equal(states.at(-1)?.phase, "ready");
+    NodeAssert.equal(fake.calls.includes("focusable:true"), false);
+    await overlay.dispose();
+  },
+);

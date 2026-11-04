@@ -1,6 +1,6 @@
 import { act, fakeTimers, render } from "../../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import type { DesktopNativeApproval } from "@t3tools/contracts";
+import type { DesktopNativeApproval, DesktopVoiceResult } from "@t3tools/contracts";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   decide: vi.fn(),
   voicePreferences: vi.fn(),
   updateVoicePreferences: vi.fn(),
+  setVoiceEnabled: vi.fn(),
   voiceSetup: vi.fn(),
   abortVoiceSetup: vi.fn(),
 }));
@@ -74,6 +75,16 @@ const approval: DesktopNativeApproval = {
   },
 };
 
+const voicePreferences = {
+  version: 1 as const,
+  mode: "local" as const,
+  modelId: "cohere" as const,
+  allowCloudFallback: false,
+  cleanupEnabled: false,
+  dictionary: [],
+  language: "en",
+};
+
 function installBridge() {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
@@ -96,6 +107,7 @@ function installBridge() {
         onVoiceSetupEvent: () => () => {},
         voicePreferences: state.voicePreferences,
         updateVoicePreferences: state.updateVoicePreferences,
+        setVoiceEnabled: state.setVoiceEnabled,
         listPermissions: async () => ({ status: "unavailable" }),
         openPermissionHelp: async () => undefined,
         openClips: async () => undefined,
@@ -107,6 +119,7 @@ function installBridge() {
 async function setup(
   approvals: readonly DesktopNativeApproval[] = [],
   voice: unknown = { status: "unavailable" },
+  progress: unknown = null,
 ) {
   state.listWorkspaces.mockReset().mockResolvedValue([{ connection, label: "Design workspace" }]);
   state.snapshot.mockReset().mockResolvedValue({
@@ -120,6 +133,7 @@ async function setup(
   state.decide.mockReset().mockResolvedValue({ status: "ok", value: undefined });
   state.voicePreferences.mockReset().mockResolvedValue(voice);
   state.updateVoicePreferences.mockReset();
+  state.setVoiceEnabled.mockReset().mockResolvedValue({ status: "unavailable" });
   state.voiceSetup.mockReset().mockImplementation(async (command) =>
     command.type === "checkPermissions"
       ? {
@@ -130,7 +144,7 @@ async function setup(
             inputMonitoring: "granted",
           },
         }
-      : { status: "ok", completion: null },
+      : { status: "ok", completion: null, progress },
   );
   state.abortVoiceSetup.mockReset().mockResolvedValue({ status: "ok" });
   installBridge();
@@ -195,6 +209,203 @@ it("refreshes the voice session while mounted and clears a signed-out snapshot",
   });
   expect(screen.container.textContent).toContain("Sign in to a Voice workspace");
   expect(screen.container.textContent).not.toContain("Voice model downloading");
+});
+
+it("enables voice dictation through the backend and reflects the returned state", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  state.setVoiceEnabled.mockResolvedValue({
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice enabled",
+    enabled: true,
+  });
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  expect(state.setVoiceEnabled).toHaveBeenCalledWith(true);
+  await expect.element(page.getByRole("button", { name: "Disable voice dictation" })).toBeVisible();
+  await page.getByRole("button", { name: "Disable voice dictation" }).click();
+  expect(state.setVoiceEnabled).toHaveBeenLastCalledWith(false);
+});
+
+it("keeps the voice control disabled while a change is pending and does not repeat it", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  let resolveEnable: (value: DesktopVoiceResult) => void = () => {};
+  state.setVoiceEnabled.mockReturnValue(
+    new Promise<DesktopVoiceResult>((resolve) => {
+      resolveEnable = resolve;
+    }),
+  );
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  expect(state.setVoiceEnabled).toHaveBeenCalledTimes(1);
+  await expect
+    .element(page.getByRole("button", { name: "Updating voice dictation" }))
+    .toBeDisabled();
+  expect(state.setVoiceEnabled).toHaveBeenCalledTimes(1);
+  resolveEnable({
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice enabled",
+    enabled: true,
+  });
+  await expect.element(page.getByRole("button", { name: "Disable voice dictation" })).toBeVisible();
+});
+
+const staleVoicePollCases: readonly (readonly [string, DesktopVoiceResult])[] = [
+  [
+    "a disabled snapshot",
+    { status: "ok", preferences: voicePreferences, state: "Voice disabled", enabled: false },
+  ],
+  ["an unavailable snapshot", { status: "unavailable" }],
+];
+
+it.each(staleVoicePollCases)(
+  "keeps a successful enable when an older poll resolves to %s afterwards",
+  async (_label, stalePoll) => {
+    using _timers = fakeTimers();
+    await using screen = await setup([], {
+      status: "ok",
+      preferences: voicePreferences,
+      state: "Voice disabled",
+      enabled: false,
+    });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Enable voice dictation" }).element()).toBeTruthy();
+
+    let resolveStalePoll: (value: DesktopVoiceResult) => void = () => {};
+    state.voicePreferences.mockReturnValueOnce(
+      new Promise<DesktopVoiceResult>((resolve) => {
+        resolveStalePoll = resolve;
+      }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    state.setVoiceEnabled.mockResolvedValueOnce({
+      status: "ok",
+      preferences: voicePreferences,
+      state: "Voice enabled",
+      enabled: true,
+    });
+    await act(async () => {
+      const button = screen.getByRole("button", { name: "Enable voice dictation" }).element();
+      if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a native button");
+      button.click();
+    });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Disable voice dictation" }).element()).toBeTruthy();
+
+    await act(async () => {
+      resolveStalePoll(stalePoll);
+    });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Disable voice dictation" }).element()).toBeTruthy();
+    expect(screen.container.textContent).toContain("Voice enabled");
+  },
+);
+
+it("surfaces a voice enable failure and leaves the control retryable", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  state.setVoiceEnabled.mockRejectedValueOnce(new Error("bridge failed"));
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  await expect
+    .element(page.getByRole("alert").filter({ hasText: "Could not update voice dictation" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Enable voice dictation" })).toBeEnabled();
+});
+
+it("keeps the authenticated voice snapshot and retries after an unavailable enable response", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  state.setVoiceEnabled.mockResolvedValueOnce({ status: "unavailable" });
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  await expect
+    .element(page.getByRole("alert").filter({ hasText: "Voice dictation is unavailable" }))
+    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Enable voice dictation" })).toBeEnabled();
+  await expect.element(page.getByText("Voice disabled")).toBeVisible();
+  state.setVoiceEnabled.mockResolvedValueOnce({
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice enabled",
+    enabled: true,
+  });
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  await expect.element(page.getByRole("button", { name: "Disable voice dictation" })).toBeVisible();
+});
+
+it("restores a saved setup step instead of resetting to welcome", async () => {
+  await using screen = await setup(
+    [],
+    {
+      status: "ok",
+      setupRequired: true,
+      enabled: false,
+      state: "Voice disabled",
+      preferences: voicePreferences,
+    },
+    { version: 1, step: "shortcut", shortcut: "control+space" },
+  );
+  await expect.element(page.getByRole("heading", { name: "Make it a habit." })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Speak your next sentence.");
+});
+
+it("shows a completed setup result instead of resetting to welcome", async () => {
+  await using screen = await setup(
+    [],
+    {
+      status: "ok",
+      setupRequired: true,
+      enabled: false,
+      state: "Voice disabled",
+      preferences: voicePreferences,
+    },
+    { version: 1, step: "complete", shortcut: "fn" },
+  );
+  await expect.element(page.getByText("That’s your voice.")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Speak your next sentence.");
+});
+
+it("opens guarded voice setup when enabling reports setup is required", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+  });
+  state.setVoiceEnabled.mockResolvedValue({
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice disabled",
+    enabled: false,
+    setupRequired: true,
+  });
+  await page.getByRole("button", { name: "Enable voice dictation" }).click();
+  expect(state.setVoiceEnabled).toHaveBeenCalledWith(true);
+  await expect
+    .element(page.getByRole("heading", { name: "Speak your next sentence." }))
+    .toBeVisible();
+  expect(state.voiceSetup.mock.calls.filter(([command]) => command.type === "open")).toHaveLength(
+    1,
+  );
 });
 
 it("shows an honest empty approvals state and workspace catalog, then refreshes on invalidation", async () => {

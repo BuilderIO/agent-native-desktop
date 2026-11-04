@@ -13,11 +13,14 @@ export function createVoiceActivation<T extends { enable(): Promise<void> }>(opt
     cancel() {
       pending?.abort(new Error("Voice activation superseded"));
     },
-    async enable(prepare: (runtime: T, signal: AbortSignal) => Promise<void>) {
+    async enable(prepare: (runtime: T, signal: AbortSignal) => Promise<void>, input?: AbortSignal) {
+      input?.throwIfAborted();
       pending?.abort(new Error("Voice activation superseded"));
       const owner = new AbortController();
       pending = owner;
       const signal = owner.signal;
+      const abort = () => owner.abort(input?.reason);
+      input?.addEventListener("abort", abort, { once: true });
       const predecessor = previous;
       let release!: () => void;
       previous = new Promise<void>((resolve) => {
@@ -53,6 +56,7 @@ export function createVoiceActivation<T extends { enable(): Promise<void> }>(opt
         if (runtime) await options.retire(runtime);
         throw error;
       } finally {
+        input?.removeEventListener("abort", abort);
         release();
         if (pending === owner) pending = undefined;
       }

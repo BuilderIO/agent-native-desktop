@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 
+import { APP_DISPLAY_NAME } from "../branding";
 import {
   canCheckForUpdate,
+  getArm64IntelBuildWarningDescription,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateInstallConfirmationMessage,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   resolveDesktopUpdateButtonAction,
@@ -76,6 +79,31 @@ describe("desktop update UI helpers", () => {
       );
     },
   );
+});
+
+describe("desktop update brand names", () => {
+  it("names the product in the Rosetta build warning instead of T3 Code", () => {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      hostArch: "arm64",
+      appArch: "x64",
+      runningUnderArm64Translation: true,
+      status: "available",
+      availableVersion: "1.1.0",
+    };
+    const description = getArm64IntelBuildWarningDescription(state);
+    expect(description).toContain(APP_DISPLAY_NAME);
+    expect(description).not.toContain("T3 Code");
+  });
+
+  it("names the product in the install confirmation instead of T3 Code", () => {
+    const message = getDesktopUpdateInstallConfirmationMessage({
+      availableVersion: "1.1.0",
+      downloadedVersion: "1.1.0",
+    });
+    expect(message).toContain(`restart ${APP_DISPLAY_NAME}`);
+    expect(message).not.toContain("T3 Code");
+  });
 });
 
 describe("canCheckForUpdate", () => {
