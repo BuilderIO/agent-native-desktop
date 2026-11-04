@@ -13,8 +13,10 @@ import {
   selectedWorkspaceAppKey,
   workspaceAppEntries,
   shellAppKey,
+  type ShellAppEntry,
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
@@ -187,6 +189,7 @@ function ChatRouteLayout() {
             environmentId={primaryEnvironmentId}
             getConfig={getWorkspaceAppConfig}
             mode={appMode}
+            appSettings={renderWorkspaceAppSettings}
           />
         </div>
       </WorkspaceAppLayout>
@@ -202,6 +205,10 @@ function ChatRouteLayout() {
     </>
   );
 }
+
+// Per-app native settings render inside the app's own pane (per-app settings placement decision).
+const renderWorkspaceAppSettings = (entry: ShellAppEntry) =>
+  entry.appId === "voice" ? <VoiceNativeSettings /> : null;
 
 export const Route = createFileRoute("/_chat")({
   beforeLoad: async ({ context, location }) => {
