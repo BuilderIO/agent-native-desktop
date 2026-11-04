@@ -1,3 +1,4 @@
+import { createVoiceOverlayControls, type VoiceControlWindow } from "./voice-controls.ts";
 export type VoiceStatus =
   | "disabled"
   | "ready"
@@ -8,7 +9,10 @@ export type VoiceStatus =
   | "error";
 export type MeetingStatus = "disabled" | "ready" | "starting" | "recording" | "stopping" | "error";
 export interface StatusWindow {
-  webContents?: { executeJavaScript(code: string): Promise<unknown> };
+  webContents?: { executeJavaScript(code: string): Promise<unknown> } & Partial<
+    Omit<VoiceControlWindow["webContents"], "executeJavaScript">
+  >;
+  getBounds?(): { x: number; y: number; width: number; height: number };
   setFocusable(value: boolean): void;
   setIgnoreMouseEvents(value: boolean): void;
   setAlwaysOnTop?(value: boolean, level?: string): void;
@@ -37,6 +41,7 @@ export type StatusWindowOptions = {
   movable: false;
   type?: "panel";
   hiddenInMissionControl?: true;
+  acceptFirstMouse?: true;
   webPreferences: {
     nodeIntegration: false;
     contextIsolation: true;
@@ -80,7 +85,12 @@ export {
 export function createStatusOverlay(options: {
   createWindow: StatusWindowFactory;
   backgroundProof?: boolean;
-  renderVoiceDocument?: (state: { phase: VoiceStatus; locked: boolean; level: number }) => string;
+  renderVoiceDocument?: (state: {
+    phase: VoiceStatus;
+    locked: boolean;
+    level: number;
+    actionUrls?: { cancel: string; finish: string };
+  }) => string;
   platform?: NodeJS.Platform;
 }) {
   let voice: VoiceStatus = "disabled";
@@ -211,13 +221,64 @@ export function createStatusOverlay(options: {
 }
 
 /** A dictation-owned window: other products cannot replace or hide its content. */
-export function createVoiceStatusOverlay(options: Parameters<typeof createStatusOverlay>[0]) {
-  const overlay = createStatusOverlay(options);
+export function createVoiceStatusOverlay(
+  options: Parameters<typeof createStatusOverlay>[0] & {
+    controls?: Parameters<typeof createVoiceOverlayControls>[0];
+  },
+) {
+  const controls = options.controls ? createVoiceOverlayControls(options.controls) : undefined;
+  let version = 0;
+  const overlay = createStatusOverlay({
+    ...options,
+    createWindow(config) {
+      const target = options.createWindow({
+        ...config,
+        ...(controls && options.platform === "darwin" ? { acceptFirstMouse: true as const } : {}),
+      });
+      if (controls) {
+        if (
+          !target.getBounds ||
+          !target.webContents?.on ||
+          !target.webContents.removeListener ||
+          !target.webContents.setWindowOpenHandler
+        )
+          throw new Error("Voice controls unavailable");
+        controls.attach(target as VoiceControlWindow);
+      }
+      return target;
+    },
+    ...(options.renderVoiceDocument
+      ? {
+          renderVoiceDocument: (state: { phase: VoiceStatus; locked: boolean; level: number }) => {
+            const actionUrls = controls?.document(state.phase, state.locked);
+            return options.renderVoiceDocument!({
+              ...state,
+              ...(actionUrls ? { actionUrls } : {}),
+            });
+          },
+        }
+      : {}),
+  });
+  async function update(work: () => Promise<void>) {
+    const current = ++version;
+    controls?.invalidate();
+    try {
+      await work();
+      if (current === version && !options.backgroundProof) await controls?.arm();
+    } catch (error) {
+      if (current === version) controls?.invalidate();
+      throw error;
+    }
+  }
   return {
-    setVoice: overlay.setVoice,
-    setVoiceLocked: overlay.setVoiceLocked,
+    setVoice: (state: VoiceStatus) => update(() => overlay.setVoice(state)),
+    setVoiceLocked: (value: boolean) => update(() => overlay.setVoiceLocked(value)),
     setVoiceLevel: overlay.setVoiceLevel,
     getWindow: overlay.getWindow,
-    dispose: overlay.dispose,
+    async dispose() {
+      version++;
+      controls?.dispose();
+      await overlay.dispose();
+    },
   };
 }
