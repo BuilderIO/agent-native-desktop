@@ -51,7 +51,10 @@ async function grantAppMedia(
   mediaTypes: ReadonlyArray<string> | undefined,
   isCurrent: () => boolean,
 ): Promise<boolean> {
-  if (!mediaTypes?.length) return false;
+  // Electron 44 emits `media` with [] for getDisplayMedia before invoking the
+  // display handler. No camera/microphone was requested; that handler still
+  // chooses the source and macOS still enforces its own capture permission.
+  if (mediaTypes === undefined) return false;
   const kinds: Array<"camera" | "microphone"> = [];
   for (const type of mediaTypes) {
     if (type === "video") kinds.push("camera");

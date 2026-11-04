@@ -73,6 +73,37 @@ describe("DesktopPreReadyPlatform", () => {
     readFileSyncMock.mockReset().mockReturnValue("{}");
   });
 
+  it.effect(
+    "uses the granted screen capture permission for macOS loopback without dropping other switches",
+    () => {
+      const switches = new Map([["disable-features", "ExistingFeature"]]);
+      hasSwitchMock.mockImplementation((name: string) => switches.has(name));
+      getSwitchValueMock.mockImplementation((name: string) => switches.get(name) ?? "");
+      appendSwitchMock.mockImplementation((name: string, value: string) =>
+        switches.set(name, value),
+      );
+      return Effect.gen(function* () {
+        yield* DesktopPreReadyPlatform.make;
+        assert.equal(
+          switches.get("disable-features"),
+          "ExistingFeature,MacCatapLoopbackAudioForScreenShare",
+        );
+        yield* DesktopPreReadyPlatform.make;
+        assert.equal(
+          switches.get("disable-features"),
+          "ExistingFeature,MacCatapLoopbackAudioForScreenShare",
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Layer.succeed(HostProcess.Platform, "darwin"),
+            Layer.succeed(HostProcess.HomeDirectory, "/isolated"),
+          ),
+        ),
+      );
+    },
+  );
+
   it.effect("persists Linux scaling synchronously across relaunches and settings rewrites", () => {
     vi.stubEnv("T3CODE_HOME", "/isolated");
     vi.stubEnv("VITE_DEV_SERVER_URL", "");
@@ -155,7 +186,7 @@ describe("DesktopPreReadyPlatform", () => {
         const identity = yield* Effect.promise(() => portalIdentity);
         assert.equal(identity.desktopName, "com.t3tools.T3Code.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/Applications/current.AppImage %U");
-        assert.include(identity.desktopEntry ?? "", "Name=T3 Code (Beta)");
+        assert.include(identity.desktopEntry ?? "", "Name=Agent-Native");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/t3code;");
         assert.include(
           identity.desktopEntry ?? "",
@@ -234,7 +265,9 @@ describe("DesktopPreReadyPlatform", () => {
         });
         assert.deepEqual(events, ["pre-ready", "clerk"]);
         assert.equal(registerSchemesMock.mock.calls.length, 1);
-        assert.equal(appendSwitchMock.mock.calls.length, 0);
+        assert.deepEqual(appendSwitchMock.mock.calls, [
+          ["disable-features", "MacCatapLoopbackAudioForScreenShare"],
+        ]);
         assert.equal(setDesktopNameMock.mock.calls.length, 0);
       }),
   );

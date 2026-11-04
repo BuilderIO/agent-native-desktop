@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 const INPUT_RATE: u64 = 48_000;
 const OUTPUT_RATE: u64 = 16_000;
+const FIRST_CHUNK_SAMPLES: u64 = OUTPUT_RATE * 10;
 const CHUNK_SAMPLES: u64 = OUTPUT_RATE * 60;
 
 pub(crate) fn pcm_spec() -> hound::WavSpec {
@@ -37,6 +38,7 @@ pub(crate) struct ChunkSink {
     samples: u64,
     converter: PcmConverter,
     chunk_samples: u64,
+    next_chunk_samples: u64,
     error: Option<String>,
 }
 
@@ -49,7 +51,8 @@ impl ChunkSink {
             seq: 0,
             samples: 0,
             converter: PcmConverter::default(),
-            chunk_samples: CHUNK_SAMPLES,
+            chunk_samples: FIRST_CHUNK_SAMPLES,
+            next_chunk_samples: CHUNK_SAMPLES,
             error: None,
         }
     }
@@ -84,6 +87,7 @@ impl ChunkSink {
             .map_err(|error| format!("audio chunk rename failed: {error}"))?;
         self.seq += 1;
         self.samples = 0;
+        self.chunk_samples = self.next_chunk_samples;
         Ok(())
     }
 
@@ -145,6 +149,7 @@ mod tests {
         fs::create_dir(&directory).unwrap();
         let mut sink = ChunkSink::new(&directory, "microphone");
         sink.chunk_samples = 4;
+        sink.next_chunk_samples = 4;
         let input: Vec<f32> = (0..31).map(|n| n as f32 / 100.0).collect();
         for packet in input.chunks(7) {
             sink.push(packet);
@@ -164,6 +169,48 @@ mod tests {
             .iter()
             .step_by(3)
             .map(|v| (v * i16::MAX as f32).round() as i16)
+            .collect();
+        assert_eq!(actual, expected);
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn default_chunks_finalize_ten_seconds_then_sixty_and_preserve_sample_order() {
+        let directory =
+            std::env::temp_dir().join(format!("meeting-default-chunks-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let mut sink = ChunkSink::new(&directory, "microphone");
+        let input: Vec<f32> = (0..(48_000 * 73))
+            .map(|sample| sample as f32 / (48_000 * 73) as f32)
+            .collect();
+        for packet in input.chunks(37_013) {
+            sink.push(packet);
+        }
+
+        let completed_path = directory.join("microphone-0-160000.wav");
+        assert!(
+            completed_path.is_file(),
+            "ten-second chunk should be uploadable before stop"
+        );
+        assert!(directory.join("microphone-1-960000.wav").is_file());
+        let partial_path = directory.join("microphone-2.part");
+        let partial = hound::WavReader::open(&partial_path).unwrap();
+        assert_eq!(partial.duration(), 48_000);
+        drop(partial);
+
+        sink.finish().unwrap();
+        let mut actual = Vec::new();
+        for (seq, count) in [(0, 160_000), (1, 960_000), (2, 48_000)] {
+            let file = directory.join(format!("microphone-{seq}-{count}.wav"));
+            let mut wav = hound::WavReader::open(file).unwrap();
+            assert_eq!(wav.spec().sample_rate, 16_000);
+            actual.extend(wav.samples::<i16>().collect::<Result<Vec<_>, _>>().unwrap());
+        }
+        let expected: Vec<i16> = input
+            .iter()
+            .step_by(3)
+            .map(|value| (value * i16::MAX as f32).round() as i16)
             .collect();
         assert_eq!(actual, expected);
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);

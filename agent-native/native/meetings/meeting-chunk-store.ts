@@ -21,6 +21,8 @@ export interface ChunkManifest {
   interrupted?: boolean;
   /** Absent in older journals: both tracks remain required. */
   systemAudio?: boolean;
+  /** Absent in older journals, whose first chunk is a full minute. */
+  firstChunkDurationMs?: 10000;
   chunks: StoredChunk[];
 }
 const fullSamples = 960_000;
@@ -97,6 +99,7 @@ export class MeetingChunkStore {
       typeof record.finalized !== "boolean" ||
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
+      (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
       !Array.isArray(record.chunks)
     )
       throw new Error("Invalid meeting recording manifest");
@@ -110,7 +113,10 @@ export class MeetingChunkStore {
         (chunk.seq as number) < 0 ||
         !Number.isSafeInteger(chunk.samples) ||
         (chunk.samples as number) < 1 ||
-        (chunk.samples as number) > fullSamples ||
+        (chunk.samples as number) >
+          (chunk.seq === 0
+            ? ((record.firstChunkDurationMs as number | undefined) ?? 60000) * 16
+            : fullSamples) ||
         typeof chunk.uploaded !== "boolean"
       )
         throw new Error("Invalid meeting recording chunk");
@@ -184,7 +190,11 @@ export class MeetingChunkStore {
         throw new Error("Unexpected system recording");
       const seq = Number(match[2]);
       const samples = Number(match[3]);
-      if (!Number.isSafeInteger(seq) || !Number.isSafeInteger(samples) || samples > fullSamples)
+      if (
+        !Number.isSafeInteger(seq) ||
+        !Number.isSafeInteger(samples) ||
+        samples > (seq === 0 ? (this.manifest.firstChunkDurationMs ?? 60000) * 16 : fullSamples)
+      )
         throw new Error("Invalid meeting chunk name");
       const existing = this.manifest.chunks.find(
         (chunk) => chunk.track === track && chunk.seq === seq,
@@ -215,6 +225,12 @@ export class MeetingChunkStore {
     await NodeFSP.unlink(this.file(chunk));
   }
 
+  startOffsetMs(chunk: StoredChunk): number {
+    return chunk.seq === 0
+      ? 0
+      : (this.manifest.firstChunkDurationMs ?? 60000) + (chunk.seq - 1) * 60000;
+  }
+
   counts(allowEmptyTracks = false): Record<ChunkTrack, number> {
     const counts = { microphone: 0, system: 0 };
     for (const track of ["microphone", "system"] as const) {
@@ -230,7 +246,9 @@ export class MeetingChunkStore {
           (chunk, index) =>
             chunk.seq !== index ||
             !chunk.uploaded ||
-            (index < chunks.length - 1 && chunk.samples !== fullSamples),
+            (index < chunks.length - 1 &&
+              chunk.samples !==
+                (index === 0 ? (this.manifest.firstChunkDurationMs ?? 60000) * 16 : fullSamples)),
         )
       )
         throw new Error(`Incomplete ${track} recording`);

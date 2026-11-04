@@ -1163,6 +1163,35 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "allows the empty media list emitted by display capture without asking for devices",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* BrowserSession.BrowserSession;
+        yield* service.getSession(
+          JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+          true,
+          "agent-native-app",
+        );
+        const mock = [...sessions.values()][0]!;
+        const contents = appWebContents({ browserSession: mock });
+        const request = mock.setPermissionRequestHandler.mock.calls[0]?.[0];
+        const granted = yield* Effect.promise(
+          () =>
+            new Promise<boolean>((resolve) =>
+              request(contents, "media", resolve, {
+                isMainFrame: true,
+                requestingUrl: contents.frame.url,
+                securityOrigin: CRM_APP_ORIGIN,
+                mediaTypes: [],
+              }),
+            ),
+        );
+        assert.isTrue(granted);
+        assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("stops asking for the next device when the requesting document navigates", () =>
     Effect.gen(function* () {
       const service = yield* BrowserSession.BrowserSession;
