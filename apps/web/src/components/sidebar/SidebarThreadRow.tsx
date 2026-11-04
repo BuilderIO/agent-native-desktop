@@ -1,3 +1,5 @@
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
+import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
@@ -1044,6 +1046,24 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </span>
   );
   const accessibleTitle = isRenaming ? null : <span className="sr-only">{thread.title}</span>;
+  // Per-app chats: a thread started from an app shows that app's own icon, and nothing else changes.
+  const originAppEntry = resolveOriginAppLabel(workspaceAppEntries(), thread.originApp);
+  const appLabel = originAppEntry ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={`From ${originAppEntry.displayName}`}
+            data-origin-app={thread.originApp}
+            className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-3"
+          />
+        }
+      >
+        <AppIcon entry={originAppEntry} />
+      </TooltipTrigger>
+      <TooltipPopup>From {originAppEntry.displayName}</TooltipPopup>
+    </Tooltip>
+  ) : null;
 
   const prBadgeShape = supportsMultiplePullRequests
     ? resolveThreadPullRequestBadge(thread.pullRequests)
@@ -1248,6 +1268,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {draftIndicator}
+              {appLabel}
               {title}
               {multiline ? titleLineIcons : null}
               {pinIndicator}

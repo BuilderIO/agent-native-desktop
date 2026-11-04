@@ -12,6 +12,7 @@ import {
   openWorkspaceAppSettings,
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
+  setOpenAppChatHandler,
   workspaceAppEntries,
   shellAppKey,
   type ShellAppEntry,
@@ -36,6 +37,10 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { readThreadShell, readThreadShells } from "../state/entities";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { resolveAppChatThread } from "../lib/chatThreadActions";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
@@ -59,6 +64,34 @@ function ChatRouteLayout() {
   const workspaceApp = useWorkspaceApp();
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
+  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
+  // Per-app chats (Steve 11/4): the app pane's chat button reopens that app's thread when it was
+  // active inside the window, otherwise it starts a new thread tied to this app. It never falls back
+  // to a plain chat or another app's thread.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
+  useEffect(() => {
+    setOpenAppChatHandler((appKey) => {
+      const match = resolveAppChatThread({
+        appId: appKey,
+        threads: readThreadShells().map((shell) => ({
+          id: shell.id,
+          environmentId: shell.environmentId,
+          originApp: shell.originApp ?? null,
+          latestUserAuthoredMessageAt: shell.latestUserAuthoredMessageAt ?? null,
+        })),
+        nowMs: Date.now(),
+      });
+      if (match) {
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: match.environmentId, threadId: match.id },
+        });
+        return;
+      }
+      if (defaultProjectRef) void handleNewThread(defaultProjectRef, { originApp: appKey });
+    });
+    return () => setOpenAppChatHandler(null);
+  }, [defaultProjectRef, handleNewThread, navigate]);
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
 
@@ -84,6 +117,16 @@ function ChatRouteLayout() {
     setBackgroundTarget(threadTarget);
   }
   const shownTarget = modalOpen ? backgroundTarget : threadTarget;
+  // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
+  const chatOriginApp =
+    useComposerDraftStore((store) =>
+      shownTarget?.kind === "draft"
+        ? (store.getDraftSession(shownTarget.draftId)?.originApp ?? null)
+        : null,
+    ) ??
+    (shownTarget?.kind === "server"
+      ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
+      : null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
     void window.desktopBridge?.appShortcuts
@@ -184,6 +227,8 @@ function ChatRouteLayout() {
             data-app-split-chat={
               visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
             }
+            // The app this draft/thread belongs to, so the layout and QA can see it without guessing.
+            data-chat-origin-app={chatOriginApp ?? undefined}
             className={
               visibleWorkspaceApp && !modalOpen
                 ? appMode === "panel"

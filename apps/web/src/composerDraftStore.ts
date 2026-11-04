@@ -318,6 +318,8 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The workspace app a draft was started beside, carried onto the thread when it is created. */
+  originApp: Schema.optionalKey(Schema.NullOr(Schema.String)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -411,6 +413,8 @@ export interface DraftSessionState {
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
+  /** The workspace app this draft was started beside, carried onto the thread when it is created. */
+  originApp?: string | null;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -463,6 +467,7 @@ interface ComposerDraftStoreState {
       startFromOrigin?: boolean;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
+      originApp?: string | null;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
     },
@@ -1476,6 +1481,7 @@ function createDraftThreadState(
     interactionMode?: ProviderInteractionMode;
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
+    originApp?: string | null;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1500,6 +1506,17 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
+  // A project change clears the app origin. An app draft is never moved to a different app, but a
+  // plain draft is adopted by the app the user opens the chat from - otherwise an empty plain draft
+  // would be reused as an app chat, which Steve ruled out.
+  const requestedOriginApp = options?.originApp ?? null;
+  const existingOriginApp = projectChanged ? null : (existingThread?.originApp ?? null);
+  const nextOriginApp =
+    options?.originApp === undefined
+      ? existingOriginApp
+      : existingOriginApp !== null && existingOriginApp !== requestedOriginApp
+        ? existingOriginApp
+        : requestedOriginApp;
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1524,6 +1541,7 @@ function createDraftThreadState(
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     startFromOrigin: nextStartFromOrigin,
+    ...(nextOriginApp === null ? {} : { originApp: nextOriginApp }),
     promotedTo: null,
   };
 }
@@ -1558,6 +1576,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
+    (left.originApp ?? null) === (right.originApp ?? null) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }

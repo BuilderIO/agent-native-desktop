@@ -25,6 +25,7 @@ interface NewThreadHandler {
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
+      originApp?: string | null;
     },
   ): Promise<unknown>;
 }
@@ -33,6 +34,8 @@ export interface ChatThreadActionContext {
   readonly activeDraftThread: ThreadContextLike | null;
   readonly activeThread: ThreadContextLike | undefined;
   readonly defaultProjectRef: ScopedProjectRef | null;
+  /** The workspace app open beside the chat, if any: the new thread belongs to it (Steve 11/4). */
+  readonly originApp?: string | null;
   readonly handleNewThread: NewThreadHandler;
 }
 
@@ -101,7 +104,12 @@ export async function startNewThreadFromContext(
     return false;
   }
 
-  await context.handleNewThread(projectRef);
+  await context.handleNewThread(
+    projectRef,
+    context.originApp === undefined || context.originApp === null
+      ? undefined
+      : { originApp: context.originApp },
+  );
   return true;
 }
 
@@ -121,6 +129,22 @@ export type AppChatTarget =
 /** How recently an app's own thread must have been active to be reopened (Steve 11/4: "from the
  * last few hours"). One constant, one place. */
 export const RECENT_APP_THREAD_WINDOW_MS = 4 * 60 * 60 * 1000;
+
+/** The thread an app's chat button should reopen, when one qualifies; the caller needs the full
+ * record to navigate, so this returns it rather than an id. */
+export function resolveAppChatThread<T extends AppScopedThread>(input: {
+  readonly appId: string;
+  readonly threads: readonly T[];
+  readonly nowMs: number;
+}): T | null {
+  const target = resolveAppChatTarget({
+    appId: input.appId,
+    threads: input.threads,
+    nowMs: input.nowMs,
+  });
+  if (target.kind !== "reuse") return null;
+  return input.threads.find((thread) => thread.id === target.threadId) ?? null;
+}
 
 export function resolveAppChatTarget(input: {
   readonly appId: string;
