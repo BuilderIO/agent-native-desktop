@@ -1333,12 +1333,19 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
     );
-    const recordingState = meeting?.recordingState() ?? {
-      recording: false,
-      pendingFinish: false,
-    };
+    const capture = meetingState.endsWith("starting")
+      ? "starting"
+      : meetingRecordingNoteId && meetingState.endsWith("recording")
+        ? "recording"
+        : meetingRecordingNoteId && meetingState.endsWith("stopping")
+          ? "stopping"
+          : meetingRecordingNoteId && meetingState.endsWith("error")
+            ? "error"
+            : undefined;
+    const recordingState = meeting?.recordingState() ?? { recording: false, pendingFinish: false };
     menuBar.update({
       ...menuState,
+      ...(capture ? { capture } : {}),
       ...(recordingState.recording ? { recording: true } : {}),
       ...(recordingState.pendingFinish ? { pendingFinish: true } : {}),
       ...((menuState.phase === "ready" || menuState.phase === "disconnected") && missing
