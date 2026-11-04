@@ -59,12 +59,6 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
-/**
- * The original notice body is a locale time range, not a status word
- * (main:157803/162782/163102): `toLocaleTimeString(locale, { hour, minute })`
- * start, space-dash-space, end. A call with no calendar event has no range, so
- * the surface falls back to its phase.
- */
 function noticeTimeRange(start: unknown, end: unknown): string | undefined {
   const from = typeof start === "string" ? Date.parse(start) : NaN;
   const to = typeof end === "string" ? Date.parse(end) : NaN;
@@ -74,12 +68,6 @@ function noticeTimeRange(start: unknown, end: unknown): string | undefined {
   return `${clock(from)} - ${clock(to)}`;
 }
 
-/**
- * The original detected-call notice body is the mic app's display name
- * (`Sa[t].name`, main:9136-9179: Zoom / Microsoft Teams / Google Meet / Webex), and its title is
- * `"Meeting detected"` (or `"Call detected"` for FaceTime/WhatsApp, `"Huddle detected"` for
- * Slack, which this build does not detect) — main:157780-157795.
- */
 const callAppNames: Record<string, string> = {
   zoom: "Zoom",
   teams: "Microsoft Teams",

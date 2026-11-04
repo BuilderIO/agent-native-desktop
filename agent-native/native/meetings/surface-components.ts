@@ -161,12 +161,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
-  // The original's notice body is the meeting's time range, not a status word:
-  // notification chunk main:157803/162782/163102 use `timeOnly(start) - timeOnly(end)`.
-  // The phase stays for the timer and label; the body is the caller's range when known.
   const body = props.noticeBody ?? phase;
-  // The original shows the calendar colour rail for a calendar event and a dashed
-  // hairline rail otherwise (notification chunk 1130-1139).
   const mark = props.noticeCalendar === false ? "notice-mark dashed" : "notice-mark";
   const primaryAction = props.links[0]!;
   const label =
@@ -175,17 +170,11 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
-  // The original's primary is a two-line action: the verb and "& open <app>"
-  // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
-  // The original hides the second line for a mic-app (impromptu) notice:
-  // `M && !e?.isTriggeredFromMicApps` (notification chunk 1183).
   const sublabel =
     primaryAction[0] === "stop" || props.noticeCalendar === false ? null : "& open note";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
-    // The original's notice card leads with a thin calendar-colour rail, not a logo tile
-    // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
     h("span", { className: mark, "aria-hidden": true }),
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
     h(
@@ -326,8 +315,6 @@ function QuickChat(props: Props & { prefix: string }) {
       ? h(
           "form",
           { className: "quick-form", method: "get", action: props.prefix + "chat" },
-          // The original quick chat is a dark pill: a logo circle, a transparent
-          // input ("Ask anything...") and a round send icon button (quick-chat chunk 130-137).
           h("div", { className: "quick-mark", "aria-hidden": true }, h(IconNotes, { size: 18 })),
           h(
             "div",
@@ -365,8 +352,6 @@ export function renderMeetingSurface(props: Props): string {
             : h(
                 "section",
                 { className: "corner-panel" },
-                // The original hot corner is a 220x220 panel anchored bottom-left with a
-                // 64px mark over a pill action (hot-corner chunk 43-71).
                 h(
                   "div",
                   { className: "corner-body" },

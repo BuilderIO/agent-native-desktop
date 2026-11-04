@@ -155,8 +155,6 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
-  // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
-  // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
   dock: [42, 70],
   transcript: [300, 350],
   offer: [147, 184],
@@ -474,8 +472,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const w = getWindow(kind),
           area = widgetDisplay?.workArea ?? options.workArea(),
           [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
-        // The original's collapsed nub sits at 70% of the full display height, not the vertical
-        // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
         const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
         const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
         const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
@@ -512,17 +508,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               : kind === "notice"
                 ? area.y + 4
                 : kind === "corner"
-                  ? // The original hot corner is a bottom-left display corner, not top-right
-                    // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
-                    // y=display.y+display.height-Y0`).
-                    area.y + area.height - height
+                  ? area.y + area.height - height
                   : kind === "dock" || kind === "offer"
                     ? Math.min(pillY, dock.y + dock.height - height)
                     : kind === "quick"
-                      ? // The original anchors the quick chat low on the display and centred,
-                        // not the centre of the work area (main:160047-160049:
-                        // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
-                        area.y + area.height - Math.round(area.height * 0.05) - 80
+                      ? area.y + area.height - Math.round(area.height * 0.05) - 80
                       : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
@@ -694,9 +684,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             pointerTimers.set("offer", timer);
           }
         }
-        // The original dock window is larger than the pill (main:57185
-        // `{ width: 42, height: IRe() }`), so the pill's ring and shadow are not clipped.
-        // That window must pass clicks through everywhere the pill is not, like the notice.
         if (kind === "dock" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("dock");
           w.setIgnoreMouseEvents?.(true, { forward: true });
@@ -829,9 +816,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     ];
     options.tray.setContextMenu(entries);
     if (offerConsent || (!pendingFinish && !state.recording)) {
-      // Like the original, the meeting widget appears only while a call is detected or recording.
-      // There is no idle floating pill (Steve 11/4: no hybrid overlay; each widget shows only when
-      // its original would). The menu bar and the app keep New Note/Open Notes.
       hide("dock");
     } else {
       await render(

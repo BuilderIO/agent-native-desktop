@@ -195,7 +195,6 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
 NodeTest.test("shows no floating meeting widget while idle", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: false });
-  // Like the original, the widget is absent until a call is detected or recording (Steve 11/4).
   NodeAssert.equal(f.windows.length, 0);
 });
 
@@ -309,7 +308,6 @@ NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async 
   NodeAssert.match(corner, /class="corner-panel"/);
   NodeAssert.match(corner, /class="corner-body"/);
   NodeAssert.match(corner, /corner-action/);
-  // The source hot-corner pill label is `Start transcribing` (hot-corner chunk ~2363).
   NodeAssert.match(corner, /Start transcribing/);
   await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2000);
   NodeAssert.equal(f.windows[1]!.shown, 1);
@@ -371,7 +369,7 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
 });
 
-NodeTest.test("quick chat sits low and centred and renders the original's dark pill", async () => {
+NodeTest.test("quick chat sits low and centred and renders the dark pill", async () => {
   const f = fixture(true);
   await f.surfaces.showQuickChat();
   const w = f.windows.at(-1)!;
@@ -536,8 +534,6 @@ NodeTest.skip("empty live transcript uses the source hint", async () => {
   await f.hover({ upcoming: [], recording: true });
   await f.surfaces.update({ upcoming: [], recording: true });
   const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
-  // The source transcript panel's empty hint is `Transcript will appear here`
-  // (nub renderer ~62730).
   NodeAssert.match(html, /Transcript will appear here/);
   f.surfaces.dispose();
 });
@@ -563,8 +559,6 @@ NodeTest.test("notice primary shares the source action button size", async () =>
   const start = html.indexOf('class="primary"');
   NodeAssert.ok(start >= 0, "notice primary is present");
   const primary = html.slice(start, html.indexOf("</a>", start));
-  // The source primary is a 24px app mark beside the two-line label
-  // (notification chunk ~1170: `img size-6 rounded-md` / VCAM icon `size: 24`).
   NodeAssert.match(primary, /width="24"/);
   NodeAssert.doesNotMatch(primary, /width="20"/);
   NodeAssert.match(primary, /&amp; open note/);
@@ -579,8 +573,6 @@ NodeTest.test("notice dismiss button uses the source cross size and shadow", asy
   const start = html.indexOf('class="dismiss"');
   NodeAssert.ok(start >= 0, "notice dismiss is present");
   const dismiss = html.slice(start, html.indexOf("</a>", start));
-  // Source dismiss is a 20px soft-opaque circle with a 14px cross and shadow-md
-  // (notification chunk ~1090: `size-5 rounded-full p-0 shadow-md`, icon size 14).
   NodeAssert.match(dismiss, /width="14"/);
   NodeAssert.doesNotMatch(dismiss, /width="12"/);
   f.surfaces.dispose();
