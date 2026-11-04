@@ -37,5 +37,7 @@ describe("recorder controller phase", () => {
     expect(readRecorderState().phase).toBe("countdown");
     stubDocument({});
     expect(readRecorderState().phase).toBe("idle");
+    // With no feature config the Clips voice lab defaults on, so the Dictate hint shows.
+    expect(readRecorderState().voiceDictationEnabled).toBe(true);
   });
 });
