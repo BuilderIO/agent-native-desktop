@@ -289,3 +289,29 @@ the source's `ZD` constants.
 - **Expanded panel.** The source nub's expanded chrome is its assistant panel (`Zt`/`Qt`, bg
   `oats-green-200` dark `rgba(38,38,38,.95)`, `p-1`, outline and two-part shadow), which is a
   different surface from our transcript rail; not mirrored.
+
+### Pill state table and quick chat / hot corner (11/3 23:35–11/4 00:38)
+
+The source nub renderer has five pill variants (`$t = [Yt, Zt, Yt, k(Yt, Xt), Qt]`, nub
+`nub-mzdBUjNK.js` 532-540) and per-state corner radii `nn = [17, 16, 17, 24, 16]` (541):
+
+- `Yt` collapsed: `w-8.5 border p-0 shadow-[0_2px_4px_-1px_rgba(0,0,0,0.7)] ring-[0.75px]
+  ring-black/80` over `Jt = border-oats-neutral-600/95 bg-[rgba(38,38,38,0.95)] text-white`.
+- `Xt` recording-with-system-audio: `border-white/20 bg-oats-yellow-300
+  shadow-[0_1px_3px_0_rgba(0,0,0,0.35),0_0_3px_0_rgba(0,0,0,0.55),0_0_0_1px_rgba(0,0,0,0.70)]
+  ring-0` (yellow, not our dark).
+- `Qt` expanded: `k(Zt, Jt)` where `Zt = border-1 border-hairline bg-oats-green-200 p-1
+  text-ink-primary outline-[0.5px] outline-black/20 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),
+  0_4px_6px_-2px_rgba(0,0,0,0.05)]`.
+- Level bars: `Kt` = `h-[16px] w-[2px] rounded-full bg-(--bar-color)` (537-540); the transcribing
+  colour is `rn = var(--color-system-dancing-bars)` (#74bd00), the VCAM-warning colour is
+  `an = var(--color-oats-white)` (544-546). Our dot now uses #74bd00.
+
+The source collapsed pill itself is a single `O variant:"ghost" aria-label:"Open Granola"` button
+(nub 650-690) whose children are three spans on `cn = grid h-7.5 w-8 place-items-center`
+(30x32). Our pill keeps the two-control pill (open + stop) because the single-button form
+removes the quick-stop path and a tested expectation; recorded, not changed blind.
+
+Landed for source parity and no longer gaps: the quick chat (dark 56px pill, centred x, low
+anchor `workArea.bottom - round(height*0.05) - 80`) and the hot corner (bottom-left 260x260
+window, 220x220 surface panel with a 64px mark over a `bg-fill-primary` pill).
