@@ -2513,3 +2513,35 @@ describe("composerDraftStore attachment references", () => {
     );
   });
 });
+
+describe("draft thread app origin", () => {
+  it("adopts a plain draft for the app the chat is opened from, and pins it there", () => {
+    const store = useComposerDraftStore.getState();
+    const projectRef = { environmentId: "env-origin", projectId: "project-origin" } as never;
+    const draftId = DraftId.make("draft-origin-1");
+    store.setLogicalProjectDraftThreadId("env-origin:project-origin", projectRef, draftId, {});
+    expect(
+      useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]?.originApp ?? null,
+    ).toBeNull();
+
+    // Opening the chat beside Mail adopts the plain draft.
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId("env-origin:project-origin", projectRef, draftId, {
+        originApp: "mail-2",
+      });
+    expect(
+      useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]?.originApp ?? null,
+    ).toBe("mail-2");
+
+    // Calendar cannot take a Mail draft over.
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId("env-origin:project-origin", projectRef, draftId, {
+        originApp: "calendar-2",
+      });
+    expect(
+      useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]?.originApp ?? null,
+    ).toBe("mail-2");
+  });
+});

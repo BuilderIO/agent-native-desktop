@@ -38,7 +38,8 @@ import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { readThreadShells } from "../state/entities";
+import { readThreadShell, readThreadShells } from "../state/entities";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { resolveAppChatThread } from "../lib/chatThreadActions";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -116,6 +117,16 @@ function ChatRouteLayout() {
     setBackgroundTarget(threadTarget);
   }
   const shownTarget = modalOpen ? backgroundTarget : threadTarget;
+  // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
+  const chatOriginApp =
+    useComposerDraftStore((store) =>
+      shownTarget?.kind === "draft"
+        ? (store.getDraftSession(shownTarget.draftId)?.originApp ?? null)
+        : null,
+    ) ??
+    (shownTarget?.kind === "server"
+      ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
+      : null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
     void window.desktopBridge?.appShortcuts
@@ -216,6 +227,8 @@ function ChatRouteLayout() {
             data-app-split-chat={
               visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
             }
+            // The app this draft/thread belongs to, so the layout and QA can see it without guessing.
+            data-chat-origin-app={chatOriginApp ?? undefined}
             className={
               visibleWorkspaceApp && !modalOpen
                 ? appMode === "panel"
