@@ -27,7 +27,8 @@ describe("voice pill waveform", () => {
     expect(voicePillStyle).toContain("border-color:#ffffff80"); // translucent-white 50%
     expect(voicePillStyle).toContain("background:#00000080"); // translucent-black 50%
     expect(voicePillStyle).toContain(".voice-pill--locked{width:102.5px}");
-    expect(voicePillStyle).toContain(".voice-pill--transcribing{width:98px}");
+    expect(voicePillStyle).toContain("gap:4px;width:73px"); // .thoughtBubble > .rowContainer gap
+    expect(voicePillStyle).toContain(".voice-pill--transcribing{width:98px;padding:6px 12px}");
     expect(voicePillStyle).toContain("border:1.5px solid #ee6a6a"); // --destructive-500
   });
 
