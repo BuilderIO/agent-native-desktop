@@ -182,7 +182,8 @@ jobs:
           executable=$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)
           version=$(ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/$executable" "$entry" --version)
           test "$version" = "1.5.0"
-          hdiutil detach "$mount"
+          # The runtime can leave a short-lived helper holding the mount; detaching must not decide the check.
+          hdiutil detach "$mount" || hdiutil detach "$mount" -force
 
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
