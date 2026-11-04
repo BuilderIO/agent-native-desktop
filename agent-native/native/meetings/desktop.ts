@@ -33,7 +33,8 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   openNote(id: string): void;
   openNotes(): void;
   openSettings(): void;
-  openQuickChat(): void;
+  /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
+  openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
   onError(error: Error): void;
   onState?(state: MeetingState): void;
@@ -629,11 +630,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               else if (current(run))
                 report(new Error("This meeting changed. Refresh the calendar."));
             },
-            openQuickChat: safe(async () => {
-              await authorize(run);
-              assertCurrent(run);
-              options.openQuickChat();
-            }),
+            ...(options.openQuickChat
+              ? {
+                  openQuickChat: safe(async () => {
+                    await authorize(run);
+                    assertCurrent(run);
+                    options.openQuickChat!();
+                  }),
+                }
+              : {}),
             ...(options.submitQuickChat
               ? {
                   submitQuickChat: async (prompt: string) => {
