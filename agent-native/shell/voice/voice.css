@@ -260,14 +260,19 @@
   margin: 0 auto;
   list-style: none;
 }
+/* Original progressTrackerText is overline(sm): 12px/20px, uppercase,
+   0.075em, weight 600, $neutral-400 #4d4a42 inactive -> $neutral-800
+   #1a1a1a active (source ...:66831, overline mixin ...:63812). Ours clamped
+   the size to ~8px, so the labels never matched. */
 .voice-setup__steps li {
   display: flex;
   align-items: center;
   gap: clamp(8px, 3.6cqw, 48px);
-  font-size: clamp(8px, 0.9cqw, 12px);
-  font-weight: 650;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.055em;
+  letter-spacing: 0.075em;
   color: #4d4a42;
 }
 .voice-setup__steps li[aria-current],
