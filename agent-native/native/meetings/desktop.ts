@@ -796,6 +796,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     isDetecting: () => current() && !!detection.owner(),
     /** Current audio-source preference; the desktop host forwards it to a recording demand. */
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
+    /** Recording flags for the tray: a failed finish needs a retry, not a stop. */
+    recordingState: () => ({ recording, pendingFinish }),
     async preferences(): Promise<MeetingPreferences> {
       await authorize();
       return parseMeetingPreferences(preferences);
