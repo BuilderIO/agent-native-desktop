@@ -257,3 +257,18 @@ control. So native-qa's "the menu bar has no stop item" is not a divergence from
 own menu; our tray matches. The recording stop lives on the on-screen rail/panel (ours: the
 pill's stop control and the expanded panel `Finish`), which is what the checklist row 3 names.
 No change needed.
+
+### Nub collapsed pill structure from the source (11/3 21:20)
+
+Read the nub renderer's collapsed branch (`nub-mzdBUjNK.js` ~628-655): the collapsed pill is a
+single ghost Button, `aria-label = "Open Granola"`, className `grid h-auto w-full
+justify-items-center gap-0 rounded-none p-0 text-current`, whose children are one icon (`size 16`),
+one status label span, and — when capturing — one capture-indicator span. So the source's
+collapsed nub is **one** button (icon + status + capture dot), and it does not carry a stop
+control; the on-screen controls live in the expanded panel (the meeting ask-to-record mini-card
+there shows `Take notes`/`Start` + `Not now`, and the dictation variant `Recording dictation` /
+`Finish dictation`). Ours collapses to a two-control pill (transcript toggle + stop).
+Restructuring our pill to a single button would move the stop into the panel only, which is a
+flow change against checklist row 3 ("live transcript, Open note, Finish, Collapse"), so it is
+recorded rather than changed blind. Our pill and expanded panel geometry (36x66 / 326x480) match
+the source's `ZD` constants.
