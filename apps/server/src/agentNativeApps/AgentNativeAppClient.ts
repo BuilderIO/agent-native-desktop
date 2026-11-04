@@ -38,7 +38,8 @@ export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>
 const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
-const REQUEST_TIMEOUT_MS = 120_000;
+// One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
+const REQUEST_TIMEOUT_MS = 10_000;
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 
 export function mcpUrlFor(appUrl: string): string {

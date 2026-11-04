@@ -75,8 +75,8 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (app: 
         status: "needs_approval" as const,
         verificationUrl: outcome.verificationUrl,
         message: outcome.opened
-          ? `Ask the user to sign in to ${entry.name} and approve access in the pane that just opened, then call this again.`
-          : `Ask the user to open ${outcome.verificationUrl}, sign in to ${entry.name} and approve access, then call this again.`,
+          ? `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`
+          : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
   return { apps, entry, connection: outcome.connection };
