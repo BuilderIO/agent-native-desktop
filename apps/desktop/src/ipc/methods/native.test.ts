@@ -122,6 +122,61 @@ describe("native IPC", () => {
       },
     );
   });
+  effectIt.effect(
+    "exposes the microphone list and persists launch at login for the trusted frame",
+    () => {
+      const microphones = [{ id: "mic-1", name: "Built-in Microphone" }];
+      let launchAtLogin = false;
+      const setLaunchAtLogin = vi.fn((value: boolean) => {
+        launchAtLogin = value;
+      });
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
+      };
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, {
+              sender: { id: 7 },
+              senderFrame: otherFrame,
+            }),
+          ).rejects.toBeDefined();
+          expect(await invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, valid, undefined)).toEqual(
+            { status: "ok", microphones },
+          );
+          await expect(
+            invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, "true"),
+          ).rejects.toBeDefined();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, true),
+          ).toMatchObject({ status: "ok", launchAtLogin: true });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, false),
+          ).toMatchObject({ status: "ok", launchAtLogin: false });
+          expect(setLaunchAtLogin.mock.calls.map(([value]) => value)).toEqual([true, false]);
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => true,
+          requestInputMonitoringAccess: async () => {},
+          voicePreferences: async () => preferences,
+          updateVoicePreferences: async () => preferences,
+          voiceStatus: () => ({ enabled: true, state: "ready", launchAtLogin }),
+          setVoiceEnabled: async () => {},
+          setLaunchAtLogin,
+          voiceMicrophones: async () => microphones,
+        },
+      );
+    },
+  );
   effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
     withIpc(undefined, async (invoke) => {
       expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);
