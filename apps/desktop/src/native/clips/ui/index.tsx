@@ -189,7 +189,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         </button>
         {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
-            {failure.panes.length ? (
+            {failure.kind === "storage" ? (
+              <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+            ) : failure.panes.length ? (
               <PermissionRecoveryBanner
                 kind={failure.kind}
                 message={failure.message}
