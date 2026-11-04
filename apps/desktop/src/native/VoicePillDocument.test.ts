@@ -121,3 +121,40 @@ it("escapes action urls in the markup", () => {
   expect(html).toContain("x&quot;&amp;&lt;y");
   expect(html).not.toContain('x"&<y');
 });
+
+// Strict presentation coverage for the two preparing phases. The waveform rules live in the
+// shared stylesheet for every document, so the spinner checks target rendered SVG markup only
+// rather than the `.voice-pill__spin` token that always appears in the inline CSS.
+it("renders the starting state as the ten-bar waveform with no spinner, controls or progress", () => {
+  const html = render({ phase: "starting", locked: true, level: 0, actionUrls });
+  // Existing phase class and accessible status label stay unchanged.
+  expect(html).toContain('class="voice-pill voice-pill--starting"');
+  expect(html).toContain("Preparing microphone");
+  // Same existing waveform: ten animated bars.
+  expect(html).toContain("voice-pill__wave");
+  expect(html.match(/<i /g)).toHaveLength(10);
+  // No rendered spinner SVG. The class token alone is present in the stylesheet.
+  expect(html).not.toMatch(/<svg[^>]*voice-pill__spin/);
+  // Controls and microphone progress stay recording-only even when locked with urls.
+  expect(html).not.toContain("<a ");
+  expect(html).not.toContain("data-voice-action");
+  expect(html).not.toContain("<progress");
+  expect(html).not.toContain('aria-label="Microphone level"');
+});
+
+it("renders the transcribing state as the ten-bar waveform plus the existing loader, without controls or progress", () => {
+  const html = render({ phase: "transcribing", locked: true, level: 0, actionUrls });
+  // Existing phase class and accessible status label stay unchanged.
+  expect(html).toContain('class="voice-pill voice-pill--transcribing"');
+  expect(html).toContain("Transcribing voice");
+  // Same existing waveform: ten animated bars.
+  expect(html).toContain("voice-pill__wave");
+  expect(html.match(/<i /g)).toHaveLength(10);
+  // Exactly one rendered spinner SVG, the same existing loader.
+  expect(html.match(/<svg[^>]*voice-pill__spin/g) ?? []).toHaveLength(1);
+  // Controls and microphone progress stay recording-only even when locked with urls.
+  expect(html).not.toContain("<a ");
+  expect(html).not.toContain("data-voice-action");
+  expect(html).not.toContain("<progress");
+  expect(html).not.toContain('aria-label="Microphone level"');
+});
