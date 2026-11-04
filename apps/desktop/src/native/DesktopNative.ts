@@ -1,3 +1,5 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
 import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
@@ -402,9 +404,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     draw();
   };
   let overlayWindow: Electron.BrowserWindow | undefined;
+  // The status overlay renders the source-derived dictation pill in main via a
+  // static React render (no renderer scripts, CSP locked to inline styles).
+  const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
+    renderVoiceDocument,
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
