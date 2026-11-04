@@ -757,7 +757,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => openShell("native-settings"),
-    openQuickChat: () => openShell("chat"),
     onError: report,
     onState(value) {
       meetingState = `Meeting ${value}`;
