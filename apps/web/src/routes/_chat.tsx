@@ -16,6 +16,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
 import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
 import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -210,7 +211,16 @@ function ChatRouteLayout() {
 // Per-app native settings render inside the app's own pane (per-app settings placement decision).
 const renderWorkspaceAppSettings = (entry: ShellAppEntry) => {
   if (entry.appId === "voice") return <VoiceNativeSettings />;
-  if (entry.appId === "clips") return <ClipsNativeSettings />;
+  if (entry.appId === "clips") {
+    return (
+      <>
+        <ClipsNativeSettings />
+        <AppMenuBarToggle appKey="clips" />
+      </>
+    );
+  }
+  if (entry.appId === "meeting-notes") return <AppMenuBarToggle appKey="meetings" />;
+  if (entry.appId === "calendar") return <AppMenuBarToggle appKey="calendar" />;
   return null;
 };
 
