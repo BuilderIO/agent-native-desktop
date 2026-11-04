@@ -5,7 +5,11 @@ import {
   RecordingRecoveryPage,
   type RecordingRecoveryState,
 } from "./components/RecordingRecovery.tsx";
-import { pendingUploadsFromRecovery, type PendingDesktopUpload } from "./lib/recording-recovery.ts";
+import {
+  pendingUploadsFromRecovery,
+  shouldShowRecordingRecoveryBanner,
+  type PendingDesktopUpload,
+} from "./lib/recording-recovery.ts";
 import type { RecoveryEntry } from "../RecoveryStore.ts";
 
 type Entry = RecoveryEntry;
@@ -179,6 +183,12 @@ export function RecoveryRoot({
         />
       </div>
     );
+  // Source shouldShowRecordingRecoveryBanner: do not show the recovery entry before the account
+  // is confirmed (or when local files exist to recover).
+  if (
+    !shouldShowRecordingRecoveryBanner("recorder", state.authenticated, state.localFiles.length > 0)
+  )
+    return children(null);
   return children(
     <RecordingRecovery {...state} triggerRef={trigger} onOpen={() => setOpen(true)} />,
   );

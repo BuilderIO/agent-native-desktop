@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { pendingUploadsFromRecovery } from "./recording-recovery.ts";
+import {
+  pendingUploadsFromRecovery,
+  shouldShowRecordingRecoveryBanner,
+} from "./recording-recovery.ts";
 import type { RecoveryEntry } from "../../RecoveryStore.ts";
 
 // Source serverUrlForPendingUpload (app.tsx 564): a recovery row names the server the recorder
@@ -34,5 +37,13 @@ describe("recovery pending uploads", () => {
     expect(uploads[0]?.recordingId).toBe("a");
     expect(uploads[0]?.corrupt).toBe(true);
     expect(uploads[0]?.lastError).toBe("Upload interrupted");
+  });
+
+  it("shows the recovery entry only on the recorder view when signed in or with local files", () => {
+    // Source shouldShowRecordingRecoveryBanner (lib/recording-recovery.ts:65).
+    expect(shouldShowRecordingRecoveryBanner("recorder", true)).toBe(true);
+    expect(shouldShowRecordingRecoveryBanner("recorder", false, true)).toBe(true);
+    expect(shouldShowRecordingRecoveryBanner("recorder", false)).toBe(false);
+    expect(shouldShowRecordingRecoveryBanner("recovery", true)).toBe(false);
   });
 });
