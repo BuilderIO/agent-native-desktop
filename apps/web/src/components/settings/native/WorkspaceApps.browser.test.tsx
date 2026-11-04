@@ -1318,8 +1318,8 @@ it("invalidates an in-flight open when an explicit close has no live selection",
   expect(selectedWorkspaceAppKey()).toBeNull();
 
   const target = entries[2]!;
-  // openWorkspaceApp now reports whether it committed the selection; the expectation below is unchanged.
-  let pending: Promise<boolean> | undefined;
+  // openWorkspaceApp now returns a committed receipt; the expectation below is unchanged.
+  let pending: Promise<unknown> | undefined;
   await act(async () => {
     pending = openWorkspaceApp(target);
     // The open is parked on its first async yield, before it selects.
