@@ -19,6 +19,8 @@ export type MeetingMenuState = {
   capture?: "starting" | "recording" | "stopping" | "error";
   /** True while a note is recording, so the tray can offer Stop. */
   recording?: boolean;
+  /** True when a finish failed, so the tray offers a retry instead of Stop. */
+  pendingFinish?: boolean;
 };
 export type MenuBarEntry = {
   id?: string;
@@ -206,6 +208,7 @@ export function bootMeetingMenuBar(options: {
     fixPermissions?(): void | Promise<void>;
     stopRecording?(): void | Promise<void>;
     openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
+    retryFinish?(): void | Promise<void>;
   };
   onError(error: Error): void;
   schedule?: boolean;
@@ -303,7 +306,13 @@ export function bootMeetingMenuBar(options: {
       });
     entries.push({ type: "separator" });
     // A detailed capture state owns one control; boolean-only feeds remain supported.
-    if (!state.capture && state.recording && options.actions.stopRecording)
+    if (!state.capture && state.pendingFinish && options.actions.retryFinish)
+      entries.push({
+        id: "meeting-retry-finish",
+        label: "Retry finishing",
+        click: run(options.actions.retryFinish),
+      });
+    else if (!state.capture && state.recording && options.actions.stopRecording)
       entries.push({
         id: "meeting-stop",
         label: "Stop recording",

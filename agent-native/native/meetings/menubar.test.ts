@@ -130,6 +130,7 @@ NodeTest.test("signed-out tray entry uses the source Login label", () => {
 NodeTest.test("recording tray offers Stop recording only while recording", () => {
   let menu: Array<{ id?: string; label?: string; click?: () => void }> = [];
   let stops = 0;
+  let retries = 0;
   class Tray {
     getTitle() {
       return "";
@@ -155,6 +156,9 @@ NodeTest.test("recording tray offers Stop recording only while recording", () =>
       stopRecording() {
         stops++;
       },
+      retryFinish() {
+        retries++;
+      },
     },
     onError() {},
     schedule: false,
@@ -166,5 +170,11 @@ NodeTest.test("recording tray offers Stop recording only while recording", () =>
   NodeAssert.equal(stop.label, "Stop recording");
   stop.click?.();
   NodeAssert.equal(stops, 1);
+  bar.update({ phase: "ready", events: [], pendingFinish: true });
+  NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
+  const retry = menu.find((row) => row.id === "meeting-retry-finish")!;
+  NodeAssert.equal(retry.label, "Retry finishing");
+  retry.click?.();
+  NodeAssert.equal(retries, 1);
   bar.dispose();
 });

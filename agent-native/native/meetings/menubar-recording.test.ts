@@ -46,5 +46,7 @@ NodeTest.test("tray capture controls expose start, stop, finishing, and retry st
   NodeAssert.equal(finishes, 2);
   bar.update({ phase: "ready", events: [], capture: "recording", recording: true });
   NodeAssert.equal(menu.filter((row) => row.label === "Stop recording").length, 1);
+  bar.update({ phase: "ready", events: [], capture: "error", pendingFinish: true });
+  NodeAssert.equal(menu.filter((row) => row.label === "Retry finishing").length, 1);
   bar.dispose();
 });
