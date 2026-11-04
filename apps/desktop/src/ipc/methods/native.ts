@@ -28,6 +28,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
+import type { MeetingPageRecordingRequest } from "../../native/MeetingPageRecording.ts";
 import {
   closeWorkspaceGuests,
   closeWorkspaceGuest,
@@ -167,6 +168,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
     openRecorder?(): Promise<void>;
+    meetingRecording?(
+      request: MeetingPageRecordingRequest,
+      event: DesktopIpc.DesktopIpcInvokeEvent,
+    ): Promise<{ state: string; active: boolean }>;
     menuBarPreferences?(): typeof MenuBarPreferences.Type;
     updateMenuBarPreferences?(
       input: typeof MenuBarPreferences.Type,
@@ -191,6 +196,20 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.MEETING_PAGE_RECORDING_CHANNEL,
+      payload: Schema.Struct({
+        command: Schema.Literals(["start", "stop", "status"]),
+        noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+      }),
+      result: Schema.Struct({ state: Schema.String, active: Schema.Boolean }),
+      handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
+        if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
+        return yield* Effect.tryPromise(() => native.meetingRecording!(request, event));
+      }),
+    }),
+  );
   const permissions = yield* MacPermissions.MacPermissions;
   const context = yield* Effect.context<never>();
   const hostPlatform = yield* HostProcess.Platform;
