@@ -1,3 +1,4 @@
+import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
@@ -417,6 +418,22 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
     renderVoiceDocument,
+    controls: {
+      cursor: () => Electron.screen.getCursorScreenPoint(),
+      action: createVoiceOverlayActionDispatcher({
+        current: () => (!disposed && enabled ? voice : undefined),
+        available: () => voiceLocked,
+        onFailure: () => {
+          void statusOverlay.setVoice("error").catch(() => {});
+          reportVoice(new Error("Voice controls unavailable"));
+        },
+      }),
+      onError: () => {
+        if (disposed || !enabled || !voice) return;
+        void statusOverlay.setVoice("error").catch(() => {});
+        reportVoice(new Error("Voice controls unavailable"));
+      },
+    },
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
@@ -445,7 +462,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     onLockedChange(locked: boolean) {
       voiceLocked = locked;
+      void statusOverlay
+        .setVoiceLocked(locked)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
       draw();
+    },
+    onLevel(level: number) {
+      void statusOverlay
+        .setVoiceLevel(level)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
     },
   };
   // This helper-only flow never enables capture; it serves permission probes.
@@ -514,6 +539,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       enabled = false;
       voiceLocked = false;
       state = "Voice session changed";
+      void statusOverlay.setVoice("disabled").catch(() => {});
       draw();
     },
   });

@@ -260,3 +260,65 @@ NodeTest.test("voice owns its window independently of meeting recording", async 
   NodeAssert.equal(meetingWindow.destroyed, false);
   await meeting.dispose();
 });
+
+NodeTest.test("the dictation window arms only the loaded hands-free document", async () => {
+  const fake = new FakeWindow();
+  type Navigation = { preventDefault(): void; url?: string; isMainFrame?: boolean };
+  let navigate: ((event: Navigation, url?: string) => void | Promise<void>) | undefined;
+  let urls: { cancel: string; finish: string } | undefined;
+  const actions: string[] = [];
+  const target = Object.assign(fake, {
+    getBounds: () => ({ x: 0, y: 0, width: 440, height: 300 }),
+    webContents: {
+      async executeJavaScript() {
+        return [
+          { x: 10, y: 10, width: 18, height: 18 },
+          { x: 40, y: 10, width: 18, height: 18 },
+        ];
+      },
+      on(_event: "will-navigate", callback: NonNullable<typeof navigate>) {
+        navigate = callback;
+      },
+      removeListener() {
+        navigate = undefined;
+      },
+      setWindowOpenHandler() {},
+    },
+  });
+  const overlay = createVoiceStatusOverlay({
+    createWindow: () => target,
+    renderVoiceDocument(state) {
+      urls = state.actionUrls;
+      return "<html></html>";
+    },
+    controls: {
+      cursor: () => ({ x: 15, y: 15 }),
+      action: async (action) => {
+        actions.push(action);
+      },
+      onError: () => NodeAssert.fail("Unexpected control failure"),
+      schedule: () => () => {},
+    },
+  });
+  await overlay.setVoice("recording");
+  NodeAssert.equal(urls, undefined);
+  await overlay.setVoiceLocked(true);
+  NodeAssert.ok(urls);
+  const current = { ...urls };
+  let prevented = false;
+  await navigate?.({
+    url: current.finish,
+    isMainFrame: true,
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  NodeAssert.equal(prevented, true);
+  NodeAssert.deepEqual(actions, ["finish"]);
+  await overlay.setVoice("transcribing");
+  await navigate?.({ url: current.cancel, isMainFrame: true, preventDefault() {} });
+  NodeAssert.deepEqual(actions, ["finish"]);
+  NodeAssert.equal(fake.calls.includes("focusable:true"), false);
+  await overlay.dispose();
+  NodeAssert.equal(navigate, undefined);
+});

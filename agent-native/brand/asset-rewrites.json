@@ -38,5 +38,12 @@
       "source": "Tabler Icons 3.50.0 (MIT), notes, x, chevron-left, chevron-right, player-stop, rotate-clockwise, message-circle",
       "render": "Local React components with open system typography. Recording indicator uses authored CSS geometry. No reference artwork used."
     }
+  ],
+  "voiceStatus": [
+    {
+      "item": "hands-free-cancel-and-finish",
+      "source": "Tabler Icons 3.50.0 (MIT), x and player-stop",
+      "render": "Scriptless local React markup with authored CSS control geometry. No reference artwork used."
+    }
   ]
 }
