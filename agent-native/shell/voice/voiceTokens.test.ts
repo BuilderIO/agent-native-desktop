@@ -10,4 +10,14 @@ describe("voice result accent tokens", () => {
     expect(voiceCss).not.toContain("#edcff9");
     expect((voiceCss.match(/#f0d7ff/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
+
+  it("uses the original typing-speed result bar tokens", () => {
+    // Original tokens: comparisonRow 563px 1fr; bar 36px/radius 4px;
+    // typing benchmark bar fixed 175px, voice bar 100%; sand-600 #eeebe3.
+    expect(voiceCss).toContain("minmax(0, 563px) 1fr");
+    expect(voiceCss).toContain("width: 175px;");
+    expect(voiceCss).toContain("height: 36px;");
+    expect(voiceCss).toContain("border-radius: 4px;");
+    expect(voiceCss).toContain("background: #eeebe3;");
+  });
 });
