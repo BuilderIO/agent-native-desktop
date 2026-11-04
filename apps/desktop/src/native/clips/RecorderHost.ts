@@ -118,6 +118,7 @@ export async function createRecorderHost(options: {
       settingsHost = createSettingsHost({
         ...options.settings,
         stateDir: options.stateDir,
+        serviceBaseUrl,
         platform: options.platform,
         session: () => owner,
         isCurrent: () => settingsSession === owner && settingsCurrent(),
