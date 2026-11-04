@@ -229,8 +229,10 @@ read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted eve
 `menubar.ts` does. The truncations also match: title `myt` (main:162466) threshold `$vt=60`
 (main:162283) sliced to 57 + `...` — ours `truncate(title, 60)`; sublabel `gyt` (main:162474)
 `maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
-So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
-5 vs 10 minutes and is a minor follow-up, not a structure difference.)
+So the tray menu is aligned to the source; no change needed. The icon/join condition also matches:
+the source's `c = ongoing || start - now <= 6e5` (main:162552-162559, 6e5 = 10 minutes) and ours is
+`highlighted && Date.parse(start) - now <= 10 * minute` (menubar.ts) — both 10 minutes, used for
+the provider icon and the join URI. (An earlier note here said 5 vs 10 minutes; that was wrong.)
 
 ### Notification title/body from the source (11/3 21:14)
 
