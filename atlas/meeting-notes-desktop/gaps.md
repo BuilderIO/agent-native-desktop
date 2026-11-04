@@ -146,3 +146,44 @@ Recent source slices, all in team-dmg (PR10 `1f3cfe492`, PR36 `f96406e48`, PR38 
 - **In-page record root cause**: the web Transcript panel's "Start recording" is a browser `MediaRecorder` (`getUserMedia` + `getDisplayMedia`), not this native helper; it is fixed by the app-main-frame media grant in `BrowserSession.ts` (`appOriginForProfile` for meeting-notes is `LABS_ORIGIN` on the shared `labs-session` partition).
 
 Still open, none owned by a source change here: (1) the optional `setup` adapter's notification half needs an OS authorization probe Electron 44 does not expose; (2) matched real running-app originals for the notice/nub/menu (and desktop onboarding/settings) — desktop-meetings 0/41; (3) installed hardware proof of all six rows (native-qa). No screen has a style-score and none is claimed.
+
+## Source constants for the desktop surfaces (11/3 20:05, source-first)
+
+Read from the original's de-minified main process
+`~/Projects/re/granola/src-current/pretty/dist-electron/main/index.js`. These are the exact
+values the surfaces must use; kept here with line numbers, never in commits.
+
+Nub / right-edge dock and panel (`ZD`, main:56170-56180):
+
+- `pill: { width: 36, height: 66 }`, `panel: { width: 326, height: 480, minHeight: 221 }`
+- `edgeGap: 4`, `verticalGap: 8`, `meetingRow: 30`
+- hover canvas `width: 476, height: 664, anchorY: 332`; draft `420 x maxHeight 520, chipHeight 40, chipGap 6`
+- default anchor Y = primary workArea.y + round(height * 0.42) + pill.height/2 (main:57213, `DRe=0.42` main:57028)
+- Our surfaces.ts uses `dock [36,66]`, expanded `[326,480]`, and a 4px edge gap — matches.
+
+Meeting-start notification window (main:157471-157474):
+
+- window `404 x 104`; x = `workArea.x + workArea.width - 408` (main:157388-157391 `Opt`); y = `workArea.y + 4` for the first card (`kpt` main:157392 with `$ft=16` main:157114, `tpt=12` main:157116, `npt=12` main:157117)
+- default content height `a8 = 80` (main:157112), so 80 + 24 = 104; our notice uses `ceil(cardHeight)+24` and x = right-408, y = top+4 — matches.
+
+Active-listening notice (main:53389-53401 `bT`, `lT=400` main:53375, `uT=0` main:53377) is a separate 400-wide surface; not the meeting-start notice.
+
+Remaining fidelity is inside these correctly-sized windows (iconography, colour, internal layout, states), which the real-app gate must confirm; no screen is claimed.
+
+### Nub position: source uses a 70% anchor, ours is centred (candidate divergence)
+
+Original collapsed-nub position, main:56566-56573 (`vO`):
+`x = display.bounds.x + display.size.width - Tk().width` and
+`y = display.bounds.y + Math.round((display.size.height - 37) * 0.7)` (`YLe=37`, `XLe=0.7`).
+For a 1440x900 display that is y ~= 604 (pill top), i.e. about 67% down the screen, anchored
+to the full display bounds. `Tk()` main:57185 returns the collapsed window as `{width: 42,
+height: IRe()}` (main:57180 `IRe` = 130 on darwin, or 70, +30 when `ak()`), so the window is
+42 wide, slightly wider than the 36px pill it centres.
+Our surfaces.ts puts the dock at `y = workArea.y + round((workArea.height - height)/2)` — the
+vertical middle, ~417 at 900 tall — and at `x = workArea.right - 36 - 4`. So the x is within
+2px of the source but the y is a real divergence (~187px higher).
+Why it is not changed this turn: the source anchors to the full display bounds, and our
+surface options expose only `workArea()` (menu bar excluded), so an exact port needs a
+display-bounds accessor; and the hard gate requires the real running-app original to confirm
+a position before any screen is called done. Recorded as the top position item for the round
+that has the capture. File:line above; not inferred from a screenshot.
