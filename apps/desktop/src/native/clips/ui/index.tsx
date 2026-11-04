@@ -104,7 +104,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         />
       ) : null}
       <div className="recorder-home-content">
-        <Header mode={captureMode} onModeChange={chooseMode} disabled={state.disabled} />
+        <Header mode={captureMode} onModeChange={chooseMode} />
         <div className="panel" inert={state.disabled}>
           {captureMode !== "camera" ? (
             <SourceRow
