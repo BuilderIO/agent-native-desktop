@@ -196,6 +196,8 @@ mod voice_arm_guard_tests {
             stop_error: None,
             _lease: None,
         })));
+        let level = voice_level(&state, &other).unwrap_err();
+        assert_eq!(level["message"], "capture belongs to another connection");
         let mark = voice_mark(&state, &other).unwrap_err();
         let unmark = voice_unmark(&state, &other).unwrap_err();
         let stop = voice_stop(&state, &other).unwrap_err();
@@ -244,6 +246,7 @@ fn dispatch(
         "capture.audio.stop" => stop_audio(state, owner),
         "capture.voice.arm" => guard_voice_arm(fake_capture, || voice_arm(state, owner, &request)),
         "capture.voice.mark" => voice_mark(state, owner),
+        "capture.voice.level" => voice_level(state, owner),
         "capture.voice.unmark" => voice_unmark(state, owner),
         "capture.voice.start" => voice_start(state, owner, &request),
         "capture.voice.stop" => voice_stop(state, owner),
@@ -517,7 +520,16 @@ fn voice_arm(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, V
     if active.is_some() {
         return Err(voice_error("capture already active"));
     }
-    let voice = voice_preroll::VoiceCapture::arm(Path::new(root)).map_err(voice_error)?;
+    let device = match request.get("params").and_then(|p| p.get("microphoneId")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value))
+            if !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control) =>
+        {
+            Some(value.as_str())
+        }
+        _ => return Err(json!({"code":-32602,"message":"invalid microphone selection"})),
+    };
+    let voice = voice_preroll::VoiceCapture::arm(Path::new(root), device).map_err(voice_error)?;
     *active = Some(Session {
         owner: owner.clone(),
         capture: None,
@@ -545,6 +557,15 @@ fn with_voice<T>(
         .as_mut()
         .ok_or_else(|| voice_error("audio capture active"))?;
     f(voice).map_err(voice_error)
+}
+#[cfg(target_os = "macos")]
+fn voice_level(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    let level = with_voice(state, owner, |voice| voice.level())?;
+    Ok(json!({"level":level}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_level(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"voice capture is unavailable"}))
 }
 #[cfg(target_os = "macos")]
 fn voice_mark(state: &State, owner: &Arc<()>) -> Result<Value, Value> {

@@ -1,0 +1,123 @@
+import type { CSSProperties, ReactNode } from "react";
+import { IconAlertCircle, IconLock, IconLoader2 } from "@tabler/icons-react";
+
+export type VoicePillPhase =
+  | "disabled"
+  | "ready"
+  | "starting"
+  | "recording"
+  | "transcribing"
+  | "inserting"
+  | "error";
+export type VoicePillProps = { phase: VoicePillPhase; level?: number; locked?: boolean };
+const labels: Record<VoicePillPhase, string> = {
+  disabled: "Dictation paused",
+  ready: "Ready to dictate",
+  starting: "Preparing microphone",
+  recording: "Recording voice",
+  transcribing: "Transcribing voice",
+  inserting: "Inserting text",
+  error: "Dictation failed. Hold your shortcut to retry",
+};
+const weights = [
+  { id: "left-edge", weight: 0.25 },
+  { id: "left-low", weight: 0.45 },
+  { id: "left-mid", weight: 0.7 },
+  { id: "left-high", weight: 0.9 },
+  { id: "center", weight: 1 },
+  { id: "right-high", weight: 0.85 },
+  { id: "right-mid", weight: 0.6 },
+  { id: "right-low", weight: 0.4 },
+  { id: "right-edge", weight: 0.25 },
+];
+export const voicePillStyle = `
+html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,BlinkMacSystemFont,sans-serif}
+.voice-pill-stage{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:100%;min-height:300px;box-sizing:border-box;padding-bottom:6px}
+.voice-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:5px;width:73px;height:30px;border:1px solid #414141;border-radius:23px;background:#171717;color:#fff;box-shadow:0 3px 9px #0003}
+.voice-pill--ready{width:40px;height:8px;border-radius:6px;border-color:#ffffff4d;background:#161616cc;box-shadow:none}
+.voice-pill--locked{width:102px}.voice-pill--error{width:91px;border:1.5px solid #e66d64;color:#ffaca5}
+.voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
+.voice-pill__wave{display:flex;gap:2px;height:20px;align-items:center;--voice-level:0}
+.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(calc(.11 + var(--voice-level) * var(--bar-weight) * .89));border-radius:1px;background:#fff;transition:transform 60ms linear}
+.voice-pill__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.voice-pill__error{position:absolute;bottom:48px;max-width:290px;padding:12px 16px;border:1px solid #414141;border-radius:12px;background:#202020;text-align:center;color:#fff;line-height:1.5}
+.voice-pill__error strong{display:block;margin-bottom:4px;font-weight:550}.voice-pill__error span{color:#d2d2d2}
+@keyframes voice-pill-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.voice-pill__spin{animation:none}.voice-pill__wave i{transition:none}}
+`;
+
+/** Shared by the desktop window document and renderer previews. No capture or focus actions. */
+export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) {
+  if (phase === "disabled") return null;
+  const measured = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
+  const listening = phase === "recording";
+  return (
+    <>
+      <style>{voicePillStyle}</style>
+      <div className="voice-pill-stage">
+        {phase === "error" && (
+          <div className="voice-pill__error">
+            <strong>Couldn’t finish dictation</strong>
+            <span>Hold your shortcut to retry.</span>
+          </div>
+        )}
+        <div
+          role="status"
+          aria-label={listening && locked ? "Recording hands-free" : labels[phase]}
+          className={`voice-pill voice-pill--${phase}${listening && locked ? " voice-pill--locked" : ""}`}
+        >
+          <span className="voice-pill__sr">{labels[phase]}</span>
+          {listening && (
+            <>
+              {locked && <IconLock aria-hidden="true" />}
+              <div
+                className="voice-pill__wave"
+                aria-hidden="true"
+                style={{ "--voice-level": measured } as CSSProperties}
+              >
+                {weights.map(({ id, weight }) => (
+                  <i key={id} style={{ "--bar-weight": weight } as CSSProperties} />
+                ))}
+              </div>
+              <progress
+                className="voice-pill__sr"
+                aria-label="Microphone level"
+                max={1}
+                value={measured}
+              />
+            </>
+          )}
+          {["starting", "transcribing", "inserting"].includes(phase) && (
+            <IconLoader2 className="voice-pill__spin" aria-hidden="true" />
+          )}
+          {phase === "error" && (
+            <>
+              <IconAlertCircle aria-hidden="true" />
+              <span>Retry</span>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Main-process adapter supplies React DOM's static renderer; no renderer scripts or resources. */
+export function createVoicePillDocument(render: (node: ReactNode) => string) {
+  return (state: VoicePillProps): string =>
+    `<!doctype html>${render(
+      <html>
+        <head>
+          <meta charSet="utf-8" />
+          <meta
+            httpEquiv="Content-Security-Policy"
+            content="default-src 'none'; style-src 'unsafe-inline'"
+          />
+          <title>Voice status</title>
+        </head>
+        <body>
+          <VoicePill {...state} />
+        </body>
+      </html>,
+    )}`;
+}

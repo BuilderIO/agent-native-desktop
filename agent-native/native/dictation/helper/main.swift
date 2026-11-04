@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
@@ -81,9 +82,7 @@ private func setHotkeys(_ id: String, _ value: Any?) {
         (hotkeys.count == 1 && HoldShortcut(rawValue: hotkeys[0]) != nil) else {
         fail(id, "Unsupported hold shortcut"); return
     }
-    stopHotkeys()
-    if hotkeys.isEmpty { reply(id, true); return }
-    holdShortcut = HoldShortcutState(shortcut: HoldShortcut(rawValue: hotkeys[0])!)
+    if hotkeys.isEmpty { stopHotkeys(); reply(id, true); return }
     let mask = (CGEventMask(1) << CGEventType.flagsChanged.rawValue) |
                (CGEventMask(1) << CGEventType.keyDown.rawValue) |
                (CGEventMask(1) << CGEventType.keyUp.rawValue)
@@ -93,6 +92,9 @@ private func setHotkeys(_ id: String, _ value: Any?) {
           let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
         fail(id, "Unable to listen for hotkeys; check Input Monitoring permission"); return
     }
+    // Keep the existing binding until its replacement is fully allocated.
+    stopHotkeys()
+    holdShortcut = HoldShortcutState(shortcut: HoldShortcut(rawValue: hotkeys[0])!)
     tap = port
     tapSource = source
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
@@ -244,6 +246,9 @@ private func handle(_ line: String) {
           let id = request["uuid"] as? String, let command = request["command"] as? String else { return }
     switch command {
     case "isReady": reply(id, true)
+    case "listMicrophones":
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+        reply(id, discovery.devices.map { ["id": $0.uniqueID, "name": $0.localizedName] })
     case "getInputMonitoringStatus": reply(id, CGPreflightListenEventAccess())
     case "requestInputMonitoring": reply(id, CGRequestListenEventAccess())
     case "getScreenCaptureStatus": reply(id, CGPreflightScreenCaptureAccess())
