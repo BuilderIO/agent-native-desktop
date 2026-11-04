@@ -105,9 +105,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    */
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
-  /* Collapsed rail: space kept under the app icons so they sit where the expanded footer puts
-     them (utility row 2rem + its pt-1/pb + the content inset). Tuned once by the CDP pass. */
-  --collapsed-rail-footer-reserve: 2.75rem;
+  /* Collapsed rail: space under the app icons so each icon keeps its expanded-side centre.
+     Measured on 0.2.241 at a 780px window: the expanded footer is 44px, the last icon's centre is
+     60px above the bottom, icons are 32px with a 33px pitch; the rail adds 8px of its own padding
+     and half an icon, so the reserve is 36px and the gap 1px. */
+  --collapsed-rail-footer-reserve: 2.25rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
     in srgb,
@@ -2598,7 +2600,10 @@ code {
    content set, so a class there would silently do nothing. */
 [data-slot="collapsed-app-rail"] [data-slot="collapsed-app-rail-list"] {
   margin-top: auto;
-  padding-bottom: var(--collapsed-rail-footer-reserve, 2.75rem);
+  /* The expanded catalogue stacks its 32px rows on a 33px pitch; match it so every icon's centre
+     lines up, not just the last one. */
+  gap: 1px;
+  padding-bottom: var(--collapsed-rail-footer-reserve, 2.25rem);
 }
 
 /* A workspace area with no control of its own takes F6 focus itself; keep that visible. */
