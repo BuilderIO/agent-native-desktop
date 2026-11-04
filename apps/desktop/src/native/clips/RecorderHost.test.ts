@@ -64,6 +64,7 @@ vi.mock("electron", () => ({
 async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
+  serviceBaseUrl?: string,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -141,6 +142,7 @@ async function fixture(
     registerWindow: registered,
     onError,
     ...(settings ? { settings } : {}),
+    ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -236,6 +238,15 @@ describe("recorder surfaces", () => {
     expect(f.openLibrary).toHaveBeenCalledOnce();
     expect(f.openSettings).toHaveBeenCalledOnce();
   });
+  it("fetches the auth session at the shared base origin when Clips is mounted under a path", async () => {
+    await using f = await fixture(false, undefined, "https://labs.agent-native.com/clips");
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const urls = f.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
+  });
+
   it("defaults to the primary display and grants only requested system audio", async () => {
     await using f = await fixture();
     await f.host.show();
