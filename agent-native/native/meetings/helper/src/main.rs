@@ -17,6 +17,8 @@ mod chunk_audio;
 #[cfg(target_os = "macos")]
 mod echo_guard;
 #[cfg(target_os = "macos")]
+mod meeting_levels;
+#[cfg(target_os = "macos")]
 mod meetings;
 #[cfg(target_os = "macos")]
 mod meetings_watcher;
@@ -393,6 +395,50 @@ fn calendar_result<T: serde::Serialize>(result: Result<Vec<T>, String>) -> Value
     }
 }
 
+fn bind_meeting_levels_recording_id(
+    mut message: Value,
+    recording_id: Option<&str>,
+) -> Option<Value> {
+    if message.get("method").and_then(Value::as_str) != Some("capture.audio.levels") {
+        return Some(message);
+    }
+    let recording_id = recording_id?;
+    let params = message.get_mut("params")?.as_object_mut()?;
+    params.insert("recordingId".into(), json!(recording_id));
+    Some(message)
+}
+
+#[cfg(target_os = "macos")]
+fn requested_recording_id(request: &Value) -> Result<Option<String>, Value> {
+    match request
+        .get("params")
+        .and_then(|params| params.get("recordingId"))
+    {
+        None => Ok(None),
+        Some(Value::String(id)) if valid_recording_id(id) => Ok(Some(id.clone())),
+        Some(_) => Err(json!({"code":-32602,"message":"invalid recording ID"})),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn valid_recording_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.len() != 36
+        || bytes[8] != b'-'
+        || bytes[13] != b'-'
+        || bytes[18] != b'-'
+        || bytes[23] != b'-'
+    {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(index, byte)| match index {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        14 => *byte == b'4',
+        19 => matches!(*byte, b'8' | b'9' | b'a' | b'b'),
+        _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(byte),
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn start_audio(
     state: &State,
@@ -401,6 +447,7 @@ fn start_audio(
     owner: &Arc<()>,
     fake_capture: bool,
 ) -> Result<Value, Value> {
+    let recording_id = requested_recording_id(request)?;
     let directory = request
         .get("params")
         .and_then(|p| p.get("outputDir"))
@@ -438,7 +485,13 @@ fn start_audio(
             }
         }
     });
+    let event_recording_id = recording_id.clone();
     let event = Arc::new(move |message| {
+        let Some(message) =
+            bind_meeting_levels_recording_id(message, event_recording_id.as_deref())
+        else {
+            return;
+        };
         let _ = tx.try_send(message);
     });
     #[cfg(feature = "fake-capture")]
@@ -812,6 +865,66 @@ mod calendar_tests {
             calendar_result::<Value>(Ok(vec![])),
             json!({"status":"ok", "events":[]})
         );
+    }
+}
+
+#[cfg(test)]
+mod meeting_levels_protocol_tests {
+    use super::*;
+
+    fn levels_event() -> Value {
+        json!({
+            "jsonrpc":"2.0",
+            "method":"capture.audio.levels",
+            "params":{
+                "microphone":0.25,
+                "system":0.5,
+                "systemEnabled":true,
+                "microphoneMuted":null,
+                "systemMuted":null
+            }
+        })
+    }
+
+    #[test]
+    fn paired_levels_are_bound_to_the_validated_recording_id() {
+        let id = "00000000-0000-4000-8000-000000000001";
+        let message = bind_meeting_levels_recording_id(levels_event(), Some(id)).unwrap();
+        assert_eq!(message["params"]["recordingId"], id);
+    }
+
+    #[test]
+    fn legacy_requests_suppress_paired_levels_but_keep_old_events() {
+        assert!(bind_meeting_levels_recording_id(levels_event(), None).is_none());
+        let peak = json!({
+            "jsonrpc":"2.0",
+            "method":"capture.audio.level",
+            "params":{"source":"microphone","level":0.5}
+        });
+        assert_eq!(
+            bind_meeting_levels_recording_id(peak.clone(), None),
+            Some(peak)
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn optional_recording_id_accepts_the_router_uuid_shape_and_rejects_other_values() {
+        let id = "00000000-0000-4000-8000-000000000001";
+        assert_eq!(
+            requested_recording_id(&json!({"params":{"recordingId":id}})).unwrap(),
+            Some(id.into())
+        );
+        assert_eq!(requested_recording_id(&json!({"params":{}})).unwrap(), None);
+        for value in [
+            json!("00000000-0000-4000-7000-000000000001"),
+            json!("00000000-0000-3000-8000-000000000001"),
+            json!("00000000-0000-4000-8000-00000000000A"),
+            json!(42),
+            Value::Null,
+        ] {
+            assert!(requested_recording_id(&json!({"params":{"recordingId":value}})).is_err());
+        }
     }
 }
 
