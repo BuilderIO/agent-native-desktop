@@ -41,11 +41,14 @@ export function readRecorderState() {
     save: !element("save").hidden,
     region: !element("region").hidden,
     localRecordingMode: featureConfig?.localRecordingMode ?? "off",
+    // Source voiceDictationEnabled: the Clips voice lab (which defaults on) plus
+    // featureConfig.voiceEnabled !== false (app.tsx 1363).
+    voiceDictationEnabled: featureConfig?.voiceEnabled !== false,
   };
 }
 // The current Clips app keeps local recording mode in the local feature config (source
 // config.rs feature-config.json); the host serves it over the recorder bridge.
-let featureConfig: { localRecordingMode?: string } | undefined;
+let featureConfig: { localRecordingMode?: string; voiceEnabled?: boolean } | undefined;
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -64,7 +67,7 @@ export function installController() {
     .request("featureConfig")
     .then((value) => {
       if (value && typeof value === "object")
-        featureConfig = value as { localRecordingMode?: string };
+        featureConfig = value as { localRecordingMode?: string; voiceEnabled?: boolean };
       refresh();
     })
     .catch(() => {});

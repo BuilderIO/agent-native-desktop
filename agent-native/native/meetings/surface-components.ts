@@ -243,11 +243,17 @@ export function renderMeetingSurface(props: Props): string {
           : h(
               "section",
               { className: "corner-panel" },
+              // The original hot corner is a 220x220 panel anchored bottom-left with a
+              // 64px mark over a pill action (hot-corner chunk 43-71).
               h(
-                ActionLink,
-                { action: props.links[0]!, prefix: full.prefix },
-                h(IconNotes, { size: 18 }),
-                props.links[0]![1],
+                "div",
+                { className: "corner-body" },
+                h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
+                h(
+                  ActionLink,
+                  { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
+                  props.links[0]![1],
+                ),
               ),
             );
   return (

@@ -9,6 +9,7 @@ import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
 import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
+import { BottomHint } from "./components/BottomHint.tsx";
 import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
@@ -220,6 +221,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       </div>
       {recoveryEntry}
       <div className="bottom-row">
+        {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
         <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
       </div>
