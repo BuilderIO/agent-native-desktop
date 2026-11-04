@@ -2844,6 +2844,7 @@ export default function ChatView(props: ChatViewProps) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    connectAiStable,
     openProviderSetupStable,
     toggleInteractionModeStable,
   } = useComposerSelection({
@@ -3724,6 +3725,7 @@ export default function ChatView(props: ChatViewProps) {
                               }
                               onProviderModelSelect={onProviderModelSelectStable}
                               onOpenProviderSetup={openProviderSetupStable}
+                              onConnectAi={connectAiStable}
                               getModelDisabledReason={getModelDisabledReason}
                               toggleInteractionMode={toggleInteractionModeStable}
                               handleRuntimeModeChange={handleRuntimeModeChangeStable}

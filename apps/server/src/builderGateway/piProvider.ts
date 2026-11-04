@@ -9,14 +9,15 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
+  BUILDER_PROVIDER_DISPLAY_NAME,
+  BUILDER_PROVIDER_INSTANCE_ID,
   ProviderDriverKind,
-  ProviderInstanceId,
   type ProviderInstanceMutation,
 } from "@t3tools/contracts";
 
 import type { BuilderGatewayModel } from "./models.ts";
 
-export const BUILDER_PI_INSTANCE_ID = ProviderInstanceId.make("builder");
+export const BUILDER_PI_INSTANCE_ID = BUILDER_PROVIDER_INSTANCE_ID;
 const BUILDER_PI_PROVIDER_KEY = "builder";
 const BUILDER_PI_PROXY_KEY_ENV = "BUILDER_GATEWAY_PROXY_KEY";
 const PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
@@ -98,7 +99,7 @@ export function planBuilderPiProvider(input: {
       instanceId: BUILDER_PI_INSTANCE_ID,
       instance: {
         driver: ProviderDriverKind.make("pi"),
-        displayName: "Builder.io",
+        displayName: BUILDER_PROVIDER_DISPLAY_NAME,
         enabled: true,
         environment: [
           { name: PI_AGENT_DIR_ENV, value: input.agentDir, sensitive: false },

@@ -95,7 +95,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let pendingMetadata;
   let durationMs = 0;
   let phase = 'idle';
-  const setPhase = (next) => { phase = next; const popover = $('popover'); if (popover) popover.setAttribute('data-recorder-phase', next); };
+  const setPhase = (next) => { phase = next; const popover = $('popover'); if (popover) popover.setAttribute('data-recorder-phase', next); const start = $('start'); if (start) start.setAttribute('data-recorder-phase', next); };
   let discardRequested = false;
   let restartSetup;
   let activeSince = 0;
@@ -514,7 +514,9 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   async function beginCapture(title) {
     const generation = ++captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
-    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; $('start-label').textContent = 'Preparing…'; setPhase('preparing');
+    // The source keeps the mode-specific start label while recordingStartPending and shows the
+    // start-loading shimmer instead (app.tsx 4839/5455), so do not swap in a transient label.
+    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; setPhase('preparing');
     try {
       const prepared = await bridge.request('prepare');
       captureToken = prepared && prepared.captureToken;
@@ -641,7 +643,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       setMessage('');
       captureGeneration++;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); setPhase('stopping'); recorder.stop(); }
-      else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
+      else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { const wasIdle = phase === 'idle'; if (regionActive) cancelRegion(); setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; if (!wasIdle) showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
       return;
     }
     if (action === 'release-capture') { captureGeneration++; captureToken = undefined; recordingRevoked = false; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; $('recovery').hidden = true; $('copy').hidden = true; setMessage(''); return; }

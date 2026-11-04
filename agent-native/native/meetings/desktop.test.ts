@@ -28,7 +28,9 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   };
   helper.stop = async () => {};
   const calls: string[] = [],
-    notices: string[] = [];
+    notices: string[] = [],
+    noticeBodies: (string | undefined)[] = [],
+    noticeCalendars: (boolean | undefined)[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
     | undefined;
@@ -48,7 +50,7 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   let flowState: ((state: "ready" | "recording") => void) | undefined;
   let captureSources: (() => { systemAudio: boolean }) | undefined;
   let cancelHook: (() => Promise<void>) | undefined;
-  let startHook: (() => Promise<void>) | undefined;
+  let startHook: ((startupCurrent?: () => boolean) => Promise<void>) | undefined;
   let stopHook: (() => Promise<void>) | undefined;
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
@@ -68,6 +70,13 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
       flowState = options.onState;
       return {
         start: async () => {},
+        startForNote: async (id, _expectedIdentity, startupCurrent = () => true) => {
+          calls.push("start-note");
+          await startHook?.(startupCurrent);
+          if (!startupCurrent()) throw new Error("Meeting session changed");
+          options.onRecordingNote?.(id);
+          options.onState("recording");
+        },
         startNew: async () => {
           calls.push("start");
           await startHook?.();
@@ -94,9 +103,17 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
           views.push(view);
           viewHook?.();
         },
-        showAskToRecord: async (title: string, phase?: "upcoming" | "started") => {
+        showAskToRecord: async (
+          title: string,
+          phase?: "upcoming" | "started",
+          _startsAt?: number,
+          body?: string,
+          calendar?: boolean,
+        ) => {
           notices.push(title);
           noticePhases.push(phase);
+          noticeBodies.push(body);
+          noticeCalendars.push(calendar);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -139,6 +156,8 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     calls,
     notices,
     noticePhases,
+    noticeBodies,
+    noticeCalendars,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -356,6 +375,38 @@ NodeTest.test("scheduled calendar end prompts for its active recording", async (
   t.mock.timers.tick(1);
   await tick();
   NodeAssert.equal(f.notices.filter((notice) => notice === "end").length, 1);
+  await f.desktop.dispose();
+});
+NodeTest.test("a calendar ask notice carries the meeting's time range body", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    id: "range",
+    title: "QA test range",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.match(f.noticeBodies[0] ?? "", /\d{1,2}:\d{2}.* - .*\d{1,2}:\d{2}/);
+  NodeAssert.equal(f.noticeCalendars[0], true);
+  await f.desktop.dispose();
+});
+NodeTest.test("a detected call notice carries no calendar rail", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.notices[0], "Meeting detected");
+  NodeAssert.equal(f.noticeBodies[0], "Zoom");
+  NodeAssert.equal(f.noticeCalendars[0], false);
   await f.desktop.dispose();
 });
 
@@ -588,6 +639,62 @@ NodeTest.test("failed recording start restores an unexpired ask notice", async (
   f.setStartHook(undefined);
   await f.desktop.startRecording();
   await f.desktop.finish();
+  await f.desktop.dispose();
+});
+NodeTest.test("note-page permission invalidation prevents native start", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const permission = Promise.withResolvers<boolean>();
+  const entered = Promise.withResolvers<void>();
+  f.setPermissionHook(() => {
+    entered.resolve();
+    return permission.promise;
+  });
+  let current = true;
+  const starting = f.desktop.startRecordingNote("qa-note", undefined, () => current);
+  await entered.promise;
+  current = false;
+  permission.resolve(true);
+  await NodeAssert.rejects(starting, /session changed/);
+  NodeAssert.equal(f.calls.includes("start-note"), false);
+  await f.desktop.dispose();
+});
+NodeTest.test(
+  "note-page invalidation during helper startup cleans up without publishing",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const entered = Promise.withResolvers<() => boolean>();
+    const release = Promise.withResolvers<void>();
+    let published = false;
+    f.setStartHook(async (startupCurrent) => {
+      if (!startupCurrent) throw new Error("Missing startup guard");
+      entered.resolve(startupCurrent);
+      await release.promise;
+      if (!startupCurrent()) throw new Error("Meeting session changed");
+      published = true;
+    });
+    let current = true;
+    const starting = f.desktop.startRecordingNote("qa-note", undefined, () => current);
+    const startupCurrent = await entered.promise;
+    NodeAssert.equal(startupCurrent(), true);
+    current = false;
+    release.resolve();
+    await NodeAssert.rejects(starting, /session changed/);
+    NodeAssert.equal(published, false);
+    NodeAssert.equal(f.calls.filter((call) => call === "start-note").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("navigation after a completed note-page start does not stop recording", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  let current = true;
+  await f.desktop.startRecordingNote("qa-note", undefined, () => current);
+  current = false;
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 0);
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
 });
 NodeTest.test("new-note creation never swallows a requested stop", async () => {

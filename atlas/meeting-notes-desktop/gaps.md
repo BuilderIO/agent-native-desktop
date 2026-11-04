@@ -150,7 +150,7 @@ Still open, none owned by a source change here: (1) the optional `setup` adapter
 ## Source constants for the desktop surfaces (11/3 20:05, source-first)
 
 Read from the original's de-minified main process
-`~/Projects/re/granola/src-current/pretty/dist-electron/main/index.js`. These are the exact
+`<source>/dist-electron/main/index.js`. These are the exact
 values the surfaces must use; kept here with line numbers, never in commits.
 
 Nub / right-edge dock and panel (`ZD`, main:56170-56180):
@@ -194,8 +194,8 @@ The notification renderer is `dist-app/assets/notification--YlSz5cz.js` (the sur
 404x104 window loads). Its literal UI copy, extracted from the chunk:
 `Take notes`, `Allow and start notes`, `Join Meeting`, `Dismiss notification`,
 `More notification actions`, `Turn off notifications for ` + app name, `Change Notification
-Settings`, `Open Accessibility settings`, `Open Granola`, `Previous meeting`, `Last time`,
-`Room available`, `Continue without Granola`, `Google Meet`, `Auto-starting...`.
+Settings`, `Open Accessibility settings`, `Open <app>`, `Previous meeting`, `Last time`,
+`Room available`, `Continue without <app>`, `Google Meet`, `Auto-starting...`.
 Ours (`surface-components.ts` notice) has the title, a phase line and `Take notes` /
 `Open note` / `Finish`, with a dismiss X — so `Take notes` matches, but the source's
 `Join Meeting` action and the `More notification actions` overflow are missing, and the
@@ -208,8 +208,8 @@ the capture.
 ### Tray menu structure and meeting rows from the source (11/3 20:26)
 
 Tray menu template `T7` (main:162860-162915) when signed in:
-upcoming-meeting groups (`vyt` main:162527) + separator, then `Open Granola`, `New Note`,
-`Settings` (opens settings/calendar), then a disabled version row `Granola v<version>`, then
+upcoming-meeting groups (`vyt` main:162527) + separator, then `Open <app>`, `New Note`,
+`Settings` (opens settings/calendar), then a disabled version row `<app> v<version>`, then
 update rows and Quit options. Group labels are `Today`/`Tomorrow` (main:162534); each event row
 is `_yt` (main:162492): `label = myt(event)` (title), `sublabel = gyt(event, …)`
 (main:162474) = `start - end`, plus ` · location` when shown, truncated; the highlighted
@@ -229,13 +229,15 @@ read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted eve
 `menubar.ts` does. The truncations also match: title `myt` (main:162466) threshold `$vt=60`
 (main:162283) sliced to 57 + `...` — ours `truncate(title, 60)`; sublabel `gyt` (main:162474)
 `maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
-So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
-5 vs 10 minutes and is a minor follow-up, not a structure difference.)
+So the tray menu is aligned to the source; no change needed. The icon/join condition also matches:
+the source's `c = ongoing || start - now <= 6e5` (main:162552-162559, 6e5 = 10 minutes) and ours is
+`highlighted && Date.parse(start) - now <= 10 * minute` (menubar.ts) — both 10 minutes, used for
+the provider icon and the join URI. (An earlier note here said 5 vs 10 minutes; that was wrong.)
 
 ### Notification title/body from the source (11/3 21:14)
 
 For a detected mic-app call the source builds `title = "Meeting detected"` (or `"Call detected"`
-for FaceTime/WhatsApp, `"Huddle detected"` for Slack) and `body = "Take notes with Granola"`
+for FaceTime/WhatsApp, `"Huddle detected"` for Slack) and `body = "Take notes with <app>"`
 (main:157780-157795). For a calendar event the notification payload carries the event `title`
 and `body` plus `calendarColor` (main:157515-157530) and the card renders title + body with the
 colour rail; `"Starting soon"`/`"Now"`/`"Transcribing"` (primary:310490 `snr`) are the calendar
@@ -248,7 +250,7 @@ this needs a feed addition before the card can match. Recorded, not changed.
 ### Tray menu has no stop entry in the source either (11/3 21:17)
 
 Read `T7` fully (main:162860-162985): the tray menu is upcoming-meeting groups + `Open
-Granola` / `New Note` / `Settings`, then the disabled version row, update rows
+<app>` / `New Note` / `Settings`, then the disabled version row, update rows
 (`Checking for updates…` / `Check for updates` / `Install Latest Version (v<x>)`), a
 separator, and `Quit` (with a `Quit Options` submenu containing `Don't show events in the
 menu bar` and `Quit Completely`). There is **no Stop/Finish entry while recording** — the
@@ -261,7 +263,7 @@ No change needed.
 ### Nub collapsed pill structure from the source (11/3 21:20)
 
 Read the nub renderer's collapsed branch (`nub-mzdBUjNK.js` ~628-655): the collapsed pill is a
-single ghost Button, `aria-label = "Open Granola"`, className `grid h-auto w-full
+single ghost Button, `aria-label = "Open <app>"`, className `grid h-auto w-full
 justify-items-center gap-0 rounded-none p-0 text-current`, whose children are one icon (`size 16`),
 one status label span, and — when capturing — one capture-indicator span. So the source's
 collapsed nub is **one** button (icon + status + capture dot), and it does not carry a stop
@@ -272,3 +274,112 @@ Restructuring our pill to a single button would move the stop into the panel onl
 flow change against checklist row 3 ("live transcript, Open note, Finish, Collapse"), so it is
 recorded rather than changed blind. Our pill and expanded panel geometry (36x66 / 326x480) match
 the source's `ZD` constants.
+
+### Remaining pill/dock items read but not changed (11/3 23:15)
+
+- **Pill internals.** The source collapsed pill is one ghost button (`aria-label "Open <app>"`)
+  whose children are spans on `cn = grid h-7.5 w-8 place-items-center` (30x32), inside a `p-0`
+  box (`Yt`, nub renderer 533-556); it shows an icon, a status label and a capture dot. Ours is
+  two 26px control links inside a `padding:4px` box. Restructuring to the source's single button
+  moves the stop into the panel only (flow change vs checklist row 3), so it is recorded.
+- **Dock window size (fixed 11/4).** The source's collapsed window is `Tk()` =
+  `{ width: 42, height: IRe() }` (main:57185), and the 36x66 pill is centred in it; our window was
+  exactly 36x66, so the pill's 0.75px ring and `0 2px 4px -1px` shadow were clipped at the window
+  edge. The window is now 42x70 with the pill centred, and it watches the pill's own hit region to
+  call `setIgnoreMouseEvents` (main:56560-56565), so the transparent padding passes clicks
+  through. The pointer watch is now per surface, since the notice and the dock can both be visible.
+- **Expanded panel.** The source nub's expanded chrome is its assistant panel (`Zt`/`Qt`, bg
+  `oats-green-200` dark `rgba(38,38,38,.95)`, `p-1`, outline and two-part shadow), which is a
+  different surface from our transcript rail; not mirrored.
+
+### Pill state table and quick chat / hot corner (11/3 23:35–11/4 00:38)
+
+The source nub renderer has five pill variants (`$t = [Yt, Zt, Yt, k(Yt, Xt), Qt]`, nub
+`nub-mzdBUjNK.js` 532-540) for the five states `jt = { IDLE:0, PROMPT_MEETING:1, ACTIVE:2,
+VCAM_WARNING:3, PROMPT_CONSENT:4 }` (270-276), with per-state corner radii
+`nn = [17, 16, 17, 24, 16]` (541). So the recording (ACTIVE) pill radius is 17px, not our 18px:
+
+- `Yt` collapsed: `w-8.5 border p-0 shadow-[0_2px_4px_-1px_rgba(0,0,0,0.7)] ring-[0.75px]
+  ring-black/80` over `Jt = border-oats-neutral-600/95 bg-[rgba(38,38,38,0.95)] text-white`.
+- `Xt` VCAM_WARNING (index 3, radius 24): `border-white/20 bg-oats-yellow-300
+  shadow-[0_1px_3px_0_rgba(0,0,0,0.35),0_0_3px_0_rgba(0,0,0,0.55),0_0_0_1px_rgba(0,0,0,0.70)]
+  ring-0` (yellow, not our dark).
+- `Qt` expanded: `k(Zt, Jt)` where `Zt = border-1 border-hairline bg-oats-green-200 p-1
+  text-ink-primary outline-[0.5px] outline-black/20 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),
+  0_4px_6px_-2px_rgba(0,0,0,0.05)]`.
+- Level bars: `Kt` = `h-[16px] w-[2px] rounded-full bg-(--bar-color)` (537-540); the transcribing
+  colour is `rn = var(--color-system-dancing-bars)` (#74bd00), the VCAM-warning colour is
+  `an = var(--color-oats-white)` (544-546). Our dot now uses #74bd00.
+
+The source collapsed pill itself is a single `O variant:"ghost" aria-label:"Open <app>"` button
+(nub 650-690) whose children are three spans on `cn = grid h-7.5 w-8 place-items-center`
+(30x32). Our pill keeps the two-control pill (open + stop) because the single-button form
+removes the quick-stop path and a tested expectation; recorded, not changed blind.
+
+Landed for source fidelity and no longer gaps: the quick chat (dark 56px pill, centred x, low
+anchor `workArea.bottom - round(height*0.05) - 80`) and the hot corner (bottom-left 260x260
+window, 220x220 surface panel with a 64px mark over a `bg-fill-primary` pill).
+
+### Calendar notice body and rail colour update (11/4 01:30)
+
+The 21:14 note above is now stale in two ways. (1) The calendar notice body is no longer the
+phase: it is the locale time range `timeOnly(start) - timeOnly(end)` (PR #79, notification chunk
+main:157803/162782; `timeOnly` = `toLocaleTimeString(locale,{hour:"numeric",minute:"2-digit"})`,
+main:3491-3549). (2) The rail colour is the event calendar's `backgroundColor`, falling back to
+`#9fe1e7` when the calendar is unknown — `X$(e)` = `(lb().calendars ?? []).find(t =>
+t.id === e.calendarId)?.backgroundColor ?? "#9fe1e7"` (main:121237-121242). Our feed does not
+carry the calendar `backgroundColor`, so the rail now uses the source fallback `#9fe1e7`
+(`--event`) instead of the brand accent; the real per-calendar colour still needs a feed addition.
+
+### Recording level meter (11/4 02:25) — recorded, not changed blind
+
+The source collapsed pill's level indicator is a live meter, not a dot: `Wt`
+(nub `nub-mzdBUjNK.js:450-493`) is a `grid` of two `Gt` rows (normal + `-scale-y-100`
+mirrored), and `Gt` (494-517) is `flex h-[10px] w-[12px] justify-between gap-[3px]
+overflow-hidden` holding three `Kt` bars (520-531) of `h-[16px] w-[2px] rounded-full
+bg-(--bar-color)` moved by `transform: translateY(...)`. It is driven by the live
+microphone gain (`gain` prop) and the transcribing colour `rn =
+var(--color-system-dancing-bars)` (#74bd00), with a `Vt` stale/overlay colour. Ours is a
+static 6px dot. Replacing it needs the live gain in the surface view (a data seam) and a
+per-frame meter, so it is recorded rather than approximated with a frozen or fake
+animation; the dot already uses the correct #74bd00.
+
+### Active-listening notice is a richer 400x400 surface (11/4 02:35) — recorded
+
+The source's active-listening notice window is 400x400 (main:53374-53389 `lT=400`,
+`zFe=400`, `uT=0`; `bT()` anchors it top-right `x = workArea.right - 400`,
+`y = workArea.y`; `focusable:false`, `panel`, transparent, `showInactive`, and it toggles
+`setIgnoreMouseEvents(true,{forward:true})` from the renderer — main:53409-53467,
+53519-53528). The card (chunk `active-listening-notification-CNUy0BHq.js`) is
+`overflow-hidden rounded-2xl select-none` with `relative px-5 py-2`; the header row is a
+32px `size-8 rounded-xl bg-fill-soft-opaque text-ink-secondary` icon tile + a
+`truncate text-base text-ink-primary` title + `text-sm text-ink-secondary` subtitle, and
+it has many states: a crew/calendar card with "Open Calendar" (chunk 393-404), a
+"Searching..." state (443-444), an answer card (`text-base whitespace-pre-wrap` 552), and
+Good/Bad answer feedback (498-516). Ours (`auxiliary.ts` `showListening`, dims
+`listening: {400,160}`) is a single title + "Meeting audio is being captured." card with
+`clickThrough: true`. Replicating the surface means porting its state machine (card kinds,
+loading-expiry `VFe=1e4`, dismiss/accept `yT`), not a chrome tweak, so it is recorded.
+
+### Notice has a permission-gated action variant we do not render (11/4 03:40) — recorded
+
+The notice renderer (chunk `notification--YlSz5cz.js`) selects its primary label from the
+permission state, not from a flow verb:
+`he = y ? "Open Accessibility settings" : micApp ? "Allow and start notes" : "Allow and join ${S}"`
+(chunk ~`let he = y`) and its secondary from the same split:
+`ue = micApp ? "Continue without <app>" : "Join ${S} without <app>"`. The action bar is
+`relative z-10 flex items-center justify-between gap-2 border-t border-hairline p-3`, secondary
+left, primary right (variant `sm`), and the granted/open path is the two-line
+`Open <app>` + `& open <app>` button we already match. Other labels in the same chunk:
+`Join Meeting`, `Previous meeting`, `Room available`, `Last time`, `${Math.abs(r)}m ago`,
+`${n} days ago`, `Turn off notifications for `, `Change Notification Settings`,
+`More notification actions`, `Set up`, `Required by <workspace> · <n> seconds`,
+`Grant permissions to use <app> for <app>`, `Continue without <app>`.
+
+Ours (`surface-components.ts` `MeetingNotice`) labels the primary from the flow verb
+(`start` → "Take notes", `notes` → "Open note", else "Finish") and always offers it, so a
+detected call with the microphone not yet granted shows "Take notes" and cannot prompt.
+Changing this touches the capture/permission seam that belongs to sol-t3-capture (orchestrator
+20:50), so it is recorded here and posted as a NOTE for that lane, not patched in this branch.
+The granted-case labels we already match ("Open note" + "& open note" = the brand-neutral
+form of the source's `Open <app>` / `& open <app>`; "Dismiss notification").

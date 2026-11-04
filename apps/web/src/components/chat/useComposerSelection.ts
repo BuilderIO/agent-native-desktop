@@ -122,6 +122,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     });
   };
   const openProviderSetupStable = useStableCallback(openProviderSetup);
+  // With no usable provider, send the user to where providers are connected.
+  const connectAi = () => {
+    void navigate({ to: "/settings/providers", search: { environmentId } });
+  };
+  const connectAiStable = useStableCallback(connectAi);
 
   // Keyed on the fields it reads: the thread and runtime objects change with
   // every streamed event, and a new function re-renders the whole model picker.
@@ -261,6 +266,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    connectAiStable,
     openProviderSetupStable,
     toggleInteractionModeStable,
   };

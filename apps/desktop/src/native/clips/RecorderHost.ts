@@ -814,6 +814,30 @@ export async function createRecorderHost(options: {
         visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
       });
     }
+    if (command === "featureConfig") {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      return options.settings.services.getFeatureConfig(options.session());
+    }
+    // Source serverUrlForPendingUpload (app.tsx 564): recovery rows name the server the recorder
+    // currently uploads to, not a fixed origin.
+    if (command === "serverUrl") return serviceBaseUrl;
+    // Source get-video-storage-status (app.tsx 596): the popover shows the storage-connection
+    // banner while storage is not configured. A failed read is treated as not configured.
+    if (command === "storageStatus") {
+      const owner = options.session();
+      const response = await owner.fetch(
+        `${serviceBaseUrl}/_agent-native/actions/get-video-storage-status`,
+        { credentials: "include", redirect: "error" },
+      );
+      if (!response.ok) return { configured: false };
+      const value: unknown = await response.json().catch(() => undefined);
+      return { configured: object(value) && value.configured === true };
+    }
+    // Source openVideoStorageSetup (app.tsx 4134) + buildVideoStorageSetupUrl (lib/recording-request.ts:65).
+    if (command === "openStorageSetup") {
+      await Electron.shell.openExternal(`${serviceBaseUrl}/record?connectStorage=1&force=true`);
+      return;
+    }
     if (command === "openPermission" && object(payload))
       return openRecorderPermission(options.platform, payload.pane);
     if (

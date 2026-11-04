@@ -75,6 +75,77 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect(
+    "routes note-page recording to the native helper without a browser capture",
+    () => {
+      const meetingRecording = vi.fn(async () => ({ state: "recording", active: true }));
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "qa-note",
+            }),
+          ).resolves.toEqual({ state: "recording", active: true });
+          expect(meetingRecording).toHaveBeenCalledOnce();
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "",
+            }),
+          ).rejects.toThrow();
+          expect(meetingRecording).toHaveBeenCalledOnce();
+        },
+        {
+          meetingRecording,
+          calendarStatus: async () => "granted",
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => "granted",
+          requestInputMonitoringAccess: async () => {},
+        },
+      );
+    },
+  );
+  effectIt.effect("creates a titled note only from the trusted root main frame", () => {
+    const newMeetingNote = vi.fn(async (_title: string) => {});
+    return withIpc(
+      undefined,
+      async (invoke) => {
+        for (const event of [
+          { sender: { id: 8 }, senderFrame: frame },
+          { sender: { id: 7 }, senderFrame: otherFrame },
+        ]) {
+          await expect(
+            invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, event, {
+              title: "QA-capture-20261104 QA test",
+            }),
+          ).rejects.toBeDefined();
+        }
+        expect(newMeetingNote).not.toHaveBeenCalled();
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, {
+            title: "QA-capture-20261104 QA test",
+          }),
+        ).resolves.toBeUndefined();
+        expect(newMeetingNote).toHaveBeenCalledWith("QA-capture-20261104 QA test");
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, { title: "" }),
+        ).rejects.toBeDefined();
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, { title: `bad\nname` }),
+        ).rejects.toBeDefined();
+        expect(newMeetingNote).toHaveBeenCalledOnce();
+      },
+      {
+        calendarStatus: async () => "granted",
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => "granted",
+        requestInputMonitoringAccess: async () => {},
+        newMeetingNote,
+      },
+    );
+  });
   effectIt.effect("sets voice enable intent only for the trusted main frame", () => {
     let enabled = false;
     const setVoiceEnabled = vi.fn(async (value: boolean) => {

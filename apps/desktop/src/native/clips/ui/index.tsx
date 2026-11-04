@@ -9,7 +9,10 @@ import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
 import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
+import { BottomHint } from "./components/BottomHint.tsx";
 import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
+import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
+import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
@@ -74,7 +77,12 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
-  const startLabel = recorderStartLabel(state.label, captureMode, state.phase);
+  const startLabel = recorderStartLabel(
+    state.label,
+    captureMode,
+    state.phase,
+    state.localRecordingMode,
+  );
   const retryFailure = () => {
     if (state.retry === "settings") {
       openPermission(lastPermissionPane.current);
@@ -114,6 +122,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ) : null}
       <div className="recorder-home-content">
         <Header mode={captureMode} onModeChange={chooseMode} />
+        {state.localRecordingMode !== "off" ? (
+          <LocalRecordingModeBanner
+            mode={state.localRecordingMode === "separate" ? "separate" : "composed"}
+          />
+        ) : null}
         <div className="panel" inert={startPending}>
           {captureMode !== "camera" ? (
             <SourceRow
@@ -176,7 +189,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         </button>
         {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
-            {failure.panes.length ? (
+            {failure.kind === "storage" ? (
+              <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+            ) : failure.panes.length ? (
               <PermissionRecoveryBanner
                 kind={failure.kind}
                 message={failure.message}
@@ -208,7 +223,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         ) : null}
       </div>
       {recoveryEntry}
+      {state.storageMissing ? (
+        <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+      ) : null}
       <div className="bottom-row">
+        {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
         <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
       </div>

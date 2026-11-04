@@ -217,15 +217,20 @@ NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async 
   f.windows[0]!.navigate(f.windows[0]!.action("dismiss"));
   NodeAssert.deepEqual(f.calls, ["stop"]);
   NodeAssert.equal(f.windows[0]!.hidden, 1);
-  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 0);
+  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 0);
   NodeAssert.equal(f.windows.length, 1);
   f.surfaces.enableHotCorner(true);
-  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 0);
+  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 0);
   NodeAssert.equal(f.windows.length, 2);
-  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 2000);
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 0, y: 540, width: 260, height: 260 });
+  const corner = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
+  NodeAssert.match(corner, /class="corner-panel"/);
+  NodeAssert.match(corner, /class="corner-body"/);
+  NodeAssert.match(corner, /corner-action/);
+  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2000);
   NodeAssert.equal(f.windows[1]!.shown, 1);
   await f.surfaces.sampleCorner({ x: 900, y: 20 }, 2100);
-  await f.surfaces.sampleCorner({ x: 999, y: 0 }, 2200);
+  await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2200);
   NodeAssert.equal(f.windows[1]!.shown, 2);
   f.surfaces.enableHotCorner(false);
   NodeAssert.ok(f.windows[1]!.hidden >= 2);
@@ -280,6 +285,18 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   f.revokeOwner();
   w.navigate(w.chat("late"));
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
+});
+
+NodeTest.test("quick chat sits low and centred and renders the original's dark pill", async () => {
+  const f = fixture(true);
+  await f.surfaces.showQuickChat();
+  const w = f.windows.at(-1)!;
+  NodeAssert.deepEqual(w.bounds, { x: 190, y: 680, width: 620, height: 104 });
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  NodeAssert.match(html, /class="quick-form"/);
+  NodeAssert.match(html, /placeholder="Ask anything\.\.\."/);
+  NodeAssert.match(html, /aria-label="Send quick chat message"/);
+  f.surfaces.dispose();
 });
 
 NodeTest.test(
@@ -442,7 +459,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
   await f.surfaces.showAskToRecord("QA test geometry");
   NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
-  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 604, width: 36, height: 66 });
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 958, y: 604, width: 42, height: 70 });
   f.surfaces.dispose();
 });
 
@@ -469,6 +486,26 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+NodeTest.test("recording dock passes clicks through outside the pill", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let point = { x: 960, y: 624 };
+  const f = fixture(false, undefined, () => point);
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  NodeAssert.deepEqual(w.mouseIgnored, [true]);
+  point = { x: 978, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.at(-1), false);
+  point = { x: 960, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.at(-1), true);
+  f.surfaces.update({ upcoming: [], recording: false });
+  const count = w.mouseIgnored.length;
+  point = { x: 978, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.length, count);
+  f.surfaces.dispose();
+});
 NodeTest.test(
   "finish recovery retains Collapse and Open note without a false listening status",
   async () => {
@@ -512,6 +549,30 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("the notice body is the caller's time range, not the phase word", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test range", "upcoming", undefined, "9:30 AM - 10:00 AM");
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /9:30 AM - 10:00 AM/);
+  await f.surfaces.showAskToRecord("QA test fallback");
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the notice rail is dashed without a calendar event", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test detected", "started", undefined, undefined, false);
+  const detected = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(detected, /class="notice-mark dashed"/);
+  NodeAssert.equal(detected.includes("open note"), false);
+  await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="notice-mark"/);
+  NodeAssert.equal(html.includes("notice-mark dashed"), false);
+  NodeAssert.match(html, /open note/);
+  f.surfaces.dispose();
+});
 
 NodeTest.test(
   "ownership loss during notice measurement tears down an already visible surface",

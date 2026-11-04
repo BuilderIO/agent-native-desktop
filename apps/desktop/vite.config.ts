@@ -147,6 +147,14 @@ export default defineConfig({
     },
     {
       format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/meeting-recording-preload.ts"],
+    },
+    {
+      format: "cjs",
       outDir: "dist-electron/clips",
       dts: false,
       sourcemap: true,
