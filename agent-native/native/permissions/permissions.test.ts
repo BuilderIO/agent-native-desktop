@@ -140,3 +140,25 @@ NodeTest.test(
     );
   },
 );
+
+NodeTest.test("a failed native prompt still opens settings and can be retried", async () => {
+  let requests = 0;
+  const opened: string[] = [];
+  const adapter = new PermissionStateAdapter({
+    platform: "darwin",
+    getMediaAccessStatus: () => "unknown",
+    isAccessibilityTrusted: () => false,
+    showMacHelper: async () => {},
+    openSettings: async (url) => {
+      opened.push(url);
+    },
+    requestInputMonitoringAccess: async () => {
+      if (++requests === 1) throw new Error("helper not ready");
+    },
+  });
+  await NodeAssert.rejects(adapter.openGrantHelp("input-monitoring"), /helper not ready/);
+  NodeAssert.equal(opened.length, 1);
+  await adapter.openGrantHelp("input-monitoring");
+  NodeAssert.equal(requests, 2);
+  NodeAssert.equal(opened.length, 2);
+});

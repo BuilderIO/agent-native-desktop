@@ -80,21 +80,26 @@ export function VoiceOnboarding({
         <span role="status" aria-live="polite">
           {state.permissions[key] === "granted"
             ? successMessages[key]
-            : state.permissionWaiting === key
-              ? "Waiting for you in System Settings. Enable access, then return here."
-              : state.permissions[key] === "unknown"
-                ? "Checking permission status…"
-                : state.permissions[key] === "unavailable"
-                  ? "Unavailable on this device"
-                  : "Not allowed. Select Allow to enable access in System Settings."}
+            : state.permissions[key] === "unknown"
+              ? "Permission status is not available. Check again."
+              : state.permissions[key] === "unavailable"
+                ? "Unavailable on this device"
+                : "Not allowed. Select Allow to enable access in System Settings."}
         </span>
+        {state.permissionWaiting === key && state.permissions[key] !== "unavailable" && (
+          <p role="status" aria-live="polite">
+            {key === "microphone"
+              ? "Complete the macOS permission prompt or enable access in System Settings, then return here."
+              : "Waiting for you in System Settings. Enable access, then return here."}
+          </p>
+        )}
       </div>
       {state.permissions[key] === "granted" ? (
         <IconCheck aria-label={`${label} allowed`} size={24} />
       ) : (
         <button
           type="button"
-          disabled={state.busy}
+          disabled={state.busy || state.permissions[key] === "unavailable"}
           onClick={() => {
             void controller.requestPermission(key);
           }}

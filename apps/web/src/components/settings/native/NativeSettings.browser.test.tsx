@@ -550,6 +550,8 @@ it("shows the exact bundle and detects a grant after opening System Settings", a
     )
     .toBeVisible();
   granted = true;
+  // Returning from System Settings triggers the same automatic focus refresh as the app.
+  window.dispatchEvent(new Event("focus"));
   await expect.element(dialog.getByText("Voice can now paste text anywhere")).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
 });

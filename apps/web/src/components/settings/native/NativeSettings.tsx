@@ -178,6 +178,7 @@ export function NativeSettings() {
     }
   });
   const closeVoiceSetup = () => {
+    setupController?.disconnect();
     setupGeneration.current++;
     setupOpening.current = false;
     setSetupPending(false);

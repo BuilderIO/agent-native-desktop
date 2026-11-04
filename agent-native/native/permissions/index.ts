@@ -59,15 +59,18 @@ export class PermissionStateAdapter {
   async openGrantHelp(permission: Permission): Promise<void> {
     if (this.host.platform !== "darwin") throw new Error("Permissions unavailable");
     if (permission === "input-monitoring") {
-      if (!this.inputMonitoringRequested && this.host.requestInputMonitoringAccess) {
-        this.inputMonitoringRequested = true;
-        await this.host.requestInputMonitoringAccess();
+      try {
+        if (!this.inputMonitoringRequested && this.host.requestInputMonitoringAccess) {
+          await this.host.requestInputMonitoringAccess();
+          this.inputMonitoringRequested = true;
+        }
+      } finally {
+        // macOS only presents the request once. The pane is still actionable when the
+        // helper fails or a previous process already requested access.
+        await this.host.openSettings(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
+        );
       }
-      // macOS only presents the request once. Always offer the actionable settings pane,
-      // including after a relaunch where a previous process already requested access.
-      await this.host.openSettings(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
-      );
       return;
     }
     if (permission === "accessibility") {

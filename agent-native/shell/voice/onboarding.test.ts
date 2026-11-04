@@ -618,3 +618,54 @@ it("does not overwrite a newly granted permission with an older automatic read",
   expect(f.controller.getSnapshot().permissions.accessibility).toBe("granted");
   f.controller.disconnect();
 });
+
+it("ignores an older failed permission poll after a newer successful grant", async () => {
+  const f = fixture();
+  let rejectOld!: (error: Error) => void;
+  f.host.checkPermissions = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectOld = reject;
+        }),
+    )
+    .mockResolvedValue({
+      microphone: "granted",
+      accessibility: "granted",
+      inputMonitoring: "granted",
+    });
+  const oldRead = f.controller.refreshPermissions();
+  await f.controller.requestPermission("accessibility");
+  rejectOld(new Error("Older native read failed"));
+  await oldRead;
+  expect(f.controller.getSnapshot().permissions.accessibility).toBe("granted");
+  expect(f.controller.getSnapshot().error).toBeNull();
+  f.controller.disconnect();
+});
+
+it("shows a final denied microphone result after the native prompt returns", async () => {
+  const f = fixture();
+  f.host.checkPermissions = vi.fn(async () => ({
+    microphone: "denied",
+    accessibility: "granted",
+    inputMonitoring: "granted",
+  }));
+  await f.controller.requestPermission("microphone");
+  expect(f.controller.getSnapshot().permissions.microphone).toBe("denied");
+  expect(f.controller.getSnapshot().permissionWaiting).toBeNull();
+  f.controller.disconnect();
+});
+it("manual recheck reports the current denial instead of remaining in waiting state", async () => {
+  const f = fixture();
+  f.host.checkPermissions = vi.fn(async () => ({
+    microphone: "granted",
+    accessibility: "denied",
+    inputMonitoring: "denied",
+  }));
+  await f.controller.requestPermission("accessibility");
+  expect(f.controller.getSnapshot().permissionWaiting).toBe("accessibility");
+  await f.controller.recheckPermissions();
+  expect(f.controller.getSnapshot().permissionWaiting).toBeNull();
+  f.controller.disconnect();
+});

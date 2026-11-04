@@ -134,9 +134,13 @@ export class VoiceOnboardingController {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.lifetime.abort();
+    this.permissionReadGeneration++;
+    this.refreshing = false;
     this.cancel();
     this.update({
       busy: false,
+      permissionWaiting: null,
+      checkingPermissions: false,
       preparing: false,
       modelProgress: null,
       registered: false,
@@ -184,7 +188,13 @@ export class VoiceOnboardingController {
   }
   private async check() {
     const generation = ++this.permissionReadGeneration;
-    const permissions = await this.bounded((signal) => this.host.checkPermissions(signal));
+    let permissions: VoiceSetupPermissions;
+    try {
+      permissions = await this.bounded((signal) => this.host.checkPermissions(signal));
+    } catch (error) {
+      if (generation !== this.permissionReadGeneration) return;
+      throw error;
+    }
     this.lifetime.signal.throwIfAborted();
     if (generation !== this.permissionReadGeneration) return;
     this.update({
@@ -209,11 +219,12 @@ export class VoiceOnboardingController {
   // concurrent read is coalesced rather than stacking.
   refreshPermissions = async () => {
     if (!this.connected || this.state.busy || this.refreshing) return;
+    const lifetime = this.lifetime;
     this.refreshing = true;
     try {
       await this.check();
     } catch (error) {
-      if (!this.lifetime.signal.aborted) {
+      if (!lifetime.signal.aborted) {
         this.cancel();
         this.update({
           permissions: {
@@ -228,12 +239,12 @@ export class VoiceOnboardingController {
         });
       }
     } finally {
-      this.refreshing = false;
+      if (this.lifetime === lifetime) this.refreshing = false;
     }
   };
   recheckPermissions = () =>
     this.run(async () => {
-      this.update({ checkingPermissions: true });
+      this.update({ checkingPermissions: true, permissionWaiting: null });
       try {
         await this.check();
       } finally {
@@ -242,12 +253,15 @@ export class VoiceOnboardingController {
     });
   requestPermission = (permission: VoiceSetupPermission) =>
     this.run(async () => {
+      const lifetime = this.lifetime;
       this.update({ permissionWaiting: permission });
       try {
         await this.bounded((signal) => this.host.requestPermission(permission, signal));
         await this.check();
+        lifetime.signal.throwIfAborted();
+        if (permission === "microphone") this.update({ permissionWaiting: null });
       } catch (error) {
-        this.update({ permissionWaiting: null });
+        if (!lifetime.signal.aborted) this.update({ permissionWaiting: null });
         throw error;
       }
     });
