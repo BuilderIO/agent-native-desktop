@@ -328,3 +328,16 @@ main:3491-3549). (2) The rail colour is the event calendar's `backgroundColor`, 
 t.id === e.calendarId)?.backgroundColor ?? "#9fe1e7"` (main:121237-121242). Our feed does not
 carry the calendar `backgroundColor`, so the rail now uses the source fallback `#9fe1e7`
 (`--event`) instead of the brand accent; the real per-calendar colour still needs a feed addition.
+
+### Recording level meter (11/4 02:25) — recorded, not changed blind
+
+The source collapsed pill's level indicator is a live meter, not a dot: `Wt`
+(nub `nub-mzdBUjNK.js:450-493`) is a `grid` of two `Gt` rows (normal + `-scale-y-100`
+mirrored), and `Gt` (494-517) is `flex h-[10px] w-[12px] justify-between gap-[3px]
+overflow-hidden` holding three `Kt` bars (520-531) of `h-[16px] w-[2px] rounded-full
+bg-(--bar-color)` moved by `transform: translateY(...)`. It is driven by the live
+microphone gain (`gain` prop) and the transcribing colour `rn =
+var(--color-system-dancing-bars)` (#74bd00), with a `Vt` stale/overlay colour. Ours is a
+static 6px dot. Replacing it needs the live gain in the surface view (a data seam) and a
+per-frame meter, so it is recorded rather than approximated with a frozen or fake
+animation; the dot already uses the correct #74bd00.
