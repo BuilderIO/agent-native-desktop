@@ -440,6 +440,19 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("empty live transcript uses the source hint", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  w.navigate(w.action("transcript"));
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  // The source transcript panel's empty hint is `Transcript will appear here`
+  // (nub renderer ~62730).
+  NodeAssert.match(html, /Transcript will appear here/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("live transcript refresh preserves the meeting-end decision", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });

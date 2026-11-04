@@ -8,6 +8,7 @@ import {
   type VoiceRuntimeProvider,
   type VoiceRuntimeServer,
 } from "./http.ts";
+import { LocalSpeechError } from "./local.ts";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -174,6 +175,23 @@ it("maps an unknown provider failure to internal with a detail", async () => {
   expect(response.status).toBe(500);
   expect(await response.json()).toMatchObject({
     error: { code: "internal", detail: "VAD_FAILED" },
+  });
+});
+
+it("keeps the engine's own error code as the internal detail", async () => {
+  // LocalSpeechError carries a `code` but not a `name`, so the detail must come
+  // from the code (RUNTIME-INTERFACE.md §5), not the class name.
+  const server = await start({
+    provider: provider({
+      transcribe: async () => {
+        throw new LocalSpeechError("UNSUPPORTED_LANGUAGE");
+      },
+    }),
+  });
+  const response = await transcribe(server, { audio: Buffer.from("abc").toString("base64") });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toMatchObject({
+    error: { code: "internal", detail: "UNSUPPORTED_LANGUAGE" },
   });
 });
 
