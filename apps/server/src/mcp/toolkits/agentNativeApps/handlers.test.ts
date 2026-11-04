@@ -35,6 +35,15 @@ const invocation = (capabilities: ReadonlyArray<McpInvocationContext.McpCapabili
   capabilities: new Set(capabilities),
   issuedAt: 1,
 });
+// An MCP client that signed in from outside a thread has no thread scope at all.
+const outsideThread = {
+  environmentId,
+  requestNamespace: "provider-session-apps-open-test",
+  thread: undefined,
+  client: undefined,
+  capabilities: new Set<McpInvocationContext.McpCapability>(),
+  issuedAt: 1,
+};
 const client = McpSchema.McpServerClient.of({
   clientId: 1,
   clientCapabilities: {},
@@ -62,6 +71,7 @@ const run = <A, E>(
     invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
   ) => Effect.Effect<A, E, McpServer.McpServer>,
   invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
+  invocationScope: unknown = undefined,
 ) => {
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     list: () => [calendar],
@@ -85,7 +95,10 @@ const run = <A, E>(
   const call = (name: string, args: Record<string, unknown>) =>
     McpServer.McpServer.pipe(
       Effect.flatMap((server) => server.callTool({ name, arguments: args })),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        (invocationScope ?? invocation(capabilities)) as McpInvocationContext.McpInvocationScope,
+      ),
       Effect.provideService(McpSchema.McpServerClient, client),
     );
   return program(call, invocations).pipe(
@@ -107,16 +120,31 @@ const text = (result: McpSchema.CallToolResult) =>
   result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
 
 describe("agent_native_app_open", () => {
-  // A failure to open the pane used to collapse into a successful {status:"unavailable"} reply,
-  // which hid the real cause (here: the thread has no preview capability).
-  it.effect("returns the failure instead of reporting the app as unavailable", () =>
-    run([], (call) =>
+  // Retired expectation, in the open: without the browser capability this used to fail (the
+  // reason the report saw 'unavailable'). Opening an app's own pane is a thread-scoped UI action,
+  // so it now needs a calling thread rather than browser access, and a project-less thread opens
+  // the app. Driving the pane still requires the capability.
+  it.effect("opens the app pane from a thread that has no browser capability", () =>
+    run([], (call, invocations) =>
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", { app: "calendar" });
-        expect(result.isError).toBe(true);
-        // The old code answered {status:"unavailable"} with isError === false.
-        expect(text(result)).not.toBe("");
+        expect(result.isError).toBe(false);
+        expect(text(result)).toContain("opened");
+        expect(invocations).toHaveLength(1);
       }),
+    ),
+  );
+
+  it.effect("refuses a caller that did not sign in from a thread", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(true);
+        }),
+      [],
+      outsideThread,
     ),
   );
 

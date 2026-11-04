@@ -15,15 +15,18 @@ const failure = (error: AgentNativeAppError) =>
   new OrchestratorMcpFailure({ code: "provider_unavailable", message: error.message });
 
 /** A pane that cannot open is a typed failure the caller can act on, never a silent false. The
- * missing-preview-capability case keeps its own code so a no-preview context is legible. */
-const openFailure = (error: PreviewAutomationError) =>
-  new OrchestratorMcpFailure({
-    code:
-      error._tag === "PreviewAutomationUnavailableError"
-        ? "capability_denied"
-        : "provider_unavailable",
-    message: error.message,
-  });
+ * missing-preview-capability case keeps its own code so a no-preview context is legible, and a
+ * failure to identify the calling thread passes through as itself. */
+const openFailure = (error: PreviewAutomationError | OrchestratorMcpFailure) =>
+  error._tag === "OrchestratorMcpFailure"
+    ? error
+    : new OrchestratorMcpFailure({
+        code:
+          error._tag === "PreviewAutomationUnavailableError"
+            ? "capability_denied"
+            : "provider_unavailable",
+        message: error.message,
+      });
 
 const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
@@ -43,7 +46,11 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   url: string,
   profileId: string,
 ) {
-  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+  // Opening an app's own pane is a thread-scoped UI action, not browser automation: it needs a
+  // calling thread, not the browser/preview capability that a thread without a project does not
+  // carry. Driving that pane afterwards still needs the capability, so nothing is widened there.
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   yield* broker.invoke({
     scope,
