@@ -6,11 +6,56 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { autoUpdater } from "electron-updater";
+
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
 import { configureQaUpdater, type QaUpdaterResult } from "./QaUpdateConfiguration.ts";
+import { qaRelaunchMarkerPath } from "./QaUpdateRelaunch.ts";
 
 type AutoUpdater = typeof autoUpdater;
 
 const QA_UPDATE_FLAG = "--agent-native-proof-update";
+
+// electron-updater's macOS install hands the staged bundle to Squirrel and then waits for
+// Electron's native `update-downloaded` event, which has been measured not to arrive: the app
+// never quits and the update is never installed. After a bounded wait, drive the platform
+// installer from the update Squirrel already staged.
+const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+
+function drivePlatformInstall(platform: NodeJS.Platform): void {
+  if (platform !== "darwin") return;
+  try {
+    const { autoUpdater: platformUpdater } = require("electron") as typeof import("electron");
+    if (typeof platformUpdater?.quitAndInstall === "function") platformUpdater.quitAndInstall();
+  } catch {
+    // A failed fallback leaves the app running; the next launch reports the install did not apply.
+  }
+}
+
+function schedulePlatformInstallFallback(
+  platform: NodeJS.Platform,
+): Effect.Effect<void, never, never> {
+  if (platform !== "darwin") return Effect.void;
+  return Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS).pipe(
+    Effect.andThen(Effect.sync(() => drivePlatformInstall(platform))),
+    Effect.forkDetach,
+    Effect.asVoid,
+  );
+}
+
+/** Mark this bundle as an isolated QA copy so a platform-installer relaunch cannot open the
+ * daily profile. Returns false when the marker cannot be written, in which case the caller keeps
+ * the conservative QA behaviour instead of risking a relaunch outside the isolated profile. */
+function writeQaRelaunchMarker(execPath: string): boolean {
+  const marker = qaRelaunchMarkerPath(execPath);
+  if (marker === null) return false;
+  try {
+    require("node:fs").writeFileSync(marker, "qa-relaunch\n", { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // Configure the isolated QA updater cache only on a strictly validated QA launch.
 // Normal launches (no QA flag) are a pure no-op: this function requires nothing,
@@ -184,26 +229,32 @@ export const make = ElectronUpdater.of({
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
-  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
+  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
   }) {
-    return Effect.suspend(() => {
-      const channel = autoUpdater.channel;
-      return Effect.try({
-        try: () => {
-          applyQaUpdaterConfig();
-          return autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
-        },
-        catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
-      });
+    const platform = yield* HostProcess.Platform;
+    const channel = autoUpdater.channel;
+    const quarantined = yield* Effect.try({
+      try: () => {
+        const applied = applyQaUpdaterConfig();
+        // An isolated install may be relaunched by the platform installer, so it first marks its
+        // own bundle. Only a written marker allows the install to run through the updater's
+        // install branch and through the platform fallback.
+        const marked = applied.applied ? writeQaRelaunchMarker(process.execPath) : true;
+        if (applied.applied && marked) autoUpdater.autoRunAppAfterInstall = true;
+        autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        return marked;
+      },
+      catch: (cause) =>
+        new ElectronUpdaterQuitAndInstallError({
+          channel,
+          isSilent,
+          isForceRunAfter,
+          cause,
+        }),
     });
+    if (quarantined) yield* schedulePlatformInstallFallback(platform);
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {
