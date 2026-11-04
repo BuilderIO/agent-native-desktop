@@ -1,10 +1,17 @@
 import type { MacosPrivacyPane } from "./permission-status.ts";
 
 export interface RecorderErrorCopy {
-  kind: "recording" | "speech";
+  kind: "recording" | "speech" | "storage";
   message: string;
   panes: MacosPrivacyPane[];
 }
+
+// Current Clips app STORAGE_SETUP_HELP_TEXT (app.tsx 499) + isStorageSetupFailureMessage
+// (lib/recording-request.ts:30): a storage denial routes to the storage-connection banner.
+const STORAGE_SETUP_HELP_TEXT =
+  "Clips is 100% free and open source, so you need to hook up a way to store your clips. Connect storage with Builder.io for free-tier storage and AI, or use S3-compatible object storage and your own LLM keys.";
+const STORAGE_SETUP_FAILURE =
+  /video storage is not connected|no video storage configured|file upload provider|storage provider|(?:connect|use) builder|s3-compatible/i;
 
 export function recorderError(message: string): RecorderErrorCopy {
   // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with its
@@ -31,6 +38,8 @@ export function recorderError(message: string): RecorderErrorCopy {
       panes,
     };
   }
+  if (STORAGE_SETUP_FAILURE.test(message))
+    return { kind: "storage", message: STORAGE_SETUP_HELP_TEXT, panes: [] };
   if (message === "Turn off Record system audio for a camera-only recording.")
     return { kind: "recording", message, panes: [] };
   return {
