@@ -1,6 +1,9 @@
 import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { resolveNewThreadModelSelectionOverride } from "./chatThreadActions";
+import {
+  resolveConfiguredDefaultModelSelection,
+  resolveNewThreadModelSelectionOverride,
+} from "./chatThreadActions";
 
 const PROJECT_DEFAULT_SELECTION: ModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -9,6 +12,10 @@ const PROJECT_DEFAULT_SELECTION: ModelSelection = {
 const CARRIED_SELECTION: ModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "carried-model",
+};
+const ENVIRONMENT_DEFAULT_SELECTION: ModelSelection = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "environment-default",
 };
 
 describe("chatThreadActions", () => {
@@ -32,5 +39,18 @@ describe("chatThreadActions", () => {
         destinationDraftId: "draft-b",
       }),
     ).toEqual(PROJECT_DEFAULT_SELECTION);
+  });
+
+  it("falls back to the environment default when a project override masks it with null", () => {
+    expect(resolveConfiguredDefaultModelSelection(null, ENVIRONMENT_DEFAULT_SELECTION)).toEqual(
+      ENVIRONMENT_DEFAULT_SELECTION,
+    );
+    expect(
+      resolveConfiguredDefaultModelSelection(
+        PROJECT_DEFAULT_SELECTION,
+        ENVIRONMENT_DEFAULT_SELECTION,
+      ),
+    ).toEqual(PROJECT_DEFAULT_SELECTION);
+    expect(resolveConfiguredDefaultModelSelection(null, null)).toBeNull();
   });
 });
