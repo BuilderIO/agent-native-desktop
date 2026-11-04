@@ -1,0 +1,107 @@
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - One-time npm install into the app's own state directory, run through Promise-based helpers.
+/**
+ * The agent runtime behind Builder.io. Users only ever see "Builder.io"; this is the pinned
+ * copy installed next to the app's data, so it never touches or depends on a copy of their own.
+ */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+
+export const BUILDER_RUNTIME_PACKAGE = "@earendil-works/pi-coding-agent";
+export const BUILDER_RUNTIME_VERSION = "1.5.0";
+const INSTALL_TIMEOUT_MS = 5 * 60_000;
+const OUTPUT_TAIL_BYTES = 2_000;
+
+export const builderRuntimeBinaryPath = (runtimeDir: string, platform: NodeJS.Platform): string =>
+  NodePath.join(runtimeDir, "node_modules", ".bin", platform === "win32" ? "pi.cmd" : "pi");
+
+const exists = async (path: string): Promise<boolean> =>
+  NodeFSP.access(path).then(
+    () => true,
+    () => false,
+  );
+
+type SpawnNpm = (
+  args: ReadonlyArray<string>,
+  options: { readonly cwd: string; readonly platform: NodeJS.Platform },
+) => NodeChildProcess.ChildProcess;
+
+const spawnNpm: SpawnNpm = (args, options) =>
+  NodeChildProcess.spawn("npm", [...args], {
+    cwd: options.cwd,
+    stdio: ["ignore", "ignore", "pipe"],
+    shell: options.platform === "win32",
+  });
+
+function installRuntime(
+  runtimeDir: string,
+  platform: NodeJS.Platform,
+  spawn: SpawnNpm,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      [
+        "install",
+        "--prefix",
+        runtimeDir,
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        `${BUILDER_RUNTIME_PACKAGE}@${BUILDER_RUNTIME_VERSION}`,
+      ],
+      { cwd: runtimeDir, platform },
+    );
+    let stderr = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-OUTPUT_TAIL_BYTES);
+    });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("Setting up Builder.io took too long. Check your connection and retry."));
+    }, INSTALL_TIMEOUT_MS);
+    child.once("error", (cause: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      reject(
+        cause.code === "ENOENT"
+          ? new Error("Builder.io needs Node.js 22 or newer on this computer.")
+          : cause,
+      );
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`Could not set up Builder.io. ${stderr.trim()}`.trim()));
+    });
+  });
+}
+
+const installing = new Map<string, Promise<string>>();
+
+/** Installs the runtime once, then returns the path of its executable. */
+export function ensureBuilderRuntime(
+  runtimeDir: string,
+  platform: NodeJS.Platform,
+  spawn: SpawnNpm = spawnNpm,
+): Promise<string> {
+  const binary = builderRuntimeBinaryPath(runtimeDir, platform);
+  const pending = installing.get(runtimeDir);
+  if (pending) return pending;
+  const started = (async () => {
+    if (await exists(binary)) return binary;
+    await NodeFSP.mkdir(runtimeDir, { recursive: true });
+    const manifest = NodePath.join(runtimeDir, "package.json");
+    if (!(await exists(manifest))) {
+      await NodeFSP.writeFile(manifest, `${JSON.stringify({ private: true })}\n`);
+    }
+    await installRuntime(runtimeDir, platform, spawn);
+    if (!(await exists(binary))) {
+      throw new Error("Builder.io was installed but could not be started.");
+    }
+    return binary;
+  })().finally(() => {
+    installing.delete(runtimeDir);
+  });
+  installing.set(runtimeDir, started);
+  return started;
+}

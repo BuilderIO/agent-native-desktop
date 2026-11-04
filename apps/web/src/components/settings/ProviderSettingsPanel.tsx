@@ -14,6 +14,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  BUILDER_PROVIDER_INSTANCE_ID,
   defaultInstanceIdForDriver,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
@@ -96,6 +97,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { BuilderProviderCard } from "./BuilderProviderCard";
 import { ExpandableText } from "./ExpandableText";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
@@ -710,6 +712,8 @@ export function EnvironmentProviderSettings({
     Array<[ProviderInstanceId, ProviderInstanceConfig]>
   >();
   for (const [rawId, instance] of Object.entries(settings.providerInstances ?? {})) {
+    // Builder.io has its own row below; its harness never shows up as a provider of its own.
+    if (rawId === BUILDER_PROVIDER_INSTANCE_ID) continue;
     const driver = instance.driver;
     const list = instancesByDriver.get(driver) ?? [];
     list.push([rawId as ProviderInstanceId, instance]);
@@ -722,7 +726,14 @@ export function EnvironmentProviderSettings({
     ),
   );
 
-  const rows: InstanceRow[] = [];
+  const rows: InstanceRow[] = [
+    {
+      instanceId: BUILDER_PROVIDER_INSTANCE_ID,
+      explicitInstance: settings.providerInstances?.[BUILDER_PROVIDER_INSTANCE_ID],
+      driver: ProviderDriverKind.make("pi"),
+      isDefault: false,
+    },
+  ];
   const visibleDriverKinds = new Set<ProviderDriverKind>(
     visibleProviderSettings.map((providerSettings) => providerSettings.provider),
   );
@@ -914,6 +925,22 @@ export function EnvironmentProviderSettings({
 
   const representativeProjectId = projectIds[0];
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
+    if (row.instanceId === BUILDER_PROVIDER_INSTANCE_ID) {
+      return (
+        <BuilderProviderCard
+          key={row.instanceId}
+          environmentId={environmentId}
+          instance={row.explicitInstance}
+          liveProvider={serverProviders.find(
+            (candidate) => candidate.instanceId === row.instanceId,
+          )}
+          mode={mode}
+          selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
+          readOnly={readOnly || !canWriteSettings}
+          onSelect={() => setSelectedInstanceId(row.instanceId)}
+        />
+      );
+    }
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
     return (
