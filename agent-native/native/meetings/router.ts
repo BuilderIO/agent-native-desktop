@@ -26,6 +26,7 @@ export function createMeetingCaptureRouter(
         const response: unknown = await host.request(
           "capture.audio.start",
           {
+            recordingId: id,
             outputDir: NodePath.join(userData, "capture-recordings", appDir, id),
             captureSystem,
             chunked: true,
