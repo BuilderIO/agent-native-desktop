@@ -64,6 +64,35 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("keeps an isolated QA operator opt-out disabled without calling the updater", () => {
+    const harness = makeHarness({
+      env: {
+        T3CODE_DISABLE_AUTO_UPDATE: "1",
+        AGENT_NATIVE_ISOLATED: "1",
+        AGENT_NATIVE_QA_UPDATE_PROFILE: "qa-night",
+      },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const state = yield* updates.getState;
+        assert.equal(state.enabled, false);
+        assert.equal(state.status, "disabled");
+        assert.equal((yield* updates.check("web-ui")).checked, false);
+        const download = yield* updates.download;
+        assert.equal(download.accepted, false);
+        assert.equal(download.completed, false);
+        const install = yield* updates.installPrepared("1.2.4");
+        assert.equal(install.accepted, false);
+        assert.equal(install.completed, false);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("checks for newer releases after an update has been downloaded", () => {
     const harness = makeHarness();
 

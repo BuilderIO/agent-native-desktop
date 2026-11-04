@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { VoiceOnboardingController, type VoiceSetupHost, type VoiceSetupEvent } from "./onboarding";
+import {
+  VoiceOnboardingController,
+  type VoiceSetupHost,
+  type VoiceSetupEvent,
+  type VoiceSetupPermissions,
+} from "./onboarding";
 
 type SavedProgress = {
   version: 1;
@@ -255,6 +260,21 @@ describe("voice first run", () => {
       vi.useRealTimers();
       f.controller.disconnect();
     }
+  });
+  it("does not disable the first screen while the automatic permission read is in flight", async () => {
+    const f = fixture();
+    let resolveCheck!: (value: VoiceSetupPermissions) => void;
+    f.host.checkPermissions = vi.fn(
+      () =>
+        new Promise<VoiceSetupPermissions>((resolve) => {
+          resolveCheck = resolve;
+        }),
+    );
+    const pending = f.controller.refreshPermissions();
+    expect(f.controller.getSnapshot().busy).toBe(false);
+    resolveCheck({ microphone: "granted", accessibility: "granted", inputMonitoring: "granted" });
+    await pending;
+    expect(f.controller.getSnapshot().permissions.microphone).toBe("granted");
   });
   it("background permission refresh does not erase a registration error", async () => {
     const f = fixture();

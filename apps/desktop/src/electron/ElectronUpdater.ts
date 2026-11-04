@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -5,8 +6,38 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { autoUpdater } from "electron-updater";
+import { configureQaUpdater, type QaUpdaterResult } from "./QaUpdateConfiguration.ts";
 
 type AutoUpdater = typeof autoUpdater;
+
+const QA_UPDATE_FLAG = "--agent-native-proof-update";
+
+// Configure the isolated QA updater cache only on a strictly validated QA launch.
+// Normal launches (no QA flag) are a pure no-op: this function requires nothing,
+// reads no files, and mutates no updater properties. It runs synchronously before
+// the real `autoUpdater` API is invoked so the app userdata is already configured.
+function applyQaUpdaterConfig(): QaUpdaterResult {
+  if (!process.argv.includes(QA_UPDATE_FLAG)) return { applied: false };
+  const profile = process.env.AGENT_NATIVE_QA_UPDATE_PROFILE ?? "";
+  const qaParent = `${NodeOS.userInfo().homedir}/Applications/QA/update-${profile}`;
+  const { app } = require("electron") as typeof import("electron");
+  const fs = require("node:fs") as typeof import("node:fs");
+  return configureQaUpdater({
+    argv: process.argv,
+    env: process.env,
+    execPath: process.execPath,
+    userHome: NodeOS.userInfo().homedir,
+    fs,
+    updater: autoUpdater as unknown as {
+      updateConfigPath: unknown;
+      autoRunAppAfterInstall: unknown;
+    },
+    isPackaged: app.isPackaged,
+    userDataPath: app.getPath("userData"),
+    qaConfigPath: `${qaParent}/.agent-native-desktop-proof/${profile}/app-update-qa.yml`,
+    originalConfigPath: `${qaParent}/Agent-Native.app/Contents/Resources/app-update.yml`,
+  });
+}
 
 export type ElectronUpdaterFeedUrl = Parameters<AutoUpdater["setFeedURL"]>[0];
 
@@ -136,14 +167,20 @@ export const make = ElectronUpdater.of({
   checkForUpdates: Effect.suspend(() => {
     const channel = autoUpdater.channel;
     return Effect.tryPromise({
-      try: () => autoUpdater.checkForUpdates(),
+      try: () => {
+        applyQaUpdaterConfig();
+        return autoUpdater.checkForUpdates();
+      },
       catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
   downloadUpdate: Effect.suspend(() => {
     const channel = autoUpdater.channel;
     return Effect.tryPromise({
-      try: () => autoUpdater.downloadUpdate(),
+      try: () => {
+        applyQaUpdaterConfig();
+        return autoUpdater.downloadUpdate();
+      },
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
@@ -154,7 +191,10 @@ export const make = ElectronUpdater.of({
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
       return Effect.try({
-        try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
+        try: () => {
+          applyQaUpdaterConfig();
+          return autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        },
         catch: (cause) =>
           new ElectronUpdaterQuitAndInstallError({
             channel,
