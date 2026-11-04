@@ -514,7 +514,9 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   async function beginCapture(title) {
     const generation = ++captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
-    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; $('start-label').textContent = 'Preparing…'; setPhase('preparing');
+    // The source keeps the mode-specific start label while recordingStartPending and shows the
+    // start-loading shimmer instead (app.tsx 4839/5455), so do not swap in a transient label.
+    clearError(); setMessage(''); busy(true); $('copy').hidden = true; $('save').hidden = true; setPhase('preparing');
     try {
       const prepared = await bridge.request('prepare');
       captureToken = prepared && prepared.captureToken;
