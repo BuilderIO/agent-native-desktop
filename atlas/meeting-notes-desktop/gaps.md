@@ -343,3 +343,20 @@ var(--color-system-dancing-bars)` (#74bd00), with a `Vt` stale/overlay colour. O
 static 6px dot. Replacing it needs the live gain in the surface view (a data seam) and a
 per-frame meter, so it is recorded rather than approximated with a frozen or fake
 animation; the dot already uses the correct #74bd00.
+
+### Active-listening notice is a richer 400x400 surface (11/4 02:35) — recorded
+
+The source's active-listening notice window is 400x400 (main:53374-53389 `lT=400`,
+`zFe=400`, `uT=0`; `bT()` anchors it top-right `x = workArea.right - 400`,
+`y = workArea.y`; `focusable:false`, `panel`, transparent, `showInactive`, and it toggles
+`setIgnoreMouseEvents(true,{forward:true})` from the renderer — main:53409-53467,
+53519-53528). The card (chunk `active-listening-notification-CNUy0BHq.js`) is
+`overflow-hidden rounded-2xl select-none` with `relative px-5 py-2`; the header row is a
+32px `size-8 rounded-xl bg-fill-soft-opaque text-ink-secondary` icon tile + a
+`truncate text-base text-ink-primary` title + `text-sm text-ink-secondary` subtitle, and
+it has many states: a crew/calendar card with "Open Calendar" (chunk 393-404), a
+"Searching..." state (443-444), an answer card (`text-base whitespace-pre-wrap` 552), and
+Good/Bad answer feedback (498-516). Ours (`auxiliary.ts` `showListening`, dims
+`listening: {400,160}`) is a single title + "Meeting audio is being captured." card with
+`clickThrough: true`. Replicating the surface means porting its state machine (card kinds,
+loading-expiry `VFe=1e4`, dismiss/accept `yT`), not a chrome tweak, so it is recorded.
