@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { IconAlertCircle, IconLock, IconLoader2 } from "@tabler/icons-react";
+import { IconAlertCircle, IconLoader2, IconPlayerStop, IconX } from "@tabler/icons-react";
 
 export type VoicePillPhase =
   | "disabled"
@@ -9,7 +9,13 @@ export type VoicePillPhase =
   | "transcribing"
   | "inserting"
   | "error";
-export type VoicePillProps = { phase: VoicePillPhase; level?: number; locked?: boolean };
+export type VoicePillActionUrls = { cancel: string; finish: string };
+export type VoicePillProps = {
+  phase: VoicePillPhase;
+  level?: number;
+  locked?: boolean;
+  actionUrls?: VoicePillActionUrls;
+};
 const labels: Record<VoicePillPhase, string> = {
   disabled: "Dictation paused",
   ready: "Ready to dictate",
@@ -39,6 +45,10 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 .voice-pill--ready{width:40px;height:8px;border-radius:6px;border-color:#ffffff80;background:#00000080}
 .voice-pill--locked{width:102.5px}.voice-pill--transcribing{width:98px;padding:6px 12px}.voice-pill--error{width:91px;padding:6px;gap:2px;border:1.5px solid #ee6a6a;color:#ffaca5}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
+.voice-pill__control{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;border:0;border-radius:20px;background:var(--neutral-500,#4d4a42);color:#fff;text-decoration:none;transition:background .1s cubic-bezier(.05,.6,.4,.95)}
+.voice-pill__control--cancel:hover{background:var(--neutral-600,#30302f)}
+.voice-pill__control--finish{border-radius:30px;background:#f36a6a}.voice-pill__control--finish:hover{background:#da5050}
+.voice-pill__control svg{width:12px;height:12px}
 .voice-pill__wave{display:flex;gap:2px;height:18px;padding:8px 4px;box-sizing:border-box;align-items:center}
 .voice-pill__wave i{display:block;width:2px;min-height:2px;height:2px;transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1)));border-radius:.5px;background:#fff;animation:voice-pill-wave 1s infinite ease-in-out}
 .voice-pill__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -49,8 +59,46 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 @media(prefers-reduced-motion:reduce){.voice-pill__spin{animation:none}.voice-pill__wave i{transition:none}}
 `;
 
+const actionLabels = { cancel: "Cancel", finish: "Finish and paste" } as const;
+/**
+ * Hands-free action control. With `url` it is an anchor (main supplies and validates the URL);
+ * without one it is the same static glyph span so renderer previews stay inert. No script needed.
+ */
+/* eslint-disable t3code/no-native-title-tooltip -- scriptless static pill markup cannot mount the React tooltip component; title mirrors the source tooltip. */
+function VoicePillControl({
+  action,
+  url,
+}: {
+  action: "cancel" | "finish";
+  url?: string | undefined;
+}) {
+  const label = actionLabels[action];
+  const glyph =
+    action === "cancel" ? <IconX aria-hidden="true" /> : <IconPlayerStop aria-hidden="true" />;
+  const className = `voice-pill__control voice-pill__control--${action}`;
+  if (url)
+    return (
+      <a
+        className={className}
+        href={url}
+        title={label}
+        aria-label={label}
+        data-voice-action={action}
+        draggable={false}
+      >
+        {glyph}
+      </a>
+    );
+  return (
+    <span className={className} title={label} aria-label={label} data-voice-action={action}>
+      {glyph}
+    </span>
+  );
+}
+/* eslint-enable t3code/no-native-title-tooltip */
+
 /** Shared by the desktop window document and renderer previews. No capture or focus actions. */
-export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) {
+export function VoicePill({ phase, level = 0, locked = false, actionUrls }: VoicePillProps) {
   if (phase === "disabled") return null;
   const measured = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
   const listening = phase === "recording";
@@ -72,7 +120,7 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
           <span className="voice-pill__sr">{labels[phase]}</span>
           {listening && (
             <>
-              {locked && <IconLock aria-hidden="true" />}
+              {locked && <VoicePillControl action="cancel" url={actionUrls?.cancel} />}
               <div
                 className="voice-pill__wave"
                 aria-hidden="true"
@@ -90,6 +138,7 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
                   />
                 ))}
               </div>
+              {locked && <VoicePillControl action="finish" url={actionUrls?.finish} />}
               <progress
                 className="voice-pill__sr"
                 aria-label="Microphone level"

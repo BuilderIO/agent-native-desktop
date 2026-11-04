@@ -502,6 +502,16 @@ export function createVoiceFlow(options: {
       options.onLockedChange?.(true);
       return enqueueStart();
     },
+    finish() {
+      releasePending = true;
+      return enqueue(async () => {
+        if (!run && locked) {
+          locked = false;
+          options.onLockedChange?.(false);
+        }
+        await stop();
+      });
+    },
     pasteLast() {
       return options.transcriptSink ? Promise.resolve() : enqueueReplay();
     },
