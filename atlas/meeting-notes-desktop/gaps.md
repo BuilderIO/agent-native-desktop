@@ -388,7 +388,7 @@ form of the source's `Open <app>` / `& open <app>`; "Dismiss notification").
 
 Correction + detail after reading the notice root (`He`, chunk `notification--YlSz5cz.js`
 2737-2917). The root picks the card by notification field:
-`variant === "gmail-early-access"` → one card, `variant === "watermark-setup-required"` →
+`variant === "<early-access>"` → one card, `variant === "watermark-setup-required"` →
 another, else `accessibilityRequiredByWorkspace === undefined ? (flag ? Be : Ce) : pe` wrapped
 in a client provider. So the **normal meeting notice is `Ce`** (the rail + copy + action segment
 we already match), `pe` is the **workspace-accessibility-required** variant (its
