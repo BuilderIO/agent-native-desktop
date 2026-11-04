@@ -4,18 +4,19 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-
-import { BUILDER_RUNTIME_RESOURCE_DIR } from "@t3tools/shared/builderRuntime";
 import {
   BUILDER_RUNTIME_ENTRY,
-  BUILDER_RUNTIME_LAUNCHER,
   BUILDER_RUNTIME_LAUNCHER_MARKER,
   BUILDER_RUNTIME_PACKAGE,
+  BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
+  renderBuilderRuntimeLauncher,
+} from "@t3tools/shared/builderRuntime";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import {
   assertBuilderRuntimeDestination,
   installBuilderRuntimeFromTarball,
-  renderBuilderRuntimeLauncher,
   sha512Base64,
 } from "./builder-runtime.ts";
 
@@ -47,61 +48,39 @@ afterEach(async () => {
 });
 
 describe("the packaged Builder.io runtime", () => {
-  it("resolves next to the app with no Node.js or npm on PATH", async () => {
-    const app = NodePath.join(root, "Agent-Native.app");
-    const resources = NodePath.join(app, "Contents/Resources");
-    const macos = NodePath.join(app, "Contents/MacOS");
+  it("stages the runtime tree, its manifest and its CLI entry from the tarball", async () => {
     // The build stages into the build's resources folder; electron-builder installs it as the app's Resources entry.
     const destination = NodePath.join(
       root,
       "stage/apps/desktop/resources",
       BUILDER_RUNTIME_RESOURCE_DIR,
     );
-    await NodeFSP.mkdir(macos, { recursive: true });
-    await NodeFSP.writeFile(
-      NodePath.join(app, "Contents/Info.plist"),
-      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Agent-Native</string></dict></plist>',
-    );
-    // Stands in for the app's own Electron executable, which is Node under ELECTRON_RUN_AS_NODE.
-    await NodeFSP.writeFile(
-      NodePath.join(macos, "Agent-Native"),
-      '#!/bin/sh\nprintf "run-as-node=%s\\n" "$ELECTRON_RUN_AS_NODE"\nfor argument in "$@"; do printf "arg=%s\\n" "$argument"; done\n',
-      { mode: 0o755 },
-    );
-
-    assertBuilderRuntimeDestination(destination);
     await installBuilderRuntimeFromTarball({
       tarball: await makeFixtureTarball(root),
       destination,
     });
 
-    const staged = NodePath.join(destination, BUILDER_RUNTIME_LAUNCHER);
-    expect((await NodeFSP.stat(staged)).mode & 0o111).not.toBe(0);
-    expect(await NodeFSP.readFile(staged, "utf8")).toContain(BUILDER_RUNTIME_LAUNCHER_MARKER);
     expect(
       await NodeFSP.access(NodePath.join(destination, BUILDER_RUNTIME_ENTRY)).then(
         () => true,
         () => false,
       ),
     ).toBe(true);
-
-    const installed = NodePath.join(resources, BUILDER_RUNTIME_RESOURCE_DIR);
-    await NodeFSP.cp(destination, installed, { recursive: true });
-
-    // An empty PATH proves resolution never falls back to a system `node`, `npm` or `npx`.
-    const probe = NodeChildProcess.spawnSync(
-      NodePath.join(installed, BUILDER_RUNTIME_LAUNCHER),
-      ["--version"],
-      { encoding: "utf8", env: { PATH: "", ELECTRON_RUN_AS_NODE: "0" } },
-    );
-    expect(probe.status, probe.stderr).toBe(0);
-    expect(probe.stdout).toContain("run-as-node=1");
-    const entryArgument = probe.stdout
-      .split("\n")
-      .find((line) => line.startsWith("arg="))!
-      .slice("arg=".length);
-    expect(NodePath.normalize(entryArgument)).toBe(NodePath.join(installed, BUILDER_RUNTIME_ENTRY));
-    expect(probe.stdout).toContain("arg=--version");
+    // The runtime keeps the tarball's own layout: electron-builder drops a `node_modules` folder.
+    expect(BUILDER_RUNTIME_ENTRY.startsWith("package/")).toBe(true);
+    expect(
+      await NodeFSP.access(NodePath.join(destination, "node_modules")).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    // Nothing inside the app bundle has to be executable: the launcher is written beside the user's data.
+    expect(
+      await NodeFSP.access(NodePath.join(destination, "package/dist/bundle")).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(true);
   });
 
   it("cannot replace a destination outside the build's own resources folder", () => {
@@ -121,9 +100,39 @@ describe("the packaged Builder.io runtime", () => {
     ).not.toThrow();
   });
 
-  it("names the same resource folder the server looks in, and hashes with sha512", () => {
-    expect(renderBuilderRuntimeLauncher().startsWith("#!/bin/sh")).toBe(true);
+  it("runs the bundled entry on the app's own executable with no node, npm or npx on PATH", async () => {
+    // Stands in for the app's own binary, which is Node under ELECTRON_RUN_AS_NODE.
+    const executable = NodePath.join(root, "Agent-Native");
+    await NodeFSP.writeFile(
+      executable,
+      '#!/bin/sh\nprintf "run-as-node=%s\\n" "$ELECTRON_RUN_AS_NODE"\nfor argument in "$@"; do printf "arg=%s\\n" "$argument"; done\n',
+      { mode: 0o755 },
+    );
+    const entry = NodePath.join(root, "builder-runtime", BUILDER_RUNTIME_ENTRY);
+    await NodeFSP.mkdir(NodePath.dirname(entry), { recursive: true });
+    await NodeFSP.writeFile(entry, "console.log('fixture');\n");
+
+    const launcher = NodePath.join(root, "state/node_modules/.bin/pi");
+    await NodeFSP.mkdir(NodePath.dirname(launcher), { recursive: true });
+    await NodeFSP.writeFile(launcher, renderBuilderRuntimeLauncher({ executable, entry }), {
+      mode: 0o755,
+    });
+    expect(await NodeFSP.readFile(launcher, "utf8")).toContain(BUILDER_RUNTIME_LAUNCHER_MARKER);
+
+    const probe = NodeChildProcess.spawnSync(launcher, ["--version"], {
+      encoding: "utf8",
+      env: { PATH: "", ELECTRON_RUN_AS_NODE: "0" },
+    });
+    expect(probe.status, probe.stderr).toBe(0);
+    expect(probe.stdout).toContain("run-as-node=1");
+    expect(probe.stdout.split("\n").filter((line) => line.startsWith("arg="))).toEqual([
+      `arg=${entry}`,
+      "arg=--version",
+    ]);
+  });
+
+  it("hashes with sha512 and names the runtime package's own entry", () => {
     expect(sha512Base64(new Uint8Array([1, 2, 3]))).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
-    expect(BUILDER_RUNTIME_ENTRY.startsWith(`node_modules/${BUILDER_RUNTIME_PACKAGE}/`)).toBe(true);
+    expect(BUILDER_RUNTIME_ENTRY).toBe("package/dist/bundle/cli.js");
   });
 });

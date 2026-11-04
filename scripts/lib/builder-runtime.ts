@@ -7,16 +7,13 @@ import * as NodePath from "node:path";
 
 import {
   BUILDER_RUNTIME_ENTRY,
-  BUILDER_RUNTIME_LAUNCHER,
   BUILDER_RUNTIME_PACKAGE,
-  BUILDER_RUNTIME_PACKAGE_DIR,
   BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
 } from "@t3tools/shared/builderRuntime";
 
 export {
   BUILDER_RUNTIME_ENTRY,
-  BUILDER_RUNTIME_LAUNCHER,
   BUILDER_RUNTIME_PACKAGE,
   BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
@@ -33,34 +30,6 @@ export const BUILDER_RUNTIME_EXTRA_RESOURCE = {
   from: BUILDER_RUNTIME_PROD_RESOURCE_PATH,
   to: BUILDER_RUNTIME_RESOURCE_DIR,
 } as const;
-
-export const BUILDER_RUNTIME_LAUNCHER_MARKER =
-  "Written by Agent-Native: runs the bundled Builder.io runtime on the app's own Node, so connecting it needs nothing installed.";
-
-/**
- * A POSIX launcher for the bundled runtime. It never looks for `node` on PATH: the app's own
- * executable is Node (Electron with ELECTRON_RUN_AS_NODE), exactly like the desktop CLI shim.
- */
-export const renderBuilderRuntimeLauncher = (): string =>
-  [
-    "#!/bin/sh",
-    `# ${BUILDER_RUNTIME_LAUNCHER_MARKER}`,
-    // Resolve relative to this script so the launcher survives the app being moved or renamed.
-    'here=$(CDPATH= cd -- "$(/usr/bin/dirname -- "$0")" && pwd) || exit 127',
-    `entry="$here/../${BUILDER_RUNTIME_PACKAGE}/dist/bundle/cli.js"`,
-    'contents="$here/../../../.."',
-    'macos="$contents/MacOS"',
-    'exe=$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$contents/Info.plist" 2>/dev/null || true)',
-    '[ -n "$exe" ] || exe=$(/bin/ls "$macos" 2>/dev/null | /usr/bin/head -n 1)',
-    'if [ -z "$exe" ] || [ ! -x "$macos/$exe" ] || [ ! -f "$entry" ]; then',
-    '  echo "Agent-Native has moved or been removed. Open it once to update the Builder.io runtime." >&2',
-    "  exit 127",
-    "fi",
-    "ELECTRON_RUN_AS_NODE=1",
-    "export ELECTRON_RUN_AS_NODE",
-    'exec "$macos/$exe" "$entry" "$@"',
-    "",
-  ].join("\n");
 
 export const sha512Base64 = (buffer: Uint8Array): string =>
   `sha512-${NodeCrypto.createHash("sha512").update(buffer).digest("base64")}`;
@@ -102,8 +71,8 @@ const downloadTarball = async (): Promise<Uint8Array> => {
 };
 
 /**
- * Lays out an npm-shaped tree from an already verified tarball, with a launcher in place of `bin`,
- * ready to be copied into the app's Resources by electron-builder.
+ * Lays out the runtime tree from an already verified tarball, ready to be copied into the app's
+ * Resources by electron-builder. The server writes the launcher beside the app's data at runtime.
  */
 export async function installBuilderRuntimeFromTarball(input: {
   readonly tarball: Uint8Array;
@@ -116,7 +85,6 @@ export async function installBuilderRuntimeFromTarball(input: {
   try {
     const archive = NodePath.join(work, `${BUILDER_RUNTIME_VERSION}.tgz`);
     await NodeFSP.writeFile(archive, input.tarball, { mode: 0o600 });
-    const packageDir = NodePath.join(destination, BUILDER_RUNTIME_PACKAGE_DIR);
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.mkdir(destination, { recursive: true });
     const untar = NodeChildProcess.spawnSync(
@@ -126,16 +94,6 @@ export async function installBuilderRuntimeFromTarball(input: {
     );
     if (untar.status !== 0)
       throw new Error(`Could not unpack ${BUILDER_RUNTIME_PACKAGE}: ${untar.stderr.trim()}`);
-    await NodeFSP.mkdir(NodePath.dirname(packageDir), { recursive: true });
-    await NodeFSP.rename(NodePath.join(destination, "package"), packageDir);
-    await NodeFSP.writeFile(
-      NodePath.join(destination, "package.json"),
-      `${JSON.stringify({ name: BUILDER_RUNTIME_RESOURCE_DIR, private: true }, null, 2)}\n`,
-    );
-    const launcher = NodePath.join(destination, BUILDER_RUNTIME_LAUNCHER);
-    await NodeFSP.mkdir(NodePath.dirname(launcher), { recursive: true });
-    await NodeFSP.writeFile(launcher, renderBuilderRuntimeLauncher(), { mode: 0o755 });
-    await NodeFSP.chmod(launcher, 0o755);
     if (
       !(await NodeFSP.access(NodePath.join(destination, BUILDER_RUNTIME_ENTRY)).then(
         () => true,
