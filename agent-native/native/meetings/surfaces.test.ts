@@ -282,6 +282,18 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
 });
 
+NodeTest.test("quick chat sits low and centred and renders the original's dark pill", async () => {
+  const f = fixture(true);
+  await f.surfaces.showQuickChat();
+  const w = f.windows.at(-1)!;
+  NodeAssert.deepEqual(w.bounds, { x: 190, y: 680, width: 620, height: 104 });
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  NodeAssert.match(html, /class="quick-form"/);
+  NodeAssert.match(html, /placeholder="Ask anything\.\.\."/);
+  NodeAssert.match(html, /aria-label="Send quick chat message"/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test(
   "quick chat preserves failed prompt and prevents duplicate pending submits",
   async () => {
@@ -512,6 +524,30 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("the notice body is the caller's time range, not the phase word", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test range", "upcoming", undefined, "9:30 AM - 10:00 AM");
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /9:30 AM - 10:00 AM/);
+  await f.surfaces.showAskToRecord("QA test fallback");
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the notice rail is dashed without a calendar event", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test detected", "started", undefined, undefined, false);
+  const detected = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(detected, /class="notice-mark dashed"/);
+  NodeAssert.equal(detected.includes("open note"), false);
+  await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="notice-mark"/);
+  NodeAssert.equal(html.includes("notice-mark dashed"), false);
+  NodeAssert.match(html, /open note/);
+  f.surfaces.dispose();
+});
 
 NodeTest.test(
   "ownership loss during notice measurement tears down an already visible surface",
