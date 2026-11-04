@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  recorderFinalizing,
   recorderRecordingInFlight,
   recorderStartLabel,
   recorderStartPending,
@@ -7,7 +8,8 @@ import {
 
 // Expected copy from the current Clips app's startButtonLabel
 // (templates/clips/desktop/src/app.tsx ~4843): camera mode "Start camera recording",
-// cloud mode "Start recording", local mode "Start local recording".
+// cloud mode "Start recording", local mode "Start local recording", and while a stop
+// finalizes desktopRecoveryCopy.finishing ("Finishing last recording…").
 describe("recorder start button copy", () => {
   it("reads Start camera recording only in camera mode", () => {
     expect(recorderStartLabel("Start Recording", "camera")).toBe("Start camera recording");
@@ -23,8 +25,17 @@ describe("recorder start button copy", () => {
   it("keeps the mode label while a recording start is pending", () => {
     // Source keeps startButtonLabel unchanged while recordingStartPending and shows the
     // shimmer instead of the engine's "Preparing…" text.
-    expect(recorderStartLabel("Preparing…", "camera", true)).toBe("Start camera recording");
-    expect(recorderStartLabel("Preparing…", "screen", true)).toBe("Start recording");
+    expect(recorderStartLabel("Preparing…", "camera", "preparing")).toBe("Start camera recording");
+    expect(recorderStartLabel("Preparing…", "screen", "countdown")).toBe("Start recording");
+  });
+
+  it("shows the finishing label while a stop finalizes", () => {
+    expect(recorderStartLabel("Start Recording", "screen", "stopping")).toBe(
+      "Finishing last recording…",
+    );
+    expect(recorderStartLabel("Recording…", "camera", "stopping")).toBe(
+      "Finishing last recording…",
+    );
   });
 });
 
@@ -41,5 +52,11 @@ describe("recorder engine phase", () => {
       expect(recorderRecordingInFlight(phase)).toBe(true);
     for (const phase of ["idle", "uploading", "failed", "refused"])
       expect(recorderRecordingInFlight(phase)).toBe(false);
+  });
+
+  it("flags only the stop-finalizing phase", () => {
+    expect(recorderFinalizing("stopping")).toBe(true);
+    for (const phase of ["idle", "preparing", "countdown", "recording", "paused", "uploading"])
+      expect(recorderFinalizing(phase)).toBe(false);
   });
 });
