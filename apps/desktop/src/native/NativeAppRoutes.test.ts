@@ -58,7 +58,7 @@ describe("native workspace routing", () => {
       routes.route(new URL("https://beta.meeting-notes-2.agent-native.com/meeting/123")).href,
     ).toBe("https://labs.agent-native.com/meeting-notes-2/meeting/123");
     expect(routes.route(new URL("https://beta.clips.agent-native.com/record")).href).toBe(
-      "https://beta.clips.agent-native.com/record",
+      "https://labs.agent-native.com/clips/record",
     );
   });
 });
@@ -101,7 +101,7 @@ it("uses explicit catalog paths for native actions, cookies and navigation on th
       "cookie writes are unsupported",
     );
   }
-  expect(routes.appUrl("clips")).toBe("https://beta.clips.agent-native.com/");
+  expect(routes.appUrl("clips")).toBe("https://labs.agent-native.com/clips");
 });
 
 it("brokers native fetches through the supplied factory and never falls back to raw fetch", async () => {

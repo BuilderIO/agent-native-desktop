@@ -5,10 +5,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import type * as NodeStream from "node:stream";
 import { createCompanionReturn, type ReturnedClip } from "@agent-native/native/companion";
-import type { CallerContext } from "@agent-native/runtime/core";
+import { clipsAppBase, clipsUrlUnderBase, type CallerContext } from "@agent-native/runtime/core";
 
 import { companionWarnings } from "./CompanionWarnings.ts";
-const origin = "https://beta.clips.agent-native.com";
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 interface CompanionIngressOptions {
@@ -33,11 +32,9 @@ export function createCompanionIngress(options: CompanionIngressOptions) {
     return value;
   };
   return async (context: CallerContext, signal: AbortSignal) => {
-    if (
-      context.connection.authority !== origin ||
-      context.connection.workspaceId.startsWith("personal:")
-    )
-      throw new Error("Open an authenticated Clips beta workspace first");
+    const base = clipsAppBase(context.connection.authority);
+    if (!base || context.connection.workspaceId.startsWith("personal:"))
+      throw new Error("Open an authenticated Clips workspace first");
     const located = await identity(["locate"]);
     if (
       typeof located.executable !== "string" ||
@@ -120,6 +117,8 @@ export async function insertCompanionReturn(
 ): Promise<void> {
   if (signal.aborted || !(await options.isCurrent(owner)))
     throw new Error("Companion scope revoked");
+  const appBase = clipsAppBase(owner.connection.authority);
+  if (!appBase) throw new Error("Companion scope revoked");
   const main = options.getWindow();
   if (!main || main.isDestroyed()) throw new Error("Desktop unavailable");
   const guest = await new Promise<Electron.WebContents>((resolve, reject) => {
@@ -158,7 +157,7 @@ export async function insertCompanionReturn(
           return false;
         watch(view);
         try {
-          return new URL(view.getURL()).origin === origin;
+          return clipsUrlUnderBase(view.getURL(), appBase);
         } catch {
           return false;
         }
@@ -198,7 +197,7 @@ export async function insertCompanionReturn(
     main.isDestroyed() ||
     guest.isDestroyed() ||
     guest.hostWebContents !== main.webContents ||
-    new URL(guest.getURL()).origin !== origin
+    !clipsUrlUnderBase(guest.getURL(), appBase)
   )
     throw new Error("Companion scope revoked");
   await guest.loadURL(clip.url);
