@@ -157,10 +157,8 @@ describe("BrowserSession", () => {
         partitions.push(yield* service.getPartition(scope, true, "agent-native-app"));
         appSessions.push(yield* service.getSession(scope, true, "agent-native-app"));
       }
-      assert.strictEqual(new Set(partitions.slice(0, 8)).size, 1);
-      assert.strictEqual(new Set(appSessions.slice(0, 8)).size, 1);
-      assert.notStrictEqual(partitions[0], partitions[8]);
-      assert.notStrictEqual(appSessions[0], appSessions[8]);
+      assert.strictEqual(new Set(partitions).size, 1);
+      assert.strictEqual(new Set(appSessions).size, 1);
       const otherEnvironment = yield* service.getPartition(
         JSON.stringify(["remote", entries[0]!.profileId]),
         true,
