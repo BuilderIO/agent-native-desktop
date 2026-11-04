@@ -1,3 +1,4 @@
+import { defaultMeetingPreferences } from "./preferences.ts";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import {
@@ -97,18 +98,20 @@ function href(window: FakeWindow, fragment: string): string {
 
 type FixtureActions = Pick<
   AuxiliaryActions,
-  "recheckPermissions" | "openNotes" | "requestNotes" | "snoozePresence" | "dismissPrivacy"
+  | "recheckPermissions"
+  | "openNotes"
+  | "requestNotes"
+  | "snoozePresence"
+  | "dismissPrivacy"
+  | "connectCalendar"
+  | "enableNotifications"
+  | "updateMeetingPreferences"
 > & {
   openPermissionSettings?: (permission: PermissionKind) => void | Promise<void>;
 };
 
 function fixture(
-  options: {
-    backgroundProof?: boolean;
-    capabilities?: boolean;
-    actions?: FixtureActions;
-    permissionKinds?: readonly PermissionKind[];
-  } = {},
+  options: { backgroundProof?: boolean; capabilities?: boolean; actions?: FixtureActions } = {},
 ) {
   let owner = true;
   let area: Rect = { x: 0, y: 0, width: 1000, height: 800 };
@@ -124,6 +127,13 @@ function fixture(
         openPermissionSettings: provided.openPermissionSettings ?? recordPermission,
         ...(provided.recheckPermissions ? { recheckPermissions: provided.recheckPermissions } : {}),
         ...(provided.openNotes ? { openNotes: provided.openNotes } : {}),
+        ...(provided.connectCalendar ? { connectCalendar: provided.connectCalendar } : {}),
+        ...(provided.updateMeetingPreferences
+          ? { updateMeetingPreferences: provided.updateMeetingPreferences }
+          : {}),
+        ...(provided.enableNotifications
+          ? { enableNotifications: provided.enableNotifications }
+          : {}),
         ...(provided.requestNotes ? { requestNotes: provided.requestNotes } : {}),
         ...(provided.snoozePresence ? { snoozePresence: provided.snoozePresence } : {}),
         ...(provided.dismissPrivacy ? { dismissPrivacy: provided.dismissPrivacy } : {}),
@@ -157,7 +167,6 @@ function fixture(
     },
     workArea: () => area,
     isOwnerCurrent: () => owner,
-    ...(options.permissionKinds ? { permissionKinds: options.permissionKinds } : {}),
     ...(options.backgroundProof ? { backgroundProof: true } : {}),
     actions,
   });
@@ -181,6 +190,21 @@ const denied = {
   accessibility: "granted",
   calendar: "unknown",
 } as const;
+
+NodeTest.test("calendar connection cannot expose an OS calendar permission repair", async () => {
+  const f = fixture();
+  try {
+    await f.auxiliary.showPermissions(denied, "calendar", {
+      calendar: "not-connected",
+      notifications: "unknown",
+    });
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Calendar connection/);
+    NodeAssert.doesNotMatch(markup(window), /Open Calendar settings|\/open\/calendar/);
+  } finally {
+    f.auxiliary.dispose();
+  }
+});
 
 NodeTest.test("auxiliary windows are local, background, and torn down on dispose", async () => {
   const f = fixture();
@@ -224,7 +248,7 @@ NodeTest.test("background proof hides every surface instead of presenting it", a
 });
 
 NodeTest.test(
-  "permission guide shows four statuses and one selected-permission action",
+  "permission guide shows capture statuses and one selected-permission action",
   async () => {
     const f = fixture();
     await f.auxiliary.showPermissions(denied, "system-audio");
@@ -271,6 +295,38 @@ NodeTest.test("all-granted permissions hide the guide without inferring anything
   await flush();
   NodeAssert.deepEqual(f.calls, []);
 });
+
+NodeTest.test(
+  "explicit access status stays visible when every OS permission is granted",
+  async () => {
+    const f = fixture();
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "granted",
+      },
+      undefined,
+      undefined,
+      "status",
+    );
+    NodeAssert.equal(f.windows.length, 1);
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Meeting access/);
+    NodeAssert.match(markup(window), /Microphone/);
+    NodeAssert.doesNotMatch(markup(window), /Select a permission, then open settings/);
+    NodeAssert.equal(window.hidden, 0);
+    NodeAssert.equal(
+      hrefs(window).some((url) => url.includes("/open/")),
+      false,
+    );
+    window.navigate(href(window, "/dismiss"));
+    await flush();
+    NodeAssert.equal(window.hidden, 1);
+    NodeAssert.deepEqual(f.calls, []);
+  },
+);
 
 NodeTest.test("an action from an older render cannot dispatch on a reused window", async () => {
   const f = fixture();
@@ -565,41 +621,102 @@ NodeTest.test("permission guide dismissal releases its host watcher", async () =
 });
 
 NodeTest.test(
-  "explicit all-granted access status remains visible through refresh and closes",
+  "setup stays open for calendar and notification steps after capture access is granted",
   async () => {
-    // Production ships only the three device kinds; calendar stays "unknown" and is never shown.
-    const granted = {
-      microphone: "granted",
-      "system-audio": "granted",
-      accessibility: "granted",
-      calendar: "unknown",
-    } as const;
-    let refreshes = 0;
+    const f = fixture();
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "unknown",
+      },
+      undefined,
+      { calendar: "unavailable", notifications: "unknown" },
+    );
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /Set up Meeting Notes/);
+    NodeAssert.match(markup(window), /Calendar connection/);
+    NodeAssert.match(markup(window), /Unavailable/);
+    NodeAssert.match(markup(window), /Notifications/);
+    NodeAssert.doesNotMatch(markup(window), /Ready to take notes/);
+  },
+);
+
+NodeTest.test(
+  "setup actions recover from rejection, coalesce clicks and cannot reopen after dismissal",
+  async () => {
+    let count = 0;
+    let release!: () => void;
     const f = fixture({
-      permissionKinds: ["microphone", "system-audio", "accessibility"],
       actions: {
-        recheckPermissions: async () => {
-          refreshes++;
-          await f.auxiliary.showPermissions(granted, undefined, "status");
+        enableNotifications() {
+          count++;
+          if (count === 1) return Promise.reject(new Error("private OS detail"));
+          return new Promise<void>((done) => {
+            release = done;
+          });
         },
       },
     });
-    await f.auxiliary.showPermissions(granted, undefined, "status");
-    NodeAssert.equal(f.windows.length, 1);
-    const window = f.windows[0]!;
-    NodeAssert.match(markup(window), /All requested device permissions are allowed/);
-    NodeAssert.doesNotMatch(markup(window), /Calendar/);
-    NodeAssert.equal(
-      hrefs(window).some((url) => url.includes("/open/")),
-      false,
+    await f.auxiliary.showPermissions(
+      {
+        microphone: "granted",
+        "system-audio": "granted",
+        accessibility: "granted",
+        calendar: "granted",
+      },
+      undefined,
+      { calendar: "connected", notifications: "unknown" },
     );
-    window.navigate(href(window, "/refresh"));
+    const window = f.windows[0]!;
+    window.navigate(href(window, "/enable-notifications"));
     await flush();
-    NodeAssert.equal(refreshes, 1);
-    NodeAssert.equal(window.hidden, 0);
+    NodeAssert.equal(count, 1);
+    NodeAssert.match(markup(window), /Could not update setup. Try again/);
+    NodeAssert.doesNotMatch(markup(window), /private OS detail/);
+    const retry = href(window, "/enable-notifications");
+    window.navigate(retry);
+    window.navigate(retry);
+    await flush();
+    NodeAssert.equal(count, 2);
+    NodeAssert.match(markup(window), /Checking access/);
     window.navigate(href(window, "/dismiss"));
+    const shows = window.shown;
+    release();
     await flush();
-    NodeAssert.equal(window.hidden, 1);
-    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.equal(window.shown, shows);
+    f.auxiliary.dispose();
+  },
+);
+
+NodeTest.test(
+  "meeting settings show confirmed values, preserve failed edits and allow one retry",
+  async () => {
+    let calls = 0;
+    const f = fixture({
+      actions: {
+        async updateMeetingPreferences(input) {
+          calls++;
+          if (calls === 1) throw new Error("private storage detail");
+          return input;
+        },
+      },
+    });
+    await f.auxiliary.showSettings(defaultMeetingPreferences());
+    const window = f.windows[0]!;
+    const click = href(window, "/audio");
+    window.navigate(click);
+    window.navigate(click);
+    await flush();
+    NodeAssert.equal(calls, 1);
+    NodeAssert.match(markup(window), /Could not save settings/);
+    NodeAssert.match(markup(window), /Microphone \+ system/);
+    NodeAssert.doesNotMatch(markup(window), /private storage detail/);
+    window.navigate(href(window, "/audio"));
+    await flush();
+    NodeAssert.equal(calls, 2);
+    NodeAssert.match(markup(window), /Microphone only/);
+    f.auxiliary.dispose();
   },
 );

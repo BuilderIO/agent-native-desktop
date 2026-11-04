@@ -55,12 +55,19 @@ impl Watcher {
         }
     }
 
-    pub fn update_calendar(&self, owner: String, meetings: Vec<MeetingItem>) -> Result<(), String> {
+    pub fn update_calendar(
+        &self,
+        owner: String,
+        meetings: Vec<MeetingItem>,
+        lead_seconds: i64,
+    ) -> Result<(), String> {
         let mut calendars = self
             .calendars
             .lock()
             .map_err(|_| "meeting calendar state poisoned")?;
-        calendars.entry(owner).or_default().update(meetings);
+        let calendar = calendars.entry(owner).or_default();
+        calendar.set_lead_seconds(lead_seconds);
+        calendar.update(meetings);
         Ok(())
     }
 

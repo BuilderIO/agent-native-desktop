@@ -7,7 +7,10 @@ import type { CaptureHelperHost } from "./host.ts";
 export function createMeetingCaptureRouter(
   host: CaptureHelperHost,
   userData: string,
+  sources: { systemAudio: boolean } = { systemAudio: true },
 ): CaptureRouter {
+  const captureSystem = sources.systemAudio;
+  if (typeof captureSystem !== "boolean") throw new Error("Invalid meeting audio source");
   return {
     async call(app, capability, method, params, revalidate = () => {}) {
       if (capability !== "capture.audio@1") throw new Error("Unsupported capability");
@@ -24,7 +27,7 @@ export function createMeetingCaptureRouter(
           "capture.audio.start",
           {
             outputDir: NodePath.join(userData, "capture-recordings", appDir, id),
-            captureSystem: true,
+            captureSystem,
             chunked: true,
           },
           revalidate,
