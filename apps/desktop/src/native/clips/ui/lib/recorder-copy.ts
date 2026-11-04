@@ -26,14 +26,21 @@ export function recorderFinalizing(phase: string): boolean {
   return FINALIZING_PHASES.includes(phase);
 }
 
+// app.tsx ~4843: camera wins; otherwise local-recording mode picks between the cloud and local
+// labels (localRecordingMode is "off" | "composed" | "separate").
+function startLabelFor(mode: StartLabelMode, localRecordingMode: string): string {
+  if (mode === "camera") return "Start camera recording";
+  return localRecordingMode === "off" ? "Start recording" : "Start local recording";
+}
+
 export function recorderStartLabel(
   stateLabel: string,
   mode: StartLabelMode,
   phase = "idle",
+  localRecordingMode = "off",
 ): string {
   if (recorderFinalizing(phase)) return desktopRecoveryCopy.finishing;
-  if (recorderStartPending(phase))
-    return mode === "camera" ? "Start camera recording" : "Start recording";
+  if (recorderStartPending(phase)) return startLabelFor(mode, localRecordingMode);
   if (stateLabel !== "Start Recording") return stateLabel;
-  return mode === "camera" ? "Start camera recording" : "Start recording";
+  return startLabelFor(mode, localRecordingMode);
 }
