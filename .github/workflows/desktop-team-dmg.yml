@@ -164,6 +164,22 @@ jobs:
           spctl --assess --type execute --verbose=4 "$app"
           hdiutil detach "$mount"
 
+      # Connecting Builder.io must need nothing installed, so the runtime and its launcher ride inside the app.
+      - name: Verify the bundled Builder.io runtime
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          mount="$RUNNER_TEMP/builder-runtime"
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          app=$(ls -d "$mount"/*.app | head -1)
+          runtime="$app/Contents/Resources/builder-runtime"
+          test -x "$runtime/node_modules/.bin/pi"
+          test -f "$runtime/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+          grep -q ELECTRON_RUN_AS_NODE "$runtime/node_modules/.bin/pi"
+          hdiutil detach "$mount"
+
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:

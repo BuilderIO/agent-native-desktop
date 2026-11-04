@@ -112,7 +112,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h(
       ActionLink,
       { action: primaryAction, prefix: props.prefix, className: "primary" },
-      h(IconNotes, { size: 20, stroke: 1.7 }),
+      h(IconNotes, { size: 24, stroke: 1.7 }),
       h(
         "span",
         { className: "primary-copy" },
