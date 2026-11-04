@@ -940,6 +940,23 @@ describe("recorder page lifecycle", () => {
       expect(upload.payload?.title).toBe("QA test revoked upload");
     }
   });
+  it("shows the host's plain message without the Electron IPC wrapper when upload fails", async () => {
+    const reply = Promise.withResolvers<{ url: string }>();
+    const f = setup({ upload: () => reply.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.requested("upload");
+    reply.reject(
+      new Error(
+        "Error invoking remote method 'desktop:clips-recorder': Error: QA wrapped upload failure",
+      ),
+    );
+    await f.changed("error", "hidden", false);
+    expect(f.node("error").textContent).toBe("QA wrapped upload failure");
+    expect(f.node("error").textContent).not.toContain("invoking remote method");
+  });
   it("reports a copied link only after the host confirms and surfaces a copy failure", async () => {
     let failCopy = false;
     const f = setup({

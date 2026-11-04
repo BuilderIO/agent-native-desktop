@@ -1,3 +1,5 @@
+import { SettingsRoot } from "./settings/SettingsRoot.tsx";
+import { SignInRoot } from "./settings/SignInRoot.tsx";
 import { Bubble } from "./overlays/bubble.tsx";
 import { RecoveryRoot } from "./RecoveryRoot.tsx";
 import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
@@ -207,6 +209,32 @@ if (route === "popover") {
   installController();
   createRoot(element("recorder-root")).render(
     <RecoveryRoot>{(entry) => <Recorder recoveryEntry={entry} />}</RecoveryRoot>,
+  );
+} else if (route === "settings" || route === "sign-in") {
+  document.documentElement.dataset.clipsRoute = route;
+  document.body.dataset.clipsRoute = route;
+  const navigate = (destination: string) => {
+    void bridge()
+      .request("settingsNavigate", { destination })
+      .catch(() => {});
+  };
+  createRoot(element("recorder-root")).render(
+    route === "settings" ? (
+      <SettingsRoot
+        initialTab={
+          new URLSearchParams(location.hash.split("?")[1]).get("tab") === "advanced"
+            ? "advanced"
+            : "general"
+        }
+        onBack={() => navigate("popover")}
+        onSignedOut={() => navigate("sign-in")}
+      />
+    ) : (
+      <SignInRoot
+        onSignedIn={() => navigate("popover")}
+        onChangeServer={() => navigate("settings-server")}
+      />
+    ),
   );
 } else if (route === "bubble") {
   document.documentElement.dataset.clipsRoute = "bubble";

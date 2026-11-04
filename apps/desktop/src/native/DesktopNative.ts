@@ -59,6 +59,7 @@ import {
   bootMeetingDesktopElectron,
   createMeetingMenuSession,
   meetingProviderIcon,
+  meetingSettingsAdapter,
   readMeetingIdentity,
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
@@ -806,6 +807,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     closePermissionSettings: () => meetingPermissionHelper.close(),
     watchSettings: watchMacSettingsWindow,
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
+    settings: meetingSettingsAdapter({
+      read: () => {
+        if (!meeting) throw new Error("Meeting settings unavailable");
+        return meeting.preferences();
+      },
+      update: (input) => {
+        if (!meeting) throw new Error("Meeting settings unavailable");
+        return meeting.updatePreferences(input);
+      },
+      openCalendars: () => openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
+    }),
     onRevoked: () => {
       meetingPermissionHelper.close();
       void meeting?.revoke().catch(report);
@@ -867,6 +879,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         label: "Meeting access",
         click: () => {
           if (!disposed) void menuSession?.fixPermissions().catch(report);
+        },
+      },
+      {
+        label: "Meeting settings",
+        click: () => {
+          if (!disposed) void meetingHost?.showSettings().catch(report);
         },
       },
       {
