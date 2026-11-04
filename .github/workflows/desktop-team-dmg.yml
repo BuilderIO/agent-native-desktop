@@ -11,11 +11,16 @@ on:
 
 # Merges land faster than one notarized build takes, so a queued run per merge piles
 # up behind a stale tip and the queue then cancels itself out of order (2026-11-04:
-# six queued, all "failures" were cancellations). Keep one run per ref and let the
-# newest one take the slot: the publish step already refuses to publish a stale tip.
+# six queued, all "failures" were cancellations). Keep one run per ref.
+#
+# Deliberately NOT cancel-in-progress: measured on 2026-11-04, a merge every few
+# minutes cancelled every running build, so from 14:16Z to 08:40Z no build finished
+# and team-latest stopped advancing. Instead, a build that has a runner drops the
+# QUEUED runs for older heads (see the first step), so the tip's own build is next in
+# line instead of behind a queue that grows faster than it drains, and no build that
+# is already running is ever thrown away.
 concurrency:
   group: desktop-team-dmg-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -26,9 +31,29 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write
+      # Cancelling queued runs for older heads needs this; nothing else uses it.
+      actions: write
     env:
       APPLE_TEAM_ID: W3PMF2T3MW
     steps:
+      # Runs before the build so the queue is shortest when it matters. Only QUEUED
+      # runs are dropped, and never the branch tip, so this frees the line for the
+      # tip's own build without wasting a build that already has a runner.
+      - name: Drop queued builds for older heads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$REF_NAME" --jq .commit.sha)
+          queued=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-team-dmg.yml/runs?status=queued&per_page=50" \
+            --jq ".workflow_runs[] | select(.head_branch == \"$REF_NAME\") | select(.head_sha != \"$tip\") | .id")
+          for id in $queued; do
+            echo "dropping queued run $id (head is not the tip)"
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
+          done
+
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
       - name: Checkout
