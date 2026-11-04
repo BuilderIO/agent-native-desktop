@@ -34,6 +34,8 @@ const object = (v: unknown): v is Record<string, unknown> =>
 const isShortcut = (key: string): key is ShortcutKey => shortcuts.has(key);
 export interface SettingsHostOptions {
   stateDir: string;
+  /** Clips app base URL; auth paths are at its origin root, actions are app-prefixed. */
+  serviceBaseUrl?: string;
   platform: string;
   session: () => Session;
   isCurrent: () => boolean;
@@ -95,6 +97,7 @@ export function createSettingsHost(options: SettingsHostOptions) {
   }
   const backend = createSettingsBackend({
     stateDir: options.stateDir,
+    ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
     session: options.session,
     isCurrent,
     openSignIn: options.openSignIn,
