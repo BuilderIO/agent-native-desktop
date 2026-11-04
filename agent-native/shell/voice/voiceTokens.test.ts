@@ -25,4 +25,10 @@ describe("voice result accent tokens", () => {
     // Original multiplierSubtitle heading(lg): 24px/32px weight 600.
     expect(voiceCss).toContain("line-height: clamp(18px, 2.4cqw, 32px);");
   });
+
+  it("uses the original onboarding progress bar tokens", () => {
+    // Original progress tracker: 2px track #eeebe3 with a brand-700 #a26ec1 fill.
+    expect(voiceCss).toContain(".voice-setup__progress {");
+    expect(voiceCss).toContain("background: #a26ec1;");
+  });
 });
