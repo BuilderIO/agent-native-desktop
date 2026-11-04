@@ -1,5 +1,4 @@
 import { MenuBarSettings } from "./MenuBarSettings";
-import { VoiceNativeSettings } from "./VoiceNativeSettings";
 import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
@@ -334,9 +333,6 @@ export function NativeSettings() {
           host={window.desktopBridge?.scopedBrowserControl}
         />
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
-      </SettingsSection>
-      <SettingsSection title="Voice">
-        <VoiceNativeSettings />
       </SettingsSection>
       <SettingsSection title="Clips">
         {companionWarnings.data?.includes("files-retained") && (

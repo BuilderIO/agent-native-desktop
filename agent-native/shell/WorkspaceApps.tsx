@@ -3,6 +3,7 @@ import {
   IconLayoutSidebarLeftCollapse,
   IconLoader2,
   IconMessageCircle,
+  IconSettings,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -524,14 +525,19 @@ export function WorkspaceAppSurface({
   getConfig,
   mode = "fullPage",
   active = true,
+  appSettings,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
   active?: boolean;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
+  /** The app's own native settings, rendered inside its pane. Null when the app has none. */
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const appSettingsContent = appSettings?.(entry) ?? null;
   const guestRef = useRef<HTMLElement | null>(null);
   const [viewError, setViewError] = useState<{
     key: string;
@@ -806,6 +812,20 @@ export function WorkspaceAppSurface({
         >
           <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {appSettingsContent
+              ? tooltip(
+                  "App settings",
+                  <button
+                    type="button"
+                    aria-label="App settings"
+                    aria-pressed={settingsOpen}
+                    onClick={() => setSettingsOpen((open) => !open)}
+                    className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
+                  >
+                    <IconSettings size={16} aria-hidden="true" />
+                  </button>,
+                )
+              : null}
             {tooltip(
               modeLabel,
               <button
@@ -864,6 +884,15 @@ export function WorkspaceAppSurface({
             </button>
           </div>
         ) : null}
+        {settingsOpen && appSettingsContent ? (
+          <section
+            data-workspace-app-settings
+            aria-label={`${entry.displayName} settings`}
+            className="absolute inset-0 z-30 overflow-y-auto bg-background p-4"
+          >
+            {appSettingsContent}
+          </section>
+        ) : null}
         {errorMessage ? (
           <div
             role="alert"
@@ -904,10 +933,12 @@ export function WorkspaceAppHost({
   environmentId,
   getConfig,
   mode = "fullPage",
+  appSettings,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   mode?: WorkspaceAppMode;
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -932,6 +963,7 @@ export function WorkspaceAppHost({
         environmentId={environmentId}
         getConfig={getConfig}
         mode={mode}
+        appSettings={appSettings}
       />
     ) : null;
   if (!apps.length) return null;
@@ -972,6 +1004,7 @@ export function WorkspaceAppHost({
               getConfig={getConfig}
               mode={mode}
               active={isActive}
+              appSettings={appSettings}
             />
           </div>
         );
