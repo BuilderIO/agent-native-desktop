@@ -66,16 +66,21 @@ describe("the packaged Builder.io runtime", () => {
         () => false,
       ),
     ).toBe(true);
+    // The runtime keeps the tarball's own layout: electron-builder drops a `node_modules` folder.
+    expect(BUILDER_RUNTIME_ENTRY.startsWith("package/")).toBe(true);
     expect(
-      JSON.parse(await NodeFSP.readFile(NodePath.join(destination, "package.json"), "utf8")),
-    ).toMatchObject({ private: true });
-    // Nothing inside the app bundle has to be executable: the launcher is written beside the user's data.
-    expect(
-      await NodeFSP.access(NodePath.join(destination, "node_modules/.bin")).then(
+      await NodeFSP.access(NodePath.join(destination, "node_modules")).then(
         () => true,
         () => false,
       ),
     ).toBe(false);
+    // Nothing inside the app bundle has to be executable: the launcher is written beside the user's data.
+    expect(
+      await NodeFSP.access(NodePath.join(destination, "package/dist/bundle")).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(true);
   });
 
   it("cannot replace a destination outside the build's own resources folder", () => {
@@ -128,6 +133,6 @@ describe("the packaged Builder.io runtime", () => {
 
   it("hashes with sha512 and names the runtime package's own entry", () => {
     expect(sha512Base64(new Uint8Array([1, 2, 3]))).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
-    expect(BUILDER_RUNTIME_ENTRY.startsWith(`node_modules/${BUILDER_RUNTIME_PACKAGE}/`)).toBe(true);
+    expect(BUILDER_RUNTIME_ENTRY).toBe("package/dist/bundle/cli.js");
   });
 });

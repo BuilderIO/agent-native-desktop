@@ -9,7 +9,11 @@ export const BUILDER_RUNTIME_PACKAGE = "@earendil-works/pi-coding-agent";
 export const BUILDER_RUNTIME_VERSION = "1.5.0";
 /** Folder inside the app's own Resources that carries this runtime. */
 export const BUILDER_RUNTIME_RESOURCE_DIR = "builder-runtime";
-export const BUILDER_RUNTIME_PACKAGE_DIR = `node_modules/${BUILDER_RUNTIME_PACKAGE}`;
+/**
+ * The pinned package's own files, copied out of its tarball root. It deliberately avoids a
+ * `node_modules` folder: electron-builder excludes that name from what it copies into the app.
+ */
+const BUILDER_RUNTIME_PACKAGE_DIR = "package";
 /** The package's executable name; Windows gets a `.cmd` sibling. */
 const BUILDER_RUNTIME_LAUNCHER_NAME = "pi";
 /** The CLI entry the package's `bin` points at, relative to the runtime root. Its bundle carries every dependency. */

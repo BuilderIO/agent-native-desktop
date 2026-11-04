@@ -8,7 +8,6 @@ import * as NodePath from "node:path";
 import {
   BUILDER_RUNTIME_ENTRY,
   BUILDER_RUNTIME_PACKAGE,
-  BUILDER_RUNTIME_PACKAGE_DIR,
   BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
 } from "@t3tools/shared/builderRuntime";
@@ -86,7 +85,6 @@ export async function installBuilderRuntimeFromTarball(input: {
   try {
     const archive = NodePath.join(work, `${BUILDER_RUNTIME_VERSION}.tgz`);
     await NodeFSP.writeFile(archive, input.tarball, { mode: 0o600 });
-    const packageDir = NodePath.join(destination, BUILDER_RUNTIME_PACKAGE_DIR);
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.mkdir(destination, { recursive: true });
     const untar = NodeChildProcess.spawnSync(
@@ -96,12 +94,6 @@ export async function installBuilderRuntimeFromTarball(input: {
     );
     if (untar.status !== 0)
       throw new Error(`Could not unpack ${BUILDER_RUNTIME_PACKAGE}: ${untar.stderr.trim()}`);
-    await NodeFSP.mkdir(NodePath.dirname(packageDir), { recursive: true });
-    await NodeFSP.rename(NodePath.join(destination, "package"), packageDir);
-    await NodeFSP.writeFile(
-      NodePath.join(destination, "package.json"),
-      `${JSON.stringify({ name: BUILDER_RUNTIME_RESOURCE_DIR, private: true }, null, 2)}\n`,
-    );
     if (
       !(await NodeFSP.access(NodePath.join(destination, BUILDER_RUNTIME_ENTRY)).then(
         () => true,

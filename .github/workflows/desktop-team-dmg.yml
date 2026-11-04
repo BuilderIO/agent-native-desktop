@@ -176,9 +176,9 @@ jobs:
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
           app=$(ls -d "$mount"/*.app | head -1)
           runtime="$app/Contents/Resources/builder-runtime"
-          entry="$runtime/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
-          ls -la "$runtime" "$runtime/node_modules/@earendil-works/pi-coding-agent/dist/bundle" || true
-          test -f "$entry"
+          ls -laR "$runtime" | head -40
+          entry=$(find "$runtime" -type f -path '*/dist/bundle/*' -name cli.js -print -quit)
+          test -n "$entry"
           executable=$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)
           version=$(ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/$executable" "$entry" --version)
           test "$version" = "1.5.0"
