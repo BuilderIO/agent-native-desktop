@@ -814,6 +814,10 @@ export async function createRecorderHost(options: {
         visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
       });
     }
+    if (command === "featureConfig") {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      return options.settings.services.getFeatureConfig(options.session());
+    }
     if (command === "openPermission" && object(payload))
       return openRecorderPermission(options.platform, payload.pane);
     if (

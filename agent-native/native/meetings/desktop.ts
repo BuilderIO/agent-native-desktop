@@ -48,6 +48,21 @@ type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
 /**
+ * The original notice body is a locale time range, not a status word
+ * (main:157803/162782/163102): `toLocaleTimeString(locale, { hour, minute })`
+ * start, space-dash-space, end. A call with no calendar event has no range, so
+ * the surface falls back to its phase.
+ */
+function noticeTimeRange(start: unknown, end: unknown): string | undefined {
+  const from = typeof start === "string" ? Date.parse(start) : NaN;
+  const to = typeof end === "string" ? Date.parse(end) : NaN;
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return undefined;
+  const clock = (at: number) =>
+    new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${clock(from)} - ${clock(to)}`;
+}
+
+/**
  * Guarded settings seam for the desktop host. `read` returns the persisted
  * preferences; `update` refuses a write that outlived its owner (checked
  * before and after the await); `openCalendars` only routes while current.
@@ -325,17 +340,30 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         return;
       pendingNotice = notice;
       const meeting = notice.event.meeting as
-        | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
+        | {
+            title?: unknown;
+            scheduledStart?: unknown;
+            scheduled_start?: unknown;
+            scheduledEnd?: unknown;
+            scheduled_end?: unknown;
+          }
         | undefined;
       const title =
         typeof meeting?.title === "string"
           ? meeting.title
           : "A call is active. Record meeting notes?";
       const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
+      const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
       const phase =
         typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
       void surfaces
-        ?.showAskToRecord(title, phase, typeof start === "string" ? Date.parse(start) : undefined)
+        ?.showAskToRecord(
+          title,
+          phase,
+          typeof start === "string" ? Date.parse(start) : undefined,
+          noticeTimeRange(start, end),
+          notice.event.source === "calendar",
+        )
         .catch(report);
     },
     onEnd(notice) {
