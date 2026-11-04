@@ -231,7 +231,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     versions.set("offer", (versions.get("offer") ?? 0) + 1);
     active.delete("offer");
     const offer = windows.get("offer");
-    if (offer && !offer.isDestroyed()) offer.hide();
+    if (offer && !offer.isDestroyed() && windowRoles.get(offer) === "offer") offer.hide();
     offerHovered = false;
     offerRemaining = 20_000;
     offerRunStarted = undefined;
@@ -281,6 +281,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
+  const windowRoles = new WeakMap<SurfaceWindow, Kind>();
+  let widgetPosition: { x: number; y: number } | undefined;
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
   const active = new Map<Kind, { version: number; window: SurfaceWindow; actions: Set<string> }>();
@@ -317,11 +319,26 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
-    if (w && !w.isDestroyed()) w.hide();
+    if (w && !w.isDestroyed() && windowRoles.get(w) === kind) w.hide();
+  }
+  function assignWindowRole(window: SurfaceWindow, kind: Kind) {
+    const previous = windowRoles.get(window);
+    if (previous && previous !== kind) {
+      versions.set(previous, (versions.get(previous) ?? 0) + 1);
+      active.delete(previous);
+      stopPointerWatch(previous);
+    }
+    windowRoles.set(window, kind);
+    windows.set(kind, window);
   }
   function getWindow(kind: Kind): SurfaceWindow {
-    const old = windows.get(kind);
-    if (old && !old.isDestroyed()) return old;
+    const old =
+      windows.get(kind) ??
+      (kind === "dock" ? windows.get("offer") : kind === "offer" ? windows.get("dock") : undefined);
+    if (old && !old.isDestroyed()) {
+      assignWindowRole(old, kind);
+      return old;
+    }
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
@@ -348,7 +365,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
     );
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    const initialKind = kind;
     w.webContents.on("will-navigate", (event, url) => {
+      const kind = windowRoles.get(w) ?? initialKind;
       event.preventDefault();
       if (!current()) {
         revoke();
@@ -423,7 +442,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (match && capability.actions.has(match[1]!) && Object.hasOwn(actions, match[1]!))
         actions[match[1]!]!();
     });
-    windows.set(kind, w);
+    assignWindowRole(w, kind);
     return w;
   }
   function render(
@@ -458,16 +477,30 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // The original's collapsed nub sits at 70% of the full display height, not the vertical
         // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
         const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
-        const pillX = Math.max(area.x, area.x + area.width - dimensions.dock[0]);
-        const pillY = dock.y + Math.round((dock.height - 37) * 0.7);
+        const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
+        const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
+        const pillX = Math.max(
+          dock.x,
+          Math.min(
+            widgetPosition?.x ?? dock.x + dock.width - widgetWidth,
+            dock.x + dock.width - widgetWidth,
+          ),
+        );
+        const pillY = Math.max(
+          dock.y,
+          Math.min(
+            widgetPosition?.y ?? dock.y + Math.round((dock.height - 37) * 0.7),
+            dock.y + dock.height - widgetHeight,
+          ),
+        );
         const bounds = {
           x:
             kind === "transcript"
               ? pillX - width >= area.x + 8
                 ? pillX - width + 4
                 : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
-              : kind === "offer"
-                ? Math.max(dock.x, dock.x + dock.width - width)
+              : kind === "offer" || kind === "dock"
+                ? pillX
                 : kind === "quick"
                   ? area.x + Math.round((area.width - width) / 2)
                   : kind === "corner"
@@ -495,6 +528,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           height,
         };
         w.setBounds(bounds);
+        if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
         surfaceBounds.set(kind, bounds);
         if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("notice");

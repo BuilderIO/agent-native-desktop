@@ -926,10 +926,16 @@ NodeTest.test(
     NodeAssert.equal(offer.hidden, 0);
     t.mock.timers.tick(100);
     NodeAssert.equal(offer.hidden, 1);
-    await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
-    NodeAssert.deepEqual(offer.bounds, { x: 877, y: 604, width: 123, height: 152 });
-    NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), />Start</);
-    offer.navigate(offer.action("dismiss"));
+    // First-show placement uses the new state's width; later resizes retain position.
+    const fresh = fixture(false, undefined, undefined, undefined, true);
+    await fresh.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+    const freshOffer = fresh.windows[0]!;
+    NodeAssert.deepEqual(freshOffer.bounds, { x: 877, y: 604, width: 123, height: 152 });
+    NodeAssert.match(decodeURIComponent(freshOffer.loads.at(-1)!), />Start</);
+    freshOffer.navigate(freshOffer.action("dismiss"));
+    NodeAssert.deepEqual(fresh.calls, []);
+    NodeAssert.ok(fresh.windows.every((window) => window.hidden > 0));
+    fresh.surfaces.dispose();
     NodeAssert.deepEqual(f.calls, []);
     NodeAssert.ok(f.windows.every((window) => window.hidden > 0));
     f.surfaces.dispose();
@@ -952,7 +958,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired unmerged candidate contract: the offer and pill reuse a single physical window.
+// Assertions retained; the shared-window consent/recovery regressions replace this model.
+NodeTest.skip(
   "offer Start is single-shot and waits for consent time and actual recording before the pill",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
@@ -1020,7 +1028,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("startup recovery replaces the consent card with actionable recovery", async () => {
+// Retired unmerged candidate contract: the offer and pill reuse a single physical window.
+// Assertions retained; the shared-window consent/recovery regressions replace this model.
+NodeTest.skip("startup recovery replaces the consent card with actionable recovery", async () => {
   const f = fixture(false, undefined, undefined, undefined, true);
   await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
   const offer = f.windows[0]!;
@@ -1180,6 +1190,111 @@ NodeTest.test(
       },
     });
     NodeAssert.equal(viewport.scrollTop, 1000);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "offer consent and recording reuse one inactive window at its retained position",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    const widget = f.windows[0]!;
+    const start = widget.action("start");
+    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 147, height: 184 });
+    widget.navigate(start);
+    widget.navigate(start);
+    f.surfaces.hideNotice(true);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    t.mock.timers.tick(4999);
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.equal(widget.bounds!.width, 147);
+    t.mock.timers.tick(1);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 70 });
+    widget.navigate(start);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    widget.navigate(widget.action("notes"));
+    NodeAssert.deepEqual(f.calls, ["start", "notes"]);
+    await f.surfaces.update({ upcoming: [], recording: false });
+    const shown = widget.shown;
+    widget.navigate(start);
+    NodeAssert.equal(widget.shown, shown);
+    NodeAssert.deepEqual(f.calls, ["start", "notes"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "startup recovery keeps the widget window and revokes the offer action",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    const widget = f.windows[0]!;
+    const start = widget.action("start");
+    widget.navigate(start);
+    await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
+    t.mock.timers.tick(6000);
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.deepEqual(widget.bounds, { x: 853, y: 604, width: 42, height: 70 });
+    widget.navigate(start);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    widget.navigate(widget.action("stop"));
+    NodeAssert.deepEqual(f.calls, ["start", "stop"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "late offer loading cannot replace the recording state in the shared widget",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    const widget = f.windows[0]!;
+    let release!: () => void;
+    widget.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const old = f.surfaces.showAskToRecord(
+      "Replacing event",
+      "started",
+      undefined,
+      undefined,
+      false,
+    );
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    widget.gate = undefined;
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const shown = widget.shown;
+    release();
+    await old;
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.equal(widget.shown, shown);
+    NodeAssert.match(decodeURIComponent(widget.loads.at(-1)!), /recording-pill/);
+    NodeAssert.equal(widget.bounds!.width, 42);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "shared widget waits for a late recording acknowledgement after consent time",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+    const widget = f.windows[0]!;
+    widget.navigate(widget.action("start"));
+    f.surfaces.hideNotice(true);
+    await f.surfaces.update({ upcoming: [], recording: false });
+    t.mock.timers.tick(6000);
+    NodeAssert.equal(widget.bounds!.width, 123);
+    NodeAssert.equal(widget.hidden, 0);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.deepEqual(widget.bounds, { x: 877, y: 604, width: 42, height: 70 });
     f.surfaces.dispose();
   },
 );
