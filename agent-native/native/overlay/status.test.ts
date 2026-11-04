@@ -178,11 +178,18 @@ NodeTest.test("level updates are bounded and ignored after the recording ends", 
   await overlay.setVoice("recording");
   await overlay.setVoiceLevel(2);
   NodeAssert.match(scripts[0], /'1'/);
+  // The pill reads --audio-scale (VoicePill.tsx), so the live level must move it.
+  NodeAssert.match(scripts[0], /--audio-scale/);
+  NodeAssert.match(scripts[0], /'5'/); // clamp(2)=1 -> max(1, 5*1)
+  NodeAssert.equal(scripts[0]?.includes("--voice-level"), false);
   await overlay.setVoiceLevel(Number.NaN);
   NodeAssert.equal(scripts.length, 1);
   await overlay.setVoice("ready");
   await overlay.setVoiceLevel(0.5);
   NodeAssert.equal(scripts.length, 1);
+  await overlay.setVoice("recording");
+  await overlay.setVoiceLevel(0.5);
+  NodeAssert.match(scripts.at(-1)!, /'2.5'/);
   await overlay.dispose();
 });
 
