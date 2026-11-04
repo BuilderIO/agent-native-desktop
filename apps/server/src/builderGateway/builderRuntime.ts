@@ -7,13 +7,30 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-export const BUILDER_RUNTIME_PACKAGE = "@earendil-works/pi-coding-agent";
-export const BUILDER_RUNTIME_VERSION = "1.5.0";
+import {
+  BUILDER_RUNTIME_PACKAGE,
+  BUILDER_RUNTIME_RESOURCE_DIR,
+  BUILDER_RUNTIME_VERSION,
+  builderRuntimeBinaryPath,
+  bundledBuilderRuntimeBinary,
+} from "@t3tools/shared/builderRuntime";
+
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
 const OUTPUT_TAIL_BYTES = 2_000;
 
-export const builderRuntimeBinaryPath = (runtimeDir: string, platform: NodeJS.Platform): string =>
-  NodePath.join(runtimeDir, "node_modules", ".bin", platform === "win32" ? "pi.cmd" : "pi");
+export {
+  BUILDER_RUNTIME_PACKAGE,
+  BUILDER_RUNTIME_RESOURCE_DIR,
+  BUILDER_RUNTIME_VERSION,
+  builderRuntimeBinaryPath,
+  bundledBuilderRuntimeBinary,
+};
+
+/** Electron sets `process.resourcesPath`; plain Node leaves it undefined. */
+const processResourcesPath = (): string | undefined => {
+  const value: unknown = Reflect.get(process, "resourcesPath");
+  return typeof value === "string" ? value : undefined;
+};
 
 const exists = async (path: string): Promise<boolean> =>
   NodeFSP.access(path).then(
@@ -83,12 +100,15 @@ export function ensureBuilderRuntime(
   runtimeDir: string,
   platform: NodeJS.Platform,
   spawn: SpawnNpm = spawnNpm,
+  bundledBinary: string | undefined = bundledBuilderRuntimeBinary(processResourcesPath(), platform),
 ): Promise<string> {
   const binary = builderRuntimeBinaryPath(runtimeDir, platform);
   const pending = installing.get(runtimeDir);
   if (pending) return pending;
   const started = (async () => {
     if (await exists(binary)) return binary;
+    // A packaged app carries the runtime already, so it never needs npm or a Node.js install.
+    if (bundledBinary !== undefined && (await exists(bundledBinary))) return bundledBinary;
     await NodeFSP.mkdir(runtimeDir, { recursive: true });
     const manifest = NodePath.join(runtimeDir, "package.json");
     if (!(await exists(manifest))) {

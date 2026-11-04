@@ -112,7 +112,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h(
       ActionLink,
       { action: primaryAction, prefix: props.prefix, className: "primary" },
-      h(IconNotes, { size: 20, stroke: 1.7 }),
+      h(IconNotes, { size: 24, stroke: 1.7 }),
       h(
         "span",
         { className: "primary-copy" },
@@ -157,7 +157,13 @@ function RecordingPill(props: Props & { prefix: string }) {
         ActionLink,
         { action: finish ?? props.links[1]!, prefix: props.prefix, className: "pill-action" },
         h(
-          finish ? (props.pendingFinish ? IconRotateClockwise : IconPlayerStop) : IconMessageCircle,
+          finish
+            ? props.pendingFinish
+              ? IconRotateClockwise
+              : IconPlayerStop
+            : (finish ?? props.links[1]!)[0] === "notes"
+              ? IconNotes
+              : IconMessageCircle,
           { size: 13 },
         ),
       ),
