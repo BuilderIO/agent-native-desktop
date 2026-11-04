@@ -33,7 +33,9 @@ function fixture(
   const calls: string[] = [],
     notices: string[] = [],
     noticeBodies: (string | undefined)[] = [],
-    noticeCalendars: (boolean | undefined)[] = [];
+    noticeCalendars: (boolean | undefined)[] = [],
+    noticeCallTitles: (string | undefined)[] = [],
+    startedTitles: string[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
     | undefined;
@@ -82,7 +84,8 @@ function fixture(
           options.onRecordingNote?.(id);
           options.onState("recording");
         },
-        startNew: async () => {
+        startNew: async (title) => {
+          startedTitles.push(title);
           calls.push("start");
           await startHook?.();
           options.onRecordingNote?.("qa-recording");
@@ -114,11 +117,13 @@ function fixture(
           _startsAt?: number,
           body?: string,
           calendar?: boolean,
+          callTitle?: string,
         ) => {
           notices.push(title);
           noticePhases.push(phase);
           noticeBodies.push(body);
           noticeCalendars.push(calendar);
+          noticeCallTitles.push(callTitle);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -127,6 +132,9 @@ function fixture(
         showQuickChat: async () => {},
         showHotCorner: async () => {},
         hideNotice() {},
+        recordingStartFailed: async () => {
+          calls.push("offer-retry");
+        },
         revoke() {
           calls.push("revoke");
         },
@@ -163,6 +171,8 @@ function fixture(
     noticePhases,
     noticeBodies,
     noticeCalendars,
+    noticeCallTitles,
+    startedTitles,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -1199,6 +1209,78 @@ NodeTest.test(
     NodeAssert.equal(f.notices.length, 0);
     NodeAssert.equal(f.ownerCheck(), true);
     NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offers use the last nearby calendar event and carry its title into the new note",
+  async (t) => {
+    const now = Date.UTC(2026, 10, 4, 17);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        id: "old",
+        title: "Too old",
+        scheduledStart: new Date(now - 16 * 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        id: "active",
+        title: "Active event",
+        scheduledStart: new Date(now - 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        id: "near",
+        title: "Upcoming event",
+        scheduledStart: new Date(now + 90_000).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+      {
+        id: "far",
+        title: "Too far",
+        scheduledStart: new Date(now + 90_001).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+    ]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "Upcoming event");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(f.startedTitles, ["Upcoming event"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offer without a nearby event carries an empty title for the Start variant",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "offer start preflight failure restores the offer without starting a capture",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    f.setPermissionHook(async () => false);
+    f.actions().startRecording();
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    NodeAssert.equal(f.calls.filter((call) => call === "offer-retry").length, 1);
     await f.desktop.dispose();
   },
 );

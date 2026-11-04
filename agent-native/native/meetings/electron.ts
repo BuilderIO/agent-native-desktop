@@ -174,6 +174,7 @@ export function bootMeetingDesktopElectron(
         isOwnerCurrent,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         widgetDisplay,
+        compactCallOffers: options.compactCallOffers === true,
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         displayBounds: () =>

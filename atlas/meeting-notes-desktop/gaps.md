@@ -1,6 +1,6 @@
 # Daily-use gaps
 
-ownerRound: widget-unit-r1. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: widget-unit-r2. Work from the top. A built adapter without packaged wiring remains partial.
 
 | Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound  |
 | ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -471,3 +471,9 @@ Remaining unit gaps: the detected-call mini-card and its settling animation; tra
 Both normal recording-pill rows open the current note directly; hover opens the separate transcript panel and its Collapse control dismisses it. Recovery retains explicit transcript controls. The click regression dispatches both row links; expansion, content, geometry and stale-action assertions exercise the pointer path. This has source regression coverage and still needs the installed comparison.
 
 The generic call-ended and scheduled-end confirmation was a divergence. Call/calendar exit alone now withdraws an outstanding offer without inventing a finish prompt or stopping capture. Manual Stop and retry remain available. Conditional automatic stop still requires authoritative system-transcription timing and end-decision inputs; without these inputs recording remains user-controlled. Four historical tests from 6571b2f41 requiring the old prompt are visibly retired with assertions preserved; four new lifecycle regressions replace that obsolete behavior.
+
+### Compact call offer candidate
+
+The account-selected compact call offer uses a separate small native panel, a lime card, a nearby event title or the untitled Start variant, and a twenty-second budget paused while hovered. Acceptance starts the recording action once and shows the dark consent state for at least five seconds and until recording acknowledgement. Permission/preflight failures restore controls, account or call loss revokes them, and pending-finish recovery exposes Retry. Hit testing uses stable layout dimensions rather than entrance-transform bounds. The matched event title also names the newly created note.
+
+Both account variants remain represented: absent rollout assignment retains the notice fallback; an explicit compact assignment selects the small panel. The trusted host still needs the real account assignment binding. Do not globally change fresh-account defaults to reproduce one account's rollout. Native installed comparison, numeric style scoring, actual audio levels, exact motion, notification cooldown and the remaining widget states are still pending. Source-derived tests do not establish visual acceptance.

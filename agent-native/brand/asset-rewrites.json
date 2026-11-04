@@ -42,6 +42,11 @@
       "item": "meeting-recording-status-bars",
       "source": "Own CSS geometry",
       "render": "Authored three-bar status artwork in the recording capsule. Static recording state, not a simulated audio-level meter. No reference artwork used."
+    },
+    {
+      "item": "meeting-offer-mark",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
+      "render": "Local 16px notes icon rendered by React."
     }
   ]
 }

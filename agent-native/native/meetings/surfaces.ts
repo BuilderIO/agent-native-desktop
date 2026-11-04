@@ -124,6 +124,8 @@ export interface MeetingSurfacesOptions {
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
+  /** Account rollout assignment; the source fallback retains the notice variant. */
+  compactCallOffers?: boolean;
 }
 export interface MeetingSurfaces {
   update(state: {
@@ -138,6 +140,7 @@ export interface MeetingSurfaces {
     startsAt?: number,
     body?: string,
     calendar?: boolean,
+    callTitle?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -145,16 +148,18 @@ export interface MeetingSurfaces {
   sampleCorner(point: { x: number; y: number }, now: number): Promise<void>;
   showQuickChat(): Promise<void>;
   showHotCorner(): Promise<void>;
-  hideNotice(): void;
+  hideNotice(preserveConsent?: boolean): void;
+  recordingStartFailed?(): Promise<void>;
   revoke(): void;
   dispose(): void;
 }
-type Kind = "dock" | "notice" | "quick" | "corner" | "transcript";
+type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
   // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
   // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
   dock: [42, 70],
   transcript: [300, 350],
+  offer: [147, 184],
   notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
@@ -171,6 +176,35 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
+  let compactOffer = false;
+  let offerConsent = false;
+  let consentReady = false;
+  let consentTimer: ReturnType<typeof setTimeout> | undefined;
+  let offerTitle = "";
+  let offerHovered = false;
+  let offerRemaining = 20_000;
+  let offerRunStarted: number | undefined;
+  function armOfferExpiry() {
+    if (!recordingOffer || noticeCalendar !== false || offerHovered) return;
+    const token = noticeToken;
+    offerRunStarted = Date.now();
+    noticeExpiry = setTimeout(() => {
+      noticeExpiry = undefined;
+      if (current() && token === noticeToken) hide("notice");
+    }, offerRemaining);
+    noticeExpiry.unref();
+  }
+  function hoverOffer(hovered: boolean) {
+    if (offerHovered === hovered) return;
+    offerHovered = hovered;
+    if (hovered) {
+      if (noticeExpiry) clearTimeout(noticeExpiry);
+      noticeExpiry = undefined;
+      if (offerRunStarted !== undefined)
+        offerRemaining = Math.max(0, offerRemaining - (Date.now() - offerRunStarted));
+      offerRunStarted = undefined;
+    } else armOfferExpiry();
+  }
   // One watch per surface: the notice and the recording dock can both be visible, so
   // they cannot share a single interval.
   const pointerTimers = new Map<Kind, ReturnType<typeof setInterval>>();
@@ -188,6 +222,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    if (consentTimer) clearTimeout(consentTimer);
+    consentTimer = undefined;
+    offerConsent = false;
+    compactOffer = false;
+    consentReady = false;
+    stopPointerWatch("offer");
+    versions.set("offer", (versions.get("offer") ?? 0) + 1);
+    active.delete("offer");
+    const offer = windows.get("offer");
+    if (offer && !offer.isDestroyed()) offer.hide();
+    offerHovered = false;
+    offerRemaining = 20_000;
+    offerRunStarted = undefined;
     if (noticeExpiry) clearTimeout(noticeExpiry);
     noticeExpiry = undefined;
     if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
@@ -202,7 +249,26 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
-    hide("notice");
+    if (compactOffer) {
+      if (noticeExpiry) clearTimeout(noticeExpiry);
+      noticeExpiry = undefined;
+      recordingOffer = false;
+      offerConsent = true;
+      consentReady = false;
+      active.delete("offer");
+      void render("offer", offerTitle, []).catch(() => {});
+      const token = noticeToken;
+      consentTimer = setTimeout(() => {
+        consentTimer = undefined;
+        if (!current() || token !== noticeToken) return;
+        consentReady = true;
+        if (lastState?.recording) {
+          hide("notice");
+          void update(lastState).catch(() => {});
+        }
+      }, 5000);
+      consentTimer.unref();
+    } else hide("notice");
     options.actions.startRecording();
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
@@ -383,10 +449,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         if (epoch !== generation || versions.get(kind) !== version) return;
         const widgetDisplay =
-          kind === "dock" || kind === "transcript" ? options.widgetDisplay?.() : undefined;
+          kind === "dock" || kind === "transcript" || kind === "offer"
+            ? options.widgetDisplay?.()
+            : undefined;
         const w = getWindow(kind),
           area = widgetDisplay?.workArea ?? options.workArea(),
-          [width, height] = dimensions[kind];
+          [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
         // The original's collapsed nub sits at 70% of the full display height, not the vertical
         // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
         const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
@@ -398,11 +466,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? pillX - width >= area.x + 8
                 ? pillX - width + 4
                 : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
-              : kind === "quick"
-                ? area.x + Math.round((area.width - width) / 2)
-                : kind === "corner"
-                  ? area.x
-                  : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
+              : kind === "offer"
+                ? Math.max(dock.x, dock.x + dock.width - width)
+                : kind === "quick"
+                  ? area.x + Math.round((area.width - width) / 2)
+                  : kind === "corner"
+                    ? area.x
+                    : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
           y:
             kind === "transcript"
               ? Math.max(area.y, Math.min(pillY - 200, area.y + area.height - height))
@@ -413,8 +483,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                     // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
                     // y=display.y+display.height-Y0`).
                     area.y + area.height - height
-                  : kind === "dock"
-                    ? pillY
+                  : kind === "dock" || kind === "offer"
+                    ? Math.min(pillY, dock.y + dock.height - height)
                     : kind === "quick"
                       ? // The original anchors the quick chat low on the display and centred,
                         // not the centre of the work area (main:160047-160049:
@@ -441,7 +511,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
           );
         } catch (error) {
           if (
@@ -462,7 +532,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           // Read only our local component's hit region. The rest of this transparent
           // window must let clicks reach the application underneath it.
           const value = await w.webContents.executeJavaScript(
-            "(()=>{const r=document.querySelector('.notice-card')?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+            "(()=>{const e=document.querySelector('.notice-card');return e?{x:e.offsetLeft,y:e.offsetTop,width:e.offsetWidth,height:e.offsetHeight}:null})()",
           );
           if (!current()) {
             revoke();
@@ -509,6 +579,50 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             const timer = setInterval(sample, 50);
             timer.unref();
             pointerTimers.set("notice", timer);
+          }
+        }
+        if (kind === "offer" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch("offer");
+          const shape = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.offer-card');return e?{x:e.offsetLeft,y:e.offsetTop,width:e.offsetWidth,height:e.offsetHeight}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (!shape || typeof shape !== "object")
+            throw new Error("Meeting offer bounds unavailable");
+          const rect = shape as { x: number; y: number; width: number; height: number };
+          if (
+            ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+            rect.width <= 0 ||
+            rect.height <= 0
+          )
+            throw new Error("Invalid meeting offer bounds");
+          const sample = () => {
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (versions.get(kind) !== version || w.isDestroyed()) {
+              stopPointerWatch("offer");
+              return;
+            }
+            const point = options.cursorPoint!();
+            const inside =
+              point.x >= bounds.x + rect.x &&
+              point.x < bounds.x + rect.x + rect.width &&
+              point.y >= bounds.y + rect.y &&
+              point.y < bounds.y + rect.y + rect.height;
+            w.setIgnoreMouseEvents?.(!inside, { forward: true });
+            hoverOffer(inside);
+          };
+          sample();
+          if (!options.backgroundProof) {
+            const timer = setInterval(sample, 50);
+            timer.unref();
+            pointerTimers.set("offer", timer);
           }
         }
         // The original dock window is larger than the pill (main:57185
@@ -610,6 +724,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    if (offerConsent && (state.pendingFinish || (consentReady && state.recording))) hide("notice");
     if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
     if (!state.recording && !state.pendingFinish) {
       expanded = false;
@@ -644,7 +759,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       { label: "Settings", click: invoke(() => options.actions.openSettings()) },
     ];
     options.tray.setContextMenu(entries);
-    if (!pendingFinish && !state.recording) {
+    if (offerConsent || (!pendingFinish && !state.recording)) {
       // Like the original, the meeting widget appears only while a call is detected or recording.
       // There is no idle floating pill (Steve 11/4: no hybrid overlay; each widget shows only when
       // its original would). The menu bar and the app keep New Note/Open Notes.
@@ -674,7 +789,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started", startsAt, body, calendar) {
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
@@ -682,6 +797,22 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeCalendar = calendar;
       const token = noticeToken;
       recordingOffer = true;
+      if (calendar === false && options.compactCallOffers === true) {
+        compactOffer = true;
+        hide("dock");
+        const notice = windows.get("notice");
+        versions.set("notice", (versions.get("notice") ?? 0) + 1);
+        active.delete("notice");
+        stopPointerWatch("notice");
+        if (notice && !notice.isDestroyed()) notice.hide();
+        offerTitle = callTitle ?? title;
+        await render("offer", offerTitle, [
+          ["start", "Take notes"],
+          ["dismiss", "Not now"],
+        ]);
+        if (current() && token === noticeToken && recordingOffer) armOfferExpiry();
+        return;
+      }
       await render("notice", title, [
         ["start", "Start recording"],
         ["dismiss", "Dismiss notification"],
@@ -778,7 +909,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
     showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
-    hideNotice: () => hide("notice"),
+    async recordingStartFailed() {
+      if (!current() || !offerConsent) return;
+      await this.showAskToRecord(offerTitle, "started", undefined, undefined, false);
+    },
+    hideNotice: (preserveConsent = false) => {
+      if (!preserveConsent || !offerConsent) hide("notice");
+    },
     revoke,
     dispose: revoke,
   };

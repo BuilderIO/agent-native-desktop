@@ -43,6 +43,8 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   calendarPolling?: boolean;
   /** Delay before a detected-call offer; the ordinary default is two seconds. */
   callNoticeDelayMs?: number;
+  /** Supplied by the account rollout owner; absent uses the notice fallback. */
+  compactCallOffers?: boolean;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
@@ -124,6 +126,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let revoking: Promise<void> | undefined;
   let surfaces: MeetingSurfaces | undefined;
   let pendingNotice: DetectionNotice | undefined;
+  const callMeetings = new WeakMap<DetectionNotice, Record<string, unknown>>();
   let callNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   const clearCallNoticeTimer = () => {
     if (callNoticeTimer) clearTimeout(callNoticeTimer);
@@ -359,7 +362,29 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           pendingFinish
         )
           return;
-        const meeting = notice.event.meeting as
+        const selectedCalendars = preferences.calendarIds;
+        const now = Date.now();
+        const nearby =
+          notice.event.source === "calendar"
+            ? undefined
+            : calendarSnapshot.findLast((event) => {
+                if (
+                  selectedCalendars !== null &&
+                  !selectedCalendars.includes(String(event.calendarId))
+                )
+                  return false;
+                const rawStart = event.scheduledStart ?? event.scheduled_start;
+                const rawEnd = event.scheduledEnd ?? event.scheduled_end;
+                const start = typeof rawStart === "string" ? Date.parse(rawStart) : NaN;
+                const end = typeof rawEnd === "string" ? Date.parse(rawEnd) : NaN;
+                return (
+                  Number.isFinite(start) &&
+                  Number.isFinite(end) &&
+                  start >= now - 15 * 60_000 &&
+                  ((start <= now && now <= end) || (start > now && start <= now + 90_000))
+                );
+              });
+        const meeting = (notice.event.meeting ?? nearby) as
           | {
               title?: unknown;
               scheduledStart?: unknown;
@@ -368,6 +393,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               scheduled_end?: unknown;
             }
           | undefined;
+        if (notice.event.source !== "calendar" && meeting) callMeetings.set(notice, { ...meeting });
         const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
         const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
         const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
@@ -382,6 +408,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             noticeTimeRange(start, end) ??
               (typeof platform === "string" ? callAppNames[platform] : undefined),
             notice.event.source === "calendar",
+            typeof meeting?.title === "string" ? meeting.title.trim() : "",
           )
           .catch(report);
       };
@@ -470,14 +497,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
 
       pendingNotice = undefined;
       clearCallNoticeTimer();
-      surfaces?.hideNotice();
+      surfaces?.hideNotice(true);
       try {
         captureStarting = true;
         flowOwner = run;
         const meeting =
           notice?.event.source === "calendar"
             ? (notice.event.meeting as Record<string, unknown>)
-            : undefined;
+            : notice
+              ? callMeetings.get(notice)
+              : undefined;
         const title =
           options.newNoteTitle?.slice(0, 500) ??
           (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
@@ -489,7 +518,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             await notice.authorize();
             assertCurrent(run);
             pendingNotice = notice;
-            const meeting = notice.event.meeting as
+            const meeting = (notice.event.meeting ?? callMeetings.get(notice)) as
               | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
               | undefined;
             const rawStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
@@ -500,6 +529,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                 : "Recording could not start. Try again?",
               startsAt !== undefined && startsAt > Date.now() ? "upcoming" : "started",
               startsAt,
+              undefined,
+              notice.event.source === "calendar",
+              typeof meeting?.title === "string" ? meeting.title.trim() : "",
             );
           } catch {
             /* An ended or revoked notice must not return. */
@@ -600,7 +632,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           isOwnerCurrent: () => current(run),
           actions: {
             newNote: safe(() => newNote(run)),
-            startRecording: safe(() => startRecording(run)),
+            startRecording: safe(async () => {
+              try {
+                await startRecording(run);
+              } catch (error) {
+                if (current(run)) await surfaces?.recordingStartFailed?.();
+                throw error;
+              }
+            }),
             stopRecording: safe(() => finish(run)),
             openNotes: safe(async () => {
               await authorize(run);

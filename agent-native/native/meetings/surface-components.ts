@@ -12,7 +12,7 @@ import {
 import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
-export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript";
+export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 type Action = [string, string];
 type Props = {
   kind: SurfaceKind;
@@ -26,6 +26,7 @@ type Props = {
   expanded: boolean;
   recording: boolean;
   pendingFinish: boolean;
+  offerConsent?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
   noticeCalendar?: boolean | undefined;
@@ -75,6 +76,51 @@ function Transcript({
           ),
         )
       : h("p", { className: "empty", role: "status" }, message),
+  );
+}
+function MeetingOffer(props: Props & { prefix: string }) {
+  const title = props.title.trim();
+  const start = props.links.find(([id]) => id === "start");
+  const dismiss = props.links.find(([id]) => id === "dismiss");
+  const label = title ? "Take notes" : "Start";
+  return h(
+    "section",
+    {
+      className: `offer-card${title ? " titled" : ""}${props.offerConsent ? " consenting" : ""}`,
+      "aria-label": title || "Take notes",
+    },
+    h(
+      "div",
+      { className: "offer-mark", "aria-hidden": true },
+      h(IconNotes, { size: 16, stroke: 1.7 }),
+    ),
+    h(
+      "div",
+      { className: "offer-details" },
+      h("p", { className: "offer-title", title: title || undefined }, title || "Take notes"),
+      h(
+        "div",
+        { className: "offer-actions" },
+        start
+          ? h(ActionLink, { action: start, prefix: props.prefix, className: "offer-start" }, label)
+          : h("span", { className: "offer-start" }, label),
+        dismiss
+          ? h(
+              ActionLink,
+              { action: dismiss, prefix: props.prefix, className: "offer-dismiss" },
+              "Not now",
+            )
+          : h("span", { className: "offer-dismiss" }, "Not now"),
+      ),
+    ),
+    props.offerConsent
+      ? h(
+          "div",
+          { className: "offer-consent", role: "status" },
+          h("span", { className: "recording-bars", "aria-hidden": true }, h("i"), h("i"), h("i")),
+          h("p", null, "Always get consent when transcribing others"),
+        )
+      : null,
   );
 }
 function MeetingNotice(props: Props & { prefix: string }) {
@@ -268,28 +314,30 @@ function QuickChat(props: Props & { prefix: string }) {
 export function renderMeetingSurface(props: Props): string {
   const full = { ...props, prefix: `meeting-action://${props.kind}/${props.version}/` };
   const component =
-    props.kind === "notice"
-      ? h(MeetingNotice, full)
-      : props.kind === "dock" || props.kind === "transcript"
-        ? h(RecordingPill, full)
-        : props.kind === "quick"
-          ? h(QuickChat, full)
-          : h(
-              "section",
-              { className: "corner-panel" },
-              // The original hot corner is a 220x220 panel anchored bottom-left with a
-              // 64px mark over a pill action (hot-corner chunk 43-71).
-              h(
-                "div",
-                { className: "corner-body" },
-                h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
+    props.kind === "offer"
+      ? h(MeetingOffer, full)
+      : props.kind === "notice"
+        ? h(MeetingNotice, full)
+        : props.kind === "dock" || props.kind === "transcript"
+          ? h(RecordingPill, full)
+          : props.kind === "quick"
+            ? h(QuickChat, full)
+            : h(
+                "section",
+                { className: "corner-panel" },
+                // The original hot corner is a 220x220 panel anchored bottom-left with a
+                // 64px mark over a pill action (hot-corner chunk 43-71).
                 h(
-                  ActionLink,
-                  { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
-                  props.links[0]![1],
+                  "div",
+                  { className: "corner-body" },
+                  h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
+                  h(
+                    ActionLink,
+                    { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
+                    props.links[0]![1],
+                  ),
                 ),
-              ),
-            );
+              );
   return (
     "<!doctype html>" +
     renderToStaticMarkup(

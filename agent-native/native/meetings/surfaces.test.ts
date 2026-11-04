@@ -1,5 +1,6 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
+import * as NodeVM from "node:vm";
 import {
   bootMeetingSurfaces,
   type MenuEntry,
@@ -12,6 +13,7 @@ function fixture(
   notifications?: { show(title: string, start: () => void): { close(): void } },
   cursorPoint?: () => { x: number; y: number },
   widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
+  compactCallOffers = false,
 ) {
   let owner = true,
     destroyed = 0,
@@ -31,6 +33,7 @@ function fixture(
     webContents = {
       executeJavaScript: async (script: string) => {
         await this.measurementGate;
+        if (script.includes(".offer-card")) return { x: 4, y: 3, width: 96, height: 116 };
         return script.includes(".recording-pill")
           ? { x: 4, y: 4, width: 34, height: 62 }
           : { x: 12, y: 12, width: 380, height: 66 };
@@ -97,6 +100,7 @@ function fixture(
   let hoverPoint: { x: number; y: number } | undefined;
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
+    compactCallOffers,
     cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 },
     ...(widgetDisplay ? { widgetDisplay } : {}),
     ...(notifications ? { notifications } : {}),
@@ -856,5 +860,221 @@ NodeTest.test("both recording capsule rows open the note without toggling transc
   for (const action of rows) pill.navigate(action);
   NodeAssert.deepEqual(f.calls, ["notes", "notes"]);
   NodeAssert.equal(f.windows.length, 1);
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "detected calls use the compact offer with no duplicate system notification",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    let native = 0;
+    const f = fixture(
+      false,
+      {
+        show() {
+          native++;
+          return { close() {} };
+        },
+      },
+      undefined,
+      undefined,
+      true,
+    );
+    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    NodeAssert.deepEqual(offer.bounds, { x: 853, y: 604, width: 147, height: 184 });
+    const html = decodeURIComponent(offer.loads.at(-1)!);
+    NodeAssert.match(html, /class="offer-card/);
+    NodeAssert.match(html, /Take notes/);
+    NodeAssert.match(html, /Not now/);
+    NodeAssert.equal(native, 0);
+    const start = offer.action("start");
+    t.mock.timers.tick(19_999);
+    NodeAssert.equal(offer.hidden, 0);
+    t.mock.timers.tick(1);
+    NodeAssert.equal(offer.hidden, 1);
+    offer.navigate(start);
+    NodeAssert.deepEqual(f.calls, []);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "compact offer pauses its remaining lifetime on hover and dismisses without a note",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    let point = { x: 0, y: 0 };
+    const f = fixture(false, undefined, () => point, undefined, true);
+    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    t.mock.timers.tick(5_000);
+    point = { x: offer.bounds!.x + 10, y: offer.bounds!.y + 10 };
+    t.mock.timers.tick(50);
+    t.mock.timers.tick(30_000);
+    NodeAssert.equal(offer.hidden, 0);
+    point = { x: 0, y: 0 };
+    t.mock.timers.tick(50);
+    t.mock.timers.tick(14_900);
+    NodeAssert.equal(offer.hidden, 0);
+    t.mock.timers.tick(100);
+    NodeAssert.equal(offer.hidden, 1);
+    await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+    NodeAssert.deepEqual(offer.bounds, { x: 877, y: 604, width: 123, height: 152 });
+    NodeAssert.match(decodeURIComponent(offer.loads.at(-1)!), />Start</);
+    offer.navigate(offer.action("dismiss"));
+    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.ok(f.windows.every((window) => window.hidden > 0));
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "calendar notices keep their calendar rail beside the independent call offer",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+    const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
+    NodeAssert.match(html, /class="notice-mark"/);
+    NodeAssert.equal(html.includes("notice-mark dashed"), false);
+    NodeAssert.match(html, /open note/);
+    NodeAssert.equal(offer.hidden, 1);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "offer Start is single-shot and waits for consent time and actual recording before the pill",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    const start = offer.action("start");
+    offer.navigate(start);
+    offer.navigate(start);
+    f.surfaces.hideNotice(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    await f.surfaces.update({ upcoming: [], recording: false });
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.match(
+      decodeURIComponent(offer.loads.at(-1)!),
+      /Always get consent when transcribing others/,
+    );
+    t.mock.timers.tick(5_000);
+    NodeAssert.equal(offer.hidden, 0);
+    NodeAssert.equal(f.windows.length, 1);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(offer.hidden, 1);
+    NodeAssert.equal(f.windows.length, 2);
+    const pill = f.windows[1]!;
+    NodeAssert.match(decodeURIComponent(pill.loads.at(-1)!), /recording-pill/);
+    offer.navigate(start);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("call end and owner loss revoke compact offer controls during loading", async () => {
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA test event", "started", undefined, undefined, false);
+  const offer = f.windows[0]!;
+  const start = offer.action("start");
+  f.surfaces.hideNotice();
+  offer.navigate(start);
+  NodeAssert.deepEqual(f.calls, []);
+  await f.surfaces.showAskToRecord("New call", "started", undefined, undefined, false);
+  const current = offer.action("start");
+  f.revokeOwner();
+  offer.navigate(current);
+  NodeAssert.deepEqual(f.calls, []);
+  NodeAssert.ok(offer.destroyed);
+});
+
+NodeTest.test(
+  "failed offer start restores its controls but late failures cannot revive a dismissed call",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    offer.navigate(offer.action("start"));
+    await f.surfaces.recordingStartFailed?.();
+    NodeAssert.ok(offer.action("start"));
+    NodeAssert.ok(offer.action("dismiss"));
+    offer.navigate(offer.action("start"));
+    f.surfaces.hideNotice();
+    const count = offer.shown;
+    await f.surfaces.recordingStartFailed?.();
+    NodeAssert.equal(offer.shown, count);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("startup recovery replaces the consent card with actionable recovery", async () => {
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA event", "started", undefined, undefined, false);
+  const offer = f.windows[0]!;
+  offer.navigate(offer.action("start"));
+  await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
+  NodeAssert.ok(offer.hidden > 0);
+  NodeAssert.equal(f.windows.length, 2);
+  NodeAssert.ok(f.windows[1]!.action("stop"));
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "offer hit testing uses settled layout even during its entrance transform",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    let point = { x: 0, y: 0 };
+    const f = fixture(false, undefined, () => point, undefined, true);
+    await f.surfaces.showAskToRecord("First", "started", undefined, undefined, false);
+    const offer = f.windows[0]!;
+    offer.webContents.executeJavaScript = async (script) =>
+      NodeVM.runInNewContext(script, {
+        document: {
+          querySelector: () => ({
+            offsetLeft: 4,
+            offsetTop: 3,
+            offsetWidth: 96,
+            offsetHeight: 116,
+            getBoundingClientRect: () => ({ x: 9, y: -3, width: 86, height: 104 }),
+          }),
+        },
+      });
+    point = { x: offer.bounds!.x + 99, y: offer.bounds!.y + 118 };
+    await f.surfaces.showAskToRecord("Second", "started", undefined, undefined, false);
+    NodeAssert.equal(offer.mouseIgnored.at(-1), false);
+    const hidden = offer.hidden;
+    t.mock.timers.tick(30_000);
+    NodeAssert.equal(offer.hidden, hidden);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("default notice hit region is independent of its slide-in transform", async () => {
+  let point = { x: 0, y: 0 };
+  const f = fixture(false, undefined, () => point);
+  await f.surfaces.showAskToRecord("First", "started", undefined, undefined, true);
+  const notice = f.windows[0]!;
+  notice.webContents.executeJavaScript = async (script) =>
+    NodeVM.runInNewContext(script, {
+      document: {
+        querySelector: () => ({
+          offsetLeft: 12,
+          offsetTop: 12,
+          offsetWidth: 380,
+          offsetHeight: 66,
+          getBoundingClientRect: () => ({ x: 392, y: 12, width: 380, height: 66 }),
+        }),
+      },
+    });
+  point = { x: notice.bounds!.x + 20, y: notice.bounds!.y + 20 };
+  await f.surfaces.showAskToRecord("Second", "started", undefined, undefined, true);
+  NodeAssert.equal(notice.mouseIgnored.at(-1), false);
+  notice.navigate(notice.action("start"));
+  NodeAssert.deepEqual(f.calls, ["start"]);
   f.surfaces.dispose();
 });
