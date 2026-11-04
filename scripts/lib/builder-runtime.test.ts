@@ -51,10 +51,10 @@ describe("the packaged Builder.io runtime", () => {
     const app = NodePath.join(root, "Agent-Native.app");
     const resources = NodePath.join(app, "Contents/Resources");
     const macos = NodePath.join(app, "Contents/MacOS");
-    // The build stages into prod-resources; electron-builder copies that folder into the app's Resources.
+    // The build stages into the build's resources folder; electron-builder installs it as the app's Resources entry.
     const destination = NodePath.join(
       root,
-      "stage/apps/desktop/prod-resources",
+      "stage/apps/desktop/resources",
       BUILDER_RUNTIME_RESOURCE_DIR,
     );
     await NodeFSP.mkdir(macos, { recursive: true });
@@ -104,7 +104,7 @@ describe("the packaged Builder.io runtime", () => {
     expect(probe.stdout).toContain("arg=--version");
   });
 
-  it("cannot replace a destination outside its own prod-resources folder", () => {
+  it("cannot replace a destination outside the build's own resources folder", () => {
     for (const destination of [
       "builder-runtime",
       "/",
@@ -113,6 +113,9 @@ describe("the packaged Builder.io runtime", () => {
       "/tmp/prod-resources/app",
     ])
       expect(() => assertBuilderRuntimeDestination(destination)).toThrow();
+    expect(() =>
+      assertBuilderRuntimeDestination("/build/stage/apps/desktop/resources/builder-runtime"),
+    ).not.toThrow();
     expect(() =>
       assertBuilderRuntimeDestination("/build/app/prod-resources/builder-runtime"),
     ).not.toThrow();

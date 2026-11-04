@@ -65,17 +65,25 @@ export const renderBuilderRuntimeLauncher = (): string =>
 export const sha512Base64 = (buffer: Uint8Array): string =>
   `sha512-${NodeCrypto.createHash("sha512").update(buffer).digest("base64")}`;
 
-/** Staging only ever replaces its own prod-resources folder; a loose path could wipe a checkout. */
+/** Parents the build's resources directory can legitimately have. */
+const BUILDER_RUNTIME_RESOURCE_PARENTS = ["resources", "prod-resources"] as const;
+
+/**
+ * Staging only ever replaces its own builder-runtime folder inside the build's resources directory,
+ * so a loose or empty path can never wipe a checkout. The build stages into `resources` and copies
+ * that whole folder to `prod-resources`, so both parents are legitimate.
+ */
 export const assertBuilderRuntimeDestination = (destination: string): void => {
   const normalized = NodePath.normalize(destination);
+  const parent = NodePath.basename(NodePath.dirname(normalized));
   if (
     !NodePath.isAbsolute(destination) ||
     NodePath.basename(normalized) !== BUILDER_RUNTIME_RESOURCE_DIR ||
-    NodePath.basename(NodePath.dirname(normalized)) !== "prod-resources" ||
+    !(BUILDER_RUNTIME_RESOURCE_PARENTS as ReadonlyArray<string>).includes(parent) ||
     normalized === NodePath.parse(normalized).root
   )
     throw new Error(
-      "Builder.io runtime staging destination must be an <app>/prod-resources/builder-runtime folder",
+      "Builder.io runtime staging destination must be an <build>/resources/builder-runtime folder",
     );
 };
 
