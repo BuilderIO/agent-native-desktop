@@ -40,8 +40,12 @@ export function readRecorderState() {
     copy: !element("copy").hidden,
     save: !element("save").hidden,
     region: !element("region").hidden,
+    localRecordingMode: featureConfig?.localRecordingMode ?? "off",
   };
 }
+// The current Clips app keeps local recording mode in the local feature config (source
+// config.rs feature-config.json); the host serves it over the recorder bridge.
+let featureConfig: { localRecordingMode?: string } | undefined;
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -56,6 +60,14 @@ function refresh() {
 }
 export function installController() {
   refresh();
+  void bridge()
+    .request("featureConfig")
+    .then((value) => {
+      if (value && typeof value === "object")
+        featureConfig = value as { localRecordingMode?: string };
+      refresh();
+    })
+    .catch(() => {});
   const observer = new MutationObserver(refresh);
   observer.observe(element("popover"), {
     attributes: true,

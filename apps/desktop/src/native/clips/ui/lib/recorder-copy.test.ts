@@ -29,6 +29,20 @@ describe("recorder start button copy", () => {
     expect(recorderStartLabel("Preparing…", "screen", "countdown")).toBe("Start recording");
   });
 
+  it("reads Start local recording when local recording mode is on", () => {
+    // app.tsx ~4843: localRecordingMode !== "off" reads "Start local recording"; camera wins.
+    expect(recorderStartLabel("Start Recording", "screen", "idle", "composed")).toBe(
+      "Start local recording",
+    );
+    expect(recorderStartLabel("Start Recording", "screen", "idle", "separate")).toBe(
+      "Start local recording",
+    );
+    expect(recorderStartLabel("Start Recording", "screen", "idle", "off")).toBe("Start recording");
+    expect(recorderStartLabel("Start Recording", "camera", "idle", "composed")).toBe(
+      "Start camera recording",
+    );
+  });
+
   it("shows the finishing label while a stop finalizes", () => {
     expect(recorderStartLabel("Start Recording", "screen", "stopping")).toBe(
       "Finishing last recording…",
