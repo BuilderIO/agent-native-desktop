@@ -13,6 +13,7 @@ import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
+import { recorderStartLabel } from "./lib/recorder-copy.ts";
 import type { MacosPrivacyPane } from "./lib/permission-status.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
@@ -157,9 +158,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           onClick={() => click("start")}
         >
           <span className="rec-dot" aria-hidden="true" />
-          <span className="start-label">
-            {state.label === "Start Recording" ? "Start recording" : state.label}
-          </span>
+          <span className="start-label">{recorderStartLabel(state.label, captureMode)}</span>
         </button>
         {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
