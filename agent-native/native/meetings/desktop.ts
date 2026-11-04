@@ -63,6 +63,19 @@ function noticeTimeRange(start: unknown, end: unknown): string | undefined {
 }
 
 /**
+ * The original detected-call notice body is the mic app's display name
+ * (`Sa[t].name`, main:9136-9179: Zoom / Microsoft Teams / Google Meet / Webex), and its title is
+ * `"Meeting detected"` (or `"Call detected"` for FaceTime/WhatsApp, `"Huddle detected"` for
+ * Slack, which this build does not detect) — main:157780-157795.
+ */
+const callAppNames: Record<string, string> = {
+  zoom: "Zoom",
+  teams: "Microsoft Teams",
+  meet: "Google Meet",
+  webex: "Webex",
+};
+
+/**
  * Guarded settings seam for the desktop host. `read` returns the persisted
  * preferences; `update` refuses a write that outlived its owner (checked
  * before and after the await); `openCalendars` only routes while current.
@@ -348,12 +361,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             scheduled_end?: unknown;
           }
         | undefined;
-      const title =
-        typeof meeting?.title === "string"
-          ? meeting.title
-          : "A call is active. Record meeting notes?";
+      const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
       const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
       const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
+      const platform = notice.event.platform;
       const phase =
         typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
       void surfaces
@@ -361,7 +372,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           title,
           phase,
           typeof start === "string" ? Date.parse(start) : undefined,
-          noticeTimeRange(start, end),
+          noticeTimeRange(start, end) ??
+            (typeof platform === "string" ? callAppNames[platform] : undefined),
           notice.event.source === "calendar",
         )
         .catch(report);
