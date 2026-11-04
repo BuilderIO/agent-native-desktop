@@ -11,6 +11,9 @@ export interface StatusWindow {
   webContents?: { executeJavaScript(code: string): Promise<unknown> };
   setFocusable(value: boolean): void;
   setIgnoreMouseEvents(value: boolean): void;
+  setAlwaysOnTop?(value: boolean, level?: string): void;
+  setVisibleOnAllWorkspaces?(value: boolean, options?: { visibleOnFullScreen?: boolean }): void;
+  setFullScreenable?(value: boolean): void;
   showInactive(): void;
   hide(): void;
   loadURL(url: string): Promise<unknown>;
@@ -73,6 +76,7 @@ export function createStatusOverlay(options: {
   createWindow: StatusWindowFactory;
   backgroundProof?: boolean;
   renderVoiceDocument?: (state: { phase: VoiceStatus; locked: boolean; level: number }) => string;
+  platform?: NodeJS.Platform;
 }) {
   let voice: VoiceStatus = "disabled";
   let meeting: MeetingStatus = "disabled";
@@ -105,6 +109,12 @@ export function createStatusOverlay(options: {
     });
     window.setFocusable(false);
     window.setIgnoreMouseEvents(true);
+    // Original keeps the indicator above fullscreen apps on every Space
+    // (main/index.js:220956-220962).
+    window.setAlwaysOnTop?.(true, "screen-saver");
+    window.setFullScreenable?.(false);
+    if (options.platform === "darwin")
+      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
     return window;
   }
   function update(): Promise<void> {

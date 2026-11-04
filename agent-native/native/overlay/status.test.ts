@@ -13,6 +13,15 @@ class FakeWindow implements StatusWindow {
   setIgnoreMouseEvents(value: boolean) {
     this.calls.push(`ignore:${value}`);
   }
+  setAlwaysOnTop(value: boolean, level?: string) {
+    this.calls.push(`ontop:${value}:${level ?? ""}`);
+  }
+  setVisibleOnAllWorkspaces(value: boolean) {
+    this.calls.push(`allspaces:${value}`);
+  }
+  setFullScreenable(value: boolean) {
+    this.calls.push(`fullscreenable:${value}`);
+  }
   showInactive() {
     this.calls.push("showInactive");
   }
@@ -41,6 +50,7 @@ NodeTest.test(
         config = value;
         return fake;
       },
+      platform: "darwin",
     });
     await overlay.setMeeting("recording");
     NodeAssert.equal(config?.webPreferences.nodeIntegration, false);
@@ -49,7 +59,15 @@ NodeTest.test(
     NodeAssert.equal(config?.hasShadow, false);
     NodeAssert.equal(config?.movable, false);
     NodeAssert.equal(config?.resizable, false);
-    NodeAssert.deepEqual(fake.calls, ["focusable:false", "ignore:true", "showInactive"]);
+    // Original keeps it above fullscreen apps on every Space (main:220956-220962).
+    NodeAssert.deepEqual(fake.calls, [
+      "focusable:false",
+      "ignore:true",
+      "ontop:true:screen-saver",
+      "fullscreenable:false",
+      "allspaces:true",
+      "showInactive",
+    ]);
     NodeAssert.match(decodeURIComponent(fake.urls[0]), /Recording meeting/);
     await overlay.setVoice("transcribing");
     NodeAssert.match(decodeURIComponent(fake.urls[1]), /Transcribing voice/);
@@ -189,3 +207,11 @@ NodeTest.test(
     await overlay.dispose();
   },
 );
+NodeTest.test("all-Space visibility is mac-only, always-on-top level is not", async () => {
+  const fake = new FakeWindow();
+  const overlay = createStatusOverlay({ createWindow: () => fake, platform: "linux" });
+  await overlay.setVoice("recording");
+  NodeAssert.equal(fake.calls.includes("ontop:true:screen-saver"), true);
+  NodeAssert.equal(fake.calls.includes("allspaces:true"), false);
+  await overlay.dispose();
+});
