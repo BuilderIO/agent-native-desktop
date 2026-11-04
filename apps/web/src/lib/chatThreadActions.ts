@@ -25,6 +25,7 @@ interface NewThreadHandler {
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
+      originApp?: string | null;
     },
   ): Promise<unknown>;
 }
@@ -33,6 +34,8 @@ export interface ChatThreadActionContext {
   readonly activeDraftThread: ThreadContextLike | null;
   readonly activeThread: ThreadContextLike | undefined;
   readonly defaultProjectRef: ScopedProjectRef | null;
+  /** The workspace app open beside the chat, if any: the new thread belongs to it (Steve 11/4). */
+  readonly originApp?: string | null;
   readonly handleNewThread: NewThreadHandler;
 }
 
@@ -101,7 +104,12 @@ export async function startNewThreadFromContext(
     return false;
   }
 
-  await context.handleNewThread(projectRef);
+  await context.handleNewThread(
+    projectRef,
+    context.originApp === undefined || context.originApp === null
+      ? undefined
+      : { originApp: context.originApp },
+  );
   return true;
 }
 

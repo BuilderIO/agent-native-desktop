@@ -1,7 +1,8 @@
 import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   RECENT_APP_THREAD_WINDOW_MS,
+  startNewThreadFromContext,
   resolveAppChatTarget,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
@@ -123,5 +124,34 @@ describe("threadOriginForApp", () => {
     expect(threadOriginForApp(null)).toBeNull();
     expect(threadOriginForApp(undefined)).toBeNull();
     expect(threadOriginForApp("   ")).toBeNull();
+  });
+});
+
+describe("startNewThreadFromContext origin", () => {
+  const projectRef = { environmentId: "env", projectId: "project" } as never;
+
+  it("hands the open app to the new-thread handler", async () => {
+    const handleNewThread = vi.fn(async () => ({}));
+    const started = await startNewThreadFromContext({
+      activeDraftThread: null,
+      activeThread: undefined,
+      defaultProjectRef: projectRef,
+      originApp: "mail-2",
+      handleNewThread,
+    });
+    expect(started).toBe(true);
+    expect(handleNewThread).toHaveBeenCalledWith(projectRef, { originApp: "mail-2" });
+  });
+
+  it("passes no origin in plain chat", async () => {
+    const handleNewThread = vi.fn(async () => ({}));
+    await startNewThreadFromContext({
+      activeDraftThread: null,
+      activeThread: undefined,
+      defaultProjectRef: projectRef,
+      originApp: null,
+      handleNewThread,
+    });
+    expect(handleNewThread).toHaveBeenCalledWith(projectRef, undefined);
   });
 });
