@@ -8,6 +8,8 @@ import {
   IconCalendar,
   IconFile,
   IconApps,
+  IconPresentation,
+  IconVideo,
 } from "@tabler/icons-react";
 import type { ShellAppEntry } from "./appProfile";
 const icons = {
@@ -19,6 +21,8 @@ const icons = {
   mail: IconMail,
   calendar: IconCalendar,
   file: IconFile,
+  presentation: IconPresentation,
+  video: IconVideo,
 };
 export function AppIcon({ entry }: { entry: ShellAppEntry }) {
   const Icon = icons[entry.icon as keyof typeof icons] ?? IconApps;
