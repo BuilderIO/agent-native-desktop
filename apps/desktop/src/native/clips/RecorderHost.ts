@@ -818,6 +818,9 @@ export async function createRecorderHost(options: {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
     }
+    // Source serverUrlForPendingUpload (app.tsx 564): recovery rows name the server the recorder
+    // currently uploads to, not a fixed origin.
+    if (command === "serverUrl") return serviceBaseUrl;
     if (command === "openPermission" && object(payload))
       return openRecorderPermission(options.platform, payload.pane);
     if (
