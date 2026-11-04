@@ -134,6 +134,10 @@ export function NativeSettings() {
   const voiceMutationPending = useRef(false);
   const voiceReadGeneration = useRef(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceMicrophones, setVoiceMicrophones] = useState<readonly { id: string; name: string }[]>(
+    [],
+  );
+  const [voiceLaunchPending, setVoiceLaunchPending] = useState(false);
   const [setupClient] = useState(() =>
     typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
       ? createVoiceSetupClient({
@@ -218,6 +222,28 @@ export function NativeSettings() {
       void openVoiceSetup();
     }
   }, [voice, setupClient, openVoiceSetup]);
+  const refreshVoiceMicrophones = useStableCallback(async () => {
+    if (!api?.voiceMicrophones) return;
+    try {
+      const result = await api.voiceMicrophones();
+      if (result.status === "ok") setVoiceMicrophones(result.microphones);
+    } catch {
+      /* keep the last known device list */
+    }
+  });
+  const changeLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
+    if (!api?.setLaunchAtLogin || voiceLaunchPending) return;
+    setVoiceLaunchPending(true);
+    setVoiceError(null);
+    try {
+      const result = await api.setLaunchAtLogin(enabled);
+      if (result.status === "ok") setVoice(result);
+      else setVoiceError("Launch at login is unavailable. Check your workspace sign-in.");
+    } catch {
+      setVoiceError("Could not update launch at login. Try again.");
+    }
+    setVoiceLaunchPending(false);
+  });
   const voiceReading = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
   useEffect(() => {
@@ -247,12 +273,13 @@ export function NativeSettings() {
         });
     };
     refreshVoice();
+    void refreshVoiceMicrophones();
     const timer = window.setInterval(refreshVoice, 5000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [api, voiceUpdating]);
+  }, [api, voiceUpdating, refreshVoiceMicrophones]);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
@@ -525,6 +552,10 @@ export function NativeSettings() {
                 })),
               }}
               {...(voice.error ? { localError: voice.error } : {})}
+              microphones={voiceMicrophones}
+              onRefreshMicrophones={() => void refreshVoiceMicrophones()}
+              launchAtLogin={voice.launchAtLogin ?? false}
+              onLaunchAtLoginChange={(enabled) => void changeLaunchAtLogin(enabled)}
               onChange={(preferences) => {
                 setVoiceUpdating(true);
                 setVoiceError(null);

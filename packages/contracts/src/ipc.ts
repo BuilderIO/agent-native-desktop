@@ -1167,8 +1167,16 @@ export type DesktopVoiceResult =
       readonly state: string;
       readonly enabled: boolean;
       readonly setupRequired?: boolean;
+      readonly launchAtLogin?: boolean;
       readonly error?: string;
     };
+export type DesktopVoiceMicrophone = { readonly id: string; readonly name: string };
+export type DesktopVoiceMicrophonesResult =
+  | {
+      readonly status: "unavailable";
+      readonly unavailableReason?: DesktopVoiceUnavailableReason;
+    }
+  | { readonly status: "ok"; readonly microphones: readonly DesktopVoiceMicrophone[] };
 
 const VoiceSetupShortcut = Schema.Literals(["fn", "control+space", "option+space"]);
 const VoiceSetupCompletion = Schema.Struct({
@@ -1302,6 +1310,8 @@ export interface DesktopBridge {
     abortVoiceSetup: (operationId: string) => Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
+    voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
+    setLaunchAtLogin: (enabled: boolean) => Promise<DesktopVoiceResult>;
     setVoiceEnabled: (enabled: boolean) => Promise<DesktopVoiceResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
