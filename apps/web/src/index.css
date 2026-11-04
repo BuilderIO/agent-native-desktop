@@ -105,6 +105,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    */
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
+  /* Collapsed rail: space kept under the app icons so they sit where the expanded footer puts
+     them (utility row 2rem + its pt-1/pb + the content inset). Tuned once by the CDP pass. */
+  --collapsed-rail-footer-reserve: 2.75rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
     in srgb,
@@ -2586,6 +2589,16 @@ code {
       );
     }
   }
+}
+
+/* Collapsed app rail: the icons sit at the bottom, in the same place the expanded sidebar shows
+   them, so collapsing never moves them to the top. The reserve below them matches the expanded
+   footer (utility row plus its padding); one token, tuned by the installed-build measurement.
+   Written here rather than as utilities because agent-native/shell is outside the app's Tailwind
+   content set, so a class there would silently do nothing. */
+[data-slot="collapsed-app-rail"] [data-slot="collapsed-app-rail-list"] {
+  margin-top: auto;
+  padding-bottom: var(--collapsed-rail-footer-reserve, 2.75rem);
 }
 
 /* A workspace area with no control of its own takes F6 focus itself; keep that visible. */
