@@ -1,7 +1,8 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
-import { createMeetingDesktop } from "./desktop.ts";
+import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
+import { defaultMeetingPreferences } from "./preferences.ts";
 
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
@@ -880,3 +881,43 @@ NodeTest.test("failed upcoming recording start retains its scheduled notice phas
   NodeAssert.deepEqual(f.noticePhases, ["upcoming", "upcoming"]);
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "settings adapter reads, guards an update before and after the await, and routes calendars only while current",
+  async () => {
+    const calls: string[] = [];
+    const adapter = meetingSettingsAdapter({
+      read: async () => {
+        calls.push("read");
+        return defaultMeetingPreferences();
+      },
+      update: async (input) => {
+        calls.push(`update:${(input as { systemAudio?: boolean }).systemAudio}`);
+        return input as import("./preferences.ts").MeetingPreferences;
+      },
+      openCalendars: () => {
+        calls.push("calendars");
+      },
+    });
+    NodeAssert.deepEqual(await adapter.read(), defaultMeetingPreferences());
+    // A stale owner must not run the write at all.
+    await NodeAssert.rejects(
+      adapter.update(defaultMeetingPreferences(), () => false),
+      /Meeting session changed/,
+    );
+    const saved = await adapter.update(
+      { ...defaultMeetingPreferences(), systemAudio: false },
+      () => true,
+    );
+    NodeAssert.equal(saved.systemAudio, false);
+    // Ownership lost during the write must reject the result as well.
+    let checks = 0;
+    await NodeAssert.rejects(
+      adapter.update(defaultMeetingPreferences(), () => ++checks === 1),
+      /Meeting session changed/,
+    );
+    adapter.openCalendars(() => false);
+    adapter.openCalendars(() => true);
+    NodeAssert.deepEqual(calls, ["read", "update:false", "update:true", "calendars"]);
+  },
+);

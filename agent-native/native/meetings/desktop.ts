@@ -47,6 +47,34 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
+/**
+ * Guarded settings seam for the desktop host. `read` returns the persisted
+ * preferences; `update` refuses a write that outlived its owner (checked
+ * before and after the await); `openCalendars` only routes while current.
+ */
+export function meetingSettingsAdapter(options: {
+  read(): Promise<MeetingPreferences>;
+  update(input: unknown): Promise<MeetingPreferences>;
+  openCalendars(): void | Promise<void>;
+}): {
+  read(): Promise<MeetingPreferences>;
+  update(input: MeetingPreferences, isCurrent: () => boolean): Promise<MeetingPreferences>;
+  openCalendars(isCurrent: () => boolean): void | Promise<void>;
+} {
+  return {
+    read: () => options.read(),
+    async update(input, isCurrent) {
+      if (!isCurrent()) throw new Error("Meeting session changed");
+      const result = await options.update(input);
+      if (!isCurrent()) throw new Error("Meeting session changed");
+      return result;
+    },
+    openCalendars(isCurrent) {
+      if (isCurrent()) return options.openCalendars();
+    },
+  };
+}
+
 /** Owns the path from a permission-approved detection to a user-approved recording.
  * The shell must call revoke on logout/workspace switch, and dispose on quit.
  * No permissions are requested and no recording starts just because a call is detected.
