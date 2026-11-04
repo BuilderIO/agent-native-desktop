@@ -34,7 +34,11 @@ function captureRecordingDirectory(userData: string, appId: string, recordingId:
   );
 }
 
-type Context = { app: CapabilityApp; scope: string; baseUrl: string };
+type Context = {
+  app: CapabilityApp;
+  scope: string;
+  baseUrl: string;
+};
 type Owned = Context & { session?: BoundCaptureSession };
 type Active = {
   context: Owned;
@@ -54,6 +58,14 @@ class ChunkUploadError extends Error {
     super(message);
     this.retryable = retryable;
   }
+}
+
+/**
+ * The app's own upload route lives under its base path (e.g. /meeting-notes-2); a
+ * leading-slash request would resolve to the server root and 404.
+ */
+export function meetingRecordingUrl(appBaseUrl: string): string {
+  return meetingAppEndpoint(appBaseUrl, "/api/meeting-recording").toString();
 }
 
 export class MeetingChunkRecording {
@@ -310,17 +322,14 @@ export class MeetingChunkRecording {
     body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
     this.validate(active.context);
     active.abort.signal.throwIfAborted();
-    const response = await this.send(active)(
-      meetingAppEndpoint(active.context.baseUrl, "/api/meeting-recording").toString(),
-      {
-        method: "POST",
-        credentials: "include",
-        redirect: "error",
-        headers: { "X-Agent-Native-CSRF": "1" },
-        body,
-        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
-      },
-    );
+    const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
+      method: "POST",
+      credentials: "include",
+      redirect: "error",
+      headers: { "X-Agent-Native-CSRF": "1" },
+      body,
+      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+    });
     if (!response.ok) {
       let message = `Meeting chunk upload failed (${response.status})`;
       let data: unknown;
