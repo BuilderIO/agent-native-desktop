@@ -41,7 +41,7 @@
     {
       "item": "meeting-recording-status-bars",
       "source": "Own CSS geometry",
-      "render": "Authored three-dot initial status artwork in the recording capsule and static consent bars. Unknown audio level, not a simulated live meter. No reference artwork used."
+      "render": "Authored three-bar CSS geometry driven by the current recording audio levels, with initial dots when no sample is available. Consent keeps separate authored status bars. No reference artwork used."
     },
     {
       "item": "meeting-offer-mark",

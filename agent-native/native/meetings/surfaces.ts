@@ -1,4 +1,5 @@
 import { renderMeetingSurface } from "./surface-components.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
 export interface SurfaceWindow {
@@ -127,6 +128,8 @@ export interface MeetingSurfacesOptions {
   compactCallOffers?: boolean;
 }
 export interface MeetingSurfaces {
+  setAudioLevels?(levels: MeetingAudioLevels | null): void;
+  refreshGeometry?(): void;
   update(state: {
     upcoming: MeetingItem[];
     recording: boolean;
@@ -271,6 +274,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let expanded = false;
   let hoverSuppressed = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
+  let latestLevels: MeetingAudioLevels | null = null;
+  let silenceStarted: number | undefined;
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
@@ -438,6 +443,80 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     assignWindowRole(w, kind);
     return w;
   }
+  function positionSurface(
+    kind: Kind,
+    w: SurfaceWindow,
+    width: number,
+    height: number,
+    retained?: { x: number; y: number; width: number; height: number },
+  ) {
+    const widgetDisplay =
+      kind === "dock" || kind === "transcript" || kind === "offer"
+        ? options.widgetDisplay?.()
+        : undefined;
+    const area = widgetDisplay?.workArea ?? options.workArea();
+    const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
+    const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
+    const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
+    const pillX = Math.max(
+      dock.x,
+      Math.min(
+        widgetPosition?.x ?? dock.x + dock.width - widgetWidth,
+        dock.x + dock.width - widgetWidth,
+      ),
+    );
+    const pillY = Math.max(
+      dock.y,
+      Math.min(
+        widgetPosition?.y ?? dock.y + Math.round((dock.height - 37) * 0.7),
+        dock.y + dock.height - widgetHeight,
+      ),
+    );
+    const bounds = {
+      x:
+        kind === "transcript"
+          ? pillX - width >= area.x + 8
+            ? pillX - width + 4
+            : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
+          : kind === "offer" || kind === "dock"
+            ? pillX
+            : kind === "quick"
+              ? area.x + Math.round((area.width - width) / 2)
+              : kind === "corner"
+                ? area.x
+                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
+      y:
+        kind === "transcript"
+          ? Math.max(area.y, Math.min(pillY - 200, area.y + area.height - height))
+          : kind === "notice"
+            ? area.y + 4
+            : kind === "corner"
+              ? area.y + area.height - height
+              : kind === "dock" || kind === "offer"
+                ? Math.min(pillY, dock.y + dock.height - height)
+                : kind === "quick"
+                  ? area.y + area.height - Math.round(area.height * 0.05) - 80
+                  : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+      width,
+      height,
+    };
+    if (retained) Object.assign(retained, bounds);
+    const positioned = retained ?? bounds;
+    w.setBounds(positioned);
+    if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
+    surfaceBounds.set(kind, positioned);
+    return positioned;
+  }
+  function refreshGeometry() {
+    if (!current()) return;
+    for (const kind of ["offer", "dock", "transcript"] as const) {
+      const w = windows.get(kind);
+      const bounds = surfaceBounds.get(kind);
+      if (!active.has(kind) || !w || w.isDestroyed() || windowRoles.get(w) !== kind || !bounds)
+        continue;
+      positionSurface(kind, w, bounds.width, bounds.height, bounds);
+    }
+  }
   function render(
     kind: Kind,
     title: string,
@@ -460,61 +539,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version) return;
-        const widgetDisplay =
-          kind === "dock" || kind === "transcript" || kind === "offer"
-            ? options.widgetDisplay?.()
-            : undefined;
-        const w = getWindow(kind),
-          area = widgetDisplay?.workArea ?? options.workArea(),
-          [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
-        const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
-        const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
-        const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
-        const pillX = Math.max(
-          dock.x,
-          Math.min(
-            widgetPosition?.x ?? dock.x + dock.width - widgetWidth,
-            dock.x + dock.width - widgetWidth,
-          ),
-        );
-        const pillY = Math.max(
-          dock.y,
-          Math.min(
-            widgetPosition?.y ?? dock.y + Math.round((dock.height - 37) * 0.7),
-            dock.y + dock.height - widgetHeight,
-          ),
-        );
-        const bounds = {
-          x:
-            kind === "transcript"
-              ? pillX - width >= area.x + 8
-                ? pillX - width + 4
-                : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
-              : kind === "offer" || kind === "dock"
-                ? pillX
-                : kind === "quick"
-                  ? area.x + Math.round((area.width - width) / 2)
-                  : kind === "corner"
-                    ? area.x
-                    : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
-          y:
-            kind === "transcript"
-              ? Math.max(area.y, Math.min(pillY - 200, area.y + area.height - height))
-              : kind === "notice"
-                ? area.y + 4
-                : kind === "corner"
-                  ? area.y + area.height - height
-                  : kind === "dock" || kind === "offer"
-                    ? Math.min(pillY, dock.y + dock.height - height)
-                    : kind === "quick"
-                      ? area.y + area.height - Math.round(area.height * 0.05) - 80
-                      : area.y + Math.max(0, Math.round((area.height - height) / 2)),
-          width,
-          height,
-        };
-        w.setBounds(bounds);
-        if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
-        surfaceBounds.set(kind, bounds);
+        const w = getWindow(kind);
+        const [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
+        const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("notice");
           w.setIgnoreMouseEvents?.(true, { forward: true });
@@ -602,7 +629,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             rect.height <= 0
           )
             throw new Error("Invalid meeting notice bounds");
-          bounds.height = Math.min(Math.max(1, area.height - 4), Math.ceil(rect.height) + 24);
+          bounds.height = Math.min(
+            Math.max(1, options.workArea().height - 4),
+            Math.ceil(rect.height) + 24,
+          );
           w.setBounds(bounds);
           let ignored = true;
           const sample = () => {
@@ -754,14 +784,51 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         if (options.backgroundProof) w.hide();
         else w.showInactive();
+        if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
       });
     pending.set(kind, task);
     return task;
+  }
+  function setAudioLevels(levels: MeetingAudioLevels | null) {
+    if (!current()) return;
+    latestLevels = levels;
+    const w = windows.get("dock");
+    const version = versions.get("dock");
+    if (
+      !lastState?.recording ||
+      pendingFinish ||
+      !w ||
+      w.isDestroyed() ||
+      version === undefined ||
+      !w.webContents.executeJavaScript
+    )
+      return;
+    const gain = levels
+      ? Math.max(
+          levels.microphoneMuted === true ? 0 : levels.microphone,
+          levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
+        )
+      : 0;
+    if (gain === 0 && levels) silenceStarted ??= Date.now();
+    else silenceStarted = undefined;
+    const red = silenceStarted !== undefined && Date.now() - silenceStarted > 3000;
+    const offsets = [2, 1, 2].map(
+      (divisor) =>
+        10 - Math.min(Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5, 7),
+    );
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)'; bar.style.backgroundColor = ${JSON.stringify(red ? "#BD4A30" : "#74bd00")}; }); })()`;
+    try {
+      void w.webContents.executeJavaScript(script).catch(() => {});
+    } catch {
+      /* A closed renderer cannot consume a level. */
+    }
   }
   function revoke() {
     if (disposed) return;
     clearHoverClose();
     disposed = true;
+    latestLevels = null;
+    silenceStarted = undefined;
     stopPointerWatch();
     clearNativeNotice();
     generation++;
@@ -843,6 +910,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
+    setAudioLevels,
+    refreshGeometry,
     async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle) {
       if (pendingFinish) return;
       noticePhase = phase;

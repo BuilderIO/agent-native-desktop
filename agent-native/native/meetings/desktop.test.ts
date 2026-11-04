@@ -35,8 +35,10 @@ NodeTest.test(
     f.emitAudioLevels({ ...levels, documentId: "other-note" });
     f.emitAudioLevels({ ...levels, clientRecordingId: "other-recording" });
     NodeAssert.equal(observed.length, 0);
+    f.surfaceLevels.length = 0;
     f.emitAudioLevels(levels);
     NodeAssert.deepEqual(observed, [levels]);
+    NodeAssert.deepEqual(f.surfaceLevels, [levels]);
     f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "other-recording" });
     NodeAssert.deepEqual(observed, [levels]);
     f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: recordingId });
@@ -125,6 +127,8 @@ function fixture(
     return { started: true };
   };
   helper.stop = async () => {};
+  const surfaceLevels: (MeetingAudioLevels | null)[] = [];
+  let surfaceLevelHook: (() => void) | undefined;
   const calls: string[] = [],
     notices: string[] = [],
     noticeBodies: (string | undefined)[] = [],
@@ -212,6 +216,10 @@ function fixture(
       ownerCheck = options.isOwnerCurrent;
       surfaceActions = options.actions;
       return {
+        setAudioLevels: (levels) => {
+          surfaceLevelHook?.();
+          surfaceLevels.push(levels);
+        },
         update: async (view) => {
           views.push(view);
           viewHook?.();
@@ -279,6 +287,10 @@ function fixture(
       permissionHook = hook;
     },
     calls,
+    surfaceLevels,
+    setSurfaceLevelHook: (hook: (() => void) | undefined) => {
+      surfaceLevelHook = hook;
+    },
     notices,
     noticePhases,
     noticeBodies,
@@ -1648,4 +1660,27 @@ NodeTest.test("failed or stale offer presentation does not consume cooldown", as
     NodeAssert.equal(f.notices.length, before + 1, mode);
     await f.desktop.dispose();
   }
+});
+
+NodeTest.test("surface level failure does not suppress external observer", async () => {
+  const observed: (MeetingAudioLevels | null)[] = [];
+  const f = fixture({ testRecordingId: () => "r", onAudioLevels: (level) => observed.push(level) });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setSurfaceLevelHook(() => {
+    throw new Error("surface unavailable");
+  });
+  const levels: MeetingAudioLevels = {
+    documentId: "qa-recording",
+    clientRecordingId: "r",
+    microphone: 0.5,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  };
+  f.emitAudioLevels(levels);
+  NodeAssert.deepEqual(observed.at(-1), levels);
+  f.setSurfaceLevelHook(undefined);
+  await f.desktop.dispose();
 });

@@ -79,6 +79,8 @@ NodeTest.test(
       }
     }
     const windows: Window[] = [];
+    const screenEvents = new NodeEvents.EventEmitter();
+    let displayWidth = 1000;
     let flowState: ((state: "recording" | "ready") => void) | undefined;
     class Window {
       constructor() {
@@ -95,7 +97,10 @@ NodeTest.test(
         setWindowOpenHandler() {},
       };
       setFocusable() {}
-      setBounds() {}
+      bounds?: { x: number; y: number; width: number; height: number };
+      setBounds(value: { x: number; y: number; width: number; height: number }) {
+        this.bounds = value;
+      }
       showInactive() {
         this.hidden = false;
       }
@@ -120,13 +125,15 @@ NodeTest.test(
       BrowserWindow: Window,
       Menu: { buildFromTemplate: (entries: unknown) => entries },
       screen: {
+        on: screenEvents.on.bind(screenEvents),
+        removeListener: screenEvents.removeListener.bind(screenEvents),
         getCursorScreenPoint: () => {
           samples++;
           return { x: 50, y: 50 };
         },
         getDisplayNearestPoint: () => ({
-          bounds: { x: 0, y: 0, width: 1000, height: 900 },
-          workArea: { x: 0, y: 0, width: 1000, height: 800 },
+          bounds: { x: 0, y: 0, width: displayWidth, height: 900 },
+          workArea: { x: 0, y: 0, width: displayWidth, height: 800 },
         }),
       },
     } as unknown as MeetingElectronHost;
@@ -202,6 +209,14 @@ NodeTest.test(
       0,
     );
     NodeAssert.ok(windows.find((w) => w.html.includes('class="recording-pill"') && !w.hidden));
+    const pill = windows.find((w) => w.html.includes('class="recording-pill"') && !w.hidden)!;
+    const windowCount = windows.length;
+    displayWidth = 800;
+    screenEvents.emit("display-metrics-changed");
+    NodeAssert.equal(pill.bounds?.x, 758);
+    NodeAssert.equal(windows.length, windowCount);
+    NodeAssert.equal(screenEvents.listenerCount("display-added"), 1);
+    NodeAssert.equal(screenEvents.listenerCount("display-removed"), 1);
     flowState?.("ready");
     for (let i = 0; i < 24; i++) await Promise.resolve();
     NodeAssert.deepEqual(observedStates, ["recording", "ready"]);
@@ -213,6 +228,10 @@ NodeTest.test(
     await Promise.resolve();
     NodeAssert.ok(samples > initialSamples);
     await desktop.revoke();
+    NodeAssert.equal(screenEvents.listenerCount("display-metrics-changed"), 0);
+    const oldBounds = pill.bounds;
+    screenEvents.emit("display-metrics-changed");
+    NodeAssert.deepEqual(pill.bounds, oldBounds);
     const stoppedAt = samples;
     t.mock.timers.tick(250);
     await Promise.resolve();

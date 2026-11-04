@@ -31,7 +31,7 @@ The compact offer requires its account rollout assignment. Without an assignment
 
 Both capsule rows open the active note. Hover opens the transcript; pointer exit dismisses it. The normal transcript contains speech bubbles, with explicit microphone speech on the right and system speech on the left. It has no invented title header or footer action strip. Near-bottom readers follow appended speech within a 48-pixel threshold; readers scrolling into history keep their position. Recovery retains its actionable failure controls.
 
-Unknown audio level uses static initial dots, not a simulated live meter. The recording producer must supply current system and microphone levels plus microphone-muted state under recording and owner guards. Interim text, utterance grouping and finer attribution need authoritative transport metadata. No interim status is inferred from missing fields.
+The recording producer supplies independently normalized microphone and system levels under recording and owner guards. The widget consumes those levels without opening another audio stream. Unknown mute state remains unknown; explicitly muted or disabled channels contribute no signal. Null clears restore initial dots. Installed delivery and motion still need verification. Interim text, utterance grouping and finer attribution need authoritative transport metadata. No interim status is inferred from missing fields.
 
 ## Preserved regression history
 

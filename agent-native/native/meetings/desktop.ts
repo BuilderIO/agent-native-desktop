@@ -145,6 +145,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveAbort: AbortController | undefined;
   const publishLevels = (levels: MeetingAudioLevels | null) => {
     try {
+      surfaces?.setAudioLevels?.(levels);
+    } catch (error) {
+      report(error);
+    }
+    try {
       options.onAudioLevels?.(levels);
     } catch (error) {
       report(error);

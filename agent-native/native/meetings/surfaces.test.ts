@@ -28,10 +28,12 @@ function fixture(
     hidden = 0;
     destroyed = false;
     loads: string[] = [];
+    scripts: string[] = [];
     gate?: Promise<void>;
     onLoad?: () => void;
     webContents = {
       executeJavaScript: async (script: string) => {
+        this.scripts.push(script);
         await this.measurementGate;
         if (script.includes(".offer-card")) return { x: 4, y: 3, width: 96, height: 116 };
         return script.includes(".recording-pill")
@@ -815,11 +817,19 @@ NodeTest.test(
 
 NodeTest.test(
   "pill and transcript geometry use the product display instead of cursor work area",
-  async () => {
-    const f = fixture(false, undefined, undefined, () => ({
-      bounds: { x: 1000, y: 0, width: 1200, height: 1000 },
-      workArea: { x: 1000, y: 25, width: 1200, height: 975 },
-    }));
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let displayWidth = 1200;
+    let point = { x: 0, y: 0 };
+    const f = fixture(
+      false,
+      undefined,
+      () => point,
+      () => ({
+        bounds: { x: 1000, y: 0, width: displayWidth, height: 1000 },
+        workArea: { x: 1000, y: 25, width: displayWidth, height: 975 },
+      }),
+    );
     const state = { upcoming: [], recording: true };
     await f.surfaces.update(state);
     const pill = f.windows[0]!;
@@ -827,6 +837,17 @@ NodeTest.test(
     await f.hover(state);
     await f.surfaces.update(state);
     NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1862, y: 474, width: 300, height: 350 });
+    displayWidth = 1000;
+    f.surfaces.refreshGeometry?.();
+    NodeAssert.deepEqual(pill.bounds, { x: 1958, y: 674, width: 42, height: 70 });
+    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1662, y: 474, width: 300, height: 350 });
+    point = { x: 1974, y: 690 };
+    t.mock.timers.tick(50);
+    NodeAssert.equal(pill.mouseIgnored.at(-1), false);
+    point = { x: 2174, y: 690 };
+    t.mock.timers.tick(50);
+    NodeAssert.equal(pill.mouseIgnored.at(-1), true);
+    NodeAssert.equal(f.windows.length, 2);
     f.surfaces.dispose();
   },
 );
@@ -1318,3 +1339,86 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("live meter updates the existing recording window without navigation", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  const loads = w.loads.length;
+  f.surfaces.setAudioLevels({
+    documentId: "n",
+    clientRecordingId: "r",
+    microphone: 0.8,
+    system: 0.2,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  await Promise.resolve();
+  NodeAssert.equal(w.loads.length, loads);
+  NodeAssert.ok(
+    w.scripts.some((script) => script.includes("data-meter-bar") && script.includes("translateY")),
+  );
+  const count = w.scripts.length;
+  f.revokeOwner();
+  f.surfaces.setAudioLevels(null);
+  NodeAssert.equal(w.scripts.length, count);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("meter silence turns warning colored and clear restores minimum", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 100000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  const silent = {
+    documentId: "n",
+    clientRecordingId: "r",
+    microphone: 0,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  };
+  f.surfaces.setAudioLevels(silent);
+  t.mock.timers.tick(3001);
+  f.surfaces.setAudioLevels(silent);
+  NodeAssert.match(w.scripts.at(-1)!, /#BD4A30/);
+  f.surfaces.setAudioLevels(null);
+  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
+  NodeAssert.match(w.scripts.at(-1)!, /\[8\.5,8\.5,8\.5\]/);
+  f.surfaces.setAudioLevels(silent);
+  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("meter script updates mirrored halves only for its rendered version", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  NodeAssert.equal((html.match(/data-meter-bar=/g) ?? []).length, 6);
+  f.surfaces.setAudioLevels({
+    documentId: "n",
+    clientRecordingId: "r",
+    microphone: 0.8,
+    system: 0.2,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  const script = w.scripts.at(-1)!;
+  const bars = Array.from({ length: 6 }, () => ({ style: { transform: "", backgroundColor: "" } }));
+  const doc = { body: { dataset: { meterVersion: "dock:1" } }, querySelectorAll: () => bars };
+  NodeVM.runInNewContext(script, { document: doc });
+  NodeAssert.ok(bars[0]!.style.transform.startsWith("translateY("));
+  NodeAssert.equal(bars[0]!.style.transform, bars[3]!.style.transform);
+  const before = bars.map((bar) => bar.style.transform);
+  doc.body.dataset.meterVersion = "dock:999";
+  NodeVM.runInNewContext(script, { document: doc });
+  NodeAssert.deepEqual(
+    bars.map((bar) => bar.style.transform),
+    before,
+  );
+  f.surfaces.dispose();
+});

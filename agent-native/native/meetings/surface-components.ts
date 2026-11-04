@@ -219,7 +219,17 @@ function RecordingPill(props: Props & { prefix: string }) {
         ? h(
             ActionLink,
             { action: openNote, prefix: props.prefix, className: "pill-transcript" },
-            h("span", { className: "recording-bars", "aria-hidden": true }, h("i"), h("i"), h("i")),
+            h(
+              "span",
+              { className: "live-meter", "aria-hidden": true },
+              ...[0, 1].map((half) =>
+                h(
+                  "span",
+                  { className: "meter-half", key: half },
+                  ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                ),
+              ),
+            ),
           )
         : null,
     );
@@ -379,7 +389,14 @@ export function renderMeetingSurface(props: Props): string {
           }),
           h("style", null, surfaceStyles),
         ),
-        h("body", { className: `${props.kind}${props.expanded ? " expanded" : ""}` }, component),
+        h(
+          "body",
+          {
+            className: `${props.kind}${props.expanded ? " expanded" : ""}`,
+            "data-meter-version": `${props.kind}:${props.version}`,
+          },
+          component,
+        ),
       ),
     )
   );

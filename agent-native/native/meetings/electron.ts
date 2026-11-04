@@ -24,6 +24,14 @@ export type MeetingElectronHost = {
   };
   Menu: { buildFromTemplate(entries: MenuEntry[]): unknown };
   screen: {
+    on?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
+    removeListener?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
     getCursorScreenPoint(): Point;
     getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
@@ -57,6 +65,7 @@ export function bootMeetingDesktopElectron(
   let sampling: ReturnType<typeof setInterval> | undefined;
   let auxiliary: MeetingAuxiliary | undefined;
   let terminated = false;
+  let stopGeometry = () => {};
   function auxiliarySurfaces() {
     if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
     auxiliary ??= bootMeetingAuxiliary({
@@ -78,6 +87,7 @@ export function bootMeetingDesktopElectron(
   const desktop = createMeetingDesktop({
     ...options,
     onRevoked() {
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       options.onRevoked?.();
@@ -101,7 +111,7 @@ export function bootMeetingDesktopElectron(
               destroy: () => native.destroy(),
             };
           })();
-      return bootMeetingSurfaces({
+      const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),
         tray,
@@ -118,6 +128,18 @@ export function bootMeetingDesktopElectron(
           ? {}
           : { backgroundProof: options.backgroundProof }),
       });
+      stopGeometry();
+      if (electron.screen.on && electron.screen.removeListener) {
+        const events = ["display-added", "display-removed", "display-metrics-changed"] as const;
+        const refresh = () => {
+          if (!terminated) surfaces.refreshGeometry?.();
+        };
+        for (const event of events) electron.screen.on(event, refresh);
+        stopGeometry = () => {
+          for (const event of events) electron.screen.removeListener?.(event, refresh);
+        };
+      }
+      return surfaces;
     },
   });
   function stopSampling() {
@@ -148,6 +170,7 @@ export function bootMeetingDesktopElectron(
     },
     async dispose() {
       terminated = true;
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       await desktop.dispose();
