@@ -112,6 +112,10 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   const elapsed = () => accumulatedMs + (phase === 'recording' ? Date.now() - activeSince : 0);
   const publish = () => bridge.request('status', { phase, elapsedMs: elapsed(), micLevel: Math.min(1, (parseFloat($('level').style.width) || 0) / 100) }).catch(() => {});
   const busy = (value) => { $('setup').inert = value; $('start').disabled = value; $('close').disabled = value; };
+  // Current Clips app posts a desktop notification when a recording fails to start/upload/save
+  // (lib/recording-failure-notifications.ts, app.tsx 3536/4408); the host dedupes and suppresses
+  // it while the recorder popover is already on screen.
+  const notifyFailure = (kind, id, localCopyVerified) => { void bridge.request('notifyFailure', { kind, id, localCopyVerified }).catch(() => {}); };
   const setMessage = (text) => { $('message').textContent = text; $('message').hidden = !text; };
   const toggleLabel = (id, enabled) => { $(id).setAttribute('aria-pressed', String(enabled)); $(id).textContent = enabled ? 'On' : 'Off'; };
   const stopMeter = () => { clearInterval(meterTimer); meterTimer = undefined; if (audioContext) void audioContext.close().catch(() => {}); audioContext = undefined; $('level').style.width = '0%'; $('level').parentElement.setAttribute('aria-valuenow', '0'); };
@@ -447,6 +451,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
           }
         } catch { /* Keep the only in-memory copy when durable retention is unconfirmed. */ }
       }
+      notifyFailure('upload', 'upload:' + generation, false);
       const failure = current() && !recordingRevoked ? error : revoked(); const refused = String(failure).includes('Upload stopped:'); setPhase(refused ? 'refused' : 'failed'); showError(failure, 'upload'); $('copy').hidden = true; setMessage(refused ? 'Upload stopped. Your local recording is retained. Resolve the access or approval issue before continuing.' : 'Your recording is kept here. Retry the upload before closing the recorder.'); $('start-label').textContent = 'Start Recording'; $('start').disabled = true; $('close').disabled = true; $('retry').hidden = refused; $('recovery').hidden = false; $('save').hidden = !current() || recordingRevoked;
     }
   }
@@ -611,6 +616,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       if (!current()) return;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); setPhase('stopping'); recorder.stop(); }
       else { setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; await bridge.request('idle').catch(() => {}); }
+      notifyFailure('start', 'start:' + generation, false);
       showError(error, 'recording');
     }
   }
@@ -662,7 +668,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   $('retry').onclick = () => { void upload(); };
   $('copy-link').onclick = async () => { const generation = captureGeneration; const current = () => generation === captureGeneration && !$('copy').hidden; clearError(); $('copy-link').disabled = true; try { await bridge.request('copyLink'); if (current()) setMessage('Link copied.'); } catch (error) { if (current()) { setMessage(''); showError(error); } } finally { $('copy-link').disabled = false; } };
   $('discard-saved').onclick = async () => { $('discard-saved').disabled = true; try { await bridge.request('discardPending'); pendingBlob = undefined; pendingMetadata = undefined; chunks = []; setPhase('idle'); $('recovery').hidden = true; $('retry').hidden = false; $('save').hidden = true; setMessage('Recording discarded.'); clearError(); busy(false); } catch (error) { showError(error); } finally { $('discard-saved').disabled = false; } };
-  $('save-copy').onclick = async () => { if ($('save').hidden) return; const generation = captureGeneration; const sequence = ++saveSequence; const current = () => !disposed && generation === captureGeneration && !recordingRevoked && !$('save').hidden; $('save-copy').disabled = true; try { const result = await bridge.request('saveLocal'); if (!current()) return; if (result && result.status === 'saved') { clearError(); setMessage('Local copy saved.'); } else if (!result || result.status !== 'cancelled') throw new Error('The local copy was not confirmed. Try saving again.'); } catch (error) { if (current()) showError(error); } finally { if (sequence === saveSequence) $('save-copy').disabled = false; } };
+  $('save-copy').onclick = async () => { if ($('save').hidden) return; const generation = captureGeneration; const sequence = ++saveSequence; const current = () => !disposed && generation === captureGeneration && !recordingRevoked && !$('save').hidden; $('save-copy').disabled = true; try { const result = await bridge.request('saveLocal'); if (!current()) return; if (result && result.status === 'saved') { clearError(); setMessage('Local copy saved.'); } else if (!result || result.status !== 'cancelled') throw new Error('The local copy was not confirmed. Try saving again.'); } catch (error) { notifyFailure('save', 'save:' + sequence, false); if (current()) showError(error); } finally { if (sequence === saveSequence) $('save-copy').disabled = false; } };
   unsubscribe = bridge.onCommand((action) => { void control(action).catch(showError); });
   document.addEventListener('keydown', (event) => { if (event.key !== 'Escape' || event.defaultPrevented) return; if (window.recorderUi && document.querySelector('[role=menu], [role=alertdialog]')) return; if (micConfirmOpen) closeMicConfirm(); else if (regionActive) cancelRegion(); else if (phase === 'idle') $('close').click(); });
   void loadSources();
