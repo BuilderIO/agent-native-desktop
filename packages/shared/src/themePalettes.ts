@@ -1,4 +1,4 @@
-import { FRAMEWORK_THEME_TOKENS } from "./frameworkTheme.generated.js";
+import { FRAMEWORK_THEME_TOKENS } from "./frameworkTheme.generated.ts";
 
 export { FRAMEWORK_THEME_TOKENS };
 

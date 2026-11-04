@@ -86,7 +86,7 @@ export class MacPermissionHelper {
     if (await isGranted()) return;
     if (generation !== this.generation) return;
     const bundle = macAppBundlePath(Electron.app.getPath("exe"));
-    if (!bundle) return;
+    if (!bundle) throw new Error("Permission setup requires an installed app bundle.");
     if (owner?.isDestroyed()) return;
     // Finder can return generic icons for mounted artifacts; use the packaging PNG.
     const appIcon = iconPaths

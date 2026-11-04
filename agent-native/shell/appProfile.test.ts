@@ -257,7 +257,7 @@ it("uses the registered remote beta host and rejects the legacy deployment alias
   expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
 });
 
-it("maps nine Labs apps, Clips included, onto the shared Labs origin", () => {
+it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", () => {
   const { entries, rejected } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   expect(rejected).toEqual([]);
   expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
@@ -270,13 +270,17 @@ it("maps nine Labs apps, Clips included, onto the shared Labs origin", () => {
     "/meeting-notes-2",
     "/voice-2",
     "/clips",
+    "/",
   ]);
-  for (const entry of entries) {
+  const labs = entries.slice(0, 9);
+  for (const entry of labs) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
-  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(9);
+  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(10);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
+  expect(entries[9]?.url).toBe("https://beta.slides.agent-native.com/");
+  expect(appOriginForProfile(entries[9]!.profileId)).toBe("https://beta.slides.agent-native.com");
   expect(
     checkAppOrigin("https://labs.agent-native.com.evil.test", DESKTOP_ORIGIN_ALLOWLIST).ok,
   ).toBe(false);

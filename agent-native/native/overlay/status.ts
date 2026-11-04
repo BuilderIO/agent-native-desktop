@@ -209,3 +209,15 @@ export function createStatusOverlay(options: {
     },
   };
 }
+
+/** A dictation-owned window: other products cannot replace or hide its content. */
+export function createVoiceStatusOverlay(options: Parameters<typeof createStatusOverlay>[0]) {
+  const overlay = createStatusOverlay(options);
+  return {
+    setVoice: overlay.setVoice,
+    setVoiceLocked: overlay.setVoiceLocked,
+    setVoiceLevel: overlay.setVoiceLevel,
+    getWindow: overlay.getWindow,
+    dispose: overlay.dispose,
+  };
+}

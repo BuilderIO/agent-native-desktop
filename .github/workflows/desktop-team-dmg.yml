@@ -9,6 +9,14 @@ on:
     branches:
       - team-dmg
 
+# Merges land faster than one notarized build takes, so a queued run per merge piles
+# up behind a stale tip and the queue then cancels itself out of order (2026-11-04:
+# six queued, all "failures" were cancellations). Keep one run per ref and let the
+# newest one take the slot: the publish step already refuses to publish a stale tip.
+concurrency:
+  group: desktop-team-dmg-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
