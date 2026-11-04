@@ -19,5 +19,8 @@ describe("voice result accent tokens", () => {
     expect(voiceCss).toContain("height: 36px;");
     expect(voiceCss).toContain("border-radius: 4px;");
     expect(voiceCss).toContain("background: #eeebe3;");
+    // Original continueButton: width 355px, sand-600 background, vast-950 text.
+    expect(voiceCss).toContain("width: clamp(220px, 26.3cqw, 355px);");
+    expect(voiceCss).toContain("color: #1a1a1a;");
   });
 });
