@@ -45,6 +45,10 @@ NodeTest.test(
     await overlay.setMeeting("recording");
     NodeAssert.equal(config?.webPreferences.nodeIntegration, false);
     NodeAssert.equal(config?.webPreferences.sandbox, true);
+    // Original status window is frameless, shadowless and unmovable.
+    NodeAssert.equal(config?.hasShadow, false);
+    NodeAssert.equal(config?.movable, false);
+    NodeAssert.equal(config?.resizable, false);
     NodeAssert.deepEqual(fake.calls, ["focusable:false", "ignore:true", "showInactive"]);
     NodeAssert.match(decodeURIComponent(fake.urls[0]), /Recording meeting/);
     await overlay.setVoice("transcribing");
