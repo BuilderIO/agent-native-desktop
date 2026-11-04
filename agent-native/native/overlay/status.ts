@@ -59,6 +59,13 @@ function documentFor(label: string, listening = false): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:0;left:0;right:0;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
 }
 
+export {
+  centeredOverlayX,
+  overlayWorkArea,
+  type OverlayRect,
+  type OverlayScreen,
+} from "./bounds.ts";
+
 /** Uses fixed local content only; no page scripts, external resources, or window focus. */
 export function createStatusOverlay(options: {
   createWindow: StatusWindowFactory;
