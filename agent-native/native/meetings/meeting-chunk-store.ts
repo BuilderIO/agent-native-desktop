@@ -23,6 +23,8 @@ export interface ChunkManifest {
   systemAudio?: boolean;
   /** Absent in older journals, whose first chunk is a full minute. */
   firstChunkDurationMs?: 10000;
+  /** Absent in legacy journals or when the helper could not read its clock. */
+  captureStartedAtUnixMs?: number;
   chunks: StoredChunk[];
 }
 const fullSamples = 960_000;
@@ -100,6 +102,9 @@ export class MeetingChunkStore {
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
       (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
       (record.firstChunkDurationMs !== undefined && record.firstChunkDurationMs !== 10000) ||
+      (record.captureStartedAtUnixMs !== undefined &&
+        (!Number.isSafeInteger(record.captureStartedAtUnixMs) ||
+          (record.captureStartedAtUnixMs as number) <= 0)) ||
       !Array.isArray(record.chunks)
     )
       throw new Error("Invalid meeting recording manifest");

@@ -272,9 +272,12 @@ if (route === "popover") {
   document.documentElement.dataset.clipsRoute = "bubble";
   document.body.dataset.clipsRoute = "bubble";
   createRoot(element("recorder-root")).render(<Bubble />);
-} else if (["controls", "countdown", "region", "guides", "border"].includes(route || "")) {
+} else if (
+  ["controls", "countdown", "region", "guides", "border", "preparing"].includes(route || "")
+) {
   const routeNames: Record<string, string> = {
     controls: "toolbar",
+    preparing: "preparing",
     region: "region-capture-selector",
     guides: "region-guides",
     border: "region-record-border",

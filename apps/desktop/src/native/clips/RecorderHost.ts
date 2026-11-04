@@ -315,7 +315,7 @@ export async function createRecorderHost(options: {
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
     const work = (async () => {
-      const fullSurface = ["countdown", "region", "guides", "border"].includes(mode);
+      const fullSurface = ["countdown", "region", "guides", "border", "preparing"].includes(mode);
       const bubbleExtent = mode === "bubble" && (await loadBubbleSize()) === "medium" ? 288 : 216;
       if (mode === "bubble") {
         bubbleCameraDeviceId = cameraDeviceId;
@@ -747,6 +747,9 @@ export async function createRecorderHost(options: {
       payload = Object.keys(fields).length ? fields : undefined;
     }
     if (command === "show") return show();
+    // Full-monitor "Preparing recording" overlay while a capture starts (source overlays/preparing.tsx).
+    if (command === "showPreparing") return overlays.showPreparing();
+    if (command === "hidePreparing") return overlays.hidePreparing();
     if (command === "countdown" || command === "selectRegion") {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");

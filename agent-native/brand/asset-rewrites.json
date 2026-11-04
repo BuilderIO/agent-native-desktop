@@ -48,5 +48,12 @@
       "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
       "render": "Local 16px notes icon rendered by React."
     }
+  ],
+  "voiceStatus": [
+    {
+      "item": "hands-free-cancel-and-finish",
+      "source": "Tabler Icons 3.50.0 (MIT), x and player-stop",
+      "render": "Scriptless local React markup with authored CSS control geometry. No reference artwork used."
+    }
   ]
 }

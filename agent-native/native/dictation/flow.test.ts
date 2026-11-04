@@ -66,6 +66,7 @@ function fixture(
   holdShortcut?: () => "fn" | "control+space" | "option+space",
 ) {
   const states: string[] = [];
+  const locks: boolean[] = [];
   const session: VoiceSession = {
     fetch: vi.fn(async (url) =>
       url.includes("auth/session")
@@ -99,11 +100,13 @@ function fixture(
     session: () => current,
     origin: "https://example.test",
     onState: (state) => states.push(state),
+    onLockedChange: (locked) => locks.push(locked),
   });
   return {
     flow,
     session,
     states,
+    locks,
     setSession: (value: VoiceSession) => {
       current = value;
     },
@@ -458,4 +461,31 @@ it("keeps the last successfully registered chord after a settings registration f
   await flow.refreshPreferences();
   expect(selected()).toBe("control+space");
   await flow.dispose();
+});
+
+it("finishes hands-free once without another shortcut press or starting again", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.handsFree();
+  await f.flow.up();
+  expect(mock.paste).not.toHaveBeenCalled();
+  await Promise.all([f.flow.finish(), f.flow.finish()]);
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  expect(f.states.at(-1)).toBe("ready");
+  await f.flow.up();
+  await f.flow.finish();
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  await f.flow.dispose();
+});
+
+it("finish clears a hands-free lock when startup failed before creating a run", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  vi.mocked(f.session.fetch).mockRejectedValueOnce(new Error("offline"));
+  await f.flow.handsFree();
+  expect(f.locks.at(-1)).toBe(true);
+  await f.flow.finish();
+  expect(f.locks.at(-1)).toBe(false);
+  expect(mock.paste).not.toHaveBeenCalled();
+  await f.flow.dispose();
 });
