@@ -245,6 +245,8 @@ vi.mock("../uiStateStore", () => ({
   legacyProjectCwdPreferenceKey: () => "remote-project",
   useUiStateStore: () => [],
 }));
+const revealChatPaneForNewThread = vi.hoisted(() => vi.fn());
+vi.mock("../lib/revealChatPane", () => ({ revealChatPaneForNewThread }));
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
 import { useNewThreadHandler } from "./useHandleNewThread";
@@ -363,5 +365,31 @@ describe("useNewThreadHandler", () => {
 
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
+  });
+
+  it("reveals the chat pane beside an open app when a thread is committed", async () => {
+    testState.reset(null);
+    revealChatPaneForNewThread.mockClear();
+    const pendingOpen = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      {},
+    );
+    testState.completeProjectFileRead(null);
+    const opened = await pendingOpen;
+    expect(opened).not.toBeNull();
+    expect(revealChatPaneForNewThread).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the layout alone when the draft open was abandoned", async () => {
+    testState.reset(null);
+    revealChatPaneForNewThread.mockClear();
+    const pendingOpen = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { replace: true },
+    );
+    testState.router.state.location.href = "/usage";
+    testState.completeProjectFileRead(null);
+    await pendingOpen;
+    expect(revealChatPaneForNewThread).not.toHaveBeenCalled();
   });
 });
