@@ -58,7 +58,11 @@ import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
 import { readMeetingCapturePermissions } from "./MeetingPermissionStatus.ts";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
-import { createStatusOverlay } from "@agent-native/native/overlay";
+import {
+  centeredOverlayX,
+  createStatusOverlay,
+  overlayWorkArea,
+} from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import {
   bootMeetingDesktopElectron,
@@ -388,10 +392,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
     createWindow(options) {
-      const area = Electron.screen.getPrimaryDisplay().workArea;
+      // Original positions the indicator on the display under the cursor, not
+      // the primary display (main/index.js:220910-220934).
+      const area = overlayWorkArea(Electron.screen);
       overlayWindow = new nativeElectron.BrowserWindow({
         ...options,
-        x: Math.round(area.x + (area.width - options.width) / 2),
+        x: centeredOverlayX(area, options.width),
         y: area.y + area.height - options.height - 24,
       });
       return overlayWindow;
@@ -910,9 +916,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (!meeting) throw new Error("Meeting controls unavailable");
     await meeting.enable();
   };
-  const newMeetingNote = async () => {
+  const newMeetingNote = async (title?: string) => {
     if (!menuSession) throw new Error("Meeting menu unavailable");
-    await menuSession.newNote();
+    await menuSession.newNote(title);
   };
   const applicationMenu = Electron.Menu.getApplicationMenu();
   const meetingMenu = new Electron.MenuItem({
@@ -1599,6 +1605,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
     meetingRecording,
+    newMeetingNote: async (title: string) => {
+      if (disposed || !hostReady) throw new Error("Meeting menu unavailable");
+      await newMeetingNote(title);
+    },
     openRecorder: async () => {
       if (!hostReady || disposed || !recorder) throw new Error("Recorder unavailable");
       await recorder.show(menuBar.inspectItems().clips?.bounds);
