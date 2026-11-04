@@ -1552,6 +1552,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
     setVoiceEnabled: (value: boolean, signal: AbortSignal) =>
       voiceControls.setEnabled(value, signal),
+    setLaunchAtLogin: (enabled: boolean) => {
+      Electron.app.setLoginItemSettings({ openAtLogin: enabled });
+      startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+      persist();
+      draw();
+    },
+    voiceMicrophones: async () => (await voiceOwner.get()).microphones(),
     updateVoicePreferences: async (input: unknown) => {
       const runtime = await voiceOwner.get();
       await runtime.updatePreferences(input);
@@ -1563,6 +1570,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       state,
       enabled,
       setupRequired: voiceSetupRequired,
+      launchAtLogin: startAtLogin,
       ...(error ? { error } : {}),
     }),
     calendarStatus: () => permissionHost.request("calendar.read.status", {}),
