@@ -16,6 +16,8 @@ export type MeetingMenuState = {
   events: readonly MenuBarEvent[];
   partial?: boolean;
   detection?: "active" | "permission" | "unavailable";
+  /** True while a note is recording, so the tray can offer Stop. */
+  recording?: boolean;
 };
 export type MenuBarEntry = {
   id?: string;
@@ -202,6 +204,7 @@ export function bootMeetingMenuBar(options: {
     retry?(): void | Promise<void>;
     fixPermissions?(): void | Promise<void>;
     openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
+    stopRecording?(): void | Promise<void>;
   };
   onError(error: Error): void;
   schedule?: boolean;
@@ -297,8 +300,14 @@ export function bootMeetingMenuBar(options: {
             : (options.actions.retry ?? options.actions.settings),
         ),
       });
+    entries.push({ type: "separator" });
+    if (state.recording && options.actions.stopRecording)
+      entries.push({
+        id: "meeting-stop",
+        label: "Stop recording",
+        click: run(options.actions.stopRecording),
+      });
     entries.push(
-      { type: "separator" },
       { id: "meeting-open", label: "Open Agent-Native", click: run(options.actions.open) },
       {
         id: "meeting-new",
