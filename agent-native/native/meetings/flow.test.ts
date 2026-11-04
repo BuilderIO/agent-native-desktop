@@ -1,15 +1,106 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
 import { createMeetingFlow } from "./flow.ts";
 import { CaptureHelperHost } from "./host.ts";
+import { MeetingChunkStore } from "./meeting-chunk-store.ts";
 
 // Opt in with a helper built using `cargo build --features fake-capture`.
 const executable = process.env.MEETING_FAKE_HELPER;
 const origin = "http://fixture.invalid";
+
+NodeTest.test("stale note-page startup stops the helper without publishing the note", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
+  let current = true;
+  let publishCount = 0;
+  let stopCount = 0;
+  const startEntered = Promise.withResolvers<void>();
+  const startGate = Promise.withResolvers<void>();
+  const helperCalls: string[] = [];
+  const helper = {
+    async request(method: string) {
+      helperCalls.push(method);
+      if (method === "capture.audio.start") {
+        startEntered.resolve();
+        await startGate.promise;
+      }
+      return { status: "ok" };
+    },
+    async stop() {
+      stopCount++;
+    },
+    async terminateSession() {},
+  } as unknown as CaptureHelperHost;
+  const session = {
+    async fetch(url: string): Promise<Response> {
+      const pathname = new URL(url).pathname;
+      if (pathname === "/_agent-native/auth/session")
+        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+      if (pathname === "/_agent-native/actions/get-meeting-note")
+        return Response.json({ note: { id: "note-1" } });
+      throw new Error(`Unexpected request ${pathname}`);
+    },
+  };
+  const states: string[] = [];
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: directory,
+    origin,
+    session: () => session,
+    selectedNoteId: () => null,
+    onState: (state) => states.push(state),
+    onRecordingNote: () => publishCount++,
+    createHost: () => helper,
+  });
+  try {
+    const starting = flow.startForNote("note-1", undefined, () => current);
+    await startEntered.promise;
+    const appDir = NodePath.join(
+      directory,
+      "capture-recordings",
+      NodeCrypto.createHash("sha256").update("meeting-notes-2").digest("hex"),
+    );
+    await NodeFSP.mkdir(appDir, { recursive: true });
+    const oldId = "123e4567-e89b-42d3-a456-426614174000";
+    const oldDirectory = NodePath.join(appDir, oldId);
+    await MeetingChunkStore.create(oldDirectory, {
+      version: 1,
+      id: oldId,
+      documentId: "previous-note",
+      scope: JSON.stringify(["user", "org"]),
+      appId: "meeting-notes-2",
+      baseUrl: origin,
+      finalized: false,
+      chunks: [],
+    });
+    current = false;
+    startGate.resolve();
+    await NodeAssert.rejects(starting, /session changed/);
+    NodeAssert.deepEqual(helperCalls, ["capture.audio.start", "capture.audio.stop"]);
+    NodeAssert.equal(publishCount, 0);
+    NodeAssert.equal(states.includes("recording"), false);
+    NodeAssert.equal(stopCount, 1);
+    NodeAssert.equal(
+      await NodeFSP.readFile(NodePath.join(oldDirectory, "manifest.json"), "utf8").then(
+        (manifest) => manifest.includes('"documentId":"previous-note"'),
+      ),
+      true,
+    );
+    const retained = await NodeFSP.readdir(directory, { recursive: true });
+    NodeAssert.ok(retained.some((name) => name.endsWith(".json")));
+    NodeAssert.equal(
+      retained.some((name) => /\.(wav|part)$/.test(name)),
+      false,
+    );
+  } finally {
+    await flow.dispose();
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});
 
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {

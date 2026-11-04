@@ -1,7 +1,7 @@
 import * as NodePath from "node:path";
 import { createVoiceHistoryStore } from "./history.ts";
 import { createVoiceFlow, sessionIdentity } from "./flow.ts";
-import { createLocalVoiceEngine } from "./local.ts";
+import { createLocalVoiceEngine, type LocalAudioInput } from "./local.ts";
 import { createVoiceModelStore } from "./models.ts";
 import { createPreferencesStore } from "./preferences.ts";
 
@@ -168,6 +168,26 @@ export async function createVoiceRuntime(
     async warm(signal: AbortSignal) {
       if (closed || updating) throw new Error("Voice engine is unavailable");
       if (preferences.mode === "local") await engine.warm(signal);
+    },
+    busy() {
+      return closed || updating > 0 || engine.busy();
+    },
+    /** Loopback surface: transcribe raw audio bytes without touching history. */
+    async transcribe(
+      input: Omit<LocalAudioInput, "language"> & { language: string },
+      signal: AbortSignal,
+    ) {
+      await assertHistoryOwner();
+      if (closed || updating) throw new Error("Voice engine is unavailable");
+      return engine.transcribeBytes(input, signal);
+    },
+    async modelStatus() {
+      await assertHistoryOwner();
+      return models.status();
+    },
+    async prepareModel(id: string, signal: AbortSignal) {
+      await assertHistoryOwner();
+      await models.prepare(id, signal);
     },
     async dispose() {
       closed = true;
