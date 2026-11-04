@@ -7,15 +7,28 @@ describe("recorder error copy", () => {
         "Error invoking remote method 'desktop:clips-recorder': Error: Screen recording permission required FAKE_BACKEND_TRACE",
       ),
     ).toEqual({
+      kind: "recording",
       message:
         "Grant Screen Recording permission in macOS Settings, then restart Clips and try again.",
       panes: ["screen"],
     });
     expect(recorderError("Error invoking remote method: FAKE_BACKEND_TRACE")).toEqual({
+      kind: "recording",
       message: "Something went wrong while preparing the recorder. Try again.",
       panes: [],
     });
     expect(recorderError("Microphone permission denied").panes).toEqual(["microphone"]);
     expect(recorderError("Camera permission denied").panes).toEqual(["camera"]);
+  });
+
+  it("uses the source's speech-recognition banner for a speech permission failure", () => {
+    // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with panes
+    // ["speech", "microphone"] and kind "speech" (app.tsx 5503-5506).
+    expect(recorderError("Speech recognition permission required")).toEqual({
+      kind: "speech",
+      message:
+        "Grant Speech Recognition and Microphone access, then try again. If you just changed access, restart Clips before retrying.",
+      panes: ["speech", "microphone"],
+    });
   });
 });
