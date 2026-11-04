@@ -100,8 +100,10 @@ export function VoicePill({ phase, level = 0, locked = false, actionUrls }: Voic
   if (phase === "disabled") return null;
   const measured = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
   const listening = phase === "recording";
-  // Keep the error indicator as a waveform inside its red shell.
-  const showWave = listening || phase === "error";
+  // Waveform states: recording and error, plus the two preparing phases. Starting is
+  // waveform-only; transcribing renders the same waveform and its own loader below.
+  const showWave =
+    listening || phase === "error" || phase === "starting" || phase === "transcribing";
   return (
     <>
       <style>{voicePillStyle}</style>
@@ -143,7 +145,7 @@ export function VoicePill({ phase, level = 0, locked = false, actionUrls }: Voic
               )}
             </>
           )}
-          {["starting", "transcribing", "inserting"].includes(phase) && (
+          {["transcribing", "inserting"].includes(phase) && (
             <IconLoader2 className="voice-pill__spin" aria-hidden="true" />
           )}
         </div>
