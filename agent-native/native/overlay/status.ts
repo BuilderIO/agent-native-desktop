@@ -27,6 +27,8 @@ export type StatusWindowOptions = {
   resizable: false;
   skipTaskbar: true;
   alwaysOnTop: true;
+  hasShadow: false;
+  movable: false;
   webPreferences: {
     nodeIntegration: false;
     contextIsolation: true;
@@ -91,6 +93,9 @@ export function createStatusOverlay(options: {
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
+      // Original: hasShadow:!1 (main/index.js:220936-220957).
+      hasShadow: false,
+      movable: false,
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
