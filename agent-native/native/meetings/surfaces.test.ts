@@ -513,6 +513,16 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("the notice body is the caller's time range, not the phase word", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test range", "upcoming", undefined, "9:30 AM - 10:00 AM");
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /9:30 AM - 10:00 AM/);
+  await f.surfaces.showAskToRecord("QA test fallback");
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /Meeting detected/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test(
   "ownership loss during notice measurement tears down an already visible surface",
   async () => {

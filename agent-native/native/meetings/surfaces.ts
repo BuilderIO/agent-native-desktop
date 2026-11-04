@@ -126,7 +126,12 @@ export interface MeetingSurfaces {
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
   }): Promise<void>;
-  showAskToRecord(title: string, phase?: "upcoming" | "started", startsAt?: number): Promise<void>;
+  showAskToRecord(
+    title: string,
+    phase?: "upcoming" | "started",
+    startsAt?: number,
+    body?: string,
+  ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -165,6 +170,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
+    noticeBody = undefined;
     const notice = nativeNotice;
     nativeNotice = undefined;
     notice?.close();
@@ -175,6 +181,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     options.actions.startRecording();
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
+  let noticeBody: string | undefined;
   let pendingFinish = false;
   let expanded = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
@@ -378,7 +385,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase }))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody }))}`,
           );
         } catch (error) {
           if (
@@ -526,10 +533,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started", startsAt) {
+    async showAskToRecord(title, phase = "started", startsAt, body) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
+      noticeBody = body;
       const token = noticeToken;
       recordingOffer = true;
       await render("notice", title, [

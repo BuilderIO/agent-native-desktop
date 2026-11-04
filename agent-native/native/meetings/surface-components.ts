@@ -27,6 +27,7 @@ type Props = {
   recording: boolean;
   pendingFinish: boolean;
   noticePhase: "upcoming" | "started" | "ended";
+  noticeBody?: string | undefined;
 };
 function ActionLink({
   action,
@@ -79,6 +80,10 @@ function MeetingNotice(props: Props & { prefix: string }) {
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
+  // The original's notice body is the meeting's time range, not a status word:
+  // notification chunk main:157803/162782/163102 use `timeOnly(start) - timeOnly(end)`.
+  // The phase stays for the timer and label; the body is the caller's range when known.
+  const body = props.noticeBody ?? phase;
   const primaryAction = props.links[0]!;
   const label =
     primaryAction[0] === "start"
@@ -95,7 +100,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     // The original's notice card leads with a thin calendar-colour rail, not a logo tile
     // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
     h("span", { className: "notice-mark", "aria-hidden": true }),
-    h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
+    h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
     h(
       ActionLink,
       { action: primaryAction, prefix: props.prefix, className: "primary" },
