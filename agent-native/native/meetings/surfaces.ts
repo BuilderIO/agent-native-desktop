@@ -91,7 +91,8 @@ export interface SurfaceActions {
   openNotes(): void;
   openSettings(): void;
   openMeeting(id: string): void;
-  openQuickChat(): void;
+  /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
+  openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
 }
 export interface MenuEntry {
@@ -212,7 +213,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
-    quick: () => options.actions.openQuickChat(),
+    quick: () => options.actions.openQuickChat?.(),
     dismiss: () => hide("notice"),
     transcript: () => {
       expanded = !expanded;
