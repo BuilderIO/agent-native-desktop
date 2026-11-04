@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   BUILDER_RUNTIME_PACKAGE,
+  BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
   builderRuntimeBinaryPath,
+  bundledBuilderRuntimeBinary,
   ensureBuilderRuntime,
 } from "./builderRuntime.ts";
 
@@ -76,5 +78,59 @@ describe("ensureBuilderRuntime", () => {
     await expect(ensureBuilderRuntime(dir, "darwin", npm.spawn)).rejects.toThrow(
       "npm error network timeout",
     );
+  });
+
+  // The app carries the runtime in its own bundle, so a packaged install never needs npm or Node.js.
+  it("uses the runtime the app already ships, without installing anything", async () => {
+    const bundled = NodePath.join(
+      dir,
+      "Resources",
+      BUILDER_RUNTIME_RESOURCE_DIR,
+      "node_modules",
+      ".bin",
+      "pi",
+    );
+    await NodeFSP.mkdir(NodePath.dirname(bundled), { recursive: true });
+    await NodeFSP.writeFile(bundled, "#!/bin/sh\n", { mode: 0o755 });
+    const npm = fakeNpm({ code: 1 });
+
+    const binary = await ensureBuilderRuntime(
+      NodePath.join(dir, "state"),
+      "darwin",
+      npm.spawn,
+      bundled,
+    );
+
+    expect(binary).toBe(bundled);
+    expect(npm.calls).toHaveLength(0);
+  });
+
+  it("ignores a bundled path that the app does not actually carry", async () => {
+    const npm = fakeNpm({ code: 0 });
+    const bundled = NodePath.join(
+      dir,
+      "Resources",
+      BUILDER_RUNTIME_RESOURCE_DIR,
+      "node_modules",
+      ".bin",
+      "pi",
+    );
+
+    const binary = await ensureBuilderRuntime(dir, "darwin", npm.spawn, bundled);
+
+    expect(binary).toBe(builderRuntimeBinaryPath(dir, "darwin"));
+    expect(npm.calls).toHaveLength(1);
+  });
+});
+
+describe("bundledBuilderRuntimeBinary", () => {
+  it("points at the runtime inside the app's Resources", () => {
+    expect(
+      bundledBuilderRuntimeBinary("/Applications/Agent-Native.app/Contents/Resources", "darwin"),
+    ).toBe(
+      `/Applications/Agent-Native.app/Contents/Resources/${BUILDER_RUNTIME_RESOURCE_DIR}/node_modules/.bin/pi`,
+    );
+    expect(bundledBuilderRuntimeBinary(undefined, "darwin")).toBeUndefined();
+    expect(bundledBuilderRuntimeBinary("", "darwin")).toBeUndefined();
   });
 });
