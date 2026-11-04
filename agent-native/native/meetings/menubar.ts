@@ -16,6 +16,7 @@ export type MeetingMenuState = {
   events: readonly MenuBarEvent[];
   partial?: boolean;
   detection?: "active" | "permission" | "unavailable";
+  capture?: "starting" | "recording" | "stopping" | "error";
   /** True while a note is recording, so the tray can offer Stop. */
   recording?: boolean;
   /** True when a finish failed, so the tray offers a retry instead of Stop. */
@@ -205,8 +206,8 @@ export function bootMeetingMenuBar(options: {
     login?(): void;
     retry?(): void | Promise<void>;
     fixPermissions?(): void | Promise<void>;
-    openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
     stopRecording?(): void | Promise<void>;
+    openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
     retryFinish?(): void | Promise<void>;
   };
   onError(error: Error): void;
@@ -304,13 +305,14 @@ export function bootMeetingMenuBar(options: {
         ),
       });
     entries.push({ type: "separator" });
-    if (state.pendingFinish && options.actions.retryFinish)
+    // A detailed capture state owns one control; boolean-only feeds remain supported.
+    if (!state.capture && state.pendingFinish && options.actions.retryFinish)
       entries.push({
         id: "meeting-retry-finish",
         label: "Retry finishing",
         click: run(options.actions.retryFinish),
       });
-    else if (state.recording && options.actions.stopRecording)
+    else if (!state.capture && state.recording && options.actions.stopRecording)
       entries.push({
         id: "meeting-stop",
         label: "Stop recording",
@@ -324,6 +326,28 @@ export function bootMeetingMenuBar(options: {
         enabled: state.phase !== "signed-out" && state.phase !== "loading",
         click: run(options.actions.newNote),
       },
+      ...(state.capture
+        ? [
+            {
+              id: "meeting-stop-recording",
+              label:
+                state.capture === "starting"
+                  ? "Starting recording…"
+                  : state.capture === "stopping"
+                    ? "Finishing recording…"
+                    : state.capture === "error"
+                      ? "Retry finishing"
+                      : "Stop recording",
+              enabled:
+                (state.capture === "recording" || state.capture === "error") &&
+                !!options.actions.stopRecording,
+              ...((state.capture === "recording" || state.capture === "error") &&
+              options.actions.stopRecording
+                ? { click: run(options.actions.stopRecording) }
+                : {}),
+            },
+          ]
+        : []),
       { id: "meeting-settings", label: "Settings", click: run(options.actions.settings) },
     );
     if (voice.length)

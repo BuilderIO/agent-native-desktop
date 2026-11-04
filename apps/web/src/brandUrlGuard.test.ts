@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - inspects real source files on disk, like reactCompilerCoverage.test.ts.
+// @effect-diagnostics nodeBuiltinImport:off - scans real source files on disk for the brand guard.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

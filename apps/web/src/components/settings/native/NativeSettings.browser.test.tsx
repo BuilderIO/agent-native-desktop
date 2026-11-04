@@ -47,6 +47,7 @@ vi.mock(import("../settingsLayout"), () => ({
 }));
 
 import { NativeSettings } from "./NativeSettings";
+import { VoiceNativeSettings } from "./VoiceNativeSettings";
 
 const connection = {
   authority: "https://workspace.example",
@@ -149,8 +150,12 @@ async function setup(
   );
   state.abortVoiceSetup.mockReset().mockResolvedValue({ status: "ok" });
   installBridge();
+  // The Voice native surface moved out of Desktop Settings into its own component (per-app
+  // settings placement, orchestrator 11/4 06:50). Render it alongside NativeSettings so this file
+  // keeps covering the Voice behaviour; the app renders it inside the Voice pane instead.
   return render(
     <RegistryProvider>
+      <VoiceNativeSettings />
       <NativeSettings />
     </RegistryProvider>,
     { router: "/settings/native" },

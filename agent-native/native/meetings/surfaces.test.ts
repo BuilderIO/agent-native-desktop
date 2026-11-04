@@ -227,6 +227,8 @@ NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async 
   NodeAssert.match(corner, /class="corner-panel"/);
   NodeAssert.match(corner, /class="corner-body"/);
   NodeAssert.match(corner, /corner-action/);
+  // The source hot-corner pill label is `Start transcribing` (hot-corner chunk ~2363).
+  NodeAssert.match(corner, /Start transcribing/);
   await f.surfaces.sampleCorner({ x: 2, y: 799 }, 2000);
   NodeAssert.equal(f.windows[1]!.shown, 1);
   await f.surfaces.sampleCorner({ x: 900, y: 20 }, 2100);
@@ -439,6 +441,19 @@ NodeTest.test(
     NodeAssert.equal(notices[3]!.closed, 1);
   },
 );
+
+NodeTest.test("empty live transcript uses the source hint", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  w.navigate(w.action("transcript"));
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  // The source transcript panel's empty hint is `Transcript will appear here`
+  // (nub renderer ~62730).
+  NodeAssert.match(html, /Transcript will appear here/);
+  f.surfaces.dispose();
+});
 
 NodeTest.test("live transcript refresh preserves the meeting-end decision", async () => {
   const f = fixture();
