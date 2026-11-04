@@ -80,15 +80,24 @@ function respond(res: NodeHttp.ServerResponse, status: number, body: unknown): v
   res.end(payload);
 }
 
+/** Prefer a thrown error's own `code` (LocalSpeechError, helper codes) over its class name. */
+function detailOf(error: unknown): string | undefined {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string" &&
+    (error as { code: string }).code.length <= 64
+  )
+    return (error as { code: string }).code;
+  return error instanceof Error ? error.name : undefined;
+}
+
 function fail(res: NodeHttp.ServerResponse, error: unknown): void {
   const runtime =
     error instanceof VoiceRuntimeError
       ? error
-      : new VoiceRuntimeError(
-          "internal",
-          "Local transcription failed",
-          error instanceof Error ? error.name : undefined,
-        );
+      : new VoiceRuntimeError("internal", "Local transcription failed", detailOf(error));
   respond(res, STATUS[runtime.code], {
     error: {
       code: runtime.code,
