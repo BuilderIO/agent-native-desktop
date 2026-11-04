@@ -7,11 +7,15 @@ import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  BUILDER_RUNTIME_ENTRY,
   BUILDER_RUNTIME_PACKAGE,
   BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
+} from "@t3tools/shared/builderRuntime";
+
+import {
   builderRuntimeBinaryPath,
-  bundledBuilderRuntimeBinary,
+  bundledBuilderRuntimeEntry,
   ensureBuilderRuntime,
 } from "./builderRuntime.ts";
 
@@ -81,39 +85,36 @@ describe("ensureBuilderRuntime", () => {
   });
 
   // The app carries the runtime in its own bundle, so a packaged install never needs npm or Node.js.
-  it("uses the runtime the app already ships, without installing anything", async () => {
+  it("runs the runtime the app already ships, without installing anything", async () => {
+    const runtimeDir = NodePath.join(dir, "state");
     const bundled = NodePath.join(
       dir,
       "Resources",
       BUILDER_RUNTIME_RESOURCE_DIR,
-      "node_modules",
-      ".bin",
-      "pi",
+      BUILDER_RUNTIME_ENTRY,
     );
     await NodeFSP.mkdir(NodePath.dirname(bundled), { recursive: true });
-    await NodeFSP.writeFile(bundled, "#!/bin/sh\n", { mode: 0o755 });
+    await NodeFSP.writeFile(bundled, "console.log('fixture');\n");
     const npm = fakeNpm({ code: 1 });
 
-    const binary = await ensureBuilderRuntime(
-      NodePath.join(dir, "state"),
-      "darwin",
-      npm.spawn,
-      bundled,
-    );
+    const binary = await ensureBuilderRuntime(runtimeDir, "darwin", npm.spawn, bundled);
 
-    expect(binary).toBe(bundled);
+    expect(binary).toBe(builderRuntimeBinaryPath(runtimeDir, "darwin"));
     expect(npm.calls).toHaveLength(0);
+    // The launcher lives beside the user's data and runs the bundled entry on the app's own Node.
+    const launcher = await NodeFSP.readFile(binary, "utf8");
+    expect(launcher).toContain("ELECTRON_RUN_AS_NODE=1");
+    expect(launcher).toContain(bundled);
+    expect((await NodeFSP.stat(binary)).mode & 0o111).not.toBe(0);
   });
 
-  it("ignores a bundled path that the app does not actually carry", async () => {
+  it("ignores a bundled entry that the app does not actually carry", async () => {
     const npm = fakeNpm({ code: 0 });
     const bundled = NodePath.join(
       dir,
       "Resources",
       BUILDER_RUNTIME_RESOURCE_DIR,
-      "node_modules",
-      ".bin",
-      "pi",
+      BUILDER_RUNTIME_ENTRY,
     );
 
     const binary = await ensureBuilderRuntime(dir, "darwin", npm.spawn, bundled);
@@ -122,15 +123,17 @@ describe("ensureBuilderRuntime", () => {
     expect(npm.calls).toHaveLength(1);
   });
 });
-
-describe("bundledBuilderRuntimeBinary", () => {
-  it("points at the runtime inside the app's Resources", () => {
+describe("bundledBuilderRuntimeEntry", () => {
+  it("points at the runtime entry inside the app's Resources", () => {
     expect(
-      bundledBuilderRuntimeBinary("/Applications/Agent-Native.app/Contents/Resources", "darwin"),
+      bundledBuilderRuntimeEntry("/Applications/Agent-Native.app/Contents/Resources", "darwin"),
     ).toBe(
-      `/Applications/Agent-Native.app/Contents/Resources/${BUILDER_RUNTIME_RESOURCE_DIR}/node_modules/.bin/pi`,
+      `/Applications/Agent-Native.app/Contents/Resources/${BUILDER_RUNTIME_RESOURCE_DIR}/${BUILDER_RUNTIME_ENTRY}`,
     );
-    expect(bundledBuilderRuntimeBinary(undefined, "darwin")).toBeUndefined();
-    expect(bundledBuilderRuntimeBinary("", "darwin")).toBeUndefined();
+    expect(bundledBuilderRuntimeEntry(undefined, "darwin")).toBeUndefined();
+    expect(bundledBuilderRuntimeEntry("", "darwin")).toBeUndefined();
+    // Only macOS carries the runtime today, so every other platform keeps the per-user install.
+    expect(bundledBuilderRuntimeEntry("/Resources", "win32")).toBeUndefined();
+    expect(bundledBuilderRuntimeEntry("/Resources", "linux")).toBeUndefined();
   });
 });
