@@ -9,6 +9,7 @@ const area = { x: 0, y: 0, width: 1200, height: 900 };
 function fixture(
   setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"],
   backgroundProof = true,
+  settings?: Parameters<typeof createMeetingDesktopHost>[0]["settings"],
 ) {
   const windows: Window[] = [];
   class Window {
@@ -75,6 +76,7 @@ function fixture(
     capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility: "granted" }),
     permissions,
     ...(setup ? { setup } : {}),
+    ...(settings ? { settings } : {}),
     openPermissionSettings: open,
     closePermissionSettings: closeSettings,
     watchSettings: (changed) => {
@@ -137,6 +139,35 @@ it("opens an explicit access status view with all grants and no setup provider",
     expect(guide.hide).not.toHaveBeenCalled();
     f.action(guide, "/dismiss");
     await vi.waitFor(() => expect(guide.hide).toHaveBeenCalledOnce());
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("shows persisted meeting settings and routes updates through the supplied guarded adapter", async () => {
+  const read = vi.fn(
+    async (): Promise<
+      import("@agent-native/native/meeting-desktop-electron").MeetingPreferences
+    > => ({
+      version: 1,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: true,
+      calendarIds: null,
+    }),
+  );
+  const update = vi.fn(async (input) => input);
+  const openCalendars = vi.fn();
+  const f = fixture(undefined, true, { read, update, openCalendars });
+  try {
+    await f.host.showSettings();
+    expect(read).toHaveBeenCalledOnce();
+    const settings = f.windows[0]!;
+    expect(settings.html).toContain("Microphone + system");
+    f.action(settings, "/audio");
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(update.mock.calls[0]![0]).toMatchObject({ systemAudio: false });
+    await vi.waitFor(() => expect(settings.html).toContain("Microphone only"));
   } finally {
     f.host.dispose();
   }
