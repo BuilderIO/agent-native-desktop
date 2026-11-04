@@ -119,3 +119,10 @@ NodeTest.test("disconnected and partial calendars are distinct from an empty con
     if (phase !== "ready") NodeAssert.doesNotMatch(result.status!, /No upcoming/);
   }
 });
+
+NodeTest.test("signed-out tray entry uses the source Login label", () => {
+  // The source tray's signed-out entry is exactly `Login` (main:162887)
+  // and opens the home window.
+  const result = meetingMenuModel({ phase: "signed-out", events: [] }, { now });
+  NodeAssert.equal(result.status, "Login");
+});

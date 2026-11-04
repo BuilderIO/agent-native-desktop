@@ -165,7 +165,7 @@ export function meetingMenuModel(
     groups.push({ label: "Tomorrow", events: tomorrowEvents.map(row) });
   const status = {
     loading: "Loading meetings…",
-    "signed-out": "Sign in to Meeting Notes",
+    "signed-out": "Login",
     disconnected: "Connect your calendar",
     unavailable: "Meetings unavailable — Retry",
     ready: events.length ? undefined : "No upcoming meetings",
