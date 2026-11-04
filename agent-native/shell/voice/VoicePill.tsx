@@ -44,6 +44,7 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 .voice-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:4px;width:73px;height:30px;border:1px solid #30302f;border-radius:22.5px;background:#000;color:#fff}
 .voice-pill--ready{width:40px;height:8px;border-radius:6px;border-color:#ffffff80;background:#00000080}
 .voice-pill--locked{width:102.5px}.voice-pill--transcribing{width:98px;padding:6px 12px}.voice-pill--error{width:91px;padding:6px;gap:2px;border:1.5px solid #ee6a6a;color:#ffaca5}
+.voice-pill--transcribing{gap:6px}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
 .voice-pill__control{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;border:0;border-radius:20px;background:var(--neutral-500,#4d4a42);color:#fff;text-decoration:none;transition:background .1s cubic-bezier(.05,.6,.4,.95)}
 .voice-pill__control--cancel:hover{background:var(--neutral-600,#30302f)}
