@@ -362,6 +362,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           phase,
           typeof start === "string" ? Date.parse(start) : undefined,
           noticeTimeRange(start, end),
+          notice.event.source === "calendar",
         )
         .catch(report);
     },

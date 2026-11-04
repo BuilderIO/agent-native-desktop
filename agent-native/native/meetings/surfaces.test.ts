@@ -523,6 +523,17 @@ NodeTest.test("the notice body is the caller's time range, not the phase word", 
   f.surfaces.dispose();
 });
 
+NodeTest.test("the notice rail is dashed without a calendar event", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test detected", "started", undefined, undefined, false);
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /class="notice-mark dashed"/);
+  await f.surfaces.showAskToRecord("QA test calendar", "started", undefined, undefined, true);
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="notice-mark"/);
+  NodeAssert.equal(html.includes("notice-mark dashed"), false);
+  f.surfaces.dispose();
+});
+
 NodeTest.test(
   "ownership loss during notice measurement tears down an already visible surface",
   async () => {

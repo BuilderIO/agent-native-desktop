@@ -29,7 +29,8 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   helper.stop = async () => {};
   const calls: string[] = [],
     notices: string[] = [],
-    noticeBodies: (string | undefined)[] = [];
+    noticeBodies: (string | undefined)[] = [],
+    noticeCalendars: (boolean | undefined)[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
     | undefined;
@@ -100,10 +101,12 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
           phase?: "upcoming" | "started",
           _startsAt?: number,
           body?: string,
+          calendar?: boolean,
         ) => {
           notices.push(title);
           noticePhases.push(phase);
           noticeBodies.push(body);
+          noticeCalendars.push(calendar);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -147,6 +150,7 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     notices,
     noticePhases,
     noticeBodies,
+    noticeCalendars,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -384,6 +388,16 @@ NodeTest.test("a calendar ask notice carries the meeting's time range body", asy
   await tick();
   NodeAssert.equal(f.notices.length, 1);
   NodeAssert.match(f.noticeBodies[0] ?? "", /\d{1,2}:\d{2}.* - .*\d{1,2}:\d{2}/);
+  NodeAssert.equal(f.noticeCalendars[0], true);
+  await f.desktop.dispose();
+});
+NodeTest.test("a detected call notice carries no calendar rail", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.noticeCalendars[0], false);
   await f.desktop.dispose();
 });
 

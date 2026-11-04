@@ -131,6 +131,7 @@ export interface MeetingSurfaces {
     phase?: "upcoming" | "started",
     startsAt?: number,
     body?: string,
+    calendar?: boolean,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -171,6 +172,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticeToken++;
     recordingOffer = false;
     noticeBody = undefined;
+    noticeCalendar = undefined;
     const notice = nativeNotice;
     nativeNotice = undefined;
     notice?.close();
@@ -182,6 +184,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
   let noticeBody: string | undefined;
+  let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
   let expanded = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
@@ -385,7 +388,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody }))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
           );
         } catch (error) {
           if (
@@ -533,11 +536,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started", startsAt, body) {
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
       noticeBody = body;
+      noticeCalendar = calendar;
       const token = noticeToken;
       recordingOffer = true;
       await render("notice", title, [

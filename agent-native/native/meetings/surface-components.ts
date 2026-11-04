@@ -28,6 +28,7 @@ type Props = {
   pendingFinish: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
+  noticeCalendar?: boolean | undefined;
 };
 function ActionLink({
   action,
@@ -84,6 +85,9 @@ function MeetingNotice(props: Props & { prefix: string }) {
   // notification chunk main:157803/162782/163102 use `timeOnly(start) - timeOnly(end)`.
   // The phase stays for the timer and label; the body is the caller's range when known.
   const body = props.noticeBody ?? phase;
+  // The original shows the calendar colour rail for a calendar event and a dashed
+  // hairline rail otherwise (notification chunk 1130-1139).
+  const mark = props.noticeCalendar === false ? "notice-mark dashed" : "notice-mark";
   const primaryAction = props.links[0]!;
   const label =
     primaryAction[0] === "start"
@@ -99,7 +103,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     { className: "notice-card", "aria-label": phase },
     // The original's notice card leads with a thin calendar-colour rail, not a logo tile
     // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
-    h("span", { className: "notice-mark", "aria-hidden": true }),
+    h("span", { className: mark, "aria-hidden": true }),
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
     h(
       ActionLink,
