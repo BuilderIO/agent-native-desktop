@@ -38,3 +38,58 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "new journals finalize a short first chunk while legacy recordings retain minute chunks",
+  async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-timing-"));
+    try {
+      const manifest: ChunkManifest = {
+        version: 1,
+        id: NodePath.basename(directory),
+        documentId: "qa-note",
+        scope: "owner",
+        appId: "notes",
+        baseUrl: "https://example.invalid",
+        finalized: true,
+        systemAudio: false,
+        firstChunkDurationMs: 10000,
+        chunks: [
+          { track: "microphone", seq: 0, samples: 160000, uploaded: true },
+          { track: "microphone", seq: 1, samples: 960000, uploaded: true },
+          { track: "microphone", seq: 2, samples: 16000, uploaded: true },
+        ],
+      };
+      const store = new MeetingChunkStore(directory, manifest);
+      await store.save();
+      const loaded = await MeetingChunkStore.load(directory);
+      NodeAssert.deepEqual(loaded.counts(), { microphone: 3, system: 0 });
+      NodeAssert.deepEqual(
+        loaded.manifest.chunks.map((chunk) => loaded.startOffsetMs(chunk)),
+        [0, 10000, 70000],
+      );
+      delete manifest.firstChunkDurationMs;
+      manifest.chunks[0]!.samples = 960000;
+      const legacy = new MeetingChunkStore(directory, manifest);
+      await legacy.save();
+      const old = await MeetingChunkStore.load(directory);
+      NodeAssert.deepEqual(old.counts(), { microphone: 3, system: 0 });
+      NodeAssert.deepEqual(
+        old.manifest.chunks.map((chunk) => old.startOffsetMs(chunk)),
+        [0, 60000, 120000],
+      );
+      for (const invalid of [0, -1, 1.5, 60000, "10000"]) {
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "manifest.json"),
+          JSON.stringify({ ...manifest, firstChunkDurationMs: invalid }),
+        );
+        await NodeAssert.rejects(
+          MeetingChunkStore.load(directory),
+          /Invalid meeting recording manifest/,
+        );
+      }
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  },
+);
