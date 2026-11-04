@@ -2394,6 +2394,7 @@ export default function ChatView(props: ChatViewProps) {
     diffOpen,
     previewPanelOpen,
     rightPanelOpen,
+    chatBesideApp: compactComposer,
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
@@ -3278,6 +3279,9 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      // Beside an open app the chat pane is a narrow side column; a right-panel button there would
+      // open the panel over the app, so this layout owns no right-panel control at all.
+      showRightPanelControl={!compactComposer}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;

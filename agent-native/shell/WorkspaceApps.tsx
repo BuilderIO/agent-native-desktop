@@ -435,6 +435,14 @@ export async function openWorkspaceApp(
   return { appId: validated.appId, generation: request };
 }
 
+/** Reveal the chat pane beside the open app. A new thread needs a visible composer, so a
+ * full-width app switches to the split layout instead of leaving the chat hidden. */
+export function revealWorkspaceAppChat(): boolean {
+  if (!selected || appMode !== "fullPage") return false;
+  setWorkspaceAppMode("panel");
+  return true;
+}
+
 /** Opens an app and its own settings for a native request (first-run Voice setup). The
  * request is armed only for a committed selection and carries its generation, so a later open,
  * close or environment change expires it; failures go to the host error line, never silent. */

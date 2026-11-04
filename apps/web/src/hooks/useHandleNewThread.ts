@@ -37,6 +37,7 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
+import { revealChatPaneForNewThread } from "../lib/revealChatPane";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -71,6 +72,17 @@ export function useNewThreadHandler() {
 export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;
 
 export function createNewThreadHandler(router: AnyRouter) {
+  // Every new-thread entry point (sidebar pen, chat.new shortcut, palette, scratch) comes through
+  // here, so a committed thread reveals the chat pane beside an open app before the composer paints.
+  const create = createRawNewThreadHandler(router);
+  return async (...args: Parameters<typeof create>) => {
+    const created = await create(...args);
+    if (created) revealChatPaneForNewThread();
+    return created;
+  };
+}
+
+function createRawNewThreadHandler(router: AnyRouter) {
   const getCurrentRouteTarget = () => {
     const currentRouteParams = router.state.matches[router.state.matches.length - 1]?.params ?? {};
     return resolveThreadRouteTarget(currentRouteParams);
