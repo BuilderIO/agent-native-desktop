@@ -191,6 +191,7 @@ function ChatRouteLayout() {
             environmentId={primaryEnvironmentId}
             getConfig={getWorkspaceAppConfig}
             mode={appMode}
+            visible={!!visibleWorkspaceApp && !modalOpen}
             appSettings={renderWorkspaceAppSettings}
           />
         </div>

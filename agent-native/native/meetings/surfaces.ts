@@ -577,33 +577,28 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       { label: "Settings", click: invoke(() => options.actions.openSettings()) },
     ];
     options.tray.setContextMenu(entries);
-    await render(
-      "dock",
-      pendingFinish
-        ? "Finishing needs a retry"
-        : state.recording
-          ? state.liveNote?.title || "Listening"
-          : "Meeting Notes",
-      pendingFinish
-        ? [
-            ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-            ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
-            ["stop", "Retry finishing"],
-          ]
-        : state.recording
-          ? ([
+    if (!pendingFinish && !state.recording) {
+      // Like the original, the meeting widget appears only while a call is detected or recording.
+      // There is no idle floating pill (Steve 11/4: no hybrid overlay; each widget shows only when
+      // its original would). The menu bar and the app keep New Note/Open Notes.
+      hide("dock");
+    } else {
+      await render(
+        "dock",
+        pendingFinish ? "Finishing needs a retry" : state.liveNote?.title || "Listening",
+        pendingFinish
+          ? [
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
+              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["stop", "Retry finishing"],
+            ]
+          : [
               ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
               ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
               ["stop", expanded ? "Finish" : "End"],
-            ] as [string, string][])
-          : // Idle: a deliberate notes pair. The dock is the Meeting Notes surface, so it
-            // offers a new note and the existing notes rather than an ambiguous chat bubble.
-            // Quick Chat stays reachable from its own shortcut and the menu bar.
-            [
-              ["new", "New Note"],
-              ["notes", "Open Notes"],
             ],
-    );
+      );
+    }
   }
   return {
     update,
