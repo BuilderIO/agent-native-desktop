@@ -127,6 +127,16 @@ export function validateSnapshot(v: unknown): asserts v is Omit<SettingsSnapshot
     )
   )
     throw new SettingsError("invalid_response");
+  if (v.meetings !== undefined) {
+    const m = v.meetings;
+    if (
+      !obj(m) ||
+      typeof m.enabled !== "boolean" ||
+      !["manual", "ask", "auto"].includes(String(m.transcriptionMode)) ||
+      typeof m.notificationsEnabled !== "boolean"
+    )
+      throw new SettingsError("invalid_response");
+  }
   const r = v.recording,
     d = v.dictation;
   const hasTypes = (x: Record<string, unknown>, keys: string[], type: string) =>
