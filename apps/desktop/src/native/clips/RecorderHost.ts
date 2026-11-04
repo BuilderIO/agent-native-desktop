@@ -1178,6 +1178,10 @@ export async function createRecorderHost(options: {
   }
   return {
     show,
+    reconcileSession() {
+      if (ownedSession && current()) return;
+      invalidate();
+    },
     invalidate,
     dispose() {
       if (disposed) return;
