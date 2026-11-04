@@ -22,18 +22,27 @@ NodeTest.test(
     });
     NodeAssert.equal(calls[0]!.params.captureSystem, false);
     NodeAssert.equal(calls[0]!.params.chunked, true);
-    NodeAssert.deepEqual(
-      await router.call({ id: "notes" }, "capture.audio@1", "start", {
-        recordingId: "00000000-0000-4000-8000-000000000002",
-      }),
-      { status: "ok", captureStartedAtUnixMs: 123456 },
-    );
     await NodeAssert.rejects(
       router.call({ id: "notes" }, "capture.audio@1", "start", { recordingId: "invalid" }),
     );
-    NodeAssert.equal(calls.length, 2);
+    NodeAssert.equal(calls.length, 1);
   },
 );
+
+NodeTest.test("returns the successful helper acknowledgement clock", async () => {
+  const host = {
+    async request() {
+      return { handles: { microphone: "/fixture/microphone" }, captureStartedAtUnixMs: 123456 };
+    },
+  } as unknown as CaptureHelperHost;
+  const router = createMeetingCaptureRouter(host, "/fixture", { systemAudio: false });
+  NodeAssert.deepEqual(
+    await router.call({ id: "notes" }, "capture.audio@1", "start", {
+      recordingId: "00000000-0000-4000-8000-000000000002",
+    }),
+    { status: "ok", captureStartedAtUnixMs: 123456 },
+  );
+});
 
 NodeTest.test(
   "legacy start replies stay clock-unknown and malformed known clocks are rejected",
