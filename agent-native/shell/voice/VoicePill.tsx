@@ -35,9 +35,9 @@ export const voicePillWaveBars = Array.from({ length: 10 }, (_, index) => {
 export const voicePillStyle = `
 html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,BlinkMacSystemFont,sans-serif}
 .voice-pill-stage{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:100%;min-height:300px;box-sizing:border-box;padding-bottom:6px}
-.voice-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:5px;width:73px;height:30px;border:1px solid #30302f;border-radius:22.5px;background:#000;color:#fff}
+.voice-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:4px;width:73px;height:30px;border:1px solid #30302f;border-radius:22.5px;background:#000;color:#fff}
 .voice-pill--ready{width:40px;height:8px;border-radius:6px;border-color:#ffffff80;background:#00000080}
-.voice-pill--locked{width:102.5px}.voice-pill--transcribing{width:98px}.voice-pill--error{width:91px;padding:6px;gap:2px;border:1.5px solid #ee6a6a;color:#ffaca5}
+.voice-pill--locked{width:102.5px}.voice-pill--transcribing{width:98px;padding:6px 12px}.voice-pill--error{width:91px;padding:6px;gap:2px;border:1.5px solid #ee6a6a;color:#ffaca5}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
 .voice-pill__wave{display:flex;gap:2px;height:20px;align-items:center;--voice-level:0}
 .voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(var(--voice-bar-scale));border-radius:.5px;background:#fff;animation:voice-pill-wave 1s infinite ease-in-out}
