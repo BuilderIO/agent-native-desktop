@@ -84,6 +84,7 @@ import {
   type FirstLaunchMarkerState,
 } from "../app/FirstLaunchProvenance.ts";
 import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
+import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
@@ -248,18 +249,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     isPackaged: Electron.app.isPackaged,
     read: () => Electron.app.getLoginItemSettings().openAtLogin,
     persistMarker: (launchAtLogin) =>
-      Effect.runSyncWith(context)(
-        fs
-          .makeDirectory(path.dirname(firstLaunchMarkerPath), { recursive: true, mode: 0o700 })
-          .pipe(
-            Effect.andThen(
-              fs.writeFileString(
-                firstLaunchMarkerPath,
-                JSON.stringify({ version: environment.appVersion, launchAtLogin }),
-              ),
-            ),
-          ),
-      ),
+      persistStartupLoginMarker(firstLaunchMarkerPath, environment.appVersion, launchAtLogin),
     enable: () => Electron.app.setLoginItemSettings({ openAtLogin: true }),
   });
   let startAtLogin = startupLogin.enabled;
