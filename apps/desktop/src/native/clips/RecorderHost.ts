@@ -15,6 +15,9 @@ import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts"
 import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
+import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
+
+const notifyRecordingFailure = createRecordingFailureNotifier();
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Mode = "popover" | "controls" | "bubble" | "settings" | "sign-in" | OverlayMode;
@@ -797,6 +800,20 @@ export async function createRecorderHost(options: {
       return { captureToken: captureId };
     }
     if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "notifyFailure" && object(payload)) {
+      const kind = String(payload.kind);
+      if (kind !== "start" && kind !== "upload" && kind !== "save")
+        return { status: "failed", reason: "invalid-request" };
+      // Source suppresses the notice while the recorder popover is already on screen
+      // (app.tsx 4415: recordingErrorVisibleRef.current.visible && view === "recorder").
+      const popover = windows.get("popover");
+      return notifyRecordingFailure({
+        kind,
+        id: typeof payload.id === "string" ? payload.id : "",
+        localCopyVerified: payload.localCopyVerified === true,
+        visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
+      });
+    }
     if (command === "openPermission" && object(payload))
       return openRecorderPermission(options.platform, payload.pane);
     if (
