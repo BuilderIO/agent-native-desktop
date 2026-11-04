@@ -360,3 +360,26 @@ Good/Bad answer feedback (498-516). Ours (`auxiliary.ts` `showListening`, dims
 `listening: {400,160}`) is a single title + "Meeting audio is being captured." card with
 `clickThrough: true`. Replicating the surface means porting its state machine (card kinds,
 loading-expiry `VFe=1e4`, dismiss/accept `yT`), not a chrome tweak, so it is recorded.
+
+### Notice has a permission-gated action variant we do not render (11/4 03:40) — recorded
+
+The notice renderer (chunk `notification--YlSz5cz.js`) selects its primary label from the
+permission state, not from a flow verb:
+`he = y ? "Open Accessibility settings" : micApp ? "Allow and start notes" : "Allow and join ${S}"`
+(chunk ~`let he = y`) and its secondary from the same split:
+`ue = micApp ? "Continue without <app>" : "Join ${S} without <app>"`. The action bar is
+`relative z-10 flex items-center justify-between gap-2 border-t border-hairline p-3`, secondary
+left, primary right (variant `sm`), and the granted/open path is the two-line
+`Open <app>` + `& open <app>` button we already match. Other labels in the same chunk:
+`Join Meeting`, `Previous meeting`, `Room available`, `Last time`, `${Math.abs(r)}m ago`,
+`${n} days ago`, `Turn off notifications for `, `Change Notification Settings`,
+`More notification actions`, `Set up`, `Required by <workspace> · <n> seconds`,
+`Grant permissions to use <app> for <app>`, `Continue without <app>`.
+
+Ours (`surface-components.ts` `MeetingNotice`) labels the primary from the flow verb
+(`start` → "Take notes", `notes` → "Open note", else "Finish") and always offers it, so a
+detected call with the microphone not yet granted shows "Take notes" and cannot prompt.
+Changing this touches the capture/permission seam that belongs to sol-t3-capture (orchestrator
+20:50), so it is recorded here and posted as a NOTE for that lane, not patched in this branch.
+The granted-case labels we already match ("Open note" + "& open note" = the brand-neutral
+form of the source's `Open <app>` / `& open <app>`; "Dismiss notification").
