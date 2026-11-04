@@ -9,6 +9,7 @@ import {
   shellAppKey,
   useWorkspaceApp,
   openWorkspaceApp,
+  openWorkspaceAppSettings,
   closeWorkspaceApp as closeSelectedWorkspaceApp,
   forgetWorkspaceAppGuest,
   selectedWorkspaceAppKey,
@@ -1317,7 +1318,8 @@ it("invalidates an in-flight open when an explicit close has no live selection",
   expect(selectedWorkspaceAppKey()).toBeNull();
 
   const target = entries[2]!;
-  let pending: Promise<void> | undefined;
+  // openWorkspaceApp now reports whether it committed the selection; the expectation below is unchanged.
+  let pending: Promise<boolean> | undefined;
   await act(async () => {
     pending = openWorkspaceApp(target);
     // The open is parked on its first async yield, before it selects.
@@ -1386,6 +1388,91 @@ it("renders an app's own settings inside its pane when the host supplies them", 
   expect(screen.container.querySelector("[data-workspace-app-settings]")?.textContent).toContain(
     "Voice app settings",
   );
+});
+
+it("opens an app's own settings when a native request targets that app", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  const surface = (extra: { active?: boolean; visible?: boolean } = {}) => (
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      active={extra.active ?? true}
+      visible={extra.visible ?? true}
+      appSettings={() => <div data-testid="voice-settings">Voice app settings</div>}
+    />
+  );
+  // The native Voice setup request opens the app's own settings without a gear click.
+  await act(async () => {
+    await openWorkspaceAppSettings(voice);
+  });
+  await using screen = await render(surface(), { router: false });
+  expect(screen.container.querySelector("[data-workspace-app-settings]")?.textContent).toContain(
+    "Voice app settings",
+  );
+
+  // Leaving the app ends what the request opened, and coming back does not revive it.
+  await screen.rerender(surface({ active: false }));
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  await screen.rerender(surface());
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+});
+
+it("ignores a settings request aimed at another app", async () => {
+  installBridge();
+  const clips = entries.find((entry) => entry.appId === "clips")!;
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  await act(async () => {
+    await openWorkspaceAppSettings(clips);
+  });
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      appSettings={() => <div>Voice app settings</div>}
+    />,
+    { router: false },
+  );
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+});
+
+it("expires a settings request when another app is opened first", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  const mail = entries.find((entry) => entry.appId === "mail")!;
+  await act(async () => {
+    await openWorkspaceAppSettings(voice);
+  });
+  // A later open supersedes the generation the request was armed at.
+  await act(async () => {
+    await openWorkspaceApp(mail);
+  });
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      appSettings={() => <div>Voice app settings</div>}
+    />,
+    { router: false },
+  );
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+});
+
+it("reports a settings request that cannot open its app instead of dropping it", async () => {
+  installBridge();
+  // The shell keys an app by [workspaceId, appId]; an id outside the catalog is rejected.
+  const outsideCatalog = {
+    ...entries.find((entry) => entry.appId === "voice")!,
+    appId: "voice-not-in-catalog",
+  } as unknown as (typeof entries)[number];
+  let opened: boolean | null = null;
+  await act(async () => {
+    opened = await openWorkspaceAppSettings(outsideCatalog);
+  });
+  expect(opened).toBe(false);
 });
 
 it("shows no app-settings control for an app with no native settings", async () => {
