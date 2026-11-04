@@ -79,6 +79,13 @@ function MeetingNotice(props: Props & { prefix: string }) {
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
+  const primaryAction = props.links[0]!;
+  const label =
+    primaryAction[0] === "start"
+      ? "Take notes"
+      : primaryAction[0] === "notes"
+        ? "Open note"
+        : "Finish";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
@@ -88,12 +95,16 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
     h(
       ActionLink,
-      { action: props.links[0]!, prefix: props.prefix, className: "primary" },
-      props.links[0]![0] === "start"
-        ? "Take notes"
-        : props.links[0]![0] === "notes"
-          ? "Open note"
-          : "Finish",
+      { action: primaryAction, prefix: props.prefix, className: "primary" },
+      h(IconNotes, { size: 20, stroke: 1.7 }),
+      h(
+        "span",
+        { className: "primary-copy" },
+        h("span", null, label),
+        // The original's primary is a two-line action: the verb and "& open Granola"
+        // (notification chunk main:1124-1145). Ours opens the note.
+        h("span", { className: "primary-sub" }, "& open note"),
+      ),
     ),
     h(
       ActionLink,
