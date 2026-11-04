@@ -25,7 +25,7 @@ The title-bearing offer is 147 by 184 points; the untitled variant is 123 by 152
 
 No idle floating capsule is shown. Detection may present an offer; recording keeps the capsule visible. Call exit alone neither invents a finish prompt nor establishes that capture should stop. Conditional automatic stop requires authoritative system-transcription timing and the last microphone-app exit signal. The clock transport is integrated; per-platform call-end events are insufficient. Account-assigned decision and browser-extension branches remain separate conditions.
 
-The compact offer requires its account rollout assignment. Without an assignment, the notice fallback remains. The trusted host still needs to bind the account's actual assignment; no identity is hardcoded and no extra settings row is invented. Calendar notices retain their own scheduling. Call offers share a 120-second cooldown starting after successful current presentation. Compact offers expire after twenty unhovered seconds and retain the remaining budget across hover.
+The compact offer requires its account rollout assignment. Without an assignment, the notice fallback remains. The trusted host still needs to bind the account's actual assignment; no identity is hardcoded and no extra settings row is invented. Calendar notices retain their own scheduling. Recording does not automatically open an auxiliary assistant card; that is a separate account-selected feature driven by generated content. Calendar and call offers use the owned custom panel alone; the duplicate system-notification delivery port is removed. Its replacement adapter test dispatches Start twice and verifies one recording action. Call offers share a 120-second cooldown starting after successful current presentation. Compact offers expire after twenty unhovered seconds and retain the remaining budget across hover.
 
 ## Recording and transcript
 
@@ -35,7 +35,7 @@ Unknown audio level uses static initial dots, not a simulated live meter. The re
 
 ## Preserved regression history
 
-Four historical generic-end-prompt contracts from 6571b2f41 remain visibly retired with their assertions intact. Four provisional tests from the unmerged widget candidate that required the superseded header, hint, explicit Collapse or normal panel controls are also visibly retired. Two further provisional tests assumed separate offer and capsule windows. These ten retired contracts are not counted as passing tests.
+Four historical generic-end-prompt contracts from 6571b2f41 remain visibly retired with their assertions intact. Four provisional tests from the unmerged widget candidate that required the superseded header, hint, explicit Collapse or normal panel controls are also visibly retired. Two further provisional tests assumed separate offer and capsule windows. Two superseded system-notification delivery contracts also retain their complete prior fixtures and assertions as visibly retired tests. The earlier automatic capture-banner fixture is also retained as a visibly retired test; recording alone must not manufacture an assistant card. These thirteen retired contracts are not counted as passing tests.
 
 Active replacements cover bubble layout, escaping, empty state, hover/leave, stale-note access, tray Stop, scroll preservation, consent timing, delayed acknowledgement, shared-window recovery and slow role transitions. First-show placement assertions retain their values and use a fresh widget; retained-position behavior has its own regression. Existing notice-rail assertions remain active.
 

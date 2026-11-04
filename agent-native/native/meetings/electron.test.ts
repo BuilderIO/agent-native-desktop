@@ -30,6 +30,300 @@ NodeTest.test("recording widget retains its display as the cursor crosses monito
 });
 
 NodeTest.test(
+  "recording shows only its widget and preserves desktop state observers",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let starts = 0;
+    const observedStates: string[] = [];
+    const notifications: Notification[] = [];
+    class Notification extends NodeEvents.EventEmitter {
+      closed = 0;
+      readonly options: { title: string; body: string; silent: boolean };
+      constructor(options: { title: string; body: string; silent: boolean }) {
+        super();
+        this.options = options;
+        notifications.push(this);
+      }
+      static isSupported() {
+        return true;
+      }
+      show() {}
+      close() {
+        this.closed++;
+      }
+    }
+    let trays = 0,
+      destroyed = 0,
+      menus = 0,
+      samples = 0;
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request: () => Promise<unknown>;
+      stop: () => Promise<void>;
+    };
+    helper.request = async () => ({ started: true });
+    helper.stop = async () => {};
+    class Tray {
+      constructor(icon: string) {
+        NodeAssert.equal(icon, "fixture-icon");
+        trays++;
+      }
+      setTitle() {}
+      setToolTip(value: string) {
+        NodeAssert.equal(value, "Meeting Notes");
+      }
+      setContextMenu() {
+        menus++;
+      }
+      destroy() {
+        destroyed++;
+      }
+    }
+    const windows: Window[] = [];
+    let flowState: ((state: "recording" | "ready") => void) | undefined;
+    class Window {
+      constructor() {
+        windows.push(this);
+      }
+      html = "";
+      hidden = true;
+      destroyed = false;
+      navigate?: (event: { preventDefault(): void }, url: string) => void;
+      webContents = {
+        on: (_event: string, callback: Window["navigate"]) => {
+          this.navigate = callback;
+        },
+        setWindowOpenHandler() {},
+      };
+      setFocusable() {}
+      setBounds() {}
+      showInactive() {
+        this.hidden = false;
+      }
+      hide() {
+        this.hidden = true;
+      }
+      setContentProtection() {}
+      setIgnoreMouseEvents() {}
+      async loadURL(url: string) {
+        this.html = decodeURIComponent(url.slice(url.indexOf(",") + 1));
+      }
+      isDestroyed() {
+        return this.destroyed;
+      }
+      destroy() {
+        this.destroyed = true;
+      }
+    }
+    const electron = {
+      Notification,
+      Tray,
+      BrowserWindow: Window,
+      Menu: { buildFromTemplate: (entries: unknown) => entries },
+      screen: {
+        getCursorScreenPoint: () => {
+          samples++;
+          return { x: 50, y: 50 };
+        },
+        getDisplayNearestPoint: () => ({
+          bounds: { x: 0, y: 0, width: 1000, height: 900 },
+          workArea: { x: 0, y: 0, width: 1000, height: 800 },
+        }),
+      },
+    } as unknown as MeetingElectronHost;
+    const session = {
+      fetch: async () => Response.json({ email: "a@example.invalid", userId: "a", orgId: "org" }),
+    };
+    const desktop = bootMeetingDesktopElectron({
+      electron,
+      trayIcon: "fixture-icon",
+      onState(state) {
+        observedStates.push(state);
+      },
+      platform: "darwin",
+      auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
+      executable: "",
+      calendarPolling: false,
+      stateDir: "",
+      origin: "http://fixture.invalid",
+      session: () => session,
+      selectedNoteId: () => null,
+      permissionGranted: async () => true,
+      createDetectionHelper: () => helper,
+      createFlow: (options) => {
+        flowState = options.onState;
+        return {
+          start: async () => {},
+          startNew: async () => {
+            starts++;
+          },
+          stop: async () => {},
+          cancel: async () => {},
+          dispose: async () => {},
+        };
+      },
+      openNote: () => {},
+      openNotes: () => {},
+      openSettings: () => {},
+      openQuickChat: () => {},
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const permissionSurface = desktop.auxiliary;
+    await permissionSurface.showPermissions({
+      microphone: "denied",
+      "system-audio": "unknown",
+      accessibility: "granted",
+      calendar: "granted",
+    });
+    NodeAssert.equal(windows.length, 1);
+    NodeAssert.match(windows[0]!.html, /Denied/);
+    await desktop.enable();
+    helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    t.mock.timers.tick(2000);
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    NodeAssert.equal(starts, 0);
+    NodeAssert.equal(notifications.length, 0);
+    const notice = windows.find(
+      (window) => window.html.includes("Meeting detected") && !window.hidden,
+    );
+    NodeAssert.ok(notice);
+    const startHref = /href="([^"]*\/start)"/.exec(notice.html)?.[1];
+    NodeAssert.ok(startHref);
+    notice.navigate!({ preventDefault() {} }, startHref);
+    notice.navigate!({ preventDefault() {} }, startHref);
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    NodeAssert.equal(starts, 1);
+    flowState?.("recording");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    NodeAssert.equal(
+      windows.filter((w) => w.html.includes("Meeting audio is being captured")).length,
+      0,
+    );
+    NodeAssert.ok(windows.find((w) => w.html.includes('class="recording-pill"') && !w.hidden));
+    flowState?.("ready");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    NodeAssert.deepEqual(observedStates, ["recording", "ready"]);
+    NodeAssert.equal(trays, 1);
+    NodeAssert.ok(menus > 0);
+    const initialSamples = samples;
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.ok(samples > initialSamples);
+    await desktop.revoke();
+    const stoppedAt = samples;
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+    NodeAssert.equal(destroyed, 1);
+    NodeAssert.equal(
+      windows.every((w) => w.destroyed),
+      true,
+    );
+    const count = windows.length;
+    await permissionSurface.showStatus({ title: "Stale", body: "Must remain closed" });
+    NodeAssert.equal(windows.length, count);
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+    await desktop.dispose();
+    NodeAssert.throws(() => desktop.auxiliary, /unavailable/);
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+  },
+);
+
+NodeTest.test("an injected menu feed keeps detection from constructing a second tray", async () => {
+  let trays = 0,
+    released = 0;
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request(): Promise<unknown>;
+    stop(): Promise<void>;
+  };
+  helper.request = async () => ({ started: true });
+  helper.stop = async () => {};
+  const session = {
+    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
+  };
+  const electron = {
+    Tray: class {
+      constructor() {
+        trays++;
+      }
+      setToolTip() {}
+      setTitle() {}
+      setContextMenu() {}
+      destroy() {}
+    },
+    Menu: { buildFromTemplate: (value: unknown) => value },
+    screen: {
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }),
+    },
+    BrowserWindow: class {
+      webContents = { on() {} };
+      setFocusable() {}
+      setBounds() {}
+      async loadURL() {}
+      showInactive() {}
+      hide() {}
+      isDestroyed() {
+        return false;
+      }
+      destroy() {}
+    },
+  } as unknown as MeetingElectronHost;
+  const desktop = bootMeetingDesktopElectron({
+    electron,
+    trayIcon: "fixture",
+    trayFeed: {
+      setTitle() {},
+      setContextMenu() {},
+      release() {
+        released++;
+      },
+    },
+    executable: "",
+    stateDir: "",
+    origin: "https://example.invalid",
+    session: () => session,
+    selectedNoteId: () => null,
+    permissionGranted: async () => false,
+    detectionPermissionGranted: async () => true,
+    calendarPolling: false,
+    createDetectionHelper: () => helper,
+    createFlow: () => ({
+      start: async () => {},
+      startNew: async () => {},
+      stop: async () => {},
+      cancel: async () => {},
+      dispose: async () => {},
+    }),
+    openNote() {},
+    openNotes() {},
+    openSettings() {},
+    openQuickChat() {},
+    onError(error) {
+      throw error;
+    },
+  });
+  await desktop.enable();
+  await NodeAssert.rejects(desktop.startRecording(), /capture permission required/);
+  await desktop.revoke();
+  await desktop.enable();
+  await desktop.dispose();
+  NodeAssert.equal(trays, 0);
+  NodeAssert.equal(released, 2);
+});
+
+// Retired delivery contract: calendar and call offers use the owned window alone.
+// Full prior fixture and assertions are retained; the custom-window test covers the replacement.
+NodeTest.skip(
   "electron adapter owns tray lifecycle and keeps hot-corner polling off until enabled",
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -227,85 +521,204 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("an injected menu feed keeps detection from constructing a second tray", async () => {
-  let trays = 0,
-    released = 0;
-  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
-    request(): Promise<unknown>;
-    stop(): Promise<void>;
-  };
-  helper.request = async () => ({ started: true });
-  helper.stop = async () => {};
-  const session = {
-    fetch: async () => Response.json({ email: "qa@example.invalid", userId: "qa" }),
-  };
-  const electron = {
-    Tray: class {
-      constructor() {
+// Retired automatic-banner contract: assistant cards are a separate account-selected feature.
+// The entire earlier fixture and assertions remain; recording alone must not manufacture a card.
+NodeTest.skip(
+  "electron adapter uses one custom notice and keeps tray and polling ownership",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let starts = 0;
+    const notifications: Notification[] = [];
+    class Notification extends NodeEvents.EventEmitter {
+      closed = 0;
+      readonly options: { title: string; body: string; silent: boolean };
+      constructor(options: { title: string; body: string; silent: boolean }) {
+        super();
+        this.options = options;
+        notifications.push(this);
+      }
+      static isSupported() {
+        return true;
+      }
+      show() {}
+      close() {
+        this.closed++;
+      }
+    }
+    let trays = 0,
+      destroyed = 0,
+      menus = 0,
+      samples = 0;
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request: () => Promise<unknown>;
+      stop: () => Promise<void>;
+    };
+    helper.request = async () => ({ started: true });
+    helper.stop = async () => {};
+    class Tray {
+      constructor(icon: string) {
+        NodeAssert.equal(icon, "fixture-icon");
         trays++;
       }
-      setToolTip() {}
       setTitle() {}
-      setContextMenu() {}
-      destroy() {}
-    },
-    Menu: { buildFromTemplate: (value: unknown) => value },
-    screen: {
-      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
-      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }),
-    },
-    BrowserWindow: class {
-      webContents = { on() {} };
+      setToolTip(value: string) {
+        NodeAssert.equal(value, "Meeting Notes");
+      }
+      setContextMenu() {
+        menus++;
+      }
+      destroy() {
+        destroyed++;
+      }
+    }
+    const windows: Window[] = [];
+    let flowState: ((state: "recording" | "ready") => void) | undefined;
+    class Window {
+      constructor() {
+        windows.push(this);
+      }
+      html = "";
+      hidden = true;
+      destroyed = false;
+      navigate?: (event: { preventDefault(): void }, url: string) => void;
+      webContents = {
+        on: (_event: string, callback: Window["navigate"]) => {
+          this.navigate = callback;
+        },
+        setWindowOpenHandler() {},
+      };
       setFocusable() {}
       setBounds() {}
-      async loadURL() {}
-      showInactive() {}
-      hide() {}
-      isDestroyed() {
-        return false;
+      showInactive() {
+        this.hidden = false;
       }
-      destroy() {}
-    },
-  } as unknown as MeetingElectronHost;
-  const desktop = bootMeetingDesktopElectron({
-    electron,
-    trayIcon: "fixture",
-    trayFeed: {
-      setTitle() {},
-      setContextMenu() {},
-      release() {
-        released++;
+      hide() {
+        this.hidden = true;
+      }
+      setContentProtection() {}
+      setIgnoreMouseEvents() {}
+      async loadURL(url: string) {
+        this.html = decodeURIComponent(url.slice(url.indexOf(",") + 1));
+      }
+      isDestroyed() {
+        return this.destroyed;
+      }
+      destroy() {
+        this.destroyed = true;
+      }
+    }
+    const electron = {
+      Notification,
+      Tray,
+      BrowserWindow: Window,
+      Menu: { buildFromTemplate: (entries: unknown) => entries },
+      screen: {
+        getCursorScreenPoint: () => {
+          samples++;
+          return { x: 50, y: 50 };
+        },
+        getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 100, height: 100 } }),
       },
-    },
-    executable: "",
-    stateDir: "",
-    origin: "https://example.invalid",
-    session: () => session,
-    selectedNoteId: () => null,
-    permissionGranted: async () => false,
-    detectionPermissionGranted: async () => true,
-    calendarPolling: false,
-    createDetectionHelper: () => helper,
-    createFlow: () => ({
-      start: async () => {},
-      startNew: async () => {},
-      stop: async () => {},
-      cancel: async () => {},
-      dispose: async () => {},
-    }),
-    openNote() {},
-    openNotes() {},
-    openSettings() {},
-    openQuickChat() {},
-    onError(error) {
-      throw error;
-    },
-  });
-  await desktop.enable();
-  await NodeAssert.rejects(desktop.startRecording(), /capture permission required/);
-  await desktop.revoke();
-  await desktop.enable();
-  await desktop.dispose();
-  NodeAssert.equal(trays, 0);
-  NodeAssert.equal(released, 2);
-});
+    } as unknown as MeetingElectronHost;
+    const session = {
+      fetch: async () => Response.json({ email: "a@example.invalid", userId: "a", orgId: "org" }),
+    };
+    const desktop = bootMeetingDesktopElectron({
+      electron,
+      trayIcon: "fixture-icon",
+      platform: "darwin",
+      auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
+      executable: "",
+      calendarPolling: false,
+      stateDir: "",
+      origin: "http://fixture.invalid",
+      session: () => session,
+      selectedNoteId: () => null,
+      permissionGranted: async () => true,
+      createDetectionHelper: () => helper,
+      createFlow: (options) => {
+        flowState = options.onState;
+        return {
+          start: async () => {},
+          startNew: async () => {
+            starts++;
+          },
+          stop: async () => {},
+          cancel: async () => {},
+          dispose: async () => {},
+        };
+      },
+      openNote: () => {},
+      openNotes: () => {},
+      openSettings: () => {},
+      openQuickChat: () => {},
+      onError: (error) => {
+        throw error;
+      },
+    });
+    const permissionSurface = desktop.auxiliary;
+    await permissionSurface.showPermissions({
+      microphone: "denied",
+      "system-audio": "unknown",
+      accessibility: "granted",
+      calendar: "granted",
+    });
+    NodeAssert.equal(windows.length, 1);
+    NodeAssert.match(windows[0]!.html, /Denied/);
+    await desktop.enable();
+    helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    t.mock.timers.tick(2000);
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    NodeAssert.equal(starts, 0);
+    NodeAssert.equal(notifications.length, 0);
+    const notice = windows.find(
+      (window) => window.html.includes("Meeting detected") && !window.hidden,
+    );
+    NodeAssert.ok(notice);
+    const startHref = /href="([^"]*\/start)"/.exec(notice.html)?.[1];
+    NodeAssert.ok(startHref);
+    notice.navigate!({ preventDefault() {} }, startHref);
+    notice.navigate!({ preventDefault() {} }, startHref);
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    NodeAssert.equal(starts, 1);
+    flowState?.("recording");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));
+    NodeAssert.ok(listening);
+    NodeAssert.equal(listening.hidden, false);
+    flowState?.("ready");
+    for (let i = 0; i < 24; i++) await Promise.resolve();
+    NodeAssert.equal(listening.hidden, true);
+    NodeAssert.equal(trays, 1);
+    NodeAssert.ok(menus > 0);
+    const initialSamples = samples;
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.ok(samples > initialSamples);
+    await desktop.revoke();
+    const stoppedAt = samples;
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+    NodeAssert.equal(destroyed, 1);
+    NodeAssert.equal(
+      windows.every((w) => w.destroyed),
+      true,
+    );
+    const count = windows.length;
+    await permissionSurface.showStatus({ title: "Stale", body: "Must remain closed" });
+    NodeAssert.equal(windows.length, count);
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+    await desktop.dispose();
+    NodeAssert.throws(() => desktop.auxiliary, /unavailable/);
+    desktop.setHotCorner(true);
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+    NodeAssert.equal(samples, stoppedAt);
+  },
+);

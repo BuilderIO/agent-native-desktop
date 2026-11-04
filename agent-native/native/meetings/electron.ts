@@ -15,14 +15,6 @@ import {
 type Rectangle = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 export type MeetingElectronHost = {
-  Notification?: {
-    new (options: { title: string; body: string; silent: boolean }): {
-      on(event: "click" | "failed", callback: () => void): unknown;
-      show(): void;
-      close(): void;
-    };
-    isSupported(): boolean;
-  };
   BrowserWindow: new (options: SurfaceWindowOptions) => SurfaceWindow;
   Tray: new (icon: string) => {
     setTitle(title: string): void;
@@ -85,23 +77,6 @@ export function bootMeetingDesktopElectron(
   }
   const desktop = createMeetingDesktop({
     ...options,
-    onState(state) {
-      const active = state === "recording" || state === "stopping";
-      if (options.auxiliary && (active || auxiliary)) {
-        void (active ? auxiliarySurfaces() : auxiliary)
-          ?.showListening({ active })
-          .catch((error) => {
-            try {
-              options.onError(
-                error instanceof Error ? error : new Error("Listening notice unavailable"),
-              );
-            } catch {
-              /* Reporting must not reject a lifecycle callback. */
-            }
-          });
-      }
-      options.onState?.(state);
-    },
     onRevoked() {
       stopSampling();
       clearAuxiliary();
@@ -130,46 +105,6 @@ export function bootMeetingDesktopElectron(
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),
         tray,
-        ...(electron.Notification
-          ? {
-              notifications: {
-                show(title: string, start: () => void) {
-                  const Notification = electron.Notification!;
-                  let notification: InstanceType<typeof Notification> | undefined;
-                  let active = true;
-                  const report = () => {
-                    if (active && isOwnerCurrent())
-                      options.onError(new Error("Meeting notification unavailable"));
-                  };
-                  try {
-                    if (!Notification.isSupported()) throw new Error("Unavailable");
-                    notification = new Notification({
-                      title: "Take meeting notes?",
-                      body: title.slice(0, 500),
-                      silent: true,
-                    });
-                    notification.on("click", () => {
-                      if (active && isOwnerCurrent()) start();
-                    });
-                    notification.on("failed", report);
-                    notification.show();
-                  } catch {
-                    report();
-                  }
-                  return {
-                    close() {
-                      active = false;
-                      try {
-                        notification?.close();
-                      } catch {
-                        /* Invalidated before native teardown. */
-                      }
-                    },
-                  };
-                },
-              },
-            }
-          : {}),
         actions,
         isOwnerCurrent,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),

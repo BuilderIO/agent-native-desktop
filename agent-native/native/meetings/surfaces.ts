@@ -110,7 +110,6 @@ export interface MeetingSurfacesOptions {
     destroy(): void;
   };
   actions: SurfaceActions;
-  notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
   /** Full display bounds of the active display; the nub anchors to these, not the work area. */
@@ -169,7 +168,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let cornerEnabled = false,
     cornerInside = false,
     lastCorner = -Infinity;
-  let nativeNotice: { close(): void } | undefined;
   let noticeToken = 0;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -241,9 +239,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     recordingOffer = false;
     noticeBody = undefined;
     noticeCalendar = undefined;
-    const notice = nativeNotice;
-    nativeNotice = undefined;
-    notice?.close();
   }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
@@ -914,10 +909,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         );
         noticePhaseTimer.unref();
       }
-      if (!current() || token !== noticeToken || !recordingOffer || options.backgroundProof) return;
-      nativeNotice = options.notifications?.show(title, () => {
-        if (token === noticeToken) acceptRecording();
-      });
     },
     showReminder(title) {
       noticePhase = "upcoming";

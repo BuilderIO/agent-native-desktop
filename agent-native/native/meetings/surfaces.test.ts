@@ -485,7 +485,8 @@ NodeTest.skip(
   },
 );
 
-NodeTest.test(
+// Retired system-notification contract; assertions preserved for history.
+NodeTest.skip(
   "native meeting prompt is owner-bound, single-use and withdrawn with its local notice",
   async () => {
     const notices: { title: string; start(): void; closed: number }[] = [];
@@ -1287,6 +1288,33 @@ NodeTest.test(
     await f.surfaces.update({ upcoming: [], recording: true });
     NodeAssert.equal(f.windows.length, 1);
     NodeAssert.deepEqual(widget.bounds, { x: 877, y: 604, width: 42, height: 70 });
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "call and calendar offers use only the owned window and guard its actions",
+  async () => {
+    let systemNotices = 0;
+    const f = fixture(false, {
+      show() {
+        systemNotices++;
+        return { close() {} };
+      },
+    });
+    await f.surfaces.showAskToRecord("Call", "started", undefined, undefined, false);
+    const notice = f.windows[0]!;
+    NodeAssert.equal(notice.shown, 1);
+    NodeAssert.equal(systemNotices, 0);
+    const old = notice.action("start");
+    await f.surfaces.showAskToRecord("Calendar", "started", undefined, undefined, true);
+    NodeAssert.equal(systemNotices, 0);
+    notice.navigate(old);
+    NodeAssert.deepEqual(f.calls, []);
+    const current = notice.action("start");
+    f.revokeOwner();
+    notice.navigate(current);
+    NodeAssert.deepEqual(f.calls, []);
     f.surfaces.dispose();
   },
 );
