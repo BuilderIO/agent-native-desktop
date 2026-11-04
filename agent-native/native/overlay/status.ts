@@ -11,6 +11,12 @@ export interface StatusWindow {
   webContents?: { executeJavaScript(code: string): Promise<unknown> };
   setFocusable(value: boolean): void;
   setIgnoreMouseEvents(value: boolean): void;
+  setAlwaysOnTop?(value: boolean, level?: string): void;
+  setVisibleOnAllWorkspaces?(
+    value: boolean,
+    options?: { visibleOnFullScreen?: boolean; skipTransformProcessType?: boolean },
+  ): void;
+  setFullScreenable?(value: boolean): void;
   showInactive(): void;
   hide(): void;
   loadURL(url: string): Promise<unknown>;
@@ -27,6 +33,10 @@ export type StatusWindowOptions = {
   resizable: false;
   skipTaskbar: true;
   alwaysOnTop: true;
+  hasShadow: false;
+  movable: false;
+  type?: "panel";
+  hiddenInMissionControl?: true;
   webPreferences: {
     nodeIntegration: false;
     contextIsolation: true;
@@ -56,7 +66,7 @@ function escapeHtml(text: string): string {
   );
 }
 function documentFor(label: string, listening = false): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:0;left:0;right:0;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:360px;max-width:100%;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
 }
 
 export {
@@ -71,6 +81,7 @@ export function createStatusOverlay(options: {
   createWindow: StatusWindowFactory;
   backgroundProof?: boolean;
   renderVoiceDocument?: (state: { phase: VoiceStatus; locked: boolean; level: number }) => string;
+  platform?: NodeJS.Platform;
 }) {
   let voice: VoiceStatus = "disabled";
   let meeting: MeetingStatus = "disabled";
@@ -91,6 +102,12 @@ export function createStatusOverlay(options: {
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
+      // Original: hasShadow:!1, type panel, hiddenInMissionControl (main/index.js:220936-220957).
+      hasShadow: false,
+      movable: false,
+      ...(options.platform === "darwin"
+        ? { type: "panel" as const, hiddenInMissionControl: true as const }
+        : {}),
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -100,6 +117,15 @@ export function createStatusOverlay(options: {
     });
     window.setFocusable(false);
     window.setIgnoreMouseEvents(true);
+    // Original keeps the indicator above fullscreen apps on every Space
+    // (main/index.js:220956-220962).
+    window.setAlwaysOnTop?.(true, "screen-saver");
+    window.setFullScreenable?.(false);
+    if (options.platform === "darwin")
+      window.setVisibleOnAllWorkspaces?.(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
     return window;
   }
   function update(): Promise<void> {

@@ -435,6 +435,8 @@ export const WS_METHODS = {
   providerUploadFeedback: "provider.uploadFeedback",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
+  providerBuilderConnect: "provider.builder.connect",
+  providerBuilderDisconnect: "provider.builder.disconnect",
   providerAuthComplete: "provider.auth.complete",
   chatGptReconnectProfile: "provider.chatgpt.reconnect-profile",
   chatGptImportProfile: "provider.chatgpt.import-profile",
@@ -670,6 +672,18 @@ const WsProviderConsumeResetCreditRpc = Rpc.make(WS_METHODS.providerConsumeReset
   payload: ProviderConsumeResetCreditInput,
   success: ProviderConsumeResetCreditResult,
   error: Schema.Union([ProviderSetupError, UsageLimitSourceError, EnvironmentAuthorizationError]),
+});
+
+const WsProviderBuilderConnectRpc = Rpc.make(WS_METHODS.providerBuilderConnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ authUrl: Schema.String }),
+  error: ProviderSetupRpcError,
+});
+
+const WsProviderBuilderDisconnectRpc = Rpc.make(WS_METHODS.providerBuilderDisconnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: ProviderSetupRpcError,
 });
 
 const WsProviderAuthStartRpc = Rpc.make(WS_METHODS.providerAuthStart, {
@@ -1976,6 +1990,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshProvidersRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
+  WsProviderBuilderConnectRpc,
+  WsProviderBuilderDisconnectRpc,
   WsProviderAuthStartRpc,
   WsProviderAuthCompleteRpc,
   WsChatGptReconnectProfileRpc,

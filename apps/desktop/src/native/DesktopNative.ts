@@ -1,3 +1,5 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
 import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
@@ -58,6 +60,7 @@ import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
 import { readMeetingCapturePermissions } from "./MeetingPermissionStatus.ts";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
+import { voiceStatusError, type NativeStatusError } from "./NativeStatusError.ts";
 import {
   centeredOverlayX,
   createStatusOverlay,
@@ -218,8 +221,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
-  let error: string | undefined = saved.unreadable
-    ? "Native preferences could not be read"
+  let error: NativeStatusError | undefined = saved.unreadable
+    ? { source: "other", message: "Native preferences could not be read" }
     : undefined;
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
@@ -276,7 +279,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         void menuSession?.refresh().catch(report);
       }
       if (origin === voiceOrigin) {
-        void closeVoiceSetup().catch(report);
+        void closeVoiceSetup().catch(reportVoice);
       }
       if (origin === calendarOrigin && background.get(origin) === session) {
         calendar?.dispose();
@@ -385,12 +388,29 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
   });
   const report = (failure: unknown) => {
-    error = failure instanceof Error ? failure.message : "Native operation failed";
+    error = {
+      source: "other",
+      message: failure instanceof Error ? failure.message : "Native operation failed",
+    };
+    draw();
+  };
+  // Voice errors are tagged so app/meeting/clips navigation failures never
+  // surface as a voice error (QA #46).
+  const reportVoice = (failure: unknown) => {
+    error = {
+      source: "voice",
+      message: failure instanceof Error ? failure.message : "Native operation failed",
+    };
     draw();
   };
   let overlayWindow: Electron.BrowserWindow | undefined;
+  // The status overlay renders the source-derived dictation pill in main via a
+  // static React render (no renderer scripts, CSP locked to inline styles).
+  const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
+    platform: environment.platform,
+    renderVoiceDocument,
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
@@ -414,7 +434,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       void statusOverlay
         .setVoice(value)
         .catch(() => report(new Error("Native status display unavailable")));
-      if (message) error = message;
+      if (message) error = { source: "voice", message };
       draw();
     },
     onLockedChange(locked: boolean) {
@@ -529,7 +549,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       localHelper: path.join(resources, "local-voice-helper"),
       onState(value, message) {
         state = `Voice setup ${value}`;
-        if (message) error = message;
+        if (message) error = { source: "voice", message };
         draw();
       },
       onModelProgress(_model, progress) {
@@ -1273,21 +1293,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       {
         label: enabled ? "Disable voice dictation" : "Enable voice dictation (hold Fn)",
         click: () => {
-          void toggleVoice().catch(report);
+          void toggleVoice().catch(reportVoice);
         },
       },
       {
         label: "Paste last dictation",
         enabled: enabled && !!voice,
         click: () => {
-          void voice?.pasteLast().catch(report);
+          void voice?.pasteLast().catch(reportVoice);
         },
       },
       {
         label: "Cancel dictation",
         enabled: enabled && !!voice,
         click: () => {
-          void voice?.cancel().catch(report);
+          void voice?.cancel().catch(reportVoice);
         },
       },
       {
@@ -1302,7 +1322,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           draw();
         },
       },
-      ...(error ? [{ label: error.slice(0, 160), enabled: false }] : []),
+      ...(error ? [{ label: error.message.slice(0, 160), enabled: false }] : []),
     ]);
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
@@ -1381,7 +1401,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
       if (origin === voiceOrigin) {
         voiceOwner.invalidate();
-        void closeVoiceSetup().catch(report);
+        void closeVoiceSetup().catch(reportVoice);
       }
       if (origin === calendarOrigin) {
         calendar?.dispose();
@@ -1655,13 +1675,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
       return runtime.preferences();
     },
-    voiceStatus: () => ({
-      state,
-      enabled,
-      setupRequired: voiceSetupRequired,
-      launchAtLogin: startAtLogin,
-      ...(error ? { error } : {}),
-    }),
+    voiceStatus: () => {
+      const voiceError = voiceStatusError(error);
+      return {
+        state,
+        enabled,
+        setupRequired: voiceSetupRequired,
+        launchAtLogin: startAtLogin,
+        ...(voiceError ? { error: voiceError } : {}),
+      };
+    },
     calendarStatus: () => permissionHost.request("calendar.read.status", {}),
     inputMonitoringStatus: async () => {
       await readyInput();
