@@ -14,6 +14,7 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
 import {
+  recorderFinalizing,
   recorderRecordingInFlight,
   recorderStartLabel,
   recorderStartPending,
@@ -72,6 +73,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const failure = recorderError(state.error);
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
+  const finalizing = recorderFinalizing(state.phase);
+  const startLabel = recorderStartLabel(state.label, captureMode, state.phase);
   const retryFailure = () => {
     if (state.retry === "settings") {
       openPermission(lastPermissionPane.current);
@@ -158,15 +161,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           />
         </div>
         <button
+          data-recovery-focus-fallback
           className={startPending ? "primary start start-loading" : "primary start"}
-          disabled={state.disabled}
-          aria-busy={state.disabled}
+          disabled={state.disabled || finalizing}
+          aria-busy={state.disabled || finalizing}
+          aria-label={finalizing ? startLabel : undefined}
           onClick={() => click("start")}
         >
           <span className="rec-dot" aria-hidden="true" />
-          <span className="start-label">
-            {recorderStartLabel(state.label, captureMode, startPending)}
-          </span>
+          <span className="start-label">{startLabel}</span>
           {startPending ? (
             <span aria-hidden="true" className="start-loading-shimmer skeleton-shimmer" />
           ) : null}
