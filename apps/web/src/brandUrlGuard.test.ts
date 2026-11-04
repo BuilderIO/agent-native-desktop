@@ -17,9 +17,6 @@ const REPO_ROOT = NodePath.join(
 const SCAN_DIRS = ["apps/web/src", "apps/desktop/src"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "dist-electron", ".turbo", ".git"]);
 const UPSTREAM_PATTERNS: ReadonlyArray<RegExp> = [/pingdotgg/i, /t3\.codes/i, /T3 Code/];
-// Integrator-owned; the last upstream token in this scope. Remove once the integrator renames the
-// line (tracked as a ledger NEED for track shell-ux).
-const ALLOWED = new Set(["apps/web/src/components/ChatView.tsx"]);
 
 function packageSourceDirs(): string[] {
   return NodeFS.readdirSync(NodePath.join(REPO_ROOT, "packages"))
@@ -48,7 +45,6 @@ describe("brand and upstream-URL guard (shell + shared packages)", () => {
     const violations: string[] = [];
     for (const dir of [...SCAN_DIRS, ...packageSourceDirs()]) {
       for (const rel of sourceFiles(dir)) {
-        if (ALLOWED.has(rel)) continue;
         NodeFS.readFileSync(NodePath.join(REPO_ROOT, rel), "utf8")
           .split("\n")
           .forEach((line, index) => {
@@ -61,7 +57,9 @@ describe("brand and upstream-URL guard (shell + shared packages)", () => {
     expect(violations, `Upstream brand/URL strings found:\n${violations.join("\n")}`).toEqual([]);
   });
 
-  it("keeps the documented exception list explicit", () => {
-    expect([...ALLOWED]).toEqual(["apps/web/src/components/ChatView.tsx"]);
+  it("actually scans the shell and shared source trees", () => {
+    const dirs = [...SCAN_DIRS, ...packageSourceDirs()];
+    expect(dirs.length).toBeGreaterThan(3);
+    for (const dir of dirs) expect(sourceFiles(dir).length).toBeGreaterThan(0);
   });
 });
