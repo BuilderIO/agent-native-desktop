@@ -470,6 +470,20 @@ NodeTest.test("notice primary shares the source action button size", async () =>
   f.surfaces.dispose();
 });
 
+NodeTest.test("notice dismiss button uses the source cross size and shadow", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test dismiss");
+  const html = decodeURIComponent(f.windows[0]!.loads[0]!);
+  const start = html.indexOf('class="dismiss"');
+  NodeAssert.ok(start >= 0, "notice dismiss is present");
+  const dismiss = html.slice(start, html.indexOf("</a>", start));
+  // Source dismiss is a 20px soft-opaque circle with a 14px cross and shadow-md
+  // (notification chunk ~1090: `size-5 rounded-full p-0 shadow-md`, icon size 14).
+  NodeAssert.match(dismiss, /width="14"/);
+  NodeAssert.doesNotMatch(dismiss, /width="12"/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("notice anchors below menu bar and recording pill stays at right edge", async () => {
   const f = fixture();
   await f.surfaces.showAskToRecord("QA test geometry");
