@@ -231,3 +231,16 @@ read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted eve
 `maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
 So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
 5 vs 10 minutes and is a minor follow-up, not a structure difference.)
+
+### Notification title/body from the source (11/3 21:14)
+
+For a detected mic-app call the source builds `title = "Meeting detected"` (or `"Call detected"`
+for FaceTime/WhatsApp, `"Huddle detected"` for Slack) and `body = "Take notes with Granola"`
+(main:157780-157795). For a calendar event the notification payload carries the event `title`
+and `body` plus `calendarColor` (main:157515-157530) and the card renders title + body with the
+colour rail; `"Starting soon"`/`"Now"`/`"Transcribing"` (primary:310490 `snr`) are the calendar
+list prefixes, not the notification body. Ours shows the meeting title as the title and the
+phase ("Meeting detected" / "Starting soon" / "Meeting ended") as the body, so the detected-call
+case matches on `Meeting detected` but the calendar case should carry the event body rather than
+the phase. The event body and calendar colour are not on our `MenuBarEvent`/notice feed yet, so
+this needs a feed addition before the card can match. Recorded, not changed.
