@@ -120,6 +120,7 @@ export type CalendarSnapshotEvent = {
   title: string;
   scheduledStart: string;
   scheduledEnd: string;
+  calendarId?: string;
   joinUrl?: string;
   location?: string;
   documentId?: string;
@@ -239,6 +240,11 @@ function parseSnapshotEvent(value: unknown): CalendarSnapshotEvent {
     scheduledEnd,
     allDay,
   };
+  if (value.calendarId !== undefined) {
+    if (typeof value.calendarId !== "string" || !value.calendarId || value.calendarId.length > 1000)
+      throw new CalendarUnavailableError("Invalid calendar event");
+    event.calendarId = value.calendarId;
+  }
   const joinUrl = safeJoinUrl(value.joinUrl);
   if (joinUrl) event.joinUrl = joinUrl;
   if (typeof value.location === "string")
