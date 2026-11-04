@@ -282,14 +282,11 @@ export class CaptureHelperHost extends NodeEvents.EventEmitter {
     if (Buffer.byteLength(message) > 65536)
       return Promise.reject(new Error("Capture helper request too large"));
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => {
-          this.pending.delete(id);
-          reject(new Error(`Capture helper ${method} timed out`));
-          socket.destroy();
-        },
-        this.options.timeoutMs ?? (method === "calendar.read.requestAccess" ? 65000 : 5000),
-      );
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Capture helper ${method} timed out`));
+        socket.destroy();
+      }, this.options.timeoutMs ?? 5000);
       this.pending.set(id, { resolve, reject, timer });
       socket.write(message, (error) => {
         if (error) socket.destroy(error);

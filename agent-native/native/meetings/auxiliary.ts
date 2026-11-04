@@ -1,3 +1,4 @@
+import { parseMeetingPreferences, type MeetingPreferences } from "./preferences.ts";
 import {
   configureMeetingPanel,
   meetingPanelOptions,
@@ -22,9 +23,15 @@ export interface Rect {
 export type PermissionKind = "microphone" | "system-audio" | "accessibility" | "calendar";
 export type PermissionStatus = "granted" | "denied" | "unknown";
 export type PermissionStatuses = Record<PermissionKind, PermissionStatus>;
+/** Calendar connection is workspace state, not an EventKit permission grant. */
+export type MeetingSetupState = {
+  calendar: "connected" | "not-connected" | "unavailable";
+  notifications: PermissionStatus;
+};
 
 export type AuxiliaryKind =
   | "permissions"
+  | "settings"
   | "presence"
   | "privacy"
   | "preview"
@@ -80,6 +87,9 @@ export interface StatusState {
 export interface AuxiliaryActions {
   openPermissionSettings(permission: PermissionKind): void | Promise<void>;
   recheckPermissions?(): void | Promise<void>;
+  connectCalendar?(): void | Promise<void>;
+  enableNotifications?(): void | Promise<void>;
+  updateMeetingPreferences?(input: MeetingPreferences): Promise<MeetingPreferences>;
   openNotes?(): void | Promise<void>;
   requestNotes?(contextId?: string): NotesRequestResult | Promise<NotesRequestResult>;
   snoozePresence?(hours: number): void | Promise<void>;
@@ -99,7 +109,14 @@ export interface MeetingAuxiliaryOptions {
 }
 
 export interface MeetingAuxiliary {
-  showPermissions(statuses: PermissionStatuses, focusPermission?: PermissionKind): Promise<void>;
+  showSettings(preferences: MeetingPreferences): Promise<void>;
+  /** Explicit status views remain visible after repair is complete. */
+  showPermissions(
+    statuses: PermissionStatuses,
+    focusPermission?: PermissionKind,
+    setup?: MeetingSetupState,
+    display?: "repair" | "status",
+  ): Promise<void>;
   showPresence(state: PresenceState): Promise<void>;
   showPrivacy(state: PrivacyState): Promise<void>;
   showPreview(state: PreviewState): Promise<void>;
@@ -115,7 +132,6 @@ const defaultPermissionKinds: readonly PermissionKind[] = [
   "microphone",
   "system-audio",
   "accessibility",
-  "calendar",
 ];
 const permissionLabels: Record<PermissionKind, string> = {
   microphone: "Microphone",
@@ -131,6 +147,7 @@ const statusLabels: Record<PermissionStatus, string> = {
 const snoozeHours: readonly number[] = [1, 2, 6, 24];
 const dimensions: Record<AuxiliaryKind, { width: number; height: number }> = {
   permissions: { width: 264, height: 280 },
+  settings: { width: 340, height: 360 },
   presence: { width: 52, height: 52 },
   privacy: { width: 440, height: 300 },
   preview: { width: 360, height: 220 },
@@ -314,7 +331,9 @@ function parseAction(
  * snapshot.
  */
 export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingAuxiliary {
-  const permissionKinds = options.permissionKinds ?? defaultPermissionKinds;
+  const permissionKinds = (options.permissionKinds ?? defaultPermissionKinds).filter(
+    (kind) => kind !== "calendar",
+  );
   let disposed = false;
   let generation = 0;
   let renderToken = 0;
@@ -341,6 +360,14 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     typeof options.workArea === "function" ? options.workArea() : options.workArea;
 
   function hide(kind: AuxiliaryKind): void {
+    if (kind === "settings") {
+      settingsAttempt++;
+      settingsBusy = false;
+    }
+    if (kind === "permissions") {
+      setupAttempt++;
+      setupBusy = false;
+    }
     if (kind === "presence") {
       presenceToken++;
       presenceRequestToken = undefined;
@@ -742,7 +769,33 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     });
   }
 
+  let setupState: MeetingSetupState | undefined;
+  let setupAttempt = 0;
+  let setupBusy = false;
+  let setupFailed = false;
+  function runSetupAction(action: () => void | Promise<void>) {
+    if (setupBusy || !current()) return;
+    const attempt = ++setupAttempt;
+    setupBusy = true;
+    setupFailed = false;
+    void renderPermissions().catch(() => {});
+    void Promise.resolve()
+      .then(() => {
+        if (current() && attempt === setupAttempt) return action();
+      })
+      .then(
+        () => settle(false),
+        () => settle(true),
+      );
+    function settle(failed: boolean) {
+      if (!current() || attempt !== setupAttempt) return;
+      setupBusy = false;
+      setupFailed = failed;
+      void renderPermissions().catch(() => {});
+    }
+  }
   function renderPermissions(): Promise<void> {
+    const setup = setupState;
     const statuses = permissionsStatuses;
     const selected = permissionsSelected;
     return render("permissions", (token) => {
@@ -767,15 +820,63 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         allowed.push("refresh");
         actions.push(`<a class="button" href="${base}/refresh">Check again</a>`);
       }
+      const setupRows = setup
+        ? `<li class="row"><span>Calendar connection</span><span class="badge" data-state="${setup.calendar === "connected" ? "granted" : "unknown"}">${setup.calendar === "connected" ? "Connected" : setup.calendar === "unavailable" ? "Unavailable" : "Not connected"}</span></li><li class="row"><span>Notifications</span><span class="badge" data-state="${setup.notifications}">${statusLabels[setup.notifications]}</span></li>`
+        : "";
+      if (
+        setup &&
+        !setupBusy &&
+        setup.calendar !== "connected" &&
+        options.actions.connectCalendar
+      ) {
+        allowed.push("connect-calendar");
+        actions.push(`<a class="button" href="${base}/connect-calendar">Connect calendar</a>`);
+      }
+      if (
+        setup &&
+        !setupBusy &&
+        setup.notifications !== "granted" &&
+        options.actions.enableNotifications
+      ) {
+        allowed.push("enable-notifications");
+        actions.push(
+          `<a class="button" href="${base}/enable-notifications">Enable notifications</a>`,
+        );
+      }
+      const ready =
+        setup &&
+        setup.calendar === "connected" &&
+        setup.notifications === "granted" &&
+        permissionKinds.every((kind) => statuses[kind] === "granted");
+      const summary = ready
+        ? "Ready to take notes. Recording starts only when you choose it."
+        : !setup && permissionKinds.every((kind) => statuses[kind] === "granted")
+          ? "All requested device permissions are allowed."
+          : "Select a permission, then open settings.";
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">${escapeHtml("Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml("Select a permission, then open settings.")}</p><ul class="list">${rows}</ul><div class="actions">${actions.join("")}</div></div>`,
+        `<div class="card"><div class="head"><h1 class="title">${escapeHtml(setup ? "Set up Meeting Notes" : "Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml(summary)}</p><ul class="list">${rows}${setupRows}</ul>${setupBusy ? '<p class="sub" role="status">Checking access…</p>' : setupFailed ? '<p class="error" role="alert">Could not update setup. Try again.</p>' : ""}<div class="actions">${actions.join("")}</div></div>`,
       );
       return {
         html,
         allowed,
-        bounds: anchoredBounds("permissions", resolveWorkArea()),
+        bounds: setup
+          ? {
+              ...anchoredBounds("permissions", resolveWorkArea()),
+              height: Math.min(440, resolveWorkArea().height),
+              y:
+                resolveWorkArea().y + Math.max(0, Math.round((resolveWorkArea().height - 440) / 2)),
+            }
+          : anchoredBounds("permissions", resolveWorkArea()),
         clickThrough: false,
         run(id, arg, live) {
+          if (id === "connect-calendar" && setup && options.actions.connectCalendar) {
+            if (live()) runSetupAction(() => options.actions.connectCalendar!());
+            return;
+          }
+          if (id === "enable-notifications" && setup && options.actions.enableNotifications) {
+            if (live()) runSetupAction(() => options.actions.enableNotifications!());
+            return;
+          }
           if (id === "select") {
             const index = Number(arg);
             if (!Number.isInteger(index)) return;
@@ -802,9 +903,87 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
     });
   }
 
+  let meetingSettings: MeetingPreferences | undefined;
+  let settingsAttempt = 0;
+  let settingsBusy = false;
+  let settingsFailed = false;
+  function renderSettings(): Promise<void> {
+    const snapshot = meetingSettings;
+    if (!snapshot) return Promise.resolve();
+    return render("settings", (token) => {
+      const base = `aux-action://settings/${token}`;
+      const allowed = ["dismiss"];
+      const control = (id: string, label: string) => {
+        if (!options.actions.updateMeetingPreferences || settingsBusy)
+          return `<span>${label}</span>`;
+        allowed.push(id.split("/")[0]!);
+        return `<a class="button" href="${base}/${id}">${label}</a>`;
+      };
+      const timing = [0, 60, 300, 600]
+        .map((seconds) =>
+          control(
+            `timing/${seconds}`,
+            `${seconds === 0 ? "At start" : `${seconds / 60} min before`}${seconds === snapshot.notificationLeadSeconds ? " ✓" : ""}`,
+          ),
+        )
+        .join("");
+      if (options.actions.connectCalendar && !settingsBusy) allowed.push("calendars");
+      const html = page(
+        `<div class="card"><div class="head"><h1 class="title">Meeting settings</h1><a class="icon" href="${base}/dismiss" aria-label="Close">×</a></div><div class="row"><span>Automatic meeting prompts</span>${control("detect", snapshot.autoDetect ? "On" : "Off")}</div><p class="sub">Choose when to be asked. Recording always needs your click.</p><div class="row"><span>Audio sources</span>${control("audio", snapshot.systemAudio ? "Microphone + system" : "Microphone only")}</div><p class="sub">Audio changes apply to the next recording.</p><p class="sub">Notification timing</p><div class="actions" style="margin-top:0">${timing}</div><div class="row"><span>Calendars: ${snapshot.calendarIds === null ? "All available" : snapshot.calendarIds.length === 0 ? "None" : `${snapshot.calendarIds.length} selected`}</span>${allowed.includes("calendars") ? `<a class="button" href="${base}/calendars">Choose calendars</a>` : ""}</div>${settingsBusy ? '<p class="sub" role="status">Saving…</p>' : settingsFailed ? '<p class="error" role="alert">Could not save settings. Try again.</p>' : ""}</div>`,
+      );
+      return {
+        html,
+        allowed,
+        bounds: anchoredBounds("settings", resolveWorkArea()),
+        run(id: string, arg: string | undefined, live: () => boolean) {
+          if (!live()) return;
+          if (id === "dismiss") {
+            hide("settings");
+            return;
+          }
+          if (id === "calendars") {
+            if (options.actions.connectCalendar)
+              runAction(() => options.actions.connectCalendar!(), live);
+            return;
+          }
+          if (!options.actions.updateMeetingPreferences || settingsBusy) return;
+          let next: MeetingPreferences;
+          if (id === "detect") next = { ...snapshot, autoDetect: !snapshot.autoDetect };
+          else if (id === "audio") next = { ...snapshot, systemAudio: !snapshot.systemAudio };
+          else if (id === "timing" && ["0", "60", "300", "600"].includes(arg ?? ""))
+            next = { ...snapshot, notificationLeadSeconds: Number(arg) };
+          else return;
+          const attempt = ++settingsAttempt;
+          settingsBusy = true;
+          settingsFailed = false;
+          void renderSettings().catch(() => {});
+          void Promise.resolve()
+            .then(() => {
+              if (!current() || attempt !== settingsAttempt) return undefined;
+              return options.actions.updateMeetingPreferences!(parseMeetingPreferences(next));
+            })
+            .then((result) => {
+              if (!current() || attempt !== settingsAttempt) return;
+              if (result) meetingSettings = parseMeetingPreferences(result);
+              settingsBusy = false;
+              void renderSettings().catch(() => {});
+            })
+            .catch(() => {
+              if (!current() || attempt !== settingsAttempt) return;
+              settingsBusy = false;
+              settingsFailed = true;
+              void renderSettings().catch(() => {});
+            });
+        },
+      };
+    });
+  }
+
   function revoke(): void {
     if (disposed) return;
     disposed = true;
+    settingsAttempt++;
+    setupAttempt++;
     generation++;
     controllers.clear();
     for (const window of windows.values()) {
@@ -817,14 +996,27 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   return {
-    showPermissions(statuses, focusPermission) {
+    showSettings(preferences) {
+      settingsAttempt++;
+      settingsBusy = false;
+      settingsFailed = false;
+      meetingSettings = parseMeetingPreferences(preferences);
+      return renderSettings();
+    },
+    showPermissions(statuses, focusPermission, setup, display = "repair") {
+      setupAttempt++;
+      setupBusy = false;
+      setupFailed = false;
+      setupState = setup ? { ...setup } : undefined;
       permissionsStatuses = { ...statuses };
       const firstOpen = permissionKinds.find((kind) => permissionsStatuses[kind] !== "granted");
       permissionsSelected =
-        focusPermission && permissionsStatuses[focusPermission] !== "granted"
+        focusPermission &&
+        permissionKinds.some((kind) => kind === focusPermission) &&
+        permissionsStatuses[focusPermission] !== "granted"
           ? focusPermission
           : firstOpen;
-      if (firstOpen === undefined) {
+      if (firstOpen === undefined && !setupState && display === "repair") {
         hide("permissions");
         return Promise.resolve();
       }
