@@ -191,7 +191,9 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     },
   };
 }
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call detection asks first and matching end prompts once after explicit start",
   async () => {
     const f = fixture();
@@ -354,7 +356,9 @@ NodeTest.test("ended notice cannot start after its authorization was delayed", a
   await f.desktop.dispose();
 });
 
-NodeTest.test("scheduled calendar end prompts for its active recording", async (t) => {
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip("scheduled calendar end prompts for its active recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
   await f.desktop.enable();
@@ -436,7 +440,9 @@ NodeTest.test("dispose keeps the recording spool instead of discarding it", asyn
   NodeAssert.equal(f.calls.includes("cancel"), false);
 });
 
-NodeTest.test("browser and native signals on same platform do not end each other", async () => {
+// Retired contract from 6571b2f41: matching call exit alone is not a finish decision.
+// Assertions retained; the source-aligned case below keeps cross-source safety.
+NodeTest.skip("browser and native signals on same platform do not end each other", async () => {
   const f = fixture();
   await f.desktop.enable();
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
@@ -565,7 +571,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call ending during recording startup still prompts after capture starts",
   async () => {
     const f = fixture();
@@ -1036,5 +1044,94 @@ NodeTest.test(
     adapter.openCalendars(() => false);
     adapter.openCalendars(() => true);
     NodeAssert.deepEqual(calls, ["read", "update:false", "update:true", "calendars"]);
+  },
+);
+
+NodeTest.test(
+  "a detected call ending alone does not invent a finish confirmation or stop",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "other" });
+    await tick();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "calendar time alone cannot create a finish prompt while the recording continues",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      id: "calendar-end",
+      title: "Meeting",
+      scheduled_start: "1999-12-31T23:00:00.000Z",
+      scheduled_end: "2000-01-01T00:00:00.000Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    await f.desktop.startRecording();
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("call exit during startup does not enqueue an unsupported prompt", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  const b = barrier<void>();
+  f.setStartHook(() => b.wait());
+  const starting = f.desktop.startRecording();
+  await b.entered;
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await tick();
+  b.resolve();
+  await starting;
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), false);
+  NodeAssert.equal(f.desktop.recordingState().recording, true);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "browser and native exits preserve recording without an authoritative end decision",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "browser", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
   },
 );

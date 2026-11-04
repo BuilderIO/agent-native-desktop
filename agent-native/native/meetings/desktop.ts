@@ -122,7 +122,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let revoking: Promise<void> | undefined;
   let surfaces: MeetingSurfaces | undefined;
   let pendingNotice: DetectionNotice | undefined;
-  let recordingSource: string | null | undefined = null;
   let recording = false;
   let pendingFinish = false;
   let recordingNote: string | undefined;
@@ -142,12 +141,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let captureStarting = false;
   let recordingEpoch = 0;
-  let pendingEnd: { notice: DetectionNotice; run: Owner; version: number } | undefined;
-  let plannedEnd: ReturnType<typeof setTimeout> | undefined;
-  const clearPlannedEnd = () => {
-    if (plannedEnd) clearTimeout(plannedEnd);
-    plannedEnd = undefined;
-  };
   let upcoming: MeetingItem[] = [];
   let enabling: Promise<void> | undefined;
   const operations = new Map<string, Promise<void>>();
@@ -188,7 +181,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     calendarSnapshot = [];
     recordingEpoch++;
     clearLive();
-    clearPlannedEnd();
     if (calendarTimer) clearInterval(calendarTimer);
     calendarTimer = undefined;
     calendarAbort?.abort();
@@ -199,8 +191,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     owner = undefined;
     flowOwner = undefined;
     pendingNotice = undefined;
-    pendingEnd = undefined;
-    recordingSource = null;
     recording = false;
     pendingFinish = false;
     upcoming = [];
@@ -309,7 +299,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         pendingFinish = true;
         recording = false;
         clearLive();
-        clearPlannedEnd();
         void draw();
       }
     },
@@ -327,15 +316,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
       if (state === "ready" || state === "disabled" || state === "error") {
         clearLive();
-        recordingSource = null;
-        pendingEnd = undefined;
         recordingEpoch++;
-        clearPlannedEnd();
         if (state !== "error") pendingFinish = false;
       }
       options.onState?.(state);
       if (state === "recording") {
-        promptEnded();
         void refreshLiveNote().catch(report);
       }
       void draw();
@@ -386,10 +371,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         pendingNotice = undefined;
         surfaces?.hideNotice();
       }
-      if (owner && recordingSource != null && recordingSource === sourceKey(notice.event)) {
-        pendingEnd = { notice, run: owner, version: recordingEpoch };
-        if (recording) promptEnded();
-      }
     },
     onAbstain(event) {
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
@@ -404,20 +385,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         void revoke().catch(report);
     },
   });
-  function promptEnded() {
-    const ended = pendingEnd;
-    if (!ended) return;
-    pendingEnd = undefined;
-    void ended.notice
-      .authorize()
-      .then(() => {
-        if (current(ended.run) && recording && ended.version === recordingEpoch)
-          return surfaces?.showEndPrompt("The call ended. Finish recording?");
-      })
-      .catch((error) => {
-        if (current(ended.run) && ended.version === recordingEpoch) report(error);
-      });
-  }
   const single = (
     kind: "start" | "finish" | "new-note",
     action: () => Promise<void>,
@@ -452,8 +419,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       assertCurrent(run);
       if (notice && notice !== pendingNotice) throw new Error("Meeting notice expired");
       recordingEpoch++;
-      const version = recordingEpoch;
-      recordingSource = notice ? sourceKey(notice.event) : null;
+
       pendingNotice = undefined;
       surfaces?.hideNotice();
       try {
@@ -467,30 +433,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           options.newNoteTitle?.slice(0, 500) ??
           (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
         await flow.startNew(title, run.identity);
-        if (notice?.event.source === "calendar") {
-          const meeting = notice.event.meeting as Record<string, unknown> | undefined;
-          const rawEnd = meeting?.scheduled_end ?? meeting?.scheduledEnd;
-          const end = typeof rawEnd === "string" ? Date.parse(rawEnd) : NaN;
-          const version = recordingEpoch;
-          if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
-            plannedEnd = setTimeout(
-              () => {
-                void authorize(run)
-                  .then(() => {
-                    if (recording && version === recordingEpoch)
-                      return surfaces?.showEndPrompt(
-                        "The scheduled meeting ended. Finish recording?",
-                      );
-                  })
-                  .catch(report);
-              },
-              Math.max(0, end - Date.now()),
-            );
-            plannedEnd.unref();
-          }
-        }
       } catch (error) {
-        if (current(run) && version === recordingEpoch) recordingSource = null;
         // A failed attempt remains actionable, without automatically repeating a write.
         if (notice && current(run)) {
           try {
@@ -530,7 +473,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (current(run)) {
           recording = false;
           pendingFinish = true;
-          clearPlannedEnd();
+
           await draw();
         }
         throw error;
@@ -739,7 +682,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const startRecordingNote = (
     id: string,
-    meeting?: Record<string, unknown>,
+    _meeting?: Record<string, unknown>,
     startupCurrent: () => boolean = () => true,
   ) =>
     single("start", async () => {
@@ -763,34 +706,15 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await authorize(run);
       assertStartupCurrent();
       if (!flow.startForNote) throw new Error("Calendar capture unavailable");
-      clearPlannedEnd();
+
       recordingEpoch++;
-      const version = recordingEpoch;
-      recordingSource = meeting ? sourceKey({ source: "calendar", meeting }) : null;
+
       pendingNotice = undefined;
       surfaces?.hideNotice();
       flowOwner = run;
       captureStarting = true;
       try {
         await flow.startForNote(id, run.identity, startupCurrent);
-        const end =
-          typeof meeting?.scheduledEnd === "string" ? Date.parse(meeting.scheduledEnd) : NaN;
-        if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
-          plannedEnd = setTimeout(
-            () => {
-              void authorize(run)
-                .then(() => {
-                  if (recording && version === recordingEpoch)
-                    return surfaces?.showEndPrompt(
-                      "The scheduled meeting ended. Finish recording?",
-                    );
-                })
-                .catch(report);
-            },
-            Math.max(0, end - Date.now()),
-          );
-          plannedEnd.unref();
-        }
       } finally {
         if (current(run) && flowOwner === run) captureStarting = false;
       }
