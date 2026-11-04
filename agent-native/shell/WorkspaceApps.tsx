@@ -230,11 +230,29 @@ let pendingRestoredSelectionKey = (() => {
 })();
 let selected = lookup(pendingRestoredSelectionKey);
 if (selected) pendingRestoredSelectionKey = null;
-let appMode: WorkspaceAppMode = "fullPage";
+// Whether the chat sits beside an app is ONE sticky choice shared by every app (Steve 11/4):
+// switching apps never changes it, and it survives a restart.
+const APP_MODE_STORAGE_KEY = "agent-native:workspace-app-mode";
+let appMode: WorkspaceAppMode = (() => {
+  try {
+    if (typeof window === "undefined") return "fullPage";
+    return window.localStorage.getItem(APP_MODE_STORAGE_KEY) === "panel" ? "panel" : "fullPage";
+  } catch {
+    return "fullPage";
+  }
+})();
 export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
   if (appMode === mode) return;
   appMode = mode;
+  try {
+    window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
+  } catch {
+    // A private or full storage area must not break switching apps.
+  }
   notify();
+}
+export function currentWorkspaceAppMode(): WorkspaceAppMode {
+  return appMode;
 }
 export function useWorkspaceAppMode() {
   return useSyncExternalStore(
@@ -385,8 +403,11 @@ export interface WorkspaceAppSelectionReceipt {
 /** The receipt when this call committed the selection, null when something superseded it. */
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
-  mode: WorkspaceAppMode = "fullPage",
+  mode?: WorkspaceAppMode,
 ): Promise<WorkspaceAppSelectionReceipt | null> {
+  // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
+  // layout wins unless the caller names one explicitly.
+  mode ??= appMode;
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
