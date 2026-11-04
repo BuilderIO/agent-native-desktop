@@ -419,3 +419,30 @@ host actions above (`join_meeting`, `start_note`, `turn_off_notifications_for_ap
 `openSettings("notifications")`), the join/recap state on the notice feed, and a window that
 resizes or grows so the menu is not clipped by the 404x104 notice — so it is recorded, not
 changed here.
+
+### Nub panel vocabulary and the reminder-agent surface (11/4 06:40) — recorded
+
+Read the nub renderer's string table (`nub-*.js`) and the reminder notification
+(`reminder-agent-notification-*.js`).
+
+Nub panel (the dark transcript/assistant surface we deliberately did not build): its
+empty transcript hint is `Transcript will appear here` (no results: `No transcript
+results`), and the wider vocabulary includes `Listening for speech…`, `Captions are
+starting…`, `Captions are reconnecting…`, `Captions are paused`, `Live captions`,
+`Search transcript` / `Close transcript search`, `Expand live transcript` /
+`Collapse live transcript` (ours already match the last pair), the panel's ask-to-record
+mini-card `Take notes` / `Start` / `Not now`, the consent banners (`Always get consent
+when transcribing others`, `Always get consent to snapshot shared screens`, `Turn off for
+this meeting`), and the assistant (`Open assistant` / `Close assistant`, `Tell assistant
+what to do`, `Message assistant`). We changed only the transport empty hint to the
+source's `Transcript will appear here`; the rest belong to the panel restructure that
+remains a recorded flow change.
+
+The reminder notification is a separate **reminder-agent** surface: a 450px
+`bg-surface` dialog with reminder chips (`Be there in 5 min`, `Be there in 15 min`,
+`Can we reschedule?`), a chat hand-off (`Open chat`, `Ready in chat`, `Open focus-time
+chat. <title>`), an email compose (`Review emails`, `Send email`, `Your sent email`),
+`Open <date> in Google Calendar`, `<n> since meeting start`, and `Dismiss notification`.
+Ours (`surfaces.ts` `showReminder`) is a plain notice with Open Notes / Dismiss. Building
+the reminder-agent surface is a new component tree plus AI action plumbing; recorded, not
+attempted.
