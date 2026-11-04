@@ -1,6 +1,7 @@
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
+  LABS_ORIGIN,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
 import { assert, describe, it } from "@effect/vitest";
@@ -49,6 +50,10 @@ vi.mock("electron", () => ({
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as BrowserSession from "./BrowserSession.ts";
+import {
+  prepareDisplayCaptureIntent,
+  isClipsCaptureSession,
+} from "../native/DisplayCaptureIntent.ts";
 import {
   registerAuthPopup,
   unregisterAuthPopup,
@@ -158,8 +163,12 @@ describe("BrowserSession", () => {
         partitions.push(yield* service.getPartition(scope, true, "agent-native-app"));
         appSessions.push(yield* service.getSession(scope, true, "agent-native-app"));
       }
-      assert.strictEqual(new Set(partitions).size, 1);
-      assert.strictEqual(new Set(appSessions).size, 1);
+      const labs = entries.map((entry) => new URL(entry.url).origin === LABS_ORIGIN);
+      assert.strictEqual(new Set(partitions.filter((_, index) => labs[index])).size, 1);
+      assert.strictEqual(new Set(appSessions.filter((_, index) => labs[index])).size, 1);
+      const slides = partitions[labs.indexOf(false)];
+      assert.isDefined(slides);
+      assert.notStrictEqual(slides, partitions[0]);
       const otherEnvironment = yield* service.getPartition(
         JSON.stringify(["remote", entries[0]!.profileId]),
         true,
@@ -867,6 +876,131 @@ describe("BrowserSession", () => {
       }).pipe(Effect.provide(layer), Effect.provideService(HostProcess.Platform, platform)),
   );
 
+  it.effect(
+    "registers the catalog shared Labs partition without trusting an unrelated session",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* BrowserSession.BrowserSession;
+        const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+        const clips = entries.find((entry) => entry.appId === "clips")!;
+        const other = entries.find((entry) => entry.appId === "meeting-notes")!;
+        const own = yield* service.getSession(
+          JSON.stringify(["qa-env", clips.profileId]),
+          true,
+          "agent-native-app",
+        );
+        const foreign = yield* service.getSession(
+          JSON.stringify(["qa-env", other.profileId]),
+          true,
+          "agent-native-app",
+        );
+        // 7ac89f9b8a deliberately shares Labs storage across app navigation profiles.
+        // The proposed separate-session assertion is retired: these are the same partition.
+        assert.strictEqual(own, foreign);
+        assert.strictEqual(isClipsCaptureSession(own), true);
+        assert.strictEqual(isClipsCaptureSession({}), false);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "resolves an explicit monitor intent to the requested display without opening a chooser",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* BrowserSession.BrowserSession;
+        yield* service.getSession(
+          JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+          true,
+          "agent-native-app",
+        );
+        const mock = [...sessions.values()][0]!;
+        const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+        const contents = appWebContents({
+          browserSession: mock,
+          url: `${CRM_APP_ORIGIN}/apps/clips`,
+        });
+        fromFrame.mockReturnValue(contents);
+        prepareDisplayCaptureIntent(contents.frame as never, {
+          surface: "monitor",
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          displayId: "1",
+          width: 3456,
+          height: 2234,
+        });
+        getSources.mockResolvedValue([
+          { id: "screen:primary", name: "Primary", display_id: "1" },
+          { id: "screen:other", name: "Other", display_id: "2" },
+        ] as never);
+        const result = yield* Effect.promise(
+          () =>
+            new Promise<unknown>((resolve) =>
+              display(
+                {
+                  frame: contents.frame,
+                  securityOrigin: CRM_APP_ORIGIN,
+                  videoRequested: true,
+                  audioRequested: false,
+                  userGesture: true,
+                },
+                resolve,
+              ),
+            ),
+        );
+        assert.strictEqual((result as { video?: { id: string } }).video?.id, "screen:primary");
+        assert.strictEqual(showMessageBox.mock.calls.length, 0);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["window", "expired monitor"] as const)(
+    "handles an explicit %s intent without broadening the source choice",
+    (kind) =>
+      Effect.gen(function* () {
+        const service = yield* BrowserSession.BrowserSession;
+        yield* service.getSession(
+          JSON.stringify(["local", "anapp-4-beta-3-crm"]),
+          true,
+          "agent-native-app",
+        );
+        const mock = [...sessions.values()][0]!;
+        const display = mock.setDisplayMediaRequestHandler.mock.calls[0]?.[0];
+        const contents = appWebContents({
+          browserSession: mock,
+          url: `${CRM_APP_ORIGIN}/apps/clips`,
+        });
+        fromFrame.mockReturnValue(contents);
+        prepareDisplayCaptureIntent(contents.frame as never, {
+          surface: kind === "window" ? "window" : "monitor",
+          expiresAt: kind === "window" ? Number.MAX_SAFE_INTEGER : 0,
+          displayId: "1",
+        });
+        getSources.mockResolvedValue([{ id: "window:1", name: "QA window" }] as never);
+        showMessageBox.mockReturnValueOnce(0);
+        const result = yield* Effect.promise(
+          () =>
+            new Promise<unknown>((resolve) =>
+              display(
+                {
+                  frame: contents.frame,
+                  securityOrigin: CRM_APP_ORIGIN,
+                  videoRequested: true,
+                  audioRequested: false,
+                  userGesture: true,
+                },
+                resolve,
+              ),
+            ),
+        );
+        if (kind === "window") {
+          assert.deepStrictEqual(getSources.mock.calls, [[{ types: ["window"] }]]);
+          assert.strictEqual((result as { video?: { id: string } }).video?.id, "window:1");
+          assert.strictEqual(showMessageBox.mock.calls.length, 1);
+        } else {
+          assert.deepStrictEqual(result, {});
+          assert.strictEqual(getSources.mock.calls.length, 0);
+          assert.strictEqual(showMessageBox.mock.calls.length, 0);
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("applies the same owned-frame policy to display-capture and keeps the picker", () =>
     Effect.gen(function* () {
       const service = yield* BrowserSession.BrowserSession;
@@ -1280,3 +1414,4 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(ownLayer));
   });
 });
+// @effect-diagnostics globalDate:off - Test intent expiry is based on wall-clock time.

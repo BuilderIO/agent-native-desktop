@@ -1,4 +1,3 @@
-import { MenuBarSettings } from "./MenuBarSettings";
 import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
@@ -170,7 +169,6 @@ export function NativeSettings() {
     catalog.status === "ok" ? catalog.rows.flatMap((row) => row.snapshot.apps) : [];
   return (
     <SettingsPageContainer>
-      <MenuBarSettings />
       <SettingsSection
         title="Workspaces"
         id="native-workspaces"

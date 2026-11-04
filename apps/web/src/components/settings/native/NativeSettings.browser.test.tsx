@@ -121,6 +121,7 @@ async function setup(
   approvals: readonly DesktopNativeApproval[] = [],
   voice: unknown = { status: "unavailable" },
   progress: unknown = null,
+  appBundlePath?: string,
 ) {
   state.listWorkspaces.mockReset().mockResolvedValue([{ connection, label: "Design workspace" }]);
   state.snapshot.mockReset().mockResolvedValue({
@@ -145,7 +146,7 @@ async function setup(
             inputMonitoring: "granted",
           },
         }
-      : { status: "ok", completion: null, progress },
+      : { status: "ok", completion: null, progress, appBundlePath },
   );
   state.abortVoiceSetup.mockReset().mockResolvedValue({ status: "ok" });
   installBridge();
@@ -489,4 +490,73 @@ it("opens first-run guided voice setup and keeps a failed open retryable", async
   );
   expect(state.voiceSetup.mock.calls.some(([command]) => command.type === "close")).toBe(true);
   expect(screen.container.textContent).not.toContain("private-principal");
+});
+
+it("opens guided voice setup in an isolated light dialog outside native settings", async () => {
+  await using _screen = await setup([], {
+    status: "ok",
+    setupRequired: true,
+    enabled: false,
+    state: "Voice disabled",
+    preferences: voicePreferences,
+  });
+  const dialog = page.getByRole("dialog", { name: "Voice setup" });
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .element(dialog.getByRole("heading", { name: "Speak your next sentence." }))
+    .toBeVisible();
+  const popup = document.querySelector<HTMLElement>('[role="dialog"][data-slot="dialog-popup"]');
+  expect(popup?.closest('section[aria-label="Voice"]')).toBeNull();
+  expect(popup && getComputedStyle(popup).colorScheme).toBe("light");
+  await dialog.getByRole("button", { name: "Set up later" }).click();
+  await expect.element(page.getByRole("dialog", { name: "Voice setup" })).not.toBeInTheDocument();
+});
+
+it("shows the exact bundle and detects a grant after opening System Settings", async () => {
+  await using _screen = await setup(
+    [],
+    {
+      status: "ok",
+      setupRequired: true,
+      enabled: false,
+      state: "Voice disabled",
+      preferences: voicePreferences,
+    },
+    { version: 1, step: "accessibility", shortcut: "fn" },
+    "/Applications/Voice QA.app",
+  );
+  const dialog = page.getByRole("dialog", { name: "Voice setup" });
+  await expect.element(dialog).toBeVisible();
+  let granted = false;
+  state.voiceSetup.mockImplementation(async (command) =>
+    command.type === "checkPermissions"
+      ? {
+          status: "ok",
+          permissions: {
+            microphone: "granted",
+            accessibility: granted ? "granted" : "denied",
+            inputMonitoring: "granted",
+          },
+        }
+      : { status: "ok" },
+  );
+  await dialog.getByRole("button", { name: "Check again" }).click();
+  await expect.element(dialog.getByRole("button", { name: "Allow accessibility" })).toBeEnabled();
+  await expect
+    .element(dialog.getByText("/Applications/Voice QA.app", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByRole("button", { name: "Continue", exact: true }))
+    .toBeDisabled();
+  await dialog.getByRole("button", { name: "Allow accessibility" }).click();
+  await expect
+    .element(
+      dialog.getByText("Waiting for you in System Settings. Enable access, then return here."),
+    )
+    .toBeVisible();
+  granted = true;
+  // Returning from System Settings triggers the same automatic focus refresh as the app.
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(dialog.getByText("Voice can now paste text anywhere")).toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
 });

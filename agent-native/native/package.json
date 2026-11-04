@@ -16,7 +16,8 @@
     "./overlay": "./overlay/status.ts",
     "./meeting-desktop": "./meetings/desktop.ts",
     "./meeting-surfaces": "./meetings/surfaces.ts",
-    "./meeting-desktop-electron": "./meetings/electron.ts"
+    "./meeting-desktop-electron": "./meetings/electron.ts",
+    "./widgets": "./widgets/enabled.ts"
   },
   "scripts": {
     "build:voice": "node dictation/local-helper/build.ts"

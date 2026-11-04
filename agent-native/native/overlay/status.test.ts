@@ -1,6 +1,11 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
-import { createStatusOverlay, type StatusWindow, type StatusWindowOptions } from "./status.ts";
+import {
+  createStatusOverlay,
+  createVoiceStatusOverlay,
+  type StatusWindow,
+  type StatusWindowOptions,
+} from "./status.ts";
 
 class FakeWindow implements StatusWindow {
   calls: string[] = [];
@@ -232,4 +237,26 @@ NodeTest.test("all-Space visibility is mac-only, always-on-top level is not", as
     false,
   );
   await overlay.dispose();
+});
+
+NodeTest.test("voice owns its window independently of meeting recording", async () => {
+  const voiceWindow = new FakeWindow();
+  const meetingWindow = new FakeWindow();
+  const voice = createVoiceStatusOverlay({ createWindow: () => voiceWindow });
+  const meeting = createStatusOverlay({ createWindow: () => meetingWindow });
+  NodeAssert.equal("setMeeting" in voice, false);
+  await voice.setVoice("recording");
+  const voiceLoads = voiceWindow.urls.length;
+  await meeting.setMeeting("recording");
+  NodeAssert.equal(voiceWindow.urls.length, voiceLoads);
+  NodeAssert.match(decodeURIComponent(voiceWindow.urls.at(-1)!), /Recording voice/);
+  await voice.setVoice("disabled");
+  NodeAssert.equal(voiceWindow.calls.at(-1), "hide");
+  NodeAssert.equal(meetingWindow.calls.at(-1), "showInactive");
+  await meeting.setMeeting("stopping");
+  NodeAssert.equal(voiceWindow.calls.at(-1), "hide");
+  NodeAssert.equal(voiceWindow.urls.length, voiceLoads);
+  await voice.dispose();
+  NodeAssert.equal(meetingWindow.destroyed, false);
+  await meeting.dispose();
 });

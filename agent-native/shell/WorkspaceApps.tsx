@@ -526,11 +526,14 @@ export function WorkspaceAppSurface({
   getConfig,
   mode = "fullPage",
   active = true,
+  visible = true,
   appSettings,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
   active?: boolean;
+  /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
+  visible?: boolean;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   /** The app's own native settings, rendered inside its pane. Null when the app has none. */
@@ -539,6 +542,11 @@ export function WorkspaceAppSurface({
   const tooltip = useContext(WorkspaceAppTooltipContext);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const appSettingsContent = appSettings?.(entry) ?? null;
+  // A deactivated or hidden app must not keep its settings mounted: the Voice settings poll the
+  // native owner and hold the setup lease, which must close when the host goes away (t3-voice
+  // host-lifecycle handoff). Derived, not stored, so it unmounts with the host; the guest webview
+  // stays mounted either way.
+  const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
   const [viewError, setViewError] = useState<{
     key: string;
@@ -954,7 +962,7 @@ export function WorkspaceAppSurface({
             </button>
           </div>
         ) : null}
-        {settingsOpen && appSettingsContent ? (
+        {settingsMounted ? (
           <section
             data-workspace-app-settings
             aria-label={`${entry.displayName} settings`}
@@ -1003,11 +1011,13 @@ export function WorkspaceAppHost({
   environmentId,
   getConfig,
   mode = "fullPage",
+  visible = true,
   appSettings,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   mode?: WorkspaceAppMode;
+  visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const apps = useWorkspaceAppCache();
@@ -1033,6 +1043,7 @@ export function WorkspaceAppHost({
         environmentId={environmentId}
         getConfig={getConfig}
         mode={mode}
+        visible={visible}
         appSettings={appSettings}
       />
     ) : null;
@@ -1074,6 +1085,7 @@ export function WorkspaceAppHost({
               getConfig={getConfig}
               mode={mode}
               active={isActive}
+              visible={visible}
               appSettings={appSettings}
             />
           </div>

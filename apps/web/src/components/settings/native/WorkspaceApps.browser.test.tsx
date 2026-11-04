@@ -1401,3 +1401,33 @@ it("shows no app-settings control for an app with no native settings", async () 
   );
   expect(screen.container.querySelector('button[aria-label="App settings"]')).toBeNull();
 });
+
+it("drops an app's settings when the surface is hidden, keeping its guest webview", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  const surface = (extra: { active?: boolean; visible?: boolean }) => (
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      active={extra.active ?? true}
+      visible={extra.visible ?? true}
+      appSettings={() => <div>Voice app settings</div>}
+    />
+  );
+  await using screen = await render(surface({}), { router: false });
+  await act(async () => {
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="App settings"]')!.click();
+  });
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).not.toBeNull();
+
+  // Hidden behind a modal route: the settings surface unmounts, the guest stays.
+  await screen.rerender(surface({ visible: false }));
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  expect(screen.container.querySelector("webview")).not.toBeNull();
+
+  // Deactivated (another app selected, this one cached): still unmounted.
+  await screen.rerender(surface({ active: false }));
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  expect(screen.container.querySelector("webview")).not.toBeNull();
+});
