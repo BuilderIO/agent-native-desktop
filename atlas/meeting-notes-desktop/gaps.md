@@ -293,11 +293,13 @@ the source's `ZD` constants.
 ### Pill state table and quick chat / hot corner (11/3 23:35–11/4 00:38)
 
 The source nub renderer has five pill variants (`$t = [Yt, Zt, Yt, k(Yt, Xt), Qt]`, nub
-`nub-mzdBUjNK.js` 532-540) and per-state corner radii `nn = [17, 16, 17, 24, 16]` (541):
+`nub-mzdBUjNK.js` 532-540) for the five states `jt = { IDLE:0, PROMPT_MEETING:1, ACTIVE:2,
+VCAM_WARNING:3, PROMPT_CONSENT:4 }` (270-276), with per-state corner radii
+`nn = [17, 16, 17, 24, 16]` (541). So the recording (ACTIVE) pill radius is 17px, not our 18px:
 
 - `Yt` collapsed: `w-8.5 border p-0 shadow-[0_2px_4px_-1px_rgba(0,0,0,0.7)] ring-[0.75px]
   ring-black/80` over `Jt = border-oats-neutral-600/95 bg-[rgba(38,38,38,0.95)] text-white`.
-- `Xt` recording-with-system-audio: `border-white/20 bg-oats-yellow-300
+- `Xt` VCAM_WARNING (index 3, radius 24): `border-white/20 bg-oats-yellow-300
   shadow-[0_1px_3px_0_rgba(0,0,0,0.35),0_0_3px_0_rgba(0,0,0,0.55),0_0_0_1px_rgba(0,0,0,0.70)]
   ring-0` (yellow, not our dark).
 - `Qt` expanded: `k(Zt, Jt)` where `Zt = border-1 border-hairline bg-oats-green-200 p-1
