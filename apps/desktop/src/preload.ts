@@ -149,6 +149,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
     },
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
+    setVoiceEnabled: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_ENABLED_CHANNEL, enabled),
     updateVoicePreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
     companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),

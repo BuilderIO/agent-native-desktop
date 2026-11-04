@@ -2,6 +2,7 @@ import {
   createVoiceRuntime,
   createVoiceSetupHost,
   createVoiceSetupStore,
+  saveVoiceSetupShortcut,
 } from "@agent-native/native/voice";
 
 type Shortcut = "fn" | "control+space" | "option+space";
@@ -33,7 +34,6 @@ type Owner = {
   scope: Scope;
   host: Host;
   store: Store;
-  completion: Completion;
   abort: AbortController;
   runtime: RuntimeSlot | undefined;
   runtimeQueue: Promise<void>;
@@ -41,7 +41,11 @@ type Owner = {
   disposing?: Promise<void>;
 };
 
-type OpenResult = { host: Host; completion: Completion };
+type OpenResult = {
+  host: Host;
+  completion: Completion;
+  progress: Awaited<ReturnType<Store["loadProgress"]>>;
+};
 
 function abortReason(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error("Voice setup closed");
@@ -93,6 +97,7 @@ export function createVoiceSetupOwner(options: {
   let generation = 0;
   let active: Owner | undefined;
   let openQueue: Promise<void> = Promise.resolve();
+  let closing: Promise<void> = Promise.resolve();
   let disposing: Promise<void> | undefined;
 
   const failure = (message = "Voice setup closed") => new Error(message);
@@ -138,6 +143,7 @@ export function createVoiceSetupOwner(options: {
     owner.disposing = (async () => {
       if (slot) await disposeSlot(slot).catch(() => {});
       await owner.host.dispose().catch(() => {});
+      await owner.store.flush();
       await owner.runtimeQueue.catch(() => {});
       const late = owner.runtime;
       owner.runtime = undefined;
@@ -154,19 +160,24 @@ export function createVoiceSetupOwner(options: {
       authorize: async (signal) => {
         await verify(owner, AbortSignal.any([signal, owner.abort.signal, lifetime.signal]));
       },
-      preparePractice: async (shortcut, signal) => {
-        await prepareRuntime(owner, shortcut, signal);
+      suspendNormal: async (signal) => {
+        await verify(owner, signal);
+        await options.suspendNormal();
+        await verify(owner, signal);
+      },
+      preparePractice: async (shortcut, signal, report) => {
+        await prepareRuntime(owner, shortcut, signal, report);
       },
       createPractice: (shortcut, deliver, signal, report) =>
         beginPractice(owner, shortcut, deliver, signal, report),
       saveCompletion: (completion, signal) => saveCompletion(owner, completion, signal),
+      saveProgress: (progress, signal) => persistProgress(owner, progress, signal),
     });
     owner = {
       key: value.key,
       scope: value.scope,
       host,
       store: createVoiceSetupStore(options.stateDir, value.scope),
-      completion: null,
       abort: new AbortController(),
       runtimeQueue: Promise.resolve(),
       runtime: undefined,
@@ -192,6 +203,7 @@ export function createVoiceSetupOwner(options: {
     owner: Owner,
     shortcut: Shortcut,
     input: AbortSignal,
+    report?: Parameters<Parameters<typeof createVoiceSetupHost>[0]["preparePractice"]>[2],
   ): Promise<Runtime> => {
     const signal = combine(owner, input);
     const work = owner.runtimeQueue.then(async () => {
@@ -211,6 +223,11 @@ export function createVoiceSetupOwner(options: {
       const created = createVoiceRuntime({
         ...options.runtimeOptions,
         scope: owner.scope,
+        onModelProgress: (modelId, state, progress) => {
+          if (signal.aborted || owner.abort.signal.aborted || disposed) return;
+          options.runtimeOptions.onModelProgress?.(modelId, state, progress);
+          report?.({ type: "modelProgress", modelId, state, ...progress });
+        },
         holdShortcut: shortcut,
         bindGlobalShortcut: false,
         transcriptSink: (text, sinkSignal) => deliver(owner, token, text, sinkSignal),
@@ -283,6 +300,12 @@ export function createVoiceSetupOwner(options: {
     }
   };
 
+  const persistProgress = async (owner: Owner, value: unknown, input: AbortSignal) => {
+    const signal = combine(owner, input);
+    await verify(owner, signal);
+    await owner.store.saveProgress(value, signal);
+    await verify(owner, signal);
+  };
   const saveCompletion = async (
     owner: Owner,
     value: { version: 1; shortcut: Shortcut },
@@ -290,9 +313,15 @@ export function createVoiceSetupOwner(options: {
   ) => {
     const signal = combine(owner, input);
     await verify(owner, signal);
+    await saveVoiceSetupShortcut(
+      options.runtimeOptions.stateDir,
+      owner.scope,
+      value.shortcut,
+      signal,
+    );
+    await verify(owner, signal);
     await owner.store.save(value, signal);
     await verify(owner, signal);
-    owner.completion = value;
   };
 
   const open = (input: AbortSignal): Promise<OpenResult> => {
@@ -300,9 +329,12 @@ export function createVoiceSetupOwner(options: {
     const controller = new AbortController();
     const signal = AbortSignal.any([input, controller.signal, lifetime.signal]);
     const start = generation;
+    const predecessorClose = closing;
     opens.add(controller);
     const run = async (): Promise<OpenResult> => {
       try {
+        signal.throwIfAborted();
+        await raceAbort(predecessorClose, signal);
         signal.throwIfAborted();
         await raceAbort(options.suspendNormal(), signal);
         signal.throwIfAborted();
@@ -312,9 +344,12 @@ export function createVoiceSetupOwner(options: {
         signal.throwIfAborted();
         if (disposed || generation !== start) throw failure();
         if (active && active.key === value.key) {
-          await verify(active, signal);
+          const owner = active;
+          await verify(owner, signal);
           if (disposed || generation !== start) throw failure();
-          return { host: active.host, completion: active.completion };
+          const saved = await raceAbort(owner.store.loadState(), signal);
+          await verify(owner, signal);
+          return { host: owner.host, ...saved };
         }
         if (active) {
           const previous = active;
@@ -326,13 +361,12 @@ export function createVoiceSetupOwner(options: {
         let owner: Owner | undefined;
         try {
           owner = createOwner(value);
-          const completion = await raceAbort(owner.store.load(), signal);
-          owner.completion = completion;
+          const saved = await raceAbort(owner.store.loadState(), signal);
           await verify(owner, signal);
           if (disposed || generation !== start) throw failure();
           if (active) throw failure("Voice setup changed");
           active = owner;
-          return { host: owner.host, completion };
+          return { host: owner.host, ...saved };
         } catch (error) {
           if (owner) await disposeOwner(owner);
           throw error;
@@ -354,18 +388,32 @@ export function createVoiceSetupOwner(options: {
     return task;
   };
 
-  const close = async () => {
+  const close = () => {
     generation++;
     const reason = failure();
     for (const controller of opens) controller.abort(reason);
     const owner = active;
     active = undefined;
-    if (owner) await disposeOwner(owner);
-    await Promise.allSettled(pendingOpens);
+    const pending = [...pendingOpens];
+    const retirement = owner ? disposeOwner(owner) : Promise.resolve();
+    const previous = closing;
+    const task = (async () => {
+      await previous;
+      await retirement;
+      await Promise.allSettled(pending);
+    })();
+    closing = task;
+    void task.catch(() => {});
+    return task;
   };
 
   return {
     open,
+    async saveProgress(value: Parameters<Store["saveProgress"]>[0], input: AbortSignal) {
+      const owner = active;
+      if (!owner) throw failure("Open voice setup first");
+      await persistProgress(owner, value, input);
+    },
     close,
     dispose() {
       if (disposing) return disposing;

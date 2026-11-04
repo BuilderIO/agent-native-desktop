@@ -199,6 +199,12 @@ describe("DesktopApplicationMenu", () => {
     }),
   );
 
+  it("names the product in the up-to-date dialog", () => {
+    const message = DesktopApplicationMenu.formatUpToDateMessage("Agent-Native", "1.2.3");
+    assert.include(message, "Agent-Native 1.2.3");
+    assert.notInclude(message, "T3 Code");
+  });
+
   it.effect("never binds Cmd/Ctrl+W to closing the window", () =>
     Effect.gen(function* () {
       for (const platform of ["darwin", "linux", "win32"] as const) {

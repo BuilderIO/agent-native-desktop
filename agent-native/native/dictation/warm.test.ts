@@ -19,11 +19,12 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-async function fixture() {
+async function fixture(onLevel?: (level: number) => void, microphoneId?: () => string | undefined) {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "warm-voice-"));
   dirs.push(stateDir);
   const session = {};
   let currentSession = session;
+  let sessionError: Error | undefined;
   const identity = vi.fn(async () => ({ session, key: "user" }));
   const request = vi.fn(
     async (
@@ -38,13 +39,21 @@ async function fixture() {
     executable: "helper",
     stateDir,
     identity,
-    currentSession: () => currentSession,
+    currentSession: () => {
+      if (sessionError) throw sessionError;
+      return currentSession;
+    },
     createCapture,
     onError: vi.fn(),
+    ...(onLevel ? { onLevel } : {}),
+    ...(microphoneId ? { microphoneId } : {}),
   });
   captures.push(warm);
   return {
     warm,
+    failSession: () => {
+      sessionError = new Error("Session unavailable");
+    },
     identity,
     request,
     stop,
@@ -206,4 +215,104 @@ it("preserves the identity error if disarm fails during validation", async () =>
     "identity unavailable",
   );
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it("publishes real capture levels only while recording and drops late levels on stop", async () => {
+  const level = vi.fn();
+  const f = await fixture(level);
+  f.request.mockImplementation(async (method) =>
+    method === "capture.voice.level" ? { level: 0.5 } : undefined,
+  );
+  await f.warm.enable();
+  vi.useFakeTimers();
+  try {
+    await f.warm.port.request("capture.audio.start", {});
+    await vi.advanceTimersByTimeAsync(100);
+    expect(level).toHaveBeenCalledWith(0.5);
+    await f.warm.port.request("capture.audio.stop", {});
+    expect(level).toHaveBeenLastCalledWith(0);
+    const calls = level.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(level).toHaveBeenCalledTimes(calls);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("rearms with the persisted microphone when the device choice changes", async () => {
+  let device = "qa-first";
+  const f = await fixture(undefined, () => device);
+  await f.warm.enable();
+  expect(f.request).toHaveBeenCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-first" }),
+  );
+  device = "qa-second";
+  await f.warm.enable();
+  expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(f.request).toHaveBeenLastCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-second" }),
+  );
+});
+
+it("contains a throwing session accessor during level polling and disarms the microphone", async () => {
+  const f = await fixture(vi.fn());
+  await f.warm.enable();
+  vi.useFakeTimers();
+  try {
+    await f.warm.port.request("capture.audio.start", {});
+    f.failSession();
+    await expect(vi.advanceTimersByTimeAsync(100)).resolves.toBe(vi);
+    expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+    expect(f.stop).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retries the selected device on the next press after a failed refresh, without default fallback", async () => {
+  let device = "qa-first";
+  const f = await fixture(undefined, () => device);
+  await f.warm.enable();
+  device = "qa-second";
+  f.request.mockImplementationOnce(async (method) => {
+    if (method === "capture.voice.disarm") return undefined;
+  });
+  f.request.mockImplementationOnce(async (method) => {
+    if (method === "capture.voice.arm") throw new Error("selected microphone unavailable");
+  });
+  await expect(f.warm.enable()).rejects.toThrow("selected microphone unavailable");
+  f.request.mockResolvedValue(undefined);
+  await f.warm.mark();
+  expect(f.request).toHaveBeenCalledWith(
+    "capture.voice.arm",
+    expect.objectContaining({ microphoneId: "qa-second" }),
+  );
+  expect(f.request).toHaveBeenLastCalledWith("capture.voice.mark", {});
+  expect(
+    f.request.mock.calls.filter(
+      ([method, params]) => method === "capture.voice.arm" && params.microphoneId === "qa-second",
+    ),
+  ).toHaveLength(2);
+});
+
+it("does not arm a stale session after an in-flight identity check", async () => {
+  const f = await fixture();
+  const pending = deferred<{ session: object; key: string }>();
+  f.identity.mockReturnValueOnce(pending.promise);
+  const enabling = f.warm.enable();
+  f.setSession({});
+  pending.resolve({ session: f.session, key: "user" });
+  await expect(enabling).rejects.toThrow("Voice session changed");
+  expect(f.createCapture).not.toHaveBeenCalled();
+});
+
+it("disarms when the session accessor throws during a press", async () => {
+  const f = await fixture();
+  await f.warm.enable();
+  f.failSession();
+  await expect(f.warm.mark()).rejects.toThrow("Session unavailable");
+  expect(f.request).toHaveBeenCalledWith("capture.voice.disarm", {});
+  expect(f.stop).toHaveBeenCalledOnce();
 });

@@ -94,13 +94,15 @@ it("keeps a newer activation queued until superseded preparation retires its run
   f.options.retire.mockImplementation(async () => {
     lifecycle.push("retired old runtime");
   });
+  const request = new AbortController();
   const first = f.activation.enable(async () => {
     entered();
     await preparing;
-  });
+  }, request.signal);
   await started;
   const before = f.options.authorize.mock.calls.length;
   const next = f.activation.enable(async () => {});
+  request.abort(new Error("Old request closed"));
   try {
     expect(f.options.authorize.mock.calls.length).toBe(before);
   } finally {
@@ -111,4 +113,29 @@ it("keeps a newer activation queued until superseded preparation retires its run
   expect(lifecycle).toEqual(["retired old runtime", "next runtime"]);
   expect(f.runtime.enable).not.toHaveBeenCalled();
   expect(nextRuntime.enable).toHaveBeenCalledOnce();
+});
+
+it("cancels only the activation belonging to the requesting signal", async () => {
+  const f = setup();
+  const request = new AbortController();
+  const pending = f.activation.enable(async () => {}, request.signal);
+  await f.reading;
+  request.abort(new Error("Request closed"));
+  f.resolve({ version: 1, shortcut: "fn" });
+  await expect(pending).rejects.toThrow("Request closed");
+  expect(f.runtime.enable).not.toHaveBeenCalled();
+  const next = f.activation.enable(async () => {});
+  request.abort();
+  await expect(next).resolves.toBe(true);
+});
+
+it("does not let an already aborted request supersede a live activation", async () => {
+  const f = setup();
+  const pending = f.activation.enable(async () => {});
+  await f.reading;
+  const request = new AbortController();
+  request.abort(new Error("Old request"));
+  await expect(f.activation.enable(async () => {}, request.signal)).rejects.toThrow("Old request");
+  f.resolve({ version: 1, shortcut: "fn" });
+  await expect(pending).resolves.toBe(true);
 });
