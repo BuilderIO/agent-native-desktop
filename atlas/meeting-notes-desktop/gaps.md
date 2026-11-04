@@ -187,3 +187,20 @@ surface options expose only `workArea()` (menu bar excluded), so an exact port n
 display-bounds accessor; and the hard gate requires the real running-app original to confirm
 a position before any screen is called done. Recorded as the top position item for the round
 that has the capture. File:line above; not inferred from a screenshot.
+
+### Notification copy/actions from the source (11/3 20:10)
+
+The notification renderer is `dist-app/assets/notification--YlSz5cz.js` (the surface the
+404x104 window loads). Its literal UI copy, extracted from the chunk:
+`Take notes`, `Allow and start notes`, `Join Meeting`, `Dismiss notification`,
+`More notification actions`, `Turn off notifications for ` + app name, `Change Notification
+Settings`, `Open Accessibility settings`, `Open Granola`, `Previous meeting`, `Last time`,
+`Room available`, `Continue without Granola`, `Google Meet`, `Auto-starting...`.
+Ours (`surface-components.ts` notice) has the title, a phase line and `Take notes` /
+`Open note` / `Finish`, with a dismiss X — so `Take notes` matches, but the source's
+`Join Meeting` action and the `More notification actions` overflow are missing, and the
+dismiss is a bare X rather than `Dismiss notification`.
+Not changed this turn: the notice's action set is state-dependent (calendar vs detected
+call) and the overflow needs a source read of the notification's action model, plus the
+real-app capture to accept any of it. Recorded with the chunk name for the round that has
+the capture.
