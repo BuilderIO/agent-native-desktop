@@ -51,6 +51,8 @@ export async function createRecorderHost(options: {
   platform: string;
   anchor?(): Bounds | undefined;
   preload: string;
+  /** Clips app base URL; actions/links are app-prefixed, the auth session is at its origin root. */
+  serviceBaseUrl?: string;
   session(): Electron.Session;
   openClip(id: string): void;
   openLibrary?(): void;
@@ -75,6 +77,11 @@ export async function createRecorderHost(options: {
     { mode: 0o600 },
   );
   const baseUrl = NodeURL.pathToFileURL(document).href;
+  // Labs mounts Clips at /clips with app-prefixed actions but keeps the shared workspace auth
+  // session at the origin root; beta.clips serves both from its own origin, so the default beta
+  // value preserves current behaviour until the catalog decision passes the Labs base in.
+  const serviceBaseUrl = options.serviceBaseUrl ?? "https://beta.clips.agent-native.com";
+  const authSessionUrl = new URL("/_agent-native/auth/session", serviceBaseUrl).href;
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
@@ -169,6 +176,7 @@ export async function createRecorderHost(options: {
     }
   };
   const uploader = createClipUpload({
+    serviceBaseUrl,
     session: () => {
       if (!current()) throw new Error("Clips workspace changed; recording kept locally");
       return ownedSession!;
@@ -429,10 +437,10 @@ export async function createRecorderHost(options: {
     }
     if (options.settings) {
       const owner = options.session();
-      const response = await owner.fetch(
-        "https://beta.clips.agent-native.com/_agent-native/auth/session",
-        { credentials: "include", redirect: "error" },
-      );
+      const response = await owner.fetch(authSessionUrl, {
+        credentials: "include",
+        redirect: "error",
+      });
       if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
       if (response.status === 403 || response.status === 409)
         throw new Error("The sign-in check was refused.");
@@ -491,10 +499,10 @@ export async function createRecorderHost(options: {
         throw new Error("Recorder workspace changed");
     };
     assert();
-    const response = await owner.fetch(
-      "https://beta.clips.agent-native.com/_agent-native/auth/session",
-      { credentials: "include", redirect: "error" },
-    );
+    const response = await owner.fetch(authSessionUrl, {
+      credentials: "include",
+      redirect: "error",
+    });
     assert();
     if (!response.ok) throw new Error("Sign into Clips before recovering a recording");
     const value: unknown = await response.json();
@@ -761,10 +769,10 @@ export async function createRecorderHost(options: {
       };
       owner.cookies.on("changed", changed);
       stopWatching = () => owner.cookies.removeListener("changed", changed);
-      const response = await owner.fetch(
-        "https://beta.clips.agent-native.com/_agent-native/auth/session",
-        { credentials: "include", redirect: "error" },
-      );
+      const response = await owner.fetch(authSessionUrl, {
+        credentials: "include",
+        redirect: "error",
+      });
       if (!current() || uploadEpoch !== epoch)
         throw new Error("Recording workspace changed before capture");
       if (!response.ok) throw new Error("Sign into Clips before starting a recording");
@@ -1108,6 +1116,7 @@ export async function createRecorderHost(options: {
               ...(saved.height === undefined ? {} : { height: saved.height }),
             };
             const restored = createClipUpload({
+              serviceBaseUrl,
               session: () => bound.owner,
               signal: controller.signal,
               isCurrent: () => {

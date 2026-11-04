@@ -117,3 +117,17 @@ export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDep
     },
   };
 }
+
+/**
+ * Resolve the capture sources at demand time rather than at bind time, so the
+ * desktop host forwards the user's audio-source preference: a microphone-only
+ * choice must not ask for screen recording, and a preference changed after the
+ * host was constructed is honored on the next recording.
+ */
+export function prepareCaptureWith(
+  access: Pick<ReturnType<typeof createMeetingCaptureAccess>, "prepare">,
+  sources: () => { systemAudio: boolean },
+  isCurrent: () => boolean,
+): Promise<void> {
+  return access.prepare(isCurrent, sources());
+}
