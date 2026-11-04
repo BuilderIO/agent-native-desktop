@@ -104,3 +104,31 @@ export async function startNewThreadFromContext(
   await context.handleNewThread(projectRef);
   return true;
 }
+
+/** Steve 11/4: an app's chat reopens that app's most recent thread, never a plain chat or another
+ * app's thread. `threads` is most-recent-first, matching the thread list's own order. */
+export interface AppScopedThread {
+  readonly id: string;
+  /** Shell app id the thread was created from; null/absent for a plain chat. */
+  readonly originApp?: string | null;
+}
+
+export type AppChatTarget =
+  | { readonly kind: "reuse"; readonly threadId: string }
+  | { readonly kind: "create"; readonly originApp: string };
+
+export function resolveAppChatTarget(input: {
+  readonly appId: string;
+  readonly threads: readonly AppScopedThread[];
+}): AppChatTarget {
+  const existing = input.threads.find((thread) => thread.originApp === input.appId);
+  return existing
+    ? { kind: "reuse", threadId: existing.id }
+    : { kind: "create", originApp: input.appId };
+}
+
+/** The origin to stamp on a thread created beside an app, or null for a plain chat. */
+export function threadOriginForApp(openAppId: string | null | undefined): string | null {
+  const trimmed = openAppId?.trim();
+  return trimmed ? trimmed : null;
+}
