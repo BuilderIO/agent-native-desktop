@@ -62,7 +62,7 @@ function Transcript({
         ? "Loading transcript…"
         : pendingFinish
           ? "Recording stopped. Retry finishing to save the note."
-          : "Listening. Transcript appears as audio is processed.";
+          : "Transcript will appear here";
   return h(
     "div",
     { className: "transcript", role: "log", "aria-label": "Live transcript" },
