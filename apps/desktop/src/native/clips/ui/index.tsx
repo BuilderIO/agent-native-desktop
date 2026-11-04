@@ -178,7 +178,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           <>
             {failure.panes.length ? (
               <PermissionRecoveryBanner
-                kind="recording"
+                kind={failure.kind}
                 message={failure.message}
                 panes={failure.panes}
                 onRetry={retryFailure}
