@@ -12,6 +12,7 @@ import {
   openWorkspaceAppSettings,
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
+  setOpenAppChatHandler,
   workspaceAppEntries,
   shellAppKey,
   type ShellAppEntry,
@@ -36,6 +37,9 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { readThreadShells } from "../state/entities";
+import { resolveAppChatThread } from "../lib/chatThreadActions";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
@@ -59,6 +63,34 @@ function ChatRouteLayout() {
   const workspaceApp = useWorkspaceApp();
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
+  const { defaultProjectRef, handleNewThread } = useHandleNewThread();
+  // Per-app chats (Steve 11/4): the app pane's chat button reopens that app's thread when it was
+  // active inside the window, otherwise it starts a new thread tied to this app. It never falls back
+  // to a plain chat or another app's thread.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
+  useEffect(() => {
+    setOpenAppChatHandler((appKey) => {
+      const match = resolveAppChatThread({
+        appId: appKey,
+        threads: readThreadShells().map((shell) => ({
+          id: shell.id,
+          environmentId: shell.environmentId,
+          originApp: shell.originApp ?? null,
+          latestUserAuthoredMessageAt: shell.latestUserAuthoredMessageAt ?? null,
+        })),
+        nowMs: Date.now(),
+      });
+      if (match) {
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: match.environmentId, threadId: match.id },
+        });
+        return;
+      }
+      if (defaultProjectRef) void handleNewThread(defaultProjectRef, { originApp: appKey });
+    });
+    return () => setOpenAppChatHandler(null);
+  }, [defaultProjectRef, handleNewThread, navigate]);
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
 

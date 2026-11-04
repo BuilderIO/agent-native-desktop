@@ -130,6 +130,22 @@ export type AppChatTarget =
  * last few hours"). One constant, one place. */
 export const RECENT_APP_THREAD_WINDOW_MS = 4 * 60 * 60 * 1000;
 
+/** The thread an app's chat button should reopen, when one qualifies; the caller needs the full
+ * record to navigate, so this returns it rather than an id. */
+export function resolveAppChatThread<T extends AppScopedThread>(input: {
+  readonly appId: string;
+  readonly threads: readonly T[];
+  readonly nowMs: number;
+}): T | null {
+  const target = resolveAppChatTarget({
+    appId: input.appId,
+    threads: input.threads,
+    nowMs: input.nowMs,
+  });
+  if (target.kind !== "reuse") return null;
+  return input.threads.find((thread) => thread.id === target.threadId) ?? null;
+}
+
 export function resolveAppChatTarget(input: {
   readonly appId: string;
   readonly threads: readonly AppScopedThread[];

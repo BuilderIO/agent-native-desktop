@@ -233,6 +233,12 @@ if (selected) pendingRestoredSelectionKey = null;
 // Whether the chat sits beside an app is ONE sticky choice shared by every app (Steve 11/4):
 // switching apps never changes it, and it survives a restart.
 const APP_MODE_STORAGE_KEY = "agent-native:workspace-app-mode";
+/** The host decides which thread the app pane's chat button shows; the shell only reports the app. */
+let openAppChatHandler: ((appKey: string) => void) | null = null;
+export function setOpenAppChatHandler(handler: ((appKey: string) => void) | null) {
+  openAppChatHandler = handler;
+}
+
 let appMode: WorkspaceAppMode = (() => {
   try {
     if (typeof window === "undefined") return "fullPage";
@@ -994,6 +1000,16 @@ export function WorkspaceAppSurface({
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
   const isPending = environmentId !== null && readyKey !== key && errorMessage === null;
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
+  const openThisAppChat = () => {
+    if (mode === "fullPage") {
+      // Per-app chats (Steve 11/4): opening the chat beside an app asks the host which thread to
+      // show - that app's most recent one, or a new one tied to it. The shell stays thread-agnostic.
+      openAppChatHandler?.(shellAppKey(entry));
+      setWorkspaceAppMode("panel");
+      return;
+    }
+    setWorkspaceAppMode("fullPage");
+  };
   return (
     <div
       className="relative flex h-full min-h-0 flex-col"
@@ -1044,7 +1060,7 @@ export function WorkspaceAppSurface({
               <button
                 type="button"
                 aria-label={modeLabel}
-                onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
+                onClick={openThisAppChat}
                 className={headerButton}
               >
                 {mode === "fullPage" ? (
