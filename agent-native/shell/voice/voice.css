@@ -299,16 +299,22 @@
   margin: auto 0;
   padding: 40px 0;
 }
+/* Original kd onboarding shell (source ...:66743): .header = heading(2xl)
+   (sans 32px/40px weight 600), .subheading = body(lg, regular)
+   (18px/28px weight 400, max-width 520px), .headerGroup gap 16px. */
 .voice-setup h1 {
-  font:
-    500 clamp(38px, 5cqw, 68px)/1.08 Georgia,
-    serif;
-  letter-spacing: -0.035em;
-  margin: 0 0 24px;
+  font-family: inherit;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  margin: 0 0 16px;
   text-wrap: balance;
 }
 .voice-setup__content > p {
-  max-width: 65ch;
+  max-width: 520px;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
   margin: 16px 0;
 }
 /* Original button.container: body(sm, emphasis) 15px/20px weight 550,
