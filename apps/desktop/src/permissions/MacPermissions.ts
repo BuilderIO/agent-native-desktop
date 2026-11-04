@@ -7,6 +7,20 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { MacPermissionHelper } from "./MacPermissionHelper.ts";
 import type { MacPermission } from "./MacPermission.ts";
 
+export class MacPermissionHelperError extends Error {
+  readonly _tag = "MacPermissionHelperError";
+  readonly permission: MacPermission;
+  constructor(permission: MacPermission) {
+    super(
+      `Could not open ${permission === "accessibility" ? "Accessibility" : "permission"} settings. Try again or open System Settings → Privacy & Security.`,
+    );
+    this.permission = permission;
+  }
+}
+
+export const permissionHelperEffect = (permission: MacPermission, show: () => Promise<void>) =>
+  Effect.tryPromise({ try: show, catch: () => new MacPermissionHelperError(permission) });
+
 export class MacPermissions extends Context.Service<
   MacPermissions,
   {
@@ -14,7 +28,7 @@ export class MacPermissions extends Context.Service<
       permission: MacPermission,
       owner: Electron.BrowserWindow | null,
       isGranted?: () => boolean | Promise<boolean>,
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<void, MacPermissionHelperError>;
   }
 >()("@t3tools/desktop/permissions/MacPermissions") {}
 
@@ -28,7 +42,7 @@ export const layer = Layer.effect(
     return MacPermissions.of({
       showHelper: Effect.fn("MacPermissions.showHelper")(function* (permission, owner, isGranted) {
         if (environment.platform !== "darwin" || !environment.isPackaged) return;
-        yield* Effect.tryPromise(() =>
+        yield* permissionHelperEffect(permission, () =>
           helper.show(
             permission,
             path.join(environment.dirname, "mac-permission-preload.cjs"),
@@ -36,8 +50,6 @@ export const layer = Layer.effect(
             environment.resolveResourcePathCandidates("icon.png"),
             isGranted,
           ),
-        ).pipe(
-          Effect.catch((cause) => Effect.logWarning("Could not show permission helper", cause)),
         );
       }),
     });

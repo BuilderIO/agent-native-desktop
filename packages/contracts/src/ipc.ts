@@ -1224,6 +1224,7 @@ export const DesktopVoiceSetupRequestSchema = Schema.Union([
   Schema.Struct({ abortOperationId: VoiceSetupAttempt }),
 ]);
 export const DesktopVoiceSetupResultSchema = Schema.Struct({
+  appBundlePath: Schema.optional(Schema.String),
   status: Schema.Literals(["ok", "unavailable", "error"]),
   message: Schema.optional(Schema.String),
   completion: Schema.optional(Schema.NullOr(VoiceSetupCompletion)),
