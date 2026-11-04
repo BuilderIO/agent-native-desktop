@@ -35,7 +35,10 @@ describe("voice pill waveform", () => {
   it("breathes with the original indicator's wave multipliers", () => {
     // The original applies scaleY(audio * barHeightScale) and a 1/1.2/1.5/1.1/1.3s wave.
     expect(voicePillStyle).toContain("@keyframes voice-pill-wave");
-    expect(voicePillStyle).toContain("var(--voice-bar-scale)");
+    // scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1)))
+    expect(voicePillStyle).toContain("var(--audio-scale, 1) * var(--bar-height-scale, 1)");
+    expect(voicePillStyle).toContain("height:18px;padding:8px 4px;box-sizing:border-box");
+    expect(voicePillStyle).toContain("min-height:2px;height:2px");
     for (const multiplier of ["1.2", "1.5", "1.1", "1.3"]) {
       expect(voicePillStyle).toContain(`* ${multiplier})`);
     }
