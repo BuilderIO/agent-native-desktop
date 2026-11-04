@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 
-const ORIGIN = "https://beta.clips.agent-native.com";
+const defaultServiceBaseUrl = "https://beta.clips.agent-native.com";
 type Failure =
   | "invalid"
   | "unavailable"
@@ -86,6 +86,8 @@ export type NativeOperation =
   | "whisper_model_delete";
 export interface BackendOptions {
   stateDir: string;
+  /** Clips app base URL; auth paths are at its origin root, actions are app-prefixed. */
+  serviceBaseUrl?: string;
   session: () => Session;
   isCurrent: () => boolean;
   // Broker must honor the signal and call assertCurrent immediately before any session write.
@@ -322,15 +324,6 @@ function validatePreference(key: PreferenceKey, value: unknown): asserts value i
   }
   throw new SettingsError("invalid");
 }
-function domainMatches(cookie: Cookie) {
-  const domain = cookie.domain?.replace(/^\./, "").toLowerCase();
-  return (
-    !domain ||
-    domain === "clips.agent-native.com" ||
-    domain === "beta.clips.agent-native.com" ||
-    domain === "agent-native.com"
-  );
-}
 function refused(value: unknown) {
   return (
     record(value) &&
@@ -354,6 +347,22 @@ function identity(v: unknown): string {
   ]);
 }
 export function createSettingsBackend(options: BackendOptions) {
+  const appBase = (options.serviceBaseUrl ?? defaultServiceBaseUrl).replace(/\/+$/, "");
+  const origin = new URL(appBase).origin;
+  const appHost = new URL(appBase).hostname;
+  // Labs keeps the workspace auth session at the origin root while app actions sit under the path.
+  const auth = (path: string) => new URL(path, origin).href;
+  const app = (path: string) => `${appBase}/${path.replace(/^\/+/, "")}`;
+  const domainMatches = (cookie: Cookie) => {
+    const domain = cookie.domain?.replace(/^\./, "").toLowerCase();
+    return (
+      !domain ||
+      domain === appHost ||
+      domain === "clips.agent-native.com" ||
+      domain === "beta.clips.agent-native.com" ||
+      domain === "agent-native.com"
+    );
+  };
   const prefsFile = NodePath.join(options.stateDir, "clips-recorder", "settings.json");
   let prefsTail: Promise<unknown> = Promise.resolve();
   let authGeneration = 0;
@@ -378,7 +387,7 @@ export function createSettingsBackend(options: BackendOptions) {
   };
   async function request(
     s: Session,
-    path: string,
+    url: string,
     init: RequestInit = {},
     mutating = false,
     signedOutOn401 = false,
@@ -386,7 +395,7 @@ export function createSettingsBackend(options: BackendOptions) {
     current(s);
     let res: Response;
     try {
-      res = await s.fetch(new URL(path, ORIGIN).href, {
+      res = await s.fetch(url, {
         ...init,
         credentials: "include",
         redirect: "error",
@@ -422,7 +431,7 @@ export function createSettingsBackend(options: BackendOptions) {
     return value;
   }
   const authSession = async (s: Session, signedOutOn401 = false) =>
-    identity(await request(s, "/_agent-native/auth/session", {}, false, signedOutOn401));
+    identity(await request(s, auth("/_agent-native/auth/session"), {}, false, signedOutOn401));
   async function transaction<T>(
     fn: (s: Session, check: () => void) => Promise<T>,
     mutating = false,
@@ -642,7 +651,7 @@ export function createSettingsBackend(options: BackendOptions) {
     return transaction(async (s, check) => {
       const value = await request(
         s,
-        `/_agent-native/actions/${action}`,
+        app(`_agent-native/actions/${action}`),
         body
           ? {
               method: "POST",
@@ -717,7 +726,7 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const response = await request(s, "/_agent-native/auth/login", {
+    const response = await request(s, auth("/_agent-native/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: email.trim(), password: passwordValue }),
@@ -741,7 +750,7 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const value = await request(s, "/_agent-native/auth/two-factor/verify", {
+    const value = await request(s, auth("/_agent-native/auth/two-factor/verify"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: email.trim(), password: passwordValue, code }),
@@ -760,7 +769,7 @@ export function createSettingsBackend(options: BackendOptions) {
     const generation = ++authGeneration;
     authFlow = undefined;
     const s = session();
-    const value = await request(s, "/_agent-native/auth/magic-link", {
+    const value = await request(s, auth("/_agent-native/auth/magic-link"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -790,9 +799,13 @@ export function createSettingsBackend(options: BackendOptions) {
     if (!flow) throw new SettingsError("invalid");
     current(flow.session);
     const params = new URLSearchParams({ flow_id: flow.flowId });
-    const value = await request(flow.session, `/_agent-native/auth/desktop-exchange?${params}`, {
-      headers: { "X-Agent-Native-Desktop-Verifier": flow.verifier },
-    });
+    const value = await request(
+      flow.session,
+      auth(`/_agent-native/auth/desktop-exchange?${params}`),
+      {
+        headers: { "X-Agent-Native-Desktop-Verifier": flow.verifier },
+      },
+    );
     const checkFlow = () => {
       if (authFlow !== flow) throw new SettingsError("session_changed");
     };
@@ -902,7 +915,7 @@ export function createSettingsBackend(options: BackendOptions) {
       const s = session();
       let logout: Response;
       try {
-        logout = await s.fetch(new URL("/_agent-native/auth/logout", ORIGIN).href, {
+        logout = await s.fetch(auth("/_agent-native/auth/logout"), {
           method: "POST",
           credentials: "include",
           redirect: "error",
@@ -924,7 +937,7 @@ export function createSettingsBackend(options: BackendOptions) {
       if (!logout.ok) throw new SettingsError("operation_failed");
       let response: Response;
       try {
-        response = await s.fetch(new URL("/_agent-native/auth/session", ORIGIN).href, {
+        response = await s.fetch(auth("/_agent-native/auth/session"), {
           credentials: "include",
           redirect: "error",
         });
@@ -1017,7 +1030,7 @@ export function createSettingsBackend(options: BackendOptions) {
         !["http:", "https:"].includes(url.protocol)
       )
         throw new SettingsError("invalid");
-      if (url.origin === ORIGIN) return;
+      if (url.origin === origin) return;
       if (!options.requestWorkspaceApproval) throw new SettingsError("approval_required");
       try {
         await options.requestWorkspaceApproval(url.origin);

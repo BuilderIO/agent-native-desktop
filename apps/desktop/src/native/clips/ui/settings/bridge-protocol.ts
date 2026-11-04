@@ -41,6 +41,16 @@ export interface SettingsSnapshot {
   labs: { signedIn: boolean; values: LabOption[]; error: string | null };
   meetingsEnabled: boolean;
   dictationEnabled: boolean;
+  /**
+   * Feature-config values behind the Meetings settings pane. Optional so a service that
+   * has not been extended yet still validates; the pane falls back to the defaults the
+   * source uses (enabled state from meetingsEnabled, "ask", notifications on).
+   */
+  meetings?: {
+    enabled: boolean;
+    transcriptionMode: "manual" | "ask" | "auto";
+    notificationsEnabled: boolean;
+  };
 }
 export interface SignInSnapshot {
   serverHost: string;

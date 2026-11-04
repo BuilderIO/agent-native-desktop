@@ -4,6 +4,7 @@ import { SettingsActionButton } from "./settings-ui.tsx";
 import { RecordingSettings } from "./recording-settings.tsx";
 import { AdvancedSettings, type KeyProvider } from "./advanced-settings.tsx";
 import { DictationSettings } from "./dictation-settings.tsx";
+import { MeetingsSettings, type MeetingTranscriptionMode } from "./meetings-settings.tsx";
 import { LabsSettings } from "./labs-settings.tsx";
 import { RewindSettings } from "./rewind-settings.tsx";
 import {
@@ -192,6 +193,30 @@ export function SettingsRoot({
           }
         />
       );
+    if (selected === "meetings") {
+      const meetings = snapshot.meetings ?? {
+        enabled: snapshot.meetingsEnabled,
+        transcriptionMode: "ask" as const,
+        notificationsEnabled: true,
+      };
+      return (
+        <MeetingsSettings
+          enabled={meetings.enabled}
+          transcriptionMode={meetings.transcriptionMode}
+          notificationsEnabled={meetings.notificationsEnabled}
+          disabled={pending}
+          onEnabledChange={(value) => {
+            void feature({ meetingsEnabled: value }).catch(() => {});
+          }}
+          onTranscriptionModeChange={(mode: MeetingTranscriptionMode) => {
+            void feature({ meetingTranscriptionMode: mode }).catch(() => {});
+          }}
+          onNotificationsChange={(value) => {
+            void feature({ showMeetingWidgetEnabled: value }).catch(() => {});
+          }}
+        />
+      );
+    }
     if (selected === "labs")
       return (
         <LabsSettings
