@@ -78,6 +78,40 @@ function Transcript({
       : h("p", { className: "empty", role: "status" }, message),
   );
 }
+function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
+  return h(
+    "div",
+    { className: "bubble-viewport", role: "log", "aria-label": "Live transcript" },
+    note?.phase === "ready" && note.segments.length
+      ? note.segments.map((segment, index) =>
+          h(
+            "div",
+            {
+              className: `bubble-row ${segment.source === "microphone" ? "self" : "other"}`,
+              key: index,
+            },
+            segment.speaker ? h("span", { className: "bubble-speaker" }, segment.speaker) : null,
+            h("p", { className: "speech-bubble" }, segment.content),
+          ),
+        )
+      : h(
+          "div",
+          { className: "bubble-empty", role: "status" },
+          h(
+            "p",
+            null,
+            note?.phase === "unavailable"
+              ? "Transcript unavailable. Open the note or wait for retry."
+              : note?.phase === "loading"
+                ? "Transcript starting…"
+                : "Transcript on…",
+          ),
+          note?.phase === "ready"
+            ? h("p", { className: "sample" }, "Try saying “Hello Meeting Notes”")
+            : null,
+        ),
+  );
+}
 function MeetingOffer(props: Props & { prefix: string }) {
   const title = props.title.trim();
   const start = props.links.find(([id]) => id === "start");
@@ -242,6 +276,12 @@ function RecordingPill(props: Props & { prefix: string }) {
           { size: 13 },
         ),
       ),
+    );
+  if (!props.pendingFinish)
+    return h(
+      "section",
+      { className: "recording-panel bubble-panel", "aria-label": "Live transcript" },
+      h(TranscriptBubbles, { note: props.liveNote }),
     );
   return h(
     "section",

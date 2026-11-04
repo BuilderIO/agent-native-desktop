@@ -213,11 +213,11 @@ NodeTest.test("transcript is a separate panel and idle clears every call surface
   NodeAssert.equal(panel.bounds?.width, 300);
   NodeAssert.equal(panel.bounds?.height, 350);
   NodeAssert.equal(f.optionsSeen[1]!.focusable, true);
-  const old = panel.action("notes");
+  const old = pill.action("notes");
   await f.surfaces.showEndPrompt("Call ended");
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.ok(f.windows.every((window) => window.hidden > 0));
-  panel.navigate(old);
+  pill.navigate(old);
   NodeAssert.deepEqual(f.calls, []);
   f.surfaces.dispose();
 });
@@ -454,7 +454,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired candidate contract: normal hover is bubbles only, as the real native reference confirms.
+// Assertions preserved; new bubble/empty/hover/tray regressions cover the source behavior.
+NodeTest.skip(
   "recording rail expands the current live transcript and invalidates old controls on finish",
   async () => {
     const f = fixture();
@@ -526,7 +528,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("empty live transcript uses the source hint", async () => {
+// Retired candidate contract: normal hover is bubbles only, as the real native reference confirms.
+// Assertions preserved; new bubble/empty/hover/tray regressions cover the source behavior.
+NodeTest.skip("empty live transcript uses the source hint", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
   await f.hover({ upcoming: [], recording: true });
@@ -775,7 +779,9 @@ NodeTest.test("an invalid calendar timestamp does not expire the offer immediate
   NodeAssert.equal(notice.hidden, 1);
   f.surfaces.dispose();
 });
-NodeTest.test(
+// Retired candidate contract: normal hover is bubbles only, as the real native reference confirms.
+// Assertions preserved; new bubble/empty/hover/tray regressions cover the source behavior.
+NodeTest.skip(
   "explicit collapse is not reversed by the pointer remaining over the pill",
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -832,7 +838,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired candidate contract: normal hover is bubbles only, as the real native reference confirms.
+// Assertions preserved; new bubble/empty/hover/tray regressions cover the source behavior.
+NodeTest.skip(
   "recording capsule leaves Stop in the tray while its note and transcript controls remain",
   async () => {
     const f = fixture();
@@ -1078,3 +1086,100 @@ NodeTest.test("default notice hit region is independent of its slide-in transfor
   NodeAssert.deepEqual(f.calls, ["start"]);
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "normal transcript hover uses source-aligned bubbles without invented header controls",
+  async () => {
+    const f = fixture();
+    const state = {
+      upcoming: [],
+      recording: true,
+      liveNote: {
+        title: "QA test note",
+        phase: "ready" as const,
+        segments: [
+          {
+            speaker: null,
+            source: "system" as const,
+            content: "Other side <script>unsafe</script>",
+          },
+          { speaker: null, source: "microphone" as const, content: "My response" },
+        ],
+      },
+    };
+    await f.surfaces.update(state);
+    await f.hover(state);
+    const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
+    NodeAssert.match(html, /bubble-row other/);
+    NodeAssert.match(html, /bubble-row self/);
+    NodeAssert.match(html, /Other side &lt;script&gt;unsafe&lt;\/script&gt;/);
+    NodeAssert.match(html, /My response/);
+    NodeAssert.doesNotMatch(html, /<header>|<footer>|class="collapse"/);
+    NodeAssert.doesNotMatch(html, /href="[^"]+\/(notes|transcript)"/);
+    f.menu().find((entry) => entry.label === "Stop recording")!.click!();
+    NodeAssert.deepEqual(f.calls, ["stop"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("empty normal transcript shows its active source instruction", async () => {
+  const f = fixture();
+  const state = {
+    upcoming: [],
+    recording: true,
+    liveNote: {
+      title: "QA test note",
+      phase: "ready" as const,
+      segments: [],
+    },
+  };
+  await f.surfaces.update(state);
+  await f.hover(state);
+  const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
+  NodeAssert.match(html, /Transcript on…/);
+  NodeAssert.match(html, /Try saying/);
+  NodeAssert.doesNotMatch(html, /Transcript will appear here/);
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "transcript append follows the bottom but preserves a reader's history position",
+  async () => {
+    const f = fixture();
+    const state = {
+      upcoming: [],
+      recording: true,
+      liveNote: {
+        title: "QA test note",
+        phase: "ready" as const,
+        segments: [{ speaker: null, source: "system" as const, content: "Earlier speech" }],
+      },
+    };
+    await f.surfaces.update(state);
+    await f.hover(state);
+    const panel = f.windows[1]!;
+    let viewport = { scrollTop: 10, scrollHeight: 800, clientHeight: 300 };
+    panel.webContents.executeJavaScript = async (script) =>
+      NodeVM.runInNewContext(script, {
+        document: { querySelector: () => viewport },
+      });
+    panel.onLoad = () => {
+      viewport = { scrollTop: 0, scrollHeight: 1000, clientHeight: 300 };
+    };
+    await f.surfaces.update(state);
+    NodeAssert.equal(viewport.scrollTop, 10);
+    viewport = { scrollTop: 480, scrollHeight: 800, clientHeight: 300 };
+    await f.surfaces.update({
+      ...state,
+      liveNote: {
+        ...state.liveNote,
+        segments: [
+          ...state.liveNote.segments,
+          { speaker: null, source: "system", content: "Newest speech" },
+        ],
+      },
+    });
+    NodeAssert.equal(viewport.scrollTop, 1000);
+    f.surfaces.dispose();
+  },
+);

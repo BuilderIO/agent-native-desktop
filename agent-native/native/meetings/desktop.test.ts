@@ -44,6 +44,7 @@ function fixture(
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
     | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
+  let noticeHook: (() => Promise<void>) | undefined;
   const session = {
     fetch: async (url: string, init?: RequestInit) => {
       const response = fetchHook?.(url, init);
@@ -66,7 +67,7 @@ function fixture(
   const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
     // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
-    ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0 }),
+    ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0, callNoticeCooldownMs: 0 }),
     ...options,
     executable: "fixture",
     calendarPolling: false,
@@ -130,6 +131,7 @@ function fixture(
           calendar?: boolean,
           callTitle?: string,
         ) => {
+          await noticeHook?.();
           notices.push(title);
           noticePhases.push(phase);
           noticeBodies.push(body);
@@ -173,6 +175,9 @@ function fixture(
     helper,
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
+    },
+    setNoticeHook: (hook: typeof noticeHook) => {
+      noticeHook = hook;
     },
     setPermissionHook: (hook: typeof permissionHook) => {
       permissionHook = hook;
@@ -1476,3 +1481,75 @@ NodeTest.test(
     await f.desktop.dispose();
   },
 );
+
+NodeTest.test(
+  "production call offers enforce the global cooldown after presentation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const browser = { source: "browser", platform: "zoom" };
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", native);
+    await tick();
+    f.helper.emit("meetings.detect.detected", browser);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", browser);
+    await tick();
+    t.mock.timers.tick(118_000);
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 2);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("failed or stale offer presentation does not consume cooldown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (const mode of ["failed", "stale"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const b = barrier<void>();
+    f.setNoticeHook(
+      mode === "failed"
+        ? async () => {
+            throw new Error("failed");
+          }
+        : () => b.wait(),
+    );
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    if (mode === "stale") {
+      await b.entered;
+      await f.desktop.revoke();
+      b.resolve();
+      await tick();
+      f.switchAccount();
+      await f.desktop.enable();
+    } else {
+      await tick();
+      f.helper.emit("meetings.detect.ended", native);
+      await tick();
+    }
+    f.setNoticeHook(undefined);
+    const before = f.notices.length;
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, before + 1, mode);
+    await f.desktop.dispose();
+  }
+});

@@ -509,6 +509,31 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               : links.map(([id]) => id),
           ),
         });
+        let transcriptScrollTop: number | undefined;
+        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+          const previous = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.bubble-viewport');return e?{scrollTop:e.scrollTop,scrollHeight:e.scrollHeight,clientHeight:e.clientHeight}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (previous && typeof previous === "object") {
+            const position = previous as {
+              scrollTop: number;
+              scrollHeight: number;
+              clientHeight: number;
+            };
+            if (
+              [position.scrollTop, position.scrollHeight, position.clientHeight].every(
+                Number.isFinite,
+              ) &&
+              position.scrollHeight - position.scrollTop - position.clientHeight > 48
+            )
+              transcriptScrollTop = Math.max(0, Math.floor(position.scrollTop));
+          }
+        }
         try {
           await w.loadURL(
             `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
@@ -528,6 +553,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+          await w.webContents.executeJavaScript(
+            `(()=>{const e=document.querySelector('.bubble-viewport');if(e)e.scrollTop=${transcriptScrollTop === undefined ? "e.scrollHeight" : transcriptScrollTop}})()`,
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        }
         if (kind === "notice" && w.webContents.executeJavaScript) {
           // Read only our local component's hit region. The rest of this transparent
           // window must let clicks reach the application underneath it.
@@ -782,10 +817,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function renderTranscript(state: Parameters<MeetingSurfaces["update"]>[0]) {
-    return render("transcript", state.liveNote?.title || "Live transcript", [
-      ["notes", "Open note"],
-      ["transcript", "Collapse live transcript"],
-    ]);
+    return render(
+      "transcript",
+      state.liveNote?.title || "Live transcript",
+      state.pendingFinish
+        ? [
+            ["notes", "Open note"],
+            ["transcript", "Collapse live transcript"],
+          ]
+        : [],
+    );
   }
   return {
     update,

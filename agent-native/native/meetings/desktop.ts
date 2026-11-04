@@ -48,6 +48,8 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   calendarPolling?: boolean;
   /** Delay before a detected-call offer; the ordinary default is two seconds. */
   callNoticeDelayMs?: number;
+  /** Minimum interval between presented detected-call offers. */
+  callNoticeCooldownMs?: number;
   /** Supplied by the account rollout owner; absent uses the notice fallback. */
   compactCallOffers?: boolean;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
@@ -133,6 +135,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let pendingNotice: DetectionNotice | undefined;
   const callMeetings = new WeakMap<DetectionNotice, Record<string, unknown>>();
   let callNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastCallNoticeAt: number | undefined;
   const clearCallNoticeTimer = () => {
     if (callNoticeTimer) clearTimeout(callNoticeTimer);
     callNoticeTimer = undefined;
@@ -409,6 +412,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onNotice(notice) {
       if (!current() || !preferences.autoDetect || recording || captureStarting || pendingFinish)
         return;
+      const callNotice = notice.event.source !== "calendar";
+      const configuredCooldown = options.callNoticeCooldownMs;
+      const cooldown =
+        configuredCooldown !== undefined &&
+        Number.isFinite(configuredCooldown) &&
+        configuredCooldown >= 0
+          ? configuredCooldown
+          : 120_000;
+      if (callNotice && lastCallNoticeAt !== undefined && Date.now() - lastCallNoticeAt < cooldown)
+        return;
       clearCallNoticeTimer();
       if (pendingNotice && pendingNotice !== notice) surfaces?.hideNotice();
       pendingNotice = notice;
@@ -422,6 +435,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           pendingFinish
         )
           return;
+        if (
+          callNotice &&
+          lastCallNoticeAt !== undefined &&
+          Date.now() - lastCallNoticeAt < cooldown
+        )
+          return;
+        const presentationOwner = owner;
         const selectedCalendars = preferences.calendarIds;
         const now = Date.now();
         const nearby =
@@ -470,6 +490,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
           )
+          .then(() => {
+            if (callNotice && current(presentationOwner) && pendingNotice === notice)
+              lastCallNoticeAt = Date.now();
+          })
           .catch(report);
       };
       const configured = options.callNoticeDelayMs;
