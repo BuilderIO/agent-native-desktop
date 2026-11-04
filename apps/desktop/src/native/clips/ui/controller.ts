@@ -44,11 +44,16 @@ export function readRecorderState() {
     // Source voiceDictationEnabled: the Clips voice lab (which defaults on) plus
     // featureConfig.voiceEnabled !== false (app.tsx 1363).
     voiceDictationEnabled: featureConfig?.voiceEnabled !== false,
+    // Source StorageConnectionBanner gate (app.tsx 5518): local mode off + signed in (the popover
+    // only shows when signed in) + storage not configured.
+    storageMissing:
+      (featureConfig?.localRecordingMode ?? "off") === "off" && storageConfigured === false,
   };
 }
 // The current Clips app keeps local recording mode in the local feature config (source
 // config.rs feature-config.json); the host serves it over the recorder bridge.
 let featureConfig: { localRecordingMode?: string; voiceEnabled?: boolean } | undefined;
+let storageConfigured: boolean | undefined;
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -68,6 +73,14 @@ export function installController() {
     .then((value) => {
       if (value && typeof value === "object")
         featureConfig = value as { localRecordingMode?: string; voiceEnabled?: boolean };
+      refresh();
+    })
+    .catch(() => {});
+  void bridge()
+    .request("storageStatus")
+    .then((value) => {
+      if (value && typeof value === "object")
+        storageConfigured = (value as { configured?: boolean }).configured === true;
       refresh();
     })
     .catch(() => {});
