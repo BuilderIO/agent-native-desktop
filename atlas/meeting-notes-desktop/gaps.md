@@ -204,3 +204,71 @@ Not changed this turn: the notice's action set is state-dependent (calendar vs d
 call) and the overflow needs a source read of the notification's action model, plus the
 real-app capture to accept any of it. Recorded with the chunk name for the round that has
 the capture.
+
+### Tray menu structure and meeting rows from the source (11/3 20:26)
+
+Tray menu template `T7` (main:162860-162915) when signed in:
+upcoming-meeting groups (`vyt` main:162527) + separator, then `Open Granola`, `New Note`,
+`Settings` (opens settings/calendar), then a disabled version row `Granola v<version>`, then
+update rows and Quit options. Group labels are `Today`/`Tomorrow` (main:162534); each event row
+is `_yt` (main:162492): `label = myt(event)` (title), `sublabel = gyt(event, …)`
+(main:162474) = `start - end`, plus ` · location` when shown, truncated; the highlighted
+(current/next) row gets a join icon and opens the join URI then starts a note.
+Ours (`menubar.ts` row) matches the row shape (title label; `HH:MM AM - HH:MM AM` sublabel
+with ` · location`; highlight row joins + starts). One difference: ours adds an extra heading
+group for the highlighted event (`Now` / `Starts X` / `Ends in X`) before the `Today` /
+`Tomorrow` groups, where the source keeps only `Today`/`Tomorrow`. Recorded as a candidate
+structure difference; not changed (needs the running-app capture to accept a menu).
+
+### Correction: the tray heading group and truncations DO match the source (11/3 20:45)
+
+The earlier "candidate difference" note was my mistake because I stopped at `vyt` and had not
+read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted event under
+`dyt(event, now)` (main:162434) — `Ends in X` / `Now` / `Starts X` — then `Today`, then
+`Tomorrow`; the highlighted event is removed from the Today/Tomorrow lists. That is what our
+`menubar.ts` does. The truncations also match: title `myt` (main:162466) threshold `$vt=60`
+(main:162283) sliced to 57 + `...` — ours `truncate(title, 60)`; sublabel `gyt` (main:162474)
+`maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
+So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
+5 vs 10 minutes and is a minor follow-up, not a structure difference.)
+
+### Notification title/body from the source (11/3 21:14)
+
+For a detected mic-app call the source builds `title = "Meeting detected"` (or `"Call detected"`
+for FaceTime/WhatsApp, `"Huddle detected"` for Slack) and `body = "Take notes with Granola"`
+(main:157780-157795). For a calendar event the notification payload carries the event `title`
+and `body` plus `calendarColor` (main:157515-157530) and the card renders title + body with the
+colour rail; `"Starting soon"`/`"Now"`/`"Transcribing"` (primary:310490 `snr`) are the calendar
+list prefixes, not the notification body. Ours shows the meeting title as the title and the
+phase ("Meeting detected" / "Starting soon" / "Meeting ended") as the body, so the detected-call
+case matches on `Meeting detected` but the calendar case should carry the event body rather than
+the phase. The event body and calendar colour are not on our `MenuBarEvent`/notice feed yet, so
+this needs a feed addition before the card can match. Recorded, not changed.
+
+### Tray menu has no stop entry in the source either (11/3 21:17)
+
+Read `T7` fully (main:162860-162985): the tray menu is upcoming-meeting groups + `Open
+Granola` / `New Note` / `Settings`, then the disabled version row, update rows
+(`Checking for updates…` / `Check for updates` / `Install Latest Version (v<x>)`), a
+separator, and `Quit` (with a `Quit Options` submenu containing `Don't show events in the
+menu bar` and `Quit Completely`). There is **no Stop/Finish entry while recording** — the
+tray icon/title is the next-meeting countdown (`C7` main:162690, `kyt`), not a recording
+control. So native-qa's "the menu bar has no stop item" is not a divergence from the app's
+own menu; our tray matches. The recording stop lives on the on-screen rail/panel (ours: the
+pill's stop control and the expanded panel `Finish`), which is what the checklist row 3 names.
+No change needed.
+
+### Nub collapsed pill structure from the source (11/3 21:20)
+
+Read the nub renderer's collapsed branch (`nub-mzdBUjNK.js` ~628-655): the collapsed pill is a
+single ghost Button, `aria-label = "Open Granola"`, className `grid h-auto w-full
+justify-items-center gap-0 rounded-none p-0 text-current`, whose children are one icon (`size 16`),
+one status label span, and — when capturing — one capture-indicator span. So the source's
+collapsed nub is **one** button (icon + status + capture dot), and it does not carry a stop
+control; the on-screen controls live in the expanded panel (the meeting ask-to-record mini-card
+there shows `Take notes`/`Start` + `Not now`, and the dictation variant `Recording dictation` /
+`Finish dictation`). Ours collapses to a two-control pill (transcript toggle + stop).
+Restructuring our pill to a single button would move the stop into the panel only, which is a
+flow change against checklist row 3 ("live transcript, Open note, Finish, Collapse"), so it is
+recorded rather than changed blind. Our pill and expanded panel geometry (36x66 / 326x480) match
+the source's `ZD` constants.

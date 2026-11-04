@@ -350,6 +350,18 @@ describe("recorder surfaces", () => {
       "camera-off",
     );
   });
+  it("allows the empty media list emitted by display capture only for its owned recorder", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const handler = mocks.permission.mock.calls[0]![0];
+    const callback = vi.fn();
+    handler(f.windows[0]!.webContents, "media", callback, { mediaTypes: [] });
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith(true));
+    expect(mocks.askMedia).not.toHaveBeenCalled();
+    const foreign = vi.fn();
+    handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
+    expect(foreign).toHaveBeenCalledWith(false);
+  });
   it("asks for an undetermined microphone grant and stops after a denial", async () => {
     await using f = await fixture();
     await f.host.show();

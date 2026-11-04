@@ -32,6 +32,7 @@ for (const systemAudio of [true, false])
       const states: string[] = [];
       const chunks: { track: string; seq: number; duration: number; recording: string }[] = [];
       let finish: Record<string, unknown> | undefined;
+      const firstUpload = Promise.withResolvers<void>();
       const session = {
         async fetch(url: string, init?: RequestInit): Promise<Response> {
           const parsed = new URL(url);
@@ -59,8 +60,12 @@ for (const systemAudio of [true, false])
             NodeAssert.equal(file.type, "audio/wav");
             NodeAssert.ok(file.size > 44 && file.size <= 4 * 1024 * 1024);
             const seq = Number(form.get("seq"));
-            NodeAssert.equal(Number(form.get("startOffsetMs")), seq * 60000);
+            NodeAssert.equal(
+              Number(form.get("startOffsetMs")),
+              seq === 0 ? 0 : 10000 + (seq - 1) * 60000,
+            );
             chunks.push({ track, seq, duration: Number(form.get("durationMs")), recording });
+            if (seq === 0) firstUpload.resolve();
             return Response.json({ ok: true });
           }
           NodeAssert.equal(parsed.pathname, "/_agent-native/actions/finish-meeting-recording");
@@ -81,6 +86,9 @@ for (const systemAudio of [true, false])
       });
       try {
         await flow.start("note-1");
+        await firstUpload.promise;
+        NodeAssert.equal(states.at(-1), "recording");
+        NodeAssert.equal(chunks[0]?.duration, 10000);
         await flow.stop();
         NodeAssert.equal(chunks.length, systemAudio ? 6 : 3);
         for (const track of systemAudio ? ["microphone", "system"] : ["microphone"]) {
@@ -93,7 +101,7 @@ for (const systemAudio of [true, false])
           );
           NodeAssert.deepEqual(
             items.map((chunk) => chunk.duration),
-            [60000, 60000, 1000],
+            [10000, 60000, 51000],
           );
         }
         NodeAssert.equal(new Set(chunks.map((chunk) => chunk.recording)).size, 1);
