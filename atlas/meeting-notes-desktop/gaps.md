@@ -280,12 +280,12 @@ the source's `ZD` constants.
   box (`Yt`, nub renderer 533-556); it shows an icon, a status label and a capture dot. Ours is
   two 26px control links inside a `padding:4px` box. Restructuring to the source's single button
   moves the stop into the panel only (flow change vs checklist row 3), so it is recorded.
-- **Dock window size.** The source's collapsed window is `Tk()` = `{ width: 42, height: IRe() }`
-  (main:57185), and the 36x66 pill is centred in it; our window is exactly 36x66, so the pill's
-  0.75px ring and `0 2px 4px -1px` shadow are clipped at the window edge. Enlarging the window to
-  42x70 would need the source's hover-shape mouse tracking (main:56560-56565 sets
-  `setIgnoreMouseEvents(!hover)`), because our dock does not set ignore-mouse at all — so the
-  transparent padding would otherwise capture clicks. Recorded with that dependency.
+- **Dock window size (fixed 11/4).** The source's collapsed window is `Tk()` =
+  `{ width: 42, height: IRe() }` (main:57185), and the 36x66 pill is centred in it; our window was
+  exactly 36x66, so the pill's 0.75px ring and `0 2px 4px -1px` shadow were clipped at the window
+  edge. The window is now 42x70 with the pill centred, and it watches the pill's own hit region to
+  call `setIgnoreMouseEvents` (main:56560-56565), so the transparent padding passes clicks
+  through. The pointer watch is now per surface, since the notice and the dock can both be visible.
 - **Expanded panel.** The source nub's expanded chrome is its assistant panel (`Zt`/`Qt`, bg
   `oats-green-200` dark `rgba(38,38,38,.95)`, `p-1`, outline and two-part shadow), which is a
   different surface from our transcript rail; not mirrored.

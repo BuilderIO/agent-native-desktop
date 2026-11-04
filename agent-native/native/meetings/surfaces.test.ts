@@ -459,7 +459,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
   await f.surfaces.showAskToRecord("QA test geometry");
   NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
-  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 604, width: 36, height: 66 });
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 958, y: 604, width: 42, height: 70 });
   f.surfaces.dispose();
 });
 
@@ -486,6 +486,26 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+NodeTest.test("recording dock passes clicks through outside the pill", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let point = { x: 960, y: 624 };
+  const f = fixture(false, undefined, () => point);
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const w = f.windows[0]!;
+  NodeAssert.deepEqual(w.mouseIgnored, [true]);
+  point = { x: 978, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.at(-1), false);
+  point = { x: 960, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.at(-1), true);
+  f.surfaces.update({ upcoming: [], recording: false });
+  const count = w.mouseIgnored.length;
+  point = { x: 978, y: 624 };
+  t.mock.timers.tick(50);
+  NodeAssert.equal(w.mouseIgnored.length, count);
+  f.surfaces.dispose();
+});
 NodeTest.test(
   "finish recovery retains Collapse and Open note without a false listening status",
   async () => {
