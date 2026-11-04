@@ -75,6 +75,53 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect("sets voice enable intent only for the trusted main frame", () => {
+    let enabled = false;
+    const setVoiceEnabled = vi.fn(async (value: boolean) => {
+      enabled = value;
+    });
+    const preferences = {
+      version: 1,
+      mode: "local",
+      modelId: "cohere",
+      allowCloudFallback: false,
+      cleanupEnabled: false,
+      dictionary: [],
+      language: "en",
+    };
+    return withIpc(
+      undefined,
+      async (invoke) => {
+        for (const event of [
+          { sender: { id: 8 }, senderFrame: frame },
+          { sender: { id: 7 }, senderFrame: otherFrame },
+        ]) {
+          await expect(invoke("desktop:native-voice-enabled", event, true)).rejects.toBeDefined();
+        }
+        expect(setVoiceEnabled).not.toHaveBeenCalled();
+        await expect(invoke("desktop:native-voice-enabled", valid, "true")).rejects.toBeDefined();
+        expect(await invoke("desktop:native-voice-enabled", valid, true)).toMatchObject({
+          status: "ok",
+          enabled: true,
+        });
+        expect(await invoke("desktop:native-voice-enabled", valid, false)).toMatchObject({
+          status: "ok",
+          enabled: false,
+        });
+        expect(setVoiceEnabled.mock.calls.map(([value]) => value)).toEqual([true, false]);
+      },
+      {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => true,
+        requestInputMonitoringAccess: async () => {},
+        voicePreferences: async () => preferences,
+        updateVoicePreferences: async () => preferences,
+        voiceStatus: () => ({ enabled, state: enabled ? "ready" : "disabled" }),
+        setVoiceEnabled,
+      },
+    );
+  });
   effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
     withIpc(undefined, async (invoke) => {
       expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);
@@ -568,6 +615,26 @@ describe("guided voice setup IPC", () => {
               command: { type: "open" },
             }),
           ).toEqual({ status: "ok" });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "progress",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "shortcut", shortcut: "fn" },
+              },
+            }),
+          ).toEqual({ status: "ok" });
+          const calls = setup.mock.calls.length;
+          await expect(
+            invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "forged-completion",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "complete", shortcut: "fn" },
+              },
+            }),
+          ).rejects.toThrow();
+          expect(setup.mock.calls.length).toBe(calls);
           const event = { type: "key" as const, shortcut: "fn" as const, phase: "down" as const };
           emit?.(event);
           expect(window.webContents.send).toHaveBeenCalledWith(

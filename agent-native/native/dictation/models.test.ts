@@ -112,3 +112,37 @@ it("coalesces concurrent downloads without letting a second caller abort the own
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(outcome).toBe("rejected");
 });
+
+it("reports byte progress for a streamed model and verifies before ready", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-model-"));
+  dirs.push(directory);
+  const onProgress = vi.fn();
+  const encoded = new TextEncoder().encode(content);
+  const store = createVoiceModelStore({
+    directory,
+    artifacts: [artifact],
+    onProgress,
+    fetch: async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 5));
+            controller.enqueue(encoded.slice(5));
+            controller.close();
+          },
+        }),
+      ),
+  });
+  await store.prepare("test", signal());
+  expect(onProgress.mock.calls).toContainEqual([
+    "test",
+    "downloading",
+    { downloadedBytes: 5, totalBytes: artifact.bytes },
+  ]);
+  expect(onProgress.mock.calls).toContainEqual([
+    "test",
+    "downloading",
+    { downloadedBytes: artifact.bytes, totalBytes: artifact.bytes },
+  ]);
+  expect(onProgress.mock.calls.at(-1)?.slice(0, 2)).toEqual(["test", "ready"]);
+});

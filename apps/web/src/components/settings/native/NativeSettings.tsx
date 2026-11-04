@@ -130,6 +130,9 @@ export function NativeSettings() {
   const api = window.desktopBridge?.native;
   const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
   const [voiceUpdating, setVoiceUpdating] = useState(false);
+  const [voiceTogglePending, setVoiceTogglePending] = useState(false);
+  const voiceMutationPending = useRef(false);
+  const voiceReadGeneration = useRef(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [setupClient] = useState(() =>
     typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
@@ -155,9 +158,11 @@ export function NativeSettings() {
     setSetupPending(true);
     setVoiceError(null);
     try {
-      await setupClient.open();
+      const result = await setupClient.open();
       if (generation === setupGeneration.current)
-        setSetupController(new VoiceOnboardingController(setupClient.host));
+        setSetupController(
+          new VoiceOnboardingController(setupClient.host, undefined, result.progress),
+        );
     } catch (failure) {
       if (generation === setupGeneration.current)
         setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");
@@ -176,6 +181,28 @@ export function NativeSettings() {
       ?.close()
       .catch(() => setVoiceError("Voice setup cleanup could not be confirmed."));
   };
+  const setVoiceEnabled = useStableCallback(async (enabled: boolean) => {
+    if (!api?.setVoiceEnabled || voiceMutationPending.current) return;
+    voiceMutationPending.current = true;
+    voiceReadGeneration.current++;
+    setVoiceTogglePending(true);
+    setVoiceError(null);
+    try {
+      const result = await api.setVoiceEnabled(enabled);
+      if (result.status !== "ok") {
+        setVoiceError("Voice dictation is unavailable. Check your workspace sign-in.");
+      } else {
+        setVoice(result);
+        if (result.setupRequired) await openVoiceSetup();
+        else if (result.error) setVoiceError(result.error);
+      }
+    } catch {
+      setVoiceError("Could not update voice dictation. Try again.");
+    }
+    voiceReadGeneration.current++;
+    voiceMutationPending.current = false;
+    setVoiceTogglePending(false);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
   useEffect(
     () => () => {
@@ -196,15 +223,24 @@ export function NativeSettings() {
   useEffect(() => {
     let active = true;
     const refreshVoice = () => {
-      if (!api?.voicePreferences || voiceUpdating || voiceReading.current) return;
+      if (
+        !api?.voicePreferences ||
+        voiceUpdating ||
+        voiceMutationPending.current ||
+        voiceReading.current
+      )
+        return;
+      const generation = voiceReadGeneration.current;
       voiceReading.current = true;
       void api
         .voicePreferences()
         .then((result) => {
-          if (active) setVoice(result);
+          if (active && generation === voiceReadGeneration.current && !voiceMutationPending.current)
+            setVoice(result);
         })
         .catch(() => {
-          if (active) setVoice({ status: "unavailable" });
+          if (active && generation === voiceReadGeneration.current && !voiceMutationPending.current)
+            setVoice({ status: "unavailable" });
         })
         .finally(() => {
           voiceReading.current = false;
@@ -438,6 +474,30 @@ export function NativeSettings() {
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
       </SettingsSection>
       <SettingsSection title="Voice">
+        {voice?.status === "ok" && (
+          <SettingsRow
+            title="Voice dictation"
+            control={
+              <Button
+                size="xs"
+                variant={voice.enabled ? "outline" : "default"}
+                disabled={
+                  voiceTogglePending ||
+                  setupPending ||
+                  setupController !== null ||
+                  !api?.setVoiceEnabled
+                }
+                onClick={() => void setVoiceEnabled(!voice.enabled)}
+              >
+                {voiceTogglePending
+                  ? "Updating voice dictation"
+                  : voice.enabled
+                    ? "Disable voice dictation"
+                    : "Enable voice dictation"}
+              </Button>
+            }
+          />
+        )}
         {setupClient && (
           <Button
             variant="outline"

@@ -97,7 +97,11 @@ export function createVoiceModelStore(options: {
   directory: string;
   fetch?: typeof fetch;
   artifacts?: readonly VoiceModelArtifact[];
-  onProgress?(modelId: string, state: "downloading" | "verifying" | "ready"): void;
+  onProgress?(
+    modelId: string,
+    state: "downloading" | "verifying" | "ready",
+    progress?: { downloadedBytes: number; totalBytes: number },
+  ): void;
 }) {
   const active = new Map<
     string,
@@ -126,7 +130,10 @@ export function createVoiceModelStore(options: {
         throw new Error("Not enough free disk space to download the local speech model");
       const temporary = `${file}.${NodeCrypto.randomUUID()}.download`;
       try {
-        options.onProgress?.(modelId, "downloading");
+        options.onProgress?.(modelId, "downloading", {
+          downloadedBytes: 0,
+          totalBytes: artifact.bytes,
+        });
         const response = await (options.fetch ?? fetch)(artifact.url, {
           signal: downloadSignal,
           redirect: "follow",
@@ -136,6 +143,7 @@ export function createVoiceModelStore(options: {
         if (header && Number(header) !== artifact.bytes)
           throw new Error("Local speech model size mismatch");
         let size = 0;
+        let percentage = 0;
         const body = response.body;
         const source = async function* () {
           const reader = body.getReader();
@@ -145,6 +153,14 @@ export function createVoiceModelStore(options: {
               if (done) return;
               size += value.length;
               if (size > artifact.bytes) throw new Error("Local speech model size mismatch");
+              const nextPercentage = Math.floor((100 * size) / artifact.bytes);
+              if (!downloadSignal.aborted && nextPercentage !== percentage) {
+                percentage = nextPercentage;
+                options.onProgress?.(modelId, "downloading", {
+                  downloadedBytes: size,
+                  totalBytes: artifact.bytes,
+                });
+              }
               yield value;
             }
           } finally {
