@@ -456,6 +456,18 @@ export async function openWorkspaceApp(
   return { appId: validated.appId, generation: request };
 }
 
+/**
+ * A request is armed only for the open that committed it. The receipt carries the generation
+ * that open committed at, so an open that a later selection superseded is refused rather than
+ * relabelled with whatever generation is current when the arming happens.
+ */
+export function workspaceAppSettingsRequestFor(
+  committed: WorkspaceAppSelectionReceipt,
+  currentGeneration: number,
+): WorkspaceAppSelectionReceipt | null {
+  return committed.generation === currentGeneration ? committed : null;
+}
+
 /** Reveal the chat pane beside the open app. A new thread needs a visible composer, so a
  * full-width app switches to the split layout instead of leaving the chat hidden. */
 export function revealWorkspaceAppChat(): boolean {
@@ -469,16 +481,14 @@ export function revealWorkspaceAppChat(): boolean {
  * close or environment change expires it; failures go to the host error line, never silent. */
 export async function openWorkspaceAppSettings(
   entry: ShellAppEntry,
-  mode: WorkspaceAppMode = "fullPage",
+  mode?: WorkspaceAppMode,
 ): Promise<boolean> {
   try {
     const committed = await openWorkspaceApp(entry, mode);
-    if (!committed) return false;
-    settingsRequest = {
-      appId: entry.appId,
-      generation: selectionRequest,
-      token: ++settingsRequestToken,
-    };
+    const origin =
+      committed === null ? null : workspaceAppSettingsRequestFor(committed, selectionRequest);
+    if (origin === null) return false;
+    settingsRequest = { ...origin, token: ++settingsRequestToken };
     notify();
     return true;
   } catch (cause) {
