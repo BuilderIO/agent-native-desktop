@@ -202,6 +202,22 @@ function hasPerGuestClose(): boolean {
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
+// A native settings request, fenced by the selection generation it was armed at.
+let settingsRequest: {
+  readonly appId: string;
+  readonly generation: number;
+  readonly token: number;
+} | null = null;
+let settingsRequestToken = 0;
+/**
+ * Every selection change (open, close, environment switch) invalidates any armed settings
+ * request before it can be consumed, so an old native request can never revive a panel in a
+ * newer context.
+ */
+const nextSelectionRequest = () => {
+  settingsRequest = null;
+  return ++selectionRequest;
+};
 function lookup(key: string | null) {
   return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
 }
@@ -329,7 +345,7 @@ function retireApp(app: CachedWorkspaceApp): Promise<boolean> {
 }
 
 export function setWorkspaceAppEnvironment(environmentId: EnvironmentId | null) {
-  if (cacheEnvironment !== environmentId) ++selectionRequest;
+  if (cacheEnvironment !== environmentId) nextSelectionRequest();
   cacheEnvironment = environmentId;
   const hasOtherEnvironment = cachedApps.some(
     (app) => app.environmentId !== undefined && app.environmentId !== environmentId,
@@ -357,25 +373,38 @@ async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Pr
   }
 }
 
-export async function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = "fullPage") {
+/**
+ * Opaque proof that one open committed, carrying the selection generation it committed at. The
+ * generation is the open's own origin, never a later read, so intent can never be relabelled.
+ */
+export interface WorkspaceAppSelectionReceipt {
+  readonly appId: string;
+  readonly generation: number;
+}
+
+/** The receipt when this call committed the selection, null when something superseded it. */
+export async function openWorkspaceApp(
+  entry: ShellAppEntry,
+  mode: WorkspaceAppMode = "fullPage",
+): Promise<WorkspaceAppSelectionReceipt | null> {
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
   if (hasPerGuestClose()) {
-    const request = ++selectionRequest;
+    const request = nextSelectionRequest();
     setCacheError(null);
     setWorkspaceAppMode(mode);
     const key = shellAppKey(validated);
     const pending = retiringApps.get(key);
     if (pending) await pending;
-    if (request !== selectionRequest) return;
+    if (request !== selectionRequest) return null;
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
       if (!(await retireApp(previous)) || request !== selectionRequest) {
         setCacheError(
           "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
         );
-        return;
+        return null;
       }
     }
     if (cachedApps.some((app) => shellAppKey(app.entry) === key)) {
@@ -383,11 +412,11 @@ export async function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppM
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
       setSelected(validated);
       notify();
-      return;
+      return { appId: validated.appId, generation: request };
     }
     const protectedKeys = new Set([key]);
     if (selected) protectedKeys.add(shellAppKey(selected));
-    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return;
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return null;
     cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock).map((app) =>
       shellAppKey(app.entry) === key && cacheEnvironment !== null
         ? { ...app, environmentId: cacheEnvironment }
@@ -395,14 +424,62 @@ export async function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppM
     );
     setSelected(validated);
     notify();
-    return;
+    return { appId: validated.appId, generation: request };
   }
-  const request = ++selectionRequest;
+  const request = nextSelectionRequest();
   if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
-    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return;
+    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
   }
   setWorkspaceAppMode(mode);
   setSelected(validated);
+  return { appId: validated.appId, generation: request };
+}
+
+/** Opens an app and its own settings for a native request (first-run Voice setup). The
+ * request is armed only for a committed selection and carries its generation, so a later open,
+ * close or environment change expires it; failures go to the host error line, never silent. */
+export async function openWorkspaceAppSettings(
+  entry: ShellAppEntry,
+  mode: WorkspaceAppMode = "fullPage",
+): Promise<boolean> {
+  try {
+    const committed = await openWorkspaceApp(entry, mode);
+    if (!committed) return false;
+    settingsRequest = {
+      appId: entry.appId,
+      generation: selectionRequest,
+      token: ++settingsRequestToken,
+    };
+    notify();
+    return true;
+  } catch (cause) {
+    setCacheError(
+      cause instanceof Error ? cause.message : "This app's settings could not be opened.",
+    );
+    return false;
+  }
+}
+
+/**
+ * Consumes the armed request exactly once. Called by the pane it targets (and by the pane's
+ * expiry path), so no other mount can pick the same request up later.
+ */
+export function consumeWorkspaceAppSettingsRequest(token: number): void {
+  if (settingsRequest?.token !== token) return;
+  settingsRequest = null;
+  notify();
+}
+
+/** The pending native settings request, if any. Consumed at most once by its target pane. */
+export function useWorkspaceAppSettingsRequest() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => settingsRequest,
+    () => null,
+  );
 }
 
 export async function closeWorkspaceApp() {
@@ -410,7 +487,7 @@ export async function closeWorkspaceApp() {
   if (hasPerGuestClose()) {
     // Bump the request before the null guard so an explicit close/chat also
     // invalidates an older openWorkspaceApp still parked on makeRoom.
-    const request = ++selectionRequest;
+    const request = nextSelectionRequest();
     const current = selected;
     if (!current) {
       setSelected(null);
@@ -429,7 +506,7 @@ export async function closeWorkspaceApp() {
     notify();
     return;
   }
-  const request = ++selectionRequest;
+  const request = nextSelectionRequest();
   if (selected && (!(await allowLegacyAppClose()) || request !== selectionRequest)) return;
   setSelected(null);
 }
@@ -540,12 +617,40 @@ export function WorkspaceAppSurface({
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const appSettingsContent = appSettings?.(entry) ?? null;
-  // A deactivated or hidden app must not keep its settings mounted: the Voice settings poll the
-  // native owner and hold the setup lease, which must close when the host goes away (t3-voice
-  // host-lifecycle handoff). Derived, not stored, so it unmounts with the host; the guest webview
-  // stays mounted either way.
+  // A request-opened panel carries the selection generation it opened at, so a later open,
+  // close or environment change expires it by derivation; a deliberate gear toggle survives.
+  // Hidden or deactivated panes unmount settings (the Voice settings hold a setup lease), and a
+  // request-opened panel is ended for good when its app is left, so a cached pane cannot revive it.
+  const settingsRequest = useWorkspaceAppSettingsRequest();
+  const [settingsState, setSettingsState] = useState<{
+    readonly open: boolean;
+    readonly generation: number | null;
+  }>({ open: false, generation: null });
+  const settingsOpen =
+    settingsState.open &&
+    (settingsState.generation === null || settingsState.generation === selectionRequest);
+  const [seenActive, setSeenActive] = useState(active);
+  const [seenVisible, setSeenVisible] = useState(visible);
+  if (seenActive !== active || seenVisible !== visible) {
+    const left = (seenActive && !active) || (seenVisible && !visible);
+    setSeenActive(active);
+    setSeenVisible(visible);
+    // Adjusted during render so the reset lands in the same commit as the deactivation.
+    if (left && settingsState.generation !== null)
+      setSettingsState({ open: false, generation: null });
+  }
+  const consumedSettingsToken = useRef<number | null>(null);
+  useEffect(() => {
+    const request = settingsRequest;
+    if (!request || consumedSettingsToken.current === request.token) return;
+    if (!active || !visible || entry.appId !== request.appId) return;
+    consumedSettingsToken.current = request.token;
+    consumeWorkspaceAppSettingsRequest(request.token);
+    if (request.generation !== selectionRequest || appSettingsContent === null) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- one-shot consumption of a native request; the pane must record the generation it opened at so leaving the app can end it.
+    setSettingsState({ open: true, generation: request.generation });
+  }, [settingsRequest, active, visible, entry.appId, appSettingsContent]);
   const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
   const [viewError, setViewError] = useState<{
@@ -885,7 +990,10 @@ export function WorkspaceAppSurface({
                     type="button"
                     aria-label="App settings"
                     aria-pressed={settingsOpen}
-                    onClick={() => setSettingsOpen((open) => !open)}
+                    onClick={() => {
+                      consumeWorkspaceAppSettingsRequest(settingsRequest?.token ?? -1);
+                      setSettingsState({ open: !settingsOpen, generation: null });
+                    }}
                     className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
                   >
                     <IconSettings size={16} aria-hidden="true" />

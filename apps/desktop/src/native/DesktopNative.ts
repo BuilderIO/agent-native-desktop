@@ -777,7 +777,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       onError: report,
     }),
   );
-  const openShell = (target: "chat" | "native-settings") => {
+  const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
@@ -1076,7 +1076,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     retire: (runtime) => voiceOwner.retire(runtime),
     needsSetup: () => {
       voiceSetupRequired = true;
-      openShell("native-settings");
+      // The Voice app owns this setup. Opening the global native settings page left a
+      // fresh account with no Voice selection and no guided setup, so ask for the app.
+      openShell("voice-settings");
     },
     enabled: (runtime) => {
       voice = runtime;
