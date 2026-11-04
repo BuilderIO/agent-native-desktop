@@ -172,6 +172,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       request: MeetingPageRecordingRequest,
       event: DesktopIpc.DesktopIpcInvokeEvent,
     ): Promise<{ state: string; active: boolean }>;
+    newMeetingNote?(title: string): Promise<void>;
     menuBarPreferences?(): typeof MenuBarPreferences.Type;
     updateMenuBarPreferences?(
       input: typeof MenuBarPreferences.Type,
@@ -207,6 +208,28 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
         if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
         return yield* Effect.tryPromise(() => native.meetingRecording!(request, event));
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL,
+      payload: Schema.Struct({
+        title: Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(200),
+          Schema.isPattern(/^[^\u0000-\u001f\u007f-\u009f]*$/),
+        ),
+      }),
+      result: Schema.Void,
+      handler: Effect.fn("desktop.ipc.native.newMeetingNote")(function* ({ title }, event) {
+        yield* trustedSender(event);
+        const create = native?.newMeetingNote;
+        if (!create)
+          return yield* Effect.tryPromise(() =>
+            Promise.reject(new Error("Meeting menu unavailable")),
+          );
+        yield* Effect.tryPromise(() => create.call(native, title));
       }),
     }),
   );

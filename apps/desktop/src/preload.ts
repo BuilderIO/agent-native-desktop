@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
     openClips: () => ipcRenderer.invoke(IpcChannels.NATIVE_OPEN_CLIPS_CHANNEL),
+    newMeetingNote: (title: string) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_NEW_MEETING_NOTE_CHANNEL, { title }),
     onOpenApp: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, appId: unknown) => {
         if (

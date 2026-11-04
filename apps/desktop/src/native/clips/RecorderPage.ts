@@ -643,7 +643,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       setMessage('');
       captureGeneration++;
       if (recorder && recorder.state !== 'inactive') { discardRequested = false; accumulatedMs = elapsed(); setPhase('stopping'); recorder.stop(); }
-      else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { if (regionActive) cancelRegion(); setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
+      else if (phase === 'preparing' || phase === 'countdown' || phase === 'idle' || phase === 'region') { const wasIdle = phase === 'idle'; if (regionActive) cancelRegion(); setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; if (!wasIdle) showError(new Error('Recording stopped because the signed-in account or workspace changed.')); await bridge.request('idle'); }
       return;
     }
     if (action === 'release-capture') { captureGeneration++; captureToken = undefined; recordingRevoked = false; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; $('recovery').hidden = true; $('copy').hidden = true; setMessage(''); return; }

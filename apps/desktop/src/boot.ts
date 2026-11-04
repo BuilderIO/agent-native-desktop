@@ -2,6 +2,23 @@
 const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
+const inspector = require("node:inspector") as { close(): void };
+inspector.close();
+const { configureQaCdp } = require("../../../agent-native/proof/qaCdp.ts") as {
+  configureQaCdp: (input: {
+    argv: readonly string[];
+    env: Readonly<Record<string, string | undefined>>;
+    isolated: boolean;
+    platform: string;
+    execPath: string;
+    realpathSync: (path: string) => string;
+    commandLine: {
+      appendSwitch(name: string, value?: string): void;
+      hasSwitch(name: string): boolean;
+      removeSwitch(name: string): void;
+    };
+  }) => { readonly enabled: boolean };
+};
 // Fail closed on any malformed proof option before real userdata/home fallback.
 for (const argument of process.argv) {
   if (!argument.startsWith("--agent-native-proof-")) continue;
@@ -52,6 +69,17 @@ const isolated =
   proofRootOption !== undefined ||
   proofUpdate ||
   process.argv.includes("--agent-native-verify");
+if (process.versions.electron) {
+  configureQaCdp({
+    argv: process.argv,
+    env: process.env,
+    isolated,
+    platform: os.platform(),
+    execPath: process.execPath,
+    realpathSync: fs.realpathSync,
+    commandLine: require("electron").app.commandLine,
+  });
+}
 const userHome = os.userInfo().homedir;
 // Explicit operator opt-out survives the isolation scrub; never overridden.
 const operatorUpdateSetting = process.env.T3CODE_DISABLE_AUTO_UPDATE;
