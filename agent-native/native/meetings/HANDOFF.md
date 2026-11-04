@@ -164,3 +164,31 @@ unexpected system chunks, and retains the existing sequence/upload completeness
 checks. The finalize action already accepts zero system chunks. No old two-track
 expectation was removed: the original six-chunk case remains, and a new
 microphone-only three-chunk case was added.
+
+## Meeting in-page record path (11/3 18:18)
+
+The meeting-notes web template's in-page "Start recording" does not call this
+native module. `TranscriptPanel.start(true)` calls `startTranscriptRecorder`,
+a browser `MediaRecorder` that requests `getDisplayMedia({audio:true,video:true})`
+then `getUserMedia({audio:true})` and posts chunks to
+`/_agent-native/transcribe-voice`. So its failure is the embedded page's media
+denial, fixed by the app-main-frame media grant in
+`apps/desktop/src/preview/BrowserSession.ts` (`media` -> `grantAppMedia`,
+`display-capture` -> granted for a live app main frame). macOS system audio rides
+`setDisplayMediaRequestHandler({useSystemPicker:true})`; `supportsSystemAudio`
+stays Windows-only for the `"loopback"` fallback, which is correct for Electron 44.
+The native helper path (tray "New note", notice accept) is separate and captures
+mic + system audio itself.
+
+## Desktop settings and setup wiring status (11/3 18:18)
+
+`settings` is supplied to `createMeetingDesktopHost` via `meetingSettingsAdapter`
+(guarded read/update + `openCalendars`), and the application menu's "Meeting
+settings" item calls `meetingHost.showSettings()`. The `setup` adapter remains
+unsupplied: its calendar half is reachable through Meeting settings -> "Choose
+calendars" -> `/settings/calendar`, but its notification half needs an OS
+authorization probe that Electron 44 does not expose
+(`systemPreferences` has only `getMediaAccessStatus`/`askForMediaAccess`/
+`isTrustedAccessibilityClient`), so supplying setup would pin the card to
+"Notifications: unknown" and never reach the ready state. Needs a native helper
+(or a shell-owned probe) before it is honest to wire.
