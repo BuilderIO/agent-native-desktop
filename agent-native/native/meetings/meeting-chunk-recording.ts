@@ -176,6 +176,7 @@ export class MeetingChunkRecording {
         baseUrl: context.baseUrl,
         finalized: false,
         systemAudio: this.captureSystem,
+        firstChunkDurationMs: 10000,
         chunks: [],
       });
       const validate = () => {
@@ -303,7 +304,7 @@ export class MeetingChunkRecording {
     body.set("clientRecordingId", active.store.manifest.id);
     body.set("track", chunk.track);
     body.set("seq", String(chunk.seq));
-    body.set("startOffsetMs", String(chunk.seq * 60000));
+    body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
     body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
     body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
     this.validate(active.context);

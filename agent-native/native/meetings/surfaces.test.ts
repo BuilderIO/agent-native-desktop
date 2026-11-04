@@ -113,6 +113,7 @@ function fixture(
       },
     },
     workArea: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
+    displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 900 }),
     isOwnerCurrent: () => owner,
     actions: {
       newNote: () => calls.push("new"),
@@ -441,7 +442,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
   await f.surfaces.showAskToRecord("QA test geometry");
   NodeAssert.deepEqual(f.windows[0]!.bounds, { x: 592, y: 4, width: 404, height: 90 });
   await f.surfaces.update({ upcoming: [], recording: true });
-  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 367, width: 36, height: 66 });
+  NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 960, y: 604, width: 36, height: 66 });
   f.surfaces.dispose();
 });
 
