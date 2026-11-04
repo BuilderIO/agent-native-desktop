@@ -127,6 +127,10 @@ export function VoiceOnboarding({
             },
           )}
         </ol>
+        {/* Original progress tracker: 2px track (#eeebe3) with a brand-700 (#a26ec1) fill. */}
+        <span className="voice-setup__progress" aria-hidden="true">
+          <span style={{ width: `${((activeStage + 1) / 5) * 100}%` }} />
+        </span>
       </header>
       <div className="voice-setup__main">
         <div className="voice-setup__top">
