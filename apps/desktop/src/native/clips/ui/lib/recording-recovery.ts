@@ -1,3 +1,5 @@
+import type { RecoveryEntry } from "../../RecoveryStore.ts";
+
 export interface PendingBrowserRecordingUpload {
   kind: "browser";
   recordingId: string;
@@ -94,4 +96,30 @@ export function recordingRecoverySeverity(
   )
     return "error";
   return "warning";
+}
+
+// Source serverUrlForPendingUpload (app.tsx 564): the recovery row names the server the recorder
+// currently uploads to (a labs/beta move is reflected), never a fixed origin.
+export function pendingUploadsFromRecovery(
+  entries: readonly RecoveryEntry[],
+  serverUrl: string,
+): PendingNativeUpload[] {
+  return entries
+    .filter((entry) => entry.phase !== "completed")
+    .map((entry) => ({
+      kind: "native",
+      recordingId: entry.id,
+      serverUrl,
+      durationMs: entry.durationMs,
+      bytes: entry.bytes,
+      savedAt: entry.savedAt,
+      hasAudio: false,
+      hasCamera: false,
+      retryCount: 0,
+      corrupt: entry.phase === "capturing",
+      lastError:
+        entry.phase === "refused"
+          ? "Upload stopped. Your recording is saved on this device."
+          : "Upload interrupted",
+    }));
 }

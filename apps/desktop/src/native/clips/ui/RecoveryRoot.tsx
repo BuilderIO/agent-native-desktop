@@ -5,7 +5,7 @@ import {
   RecordingRecoveryPage,
   type RecordingRecoveryState,
 } from "./components/RecordingRecovery.tsx";
-import type { PendingDesktopUpload } from "./lib/recording-recovery.ts";
+import { pendingUploadsFromRecovery, type PendingDesktopUpload } from "./lib/recording-recovery.ts";
 import type { RecoveryEntry } from "../RecoveryStore.ts";
 
 type Entry = RecoveryEntry;
@@ -42,6 +42,11 @@ export function RecoveryRoot({
     const sequence = ++refreshSequence.current;
     setState((s) => ({ ...s, refreshing: true }));
     try {
+      // Source serverUrlForPendingUpload (app.tsx 564): name the server the recorder currently
+      // uploads to, so a labs/beta move is reflected instead of a fixed origin.
+      const server = (await bridge()
+        .request("serverUrl")
+        .catch(() => "")) as string;
       const rows = (await bridge().request("recoveryList")) as Entry[];
       if (!mounted.current || sequence !== refreshSequence.current) return;
       setEntries(rows);
@@ -50,24 +55,7 @@ export function RecoveryRoot({
         authenticated: true,
         refreshing: false,
         lookupErrors: [],
-        uploads: rows
-          .filter((r) => r.phase !== "completed")
-          .map((r) => ({
-            kind: "native",
-            recordingId: r.id,
-            serverUrl: "https://beta.clips.agent-native.com",
-            durationMs: r.durationMs,
-            bytes: r.bytes,
-            savedAt: r.savedAt,
-            hasAudio: false,
-            hasCamera: false,
-            retryCount: 0,
-            corrupt: r.phase === "capturing",
-            lastError:
-              r.phase === "refused"
-                ? "Upload stopped. Your recording is saved on this device."
-                : "Upload interrupted",
-          })),
+        uploads: pendingUploadsFromRecovery(rows, server),
       }));
     } catch {
       if (mounted.current && sequence === refreshSequence.current)
