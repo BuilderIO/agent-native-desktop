@@ -879,19 +879,23 @@ describe("recorder page lifecycle", () => {
     expect(f.node("copy").hidden).toBe(true);
   });
   it("hides the copy link when the workspace is revoked", async () => {
-    const f = setup();
-    await f.changed("source", "value", "screen:qa");
-    f.confirmStart();
-    await f.requested("recording");
-    f.command("stop");
-    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
-    expect(f.node("copy").hidden).toBe(false);
-    await f.node("copy-link").click();
-    expect(f.node("message").textContent).toBe("Link copied.");
-    f.command("revoke");
-    expect(f.node("copy").hidden).toBe(true);
-    expect(f.node("message").textContent).not.toBe("Link copied.");
-    expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+    for (const nativeUi of [false, true]) {
+      const f = setup({ nativeUi });
+      await f.changed("source", "value", "screen:qa");
+      f.confirmStart();
+      await f.requested("recording");
+      f.command("stop");
+      await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+      expect(f.node("copy").hidden).toBe(false);
+      await f.node("copy-link").click();
+      expect(f.node("message").textContent).toBe("Link copied.");
+      f.command("revoke");
+      expect(f.node("copy").hidden).toBe(true);
+      expect(f.node("message").textContent).not.toBe("Link copied.");
+      expect(f.node("message").textContent).not.toBe("Recording uploaded. Your clip is ready.");
+      expect(f.node("error").hidden).toBe(true);
+      expect(f.node("error").textContent).toBe("");
+    }
   });
   it("ignores a pending copy result after revocation or a new recording starts", async () => {
     for (const boundary of ["revoke", "start"] as const) {

@@ -910,9 +910,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (!meeting) throw new Error("Meeting controls unavailable");
     await meeting.enable();
   };
-  const newMeetingNote = async () => {
+  const newMeetingNote = async (title?: string) => {
     if (!menuSession) throw new Error("Meeting menu unavailable");
-    await menuSession.newNote();
+    await menuSession.newNote(title);
   };
   const applicationMenu = Electron.Menu.getApplicationMenu();
   const meetingMenu = new Electron.MenuItem({
@@ -1599,6 +1599,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
     meetingRecording,
+    newMeetingNote: async (title: string) => {
+      if (disposed || !hostReady) throw new Error("Meeting menu unavailable");
+      await newMeetingNote(title);
+    },
     openRecorder: async () => {
       if (!hostReady || disposed || !recorder) throw new Error("Recorder unavailable");
       await recorder.show(menuBar.inspectItems().clips?.bounds);
