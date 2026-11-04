@@ -517,6 +517,18 @@ describe("recorder page lifecycle", () => {
     f.command("stop");
     await f.changed("copy", "hidden", false);
   });
+  it("keeps the source's start label while capture is preparing", async () => {
+    const countdown = Promise.withResolvers<boolean>();
+    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    await f.changed("source", "value", "screen:qa");
+    // The real document ships #start-label as "Start Recording"; the fake starts empty.
+    f.node("start-label").textContent = "Start Recording";
+    f.confirmStart();
+    await f.requested("countdown");
+    expect(f.node("start-label").textContent).toBe("Start Recording");
+    countdown.resolve(false);
+    await f.changed("start", "disabled", false);
+  });
   it("cancels native countdown without starting and releases the capture", async () => {
     const countdown = Promise.withResolvers<boolean>();
     const f = setup({ nativeUi: true, countdown: countdown.promise });
