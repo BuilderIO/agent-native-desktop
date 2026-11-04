@@ -1,8 +1,10 @@
 import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   RECENT_APP_THREAD_WINDOW_MS,
+  startNewThreadFromContext,
   resolveAppChatTarget,
+  resolveAppChatThread,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
   threadOriginForApp,
@@ -123,5 +125,55 @@ describe("threadOriginForApp", () => {
     expect(threadOriginForApp(null)).toBeNull();
     expect(threadOriginForApp(undefined)).toBeNull();
     expect(threadOriginForApp("   ")).toBeNull();
+  });
+});
+
+describe("startNewThreadFromContext origin", () => {
+  const projectRef = { environmentId: "env", projectId: "project" } as never;
+
+  it("hands the open app to the new-thread handler", async () => {
+    const handleNewThread = vi.fn(async () => ({}));
+    const started = await startNewThreadFromContext({
+      activeDraftThread: null,
+      activeThread: undefined,
+      defaultProjectRef: projectRef,
+      originApp: "mail-2",
+      handleNewThread,
+    });
+    expect(started).toBe(true);
+    expect(handleNewThread).toHaveBeenCalledWith(projectRef, { originApp: "mail-2" });
+  });
+
+  it("passes no origin in plain chat", async () => {
+    const handleNewThread = vi.fn(async () => ({}));
+    await startNewThreadFromContext({
+      activeDraftThread: null,
+      activeThread: undefined,
+      defaultProjectRef: projectRef,
+      originApp: null,
+      handleNewThread,
+    });
+    expect(handleNewThread).toHaveBeenCalledWith(projectRef, undefined);
+  });
+});
+
+describe("resolveAppChatThread", () => {
+  const now = Date.parse("2026-11-04T12:00:00.000Z");
+  const threads = [
+    { id: "hello", environmentId: "env-1", originApp: null, latestUserAuthoredMessageAt: null },
+    {
+      id: "mail-1",
+      environmentId: "env-1",
+      originApp: "mail-2",
+      latestUserAuthoredMessageAt: "2026-11-04T11:00:00.000Z",
+    },
+  ];
+
+  it("returns the app's recent thread so the caller can navigate to it", () => {
+    expect(resolveAppChatThread({ appId: "mail-2", threads, nowMs: now })?.id).toBe("mail-1");
+  });
+
+  it("returns nothing when the app has no qualifying thread, so a new one is created", () => {
+    expect(resolveAppChatThread({ appId: "calendar-2", threads, nowMs: now })).toBeNull();
   });
 });

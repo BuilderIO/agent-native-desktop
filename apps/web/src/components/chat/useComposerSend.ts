@@ -1318,6 +1318,10 @@ export function useComposerSend(input: ComposerSendInput) {
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
+                      // Per-app chats: the draft recorded the app it was started beside.
+                      ...(draftThread?.originApp == null
+                        ? {}
+                        : { originApp: draftThread.originApp }),
                     },
                   }
                 : {}),
