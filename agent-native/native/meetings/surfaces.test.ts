@@ -282,6 +282,18 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   NodeAssert.deepEqual(f.calls, ["Hello & goodbye"]);
 });
 
+NodeTest.test("quick chat sits low and centred and renders the original's dark pill", async () => {
+  const f = fixture(true);
+  await f.surfaces.showQuickChat();
+  const w = f.windows.at(-1)!;
+  NodeAssert.deepEqual(w.bounds, { x: 190, y: 680, width: 620, height: 104 });
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  NodeAssert.match(html, /class="quick-form"/);
+  NodeAssert.match(html, /placeholder="Ask anything\.\.\."/);
+  NodeAssert.match(html, /aria-label="Send quick chat message"/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test(
   "quick chat preserves failed prompt and prevents duplicate pending submits",
   async () => {

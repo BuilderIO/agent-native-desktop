@@ -8,6 +8,7 @@ import {
   IconPlayerStop,
   IconRotateClockwise,
   IconMessageCircle,
+  IconArrowUp,
 } from "@tabler/icons-react";
 import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
@@ -204,21 +205,28 @@ function QuickChat(props: Props & { prefix: string }) {
     props.canSubmit
       ? h(
           "form",
-          { method: "get", action: props.prefix + "chat" },
+          { className: "quick-form", method: "get", action: props.prefix + "chat" },
+          // The original quick chat is a dark pill: a logo circle, a transparent
+          // input ("Ask anything...") and a round send icon button (quick-chat chunk 130-137).
+          h("div", { className: "quick-mark", "aria-hidden": true }, h(IconNotes, { size: 18 })),
           h(
             "div",
             { className: "quick-content" },
             h("input", {
               name: "prompt",
-              "aria-label": "Message",
-              placeholder: "Ask a question",
+              "aria-label": "Quick chat",
+              placeholder: "Ask anything...",
               maxLength: 4000,
               defaultValue: props.prompt,
               required: true,
             }),
             props.failed ? h("p", { role: "alert" }, "Could not send. Please try again.") : null,
           ),
-          h("button", { type: "submit" }, "Send"),
+          h(
+            "button",
+            { className: "quick-send", type: "submit", "aria-label": "Send quick chat message" },
+            h(IconArrowUp, { size: 16 }),
+          ),
         )
       : h(ActionLink, { action: props.links[0]!, prefix: props.prefix }),
   );

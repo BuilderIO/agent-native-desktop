@@ -357,10 +357,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
         const dock = options.displayBounds?.() ?? area;
         const bounds = {
-          x: Math.max(
-            area.x,
-            area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
-          ),
+          x:
+            kind === "quick"
+              ? area.x + Math.round((area.width - width) / 2)
+              : Math.max(
+                  area.x,
+                  area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
+                ),
           y:
             kind === "notice"
               ? area.y + 4
@@ -368,7 +371,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 ? area.y
                 : kind === "dock"
                   ? dock.y + Math.round((dock.height - 37) * 0.7)
-                  : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+                  : kind === "quick"
+                    ? // The original anchors the quick chat low on the display and centred,
+                      // not the centre of the work area (main:160047-160049:
+                      // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
+                      area.y + area.height - Math.round(area.height * 0.05) - 80
+                    : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
         };
