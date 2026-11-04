@@ -59,6 +59,7 @@ export function createMeetingDetection<Session>(options: {
   session(): Session;
   identity(session: Session): Promise<string>;
   permissionGranted(): Promise<boolean>;
+  notificationLeadSeconds?(): number;
   createHelper(): Helper;
   onNotice(notice: DetectionNotice): void;
   onEnd(notice: DetectionNotice): void;
@@ -323,8 +324,14 @@ export function createMeetingDetection<Session>(options: {
         throw error;
       }
       try {
-        await o.helper.request("meetings.detect.updateCalendar", { owner: o.id, meetings }, () =>
-          check(o),
+        await o.helper.request(
+          "meetings.detect.updateCalendar",
+          {
+            owner: o.id,
+            meetings,
+            notificationLeadSeconds: options.notificationLeadSeconds?.() ?? 60,
+          },
+          () => check(o),
         );
       } catch (error) {
         await helperFailed(o);

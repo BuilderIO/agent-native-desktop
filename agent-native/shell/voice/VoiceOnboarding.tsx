@@ -1,6 +1,7 @@
-import { useEffect, useId, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IconMicrophone, IconKeyboard, IconCheck, IconArrowRight } from "@tabler/icons-react";
 import { VoiceOverlay } from "./VoiceOverlay";
+import { VoicePracticeResult } from "./VoicePracticeResult";
 import type {
   VoiceOnboardingController,
   VoiceSetupPermission,
@@ -8,14 +9,6 @@ import type {
 } from "./onboarding";
 import "./voice.css";
 
-const steps = [
-  "welcome",
-  "microphone",
-  "accessibility",
-  "shortcut",
-  "practice",
-  "complete",
-] as const;
 const shortcutLabels: Record<VoiceSetupShortcut, string> = {
   fn: "Fn",
   "control+space": "Control + Space",
@@ -32,9 +25,12 @@ const headings = {
 export function VoiceOnboarding({
   controller,
   onClose,
+  personalization,
 }: {
   controller: VoiceOnboardingController;
   onClose(): void;
+  /** Host-supplied VoiceSettings with actual preference reads and writes. */
+  personalization?: ReactNode;
 }) {
   const state = useSyncExternalStore(
     controller.subscribe,
@@ -42,6 +38,8 @@ export function VoiceOnboarding({
     controller.getSnapshot,
   );
   const id = useId();
+  const [personalizing, setPersonalizing] = useState(false);
+  const showPersonalization = personalizing && state.step === "complete" && !!personalization;
   useEffect(() => {
     controller.connect();
     const refresh = () => {
@@ -58,7 +56,15 @@ export function VoiceOnboarding({
       controller.disconnect();
     };
   }, [controller]);
-  const index = steps.indexOf(state.step);
+  const activeStage = showPersonalization
+    ? 4
+    : state.step === "welcome"
+      ? 0
+      : ["microphone", "accessibility"].includes(state.step)
+        ? 1
+        : state.step === "shortcut"
+          ? 2
+          : 3;
   const permission = (key: VoiceSetupPermission, label: string, explanation: string) => (
     <div className="voice-setup__permission">
       <div>
@@ -97,36 +103,55 @@ export function VoiceOnboarding({
       state.permissions.inputMonitoring === "granted") ||
     (state.step === "shortcut" && state.shortcutTested && state.registered);
   return (
-    <section className="voice-setup" aria-labelledby={`${id}-heading`}>
-      <aside className="voice-setup__rail">
+    <section
+      className={`voice-setup ${state.step === "complete" && !showPersonalization ? "voice-setup--result" : ""}`}
+      aria-label="Dictation setup"
+    >
+      <header className="voice-setup__steps">
         <span className="voice-setup__brand">
-          <IconMicrophone size={22} aria-hidden="true" /> Voice
+          <IconMicrophone size={20} aria-label="Voice" />
         </span>
         <ol aria-label="Dictation setup progress">
-          {steps.slice(0, 5).map((step, position) => (
-            <li key={step} aria-current={step === state.step ? "step" : undefined}>
-              <span aria-hidden="true">
-                {position < index ? <IconCheck size={16} /> : position + 1}
-              </span>
-              {["Welcome", "Microphone", "Permissions", "Shortcut", "Try it"][position]}
-            </li>
-          ))}
+          {["Get started", "Permissions", "Set up", "Learn", "Personalize"].map(
+            (label, position) => {
+              return (
+                <li
+                  key={label}
+                  aria-current={position === activeStage ? "step" : undefined}
+                  data-complete={position < activeStage || undefined}
+                >
+                  <span>{label}</span>
+                  <IconArrowRight size={14} aria-hidden="true" />
+                </li>
+              );
+            },
+          )}
         </ol>
-        <p>
-          Hold. Speak. Release.
-          <br />
-          Your words, wherever you write.
-        </p>
-      </aside>
+      </header>
       <div className="voice-setup__main">
         <div className="voice-setup__top">
-          <span>Dictation setup · {Math.min(index + 1, 5)} of 5</span>
-          <button type="button" onClick={onClose}>
-            {state.step === "complete" ? "Close" : "Set up later"}
-          </button>
+          {state.step === "complete" ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (showPersonalization) setPersonalizing(false);
+                else controller.back();
+              }}
+              disabled={state.busy}
+            >
+              ← Back
+            </button>
+          ) : (
+            <span>Dictation setup · {activeStage + 1} of 5</span>
+          )}
+          {state.step !== "complete" && (
+            <button type="button" onClick={onClose}>
+              Set up later
+            </button>
+          )}
         </div>
         <div className="voice-setup__content">
-          <h1 id={`${id}-heading`}>{headings[state.step]}</h1>
+          {state.step !== "complete" && <h1 id={`${id}-heading`}>{headings[state.step]}</h1>}
           {state.step === "welcome" && (
             <>
               <p>
@@ -266,20 +291,41 @@ export function VoiceOnboarding({
               )}
             </>
           )}
-          {state.step === "complete" && (
-            <>
-              <p>
-                Click a text field in any app, hold <kbd>{shortcutLabels[state.shortcut]}</kbd>,
-                speak, then release. The dictation bar shows when you’re listening and processing.
-              </p>
-              <p>You can change your shortcut, model, and dictionary in Voice settings.</p>
-            </>
-          )}
+          {state.step === "complete" &&
+            (showPersonalization ? (
+              personalization
+            ) : (
+              <VoicePracticeResult wordsPerMinute={state.speakingWordsPerMinute} />
+            ))}
           {state.preparing && (
-            <p role="status">
-              Preparing your speech engine. The first use may download the selected local model.
-              Keep this window open, or choose Set up later to cancel.
-            </p>
+            <div role="status" aria-live="polite">
+              <p>
+                {state.modelProgress?.state === "downloading"
+                  ? "Downloading your speech model…"
+                  : state.modelProgress?.state === "verifying"
+                    ? "Verifying your speech model…"
+                    : "Preparing your speech engine…"}
+              </p>
+              <progress
+                aria-label="Speech model download"
+                max={state.modelProgress?.totalBytes ?? 1}
+                value={
+                  state.modelProgress?.state === "downloading"
+                    ? state.modelProgress.downloadedBytes
+                    : undefined
+                }
+              />
+              {state.modelProgress?.state === "downloading" && state.modelProgress.totalBytes && (
+                <p>
+                  {Math.floor(
+                    (100 * (state.modelProgress.downloadedBytes ?? 0)) /
+                      state.modelProgress.totalBytes,
+                  )}
+                  % downloaded
+                </p>
+              )}
+              <p>Keep this window open, or choose Set up later to cancel.</p>
+            </div>
           )}
           {state.error && (
             <p className="voice-error" role="alert">
@@ -314,9 +360,13 @@ export function VoiceOnboarding({
                 : state.step !== "complete" && !canContinue)
             }
             onClick={() => {
-              if (state.step === "complete") onClose();
-              else if (state.step === "practice") void controller.finish();
-              else void controller.next();
+              if (state.step === "complete") {
+                if (personalization && !showPersonalization) setPersonalizing(true);
+                else onClose();
+              } else if (state.step === "practice") {
+                setPersonalizing(false);
+                void controller.finish();
+              } else void controller.next();
             }}
           >
             {state.preparing
@@ -328,7 +378,9 @@ export function VoiceOnboarding({
                   : state.step === "practice"
                     ? "Finish setup"
                     : state.step === "complete"
-                      ? "Start writing"
+                      ? personalization && !showPersonalization
+                        ? "Continue"
+                        : "Start writing"
                       : "Continue"}
             <IconArrowRight size={18} aria-hidden="true" />
           </button>

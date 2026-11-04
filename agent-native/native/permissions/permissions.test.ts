@@ -23,7 +23,6 @@ NodeTest.test("maps OS permission states and opens only the requested pane", asy
   NodeAssert.match(opened[0]!, /Privacy_Microphone$/);
   NodeAssert.deepEqual(appPermissions(["capture.audio@1", "capture.audio@1", "calendar.read@1"]), [
     "microphone",
-    "calendar",
   ]);
 });
 
@@ -48,7 +47,7 @@ NodeTest.test("ordinary global shortcuts do not request raw Input Monitoring", (
 });
 
 NodeTest.test(
-  "Calendar preserves read permission states rather than conflating false with denied",
+  "Calendar never treats local OS authorization as a connected provider grant",
   async () => {
     for (const permission of [
       "not-determined",
@@ -70,7 +69,7 @@ NodeTest.test(
           permission,
         }),
       });
-      NodeAssert.equal(await adapter.state("calendar"), permission);
+      NodeAssert.equal(await adapter.state("calendar"), "unavailable");
     }
   },
 );

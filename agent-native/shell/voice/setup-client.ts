@@ -50,6 +50,9 @@ export function createVoiceSetupClient(
     saveCompletion: async (value, signal) => {
       await call({ type: "saveCompletion", value }, signal);
     },
+    saveProgress: async (value, signal) => {
+      await call({ type: "saveProgress", value }, signal);
+    },
     subscribe: (listener) => api.onVoiceSetupEvent(listener),
   };
   return {

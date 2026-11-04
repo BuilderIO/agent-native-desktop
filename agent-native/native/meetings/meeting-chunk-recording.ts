@@ -75,6 +75,7 @@ export class MeetingChunkRecording {
   private readonly userData: string;
   private readonly report: (error: unknown) => void;
   private readonly terminateCapture: (appId: string) => Promise<void>;
+  private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
   constructor(
     router: CaptureRouter,
@@ -86,7 +87,10 @@ export class MeetingChunkRecording {
       throw new Error("Cannot confirm capture helper has stopped");
     },
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
+    sources: { systemAudio: boolean } = { systemAudio: true },
   ) {
+    if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
+    this.captureSystem = sources.systemAudio;
     this.router = router;
     this.context = context;
     this.fetchSession = fetchSession;
@@ -171,6 +175,7 @@ export class MeetingChunkRecording {
         appId: context.app.id,
         baseUrl: context.baseUrl,
         finalized: false,
+        systemAudio: this.captureSystem,
         chunks: [],
       });
       const validate = () => {

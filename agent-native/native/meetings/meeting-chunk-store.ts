@@ -19,6 +19,8 @@ export interface ChunkManifest {
   baseUrl: string;
   finalized: boolean;
   interrupted?: boolean;
+  /** Absent in older journals: both tracks remain required. */
+  systemAudio?: boolean;
   chunks: StoredChunk[];
 }
 const fullSamples = 960_000;
@@ -94,6 +96,7 @@ export class MeetingChunkStore {
       typeof record.baseUrl !== "string" ||
       typeof record.finalized !== "boolean" ||
       (record.interrupted !== undefined && typeof record.interrupted !== "boolean") ||
+      (record.systemAudio !== undefined && typeof record.systemAudio !== "boolean") ||
       !Array.isArray(record.chunks)
     )
       throw new Error("Invalid meeting recording manifest");
@@ -177,6 +180,8 @@ export class MeetingChunkStore {
       const match = chunkName.exec(name);
       if (!match) continue;
       const track = match[1] as ChunkTrack;
+      if (track === "system" && this.manifest.systemAudio === false)
+        throw new Error("Unexpected system recording");
       const seq = Number(match[2]);
       const samples = Number(match[3]);
       if (!Number.isSafeInteger(seq) || !Number.isSafeInteger(samples) || samples > fullSamples)
@@ -216,8 +221,11 @@ export class MeetingChunkStore {
       const chunks = this.manifest.chunks
         .filter((chunk) => chunk.track === track)
         .sort((a, b) => a.seq - b.seq);
+      if (track === "system" && this.manifest.systemAudio === false && chunks.length)
+        throw new Error("Unexpected system recording");
+      const required = track === "microphone" || this.manifest.systemAudio !== false;
       if (
-        (!chunks.length && !allowEmptyTracks) ||
+        (!chunks.length && required && !allowEmptyTracks) ||
         chunks.some(
           (chunk, index) =>
             chunk.seq !== index ||

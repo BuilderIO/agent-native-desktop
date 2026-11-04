@@ -19,6 +19,8 @@ function fixture() {
   let allowed = true;
   const dispose = vi.fn(async () => {});
   const save = vi.fn(async () => {});
+  const progress = vi.fn(async () => {});
+  const suspendNormal = vi.fn(async () => {});
   const host = createVoiceSetupHost({
     shortcutHelper: "unused",
     permissions: { state: async () => "granted", openGrantHelp: async () => {} },
@@ -26,6 +28,7 @@ function fixture() {
       signal.throwIfAborted();
       if (!allowed) throw new Error("Workspace changed");
     },
+    suspendNormal,
     preparePractice: async () => {},
     createPractice: async (_shortcut, deliver) => ({
       down: async () => {},
@@ -35,6 +38,7 @@ function fixture() {
       dispose,
     }),
     saveCompletion: save,
+    saveProgress: progress,
   });
   const controller = new VoiceOnboardingController(host);
   controller.connect();
@@ -45,6 +49,8 @@ function fixture() {
     helper,
     dispose,
     save,
+    progress,
+    suspendNormal,
     revoke: () => {
       allowed = false;
     },
@@ -108,5 +114,34 @@ it("closing setup stops its dedicated helper and disposes its active practice", 
   expect(
     (f.helper as NodeEvents.EventEmitter & { stop: ReturnType<typeof vi.fn> }).stop,
   ).toHaveBeenCalledOnce();
+  await f.host.dispose();
+});
+
+it("persists navigation only for the authorized setup owner", async () => {
+  const f = fixture();
+  const value = { version: 1 as const, step: "microphone" as const, shortcut: "fn" as const };
+  await f.host.saveProgress(value, new AbortController().signal);
+  expect(f.progress).toHaveBeenCalledExactlyOnceWith(value, expect.any(AbortSignal));
+  f.revoke();
+  await expect(f.host.saveProgress(value, new AbortController().signal)).rejects.toThrow(
+    "Workspace changed",
+  );
+  expect(f.progress).toHaveBeenCalledOnce();
+  f.controller.disconnect();
+  await f.host.dispose();
+});
+
+it("requires normal dictation to suspend before registering a practice shortcut", async () => {
+  const f = fixture();
+  f.suspendNormal.mockRejectedValueOnce(new Error("Recording could not stop"));
+  await expect(f.host.registerShortcut("fn", new AbortController().signal)).rejects.toThrow(
+    "Recording could not stop",
+  );
+  await expect(f.host.preparePractice("fn", new AbortController().signal)).rejects.toThrow(
+    "Test your shortcut",
+  );
+  await f.host.registerShortcut("fn", new AbortController().signal);
+  expect(f.suspendNormal).toHaveBeenCalledTimes(2);
+  f.controller.disconnect();
   await f.host.dispose();
 });

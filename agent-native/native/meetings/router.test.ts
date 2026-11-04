@@ -1,0 +1,29 @@
+import * as NodeTest from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import { createMeetingCaptureRouter } from "./router.ts";
+import type { CaptureHelperHost } from "./host.ts";
+
+NodeTest.test(
+  "meeting audio source choice reaches the helper and stays fixed for this recording",
+  async () => {
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const host = {
+      async request(method: string, params: Record<string, unknown>, valid: () => void) {
+        valid();
+        calls.push({ method, params });
+      },
+    } as unknown as CaptureHelperHost;
+    const sources = { systemAudio: false };
+    const router = createMeetingCaptureRouter(host, "/fixture", sources);
+    sources.systemAudio = true;
+    await router.call({ id: "notes" }, "capture.audio@1", "start", {
+      recordingId: "00000000-0000-4000-8000-000000000001",
+    });
+    NodeAssert.equal(calls[0]!.params.captureSystem, false);
+    NodeAssert.equal(calls[0]!.params.chunked, true);
+    await NodeAssert.rejects(
+      router.call({ id: "notes" }, "capture.audio@1", "start", { recordingId: "invalid" }),
+    );
+    NodeAssert.equal(calls.length, 1);
+  },
+);

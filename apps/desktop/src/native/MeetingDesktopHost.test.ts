@@ -7,9 +7,8 @@ import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
 const area = { x: 0, y: 0, width: 1200, height: 900 };
 function fixture(
-  options: {
-    permissionKinds?: readonly import("@agent-native/native/meeting-desktop-electron").PermissionKind[];
-  } = {},
+  setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"],
+  backgroundProof = true,
 ) {
   const windows: Window[] = [];
   class Window {
@@ -48,12 +47,7 @@ function fixture(
   const contents = { capturePage: capture };
   let key = "note-a";
   let scope = {};
-  type CaptureStatus = "granted" | "denied";
-  const device: {
-    microphone: CaptureStatus;
-    "system-audio": CaptureStatus;
-    accessibility: CaptureStatus;
-  } = { microphone: "granted", "system-audio": "denied", accessibility: "granted" };
+  let microphone: "granted" | "denied" = "granted";
   const stop = vi.fn();
   let observed: ((value: SettingsWindow) => void) | undefined;
   const open = vi.fn(async () => {});
@@ -63,7 +57,7 @@ function fixture(
   const permissions = vi.fn(
     async (): Promise<
       import("@agent-native/native/meeting-desktop-electron").PermissionStatuses
-    > => ({ ...device, calendar: "unknown" }),
+    > => ({ microphone, "system-audio": "denied", accessibility: "granted", calendar: "unknown" }),
   );
   const host = createMeetingDesktopHost({
     electron: {
@@ -76,11 +70,11 @@ function fixture(
       },
     } as unknown as Pick<typeof Electron, "BrowserWindow" | "nativeImage" | "screen">,
     platform: "darwin",
-    backgroundProof: true,
-    ...(options.permissionKinds ? { permissionKinds: options.permissionKinds } : {}),
+    backgroundProof,
     owner: () => ({ contents: contents as unknown as Electron.WebContents, key, scope }),
-    capturePermissions: () => ({ ...device }),
+    capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility: "granted" }),
     permissions,
+    ...(setup ? { setup } : {}),
     openPermissionSettings: open,
     closePermissionSettings: closeSettings,
     watchSettings: (changed) => {
@@ -116,15 +110,37 @@ function fixture(
       key = "note-b";
     },
     denyMicrophone: () => {
-      device.microphone = "denied";
-    },
-    grantDevices: () => {
-      device.microphone = "granted";
-      device["system-audio"] = "granted";
-      device.accessibility = "granted";
+      microphone = "denied";
     },
   };
 }
+
+it("opens an explicit access status view with all grants and no setup provider", async () => {
+  const f = fixture(undefined, false);
+  f.permissions.mockResolvedValue({
+    microphone: "granted",
+    "system-audio": "granted",
+    accessibility: "granted",
+    calendar: "granted",
+  });
+  try {
+    await f.host.showPermissions();
+    expect(f.windows).toHaveLength(1);
+    const guide = f.windows[0]!;
+    expect(guide.html).toContain("Meeting access");
+    expect(guide.showInactive).toHaveBeenCalledOnce();
+    expect(guide.hide).not.toHaveBeenCalled();
+    expect(f.open).not.toHaveBeenCalled();
+    f.action(guide, "/refresh");
+    await vi.waitFor(() => expect(guide.showInactive).toHaveBeenCalledTimes(2));
+    expect(f.permissions).toHaveBeenCalledTimes(2);
+    expect(guide.hide).not.toHaveBeenCalled();
+    f.action(guide, "/dismiss");
+    await vi.waitFor(() => expect(guide.hide).toHaveBeenCalledOnce());
+  } finally {
+    f.host.dispose();
+  }
+});
 
 it("binds Settings tracking to the current guide and destroys its overlays on note or account invalidation", async () => {
   const f = fixture();
@@ -322,85 +338,64 @@ it("permission loss before note navigation cannot become a new monitoring baseli
   }
 });
 
-it("shows an all-granted device status for the production three-kind guide", async () => {
-  const f = fixture({ permissionKinds: ["microphone", "system-audio", "accessibility"] });
-  f.grantDevices();
+it("reads setup state without granting access and scopes notification retry to the current owner", async () => {
+  const read = vi.fn(async () => ({
+    calendar: "not-connected" as const,
+    notifications: "unknown" as const,
+  }));
+  const connect = vi.fn(async (current: () => boolean) => {
+    expect(current()).toBe(true);
+  });
+  const enable = vi.fn(async (current: () => boolean) => {
+    expect(current()).toBe(true);
+  });
+  const f = fixture({ read, connectCalendar: connect, enableNotifications: enable });
   try {
     await f.host.showPermissions();
-    expect(f.windows).toHaveLength(1);
-    const guide = f.windows[0]!;
-    expect(guide.html).toContain("All requested device permissions are allowed.");
-    expect(guide.html).not.toContain("Calendar");
-    expect(guide.html).not.toMatch(/href="[^"]*\/open\//);
-    // Status is an explicit view, not the repair default: the card is repainted, not torn down.
-    expect(guide.destroyed).toBe(false);
+    expect(read).toHaveBeenCalledOnce();
+    expect(enable).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    const window = f.windows[0]!;
+    expect(window.html).toContain("Not connected");
+    f.action(window, "/enable-notifications");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(enable).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(window.html).toContain("/connect-calendar"));
+    f.switchScope();
+    f.action(window, "/connect-calendar");
+    expect(connect).not.toHaveBeenCalled();
   } finally {
     f.host.dispose();
   }
 });
 
-it("keeps the all-granted status window across an explicit refresh without reopening", async () => {
-  const f = fixture({ permissionKinds: ["microphone", "system-audio", "accessibility"] });
-  f.grantDevices();
+it("setup probe failure stays unavailable and late setup reads cannot paint for a replacement owner", async () => {
+  const read = vi.fn(
+    async (): Promise<
+      import("@agent-native/native/meeting-desktop-electron").MeetingSetupState
+    > => {
+      throw new Error("private probe detail");
+    },
+  );
+  const f = fixture({ read, connectCalendar: async () => {}, enableNotifications: async () => {} });
   try {
     await f.host.showPermissions();
-    const guide = f.windows[0]!;
-    f.action(guide, "/refresh");
-    await vi.waitFor(() => expect(f.permissions.mock.calls.length).toBeGreaterThanOrEqual(2));
-    await vi.waitFor(() =>
-      expect(f.windows[0]!.html).toContain("All requested device permissions are allowed."),
+    expect(f.windows[0]!.html).toContain("Unavailable");
+    expect(f.windows[0]!.html).not.toContain("private probe detail");
+    let release!: (value: { calendar: "connected"; notifications: "granted" }) => void;
+    read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
     );
-    expect(f.windows).toHaveLength(1);
-    expect(guide.destroyed).toBe(false);
-  } finally {
-    f.host.dispose();
-  }
-});
-
-it("closes the all-granted status and lets an explicit reopen repaint it", async () => {
-  const f = fixture({ permissionKinds: ["microphone", "system-audio", "accessibility"] });
-  f.grantDevices();
-  try {
-    await f.host.showPermissions();
-    const guide = f.windows[0]!;
-    f.action(guide, "/dismiss");
-    await vi.waitFor(() => expect(guide.hide).toHaveBeenCalled());
-    await f.host.showPermissions();
-    const reopened = f.windows.at(-1)!;
-    expect(reopened.destroyed).toBe(false);
-    expect(reopened.html).toContain("All requested device permissions are allowed.");
-  } finally {
-    f.host.dispose();
-  }
-});
-
-it("a stale owner between status and refresh never opens a settings prompt", async () => {
-  const f = fixture({ permissionKinds: ["microphone", "system-audio", "accessibility"] });
-  f.grantDevices();
-  try {
-    await f.host.showPermissions();
-    const guide = f.windows[0]!;
-    f.switchNote();
-    f.host.refreshOwner();
-    f.action(guide, "/refresh");
-    await Promise.resolve();
-    expect(f.open).not.toHaveBeenCalled();
-  } finally {
-    f.host.dispose();
-  }
-});
-
-it("rechecking the three granted device permissions repaints status instead of hiding", async () => {
-  const f = fixture({ permissionKinds: ["microphone", "system-audio", "accessibility"] });
-  f.grantDevices();
-  try {
-    await f.host.showPermissions();
-    const guide = f.windows[0]!;
-    expect(guide.html).toContain("All requested device permissions are allowed.");
-    // Recheck with the guide still visible: a status repaint must never tear the card down.
-    await f.host.showPermissions();
-    expect(guide.destroyed).toBe(false);
-    expect(guide.html).toContain("All requested device permissions are allowed.");
+    const pending = f.host.showPermissions();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const html = f.windows[0]!.html;
+    f.switchScope();
+    release({ calendar: "connected", notifications: "granted" });
+    await pending;
+    expect(f.windows[0]!.html).toBe(html);
   } finally {
     f.host.dispose();
   }

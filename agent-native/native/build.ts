@@ -108,7 +108,7 @@ await NodeFSP.copyFile(
 for (const file of [
   "trayTemplate.png",
   "trayTemplate@2x.png",
-  ...["meetings", "calendar", "clips"].flatMap((name) => [
+  ...["meetings", "calendar", "clips", "voice"].flatMap((name) => [
     `${name}Template.png`,
     `${name}Template@2x.png`,
   ]),

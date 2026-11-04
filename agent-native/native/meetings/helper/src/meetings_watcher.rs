@@ -305,6 +305,14 @@ impl MeetingsWatcherState {
     /// until start. Callers mark them with `mark_notified` only once they know
     /// the banner will be delivered, so a skipped one stays due.
     fn due_alerts(&self, now: chrono::DateTime<chrono::Utc>) -> DueAlerts {
+        self.due_alerts_with_lead(now, NOTIFY_LEAD_SECS)
+    }
+
+    fn due_alerts_with_lead(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+        lead_seconds: i64,
+    ) -> DueAlerts {
         let now_ts = now.timestamp();
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let inner = &mut *g;
@@ -325,7 +333,7 @@ impl MeetingsWatcherState {
             };
             let secs_until = parse_secs_until(start, now);
             let in_window =
-                secs_until <= NOTIFY_LEAD_SECS && secs_until >= -NOTIFY_HOLD_AFTER_START_SECS;
+                secs_until <= lead_seconds && secs_until >= -NOTIFY_HOLD_AFTER_START_SECS;
 
             let eligible = match inner.snoozed_until.get(&m.id).copied() {
                 Some(until) if now_ts < until => false, // still snoozed
@@ -466,11 +474,23 @@ impl MeetingsWatcherState {
 }
 
 #[cfg(not(feature = "tauri-host"))]
-#[derive(Default)]
-pub(crate) struct ScheduledWatcher(MeetingsWatcherState);
+pub(crate) struct ScheduledWatcher(MeetingsWatcherState, std::sync::atomic::AtomicI64);
+
+#[cfg(not(feature = "tauri-host"))]
+impl Default for ScheduledWatcher {
+    fn default() -> Self {
+        Self(
+            MeetingsWatcherState::default(),
+            std::sync::atomic::AtomicI64::new(NOTIFY_LEAD_SECS),
+        )
+    }
+}
 
 #[cfg(not(feature = "tauri-host"))]
 impl ScheduledWatcher {
+    pub(crate) fn set_lead_seconds(&self, value: i64) {
+        self.1.store(value, std::sync::atomic::Ordering::Relaxed);
+    }
     pub(crate) fn update(&self, meetings: Vec<MeetingItem>) {
         let mut state = self
             .0
@@ -498,8 +518,11 @@ impl ScheduledWatcher {
     }
 
     pub(crate) fn due(&self, now: chrono::DateTime<chrono::Utc>) -> Vec<(MeetingItem, i64)> {
-        self.0
-            .mark_notified(self.0.due_alerts(now), now.timestamp())
+        self.0.mark_notified(
+            self.0
+                .due_alerts_with_lead(now, self.1.load(std::sync::atomic::Ordering::Relaxed)),
+            now.timestamp(),
+        )
     }
 }
 
@@ -1509,5 +1532,38 @@ mod scheduled_update_tests {
         watcher.update(vec![]);
         watcher.update(vec![changed]);
         assert_eq!(watcher.due(now).len(), 1);
+    }
+}
+
+#[cfg(all(test, not(feature = "tauri-host")))]
+mod configured_lead_tests {
+    use super::*;
+    use chrono::TimeZone;
+    #[test]
+    fn prompt_timing_keeps_the_actual_event_start_and_supports_at_start() {
+        let start = chrono::Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap();
+        let item = MeetingItem {
+            id: "timing".into(),
+            title: Some("QA test".into()),
+            scheduled_start: Some(start.to_rfc3339()),
+            scheduled_end: Some((start + chrono::Duration::hours(1)).to_rfc3339()),
+            join_url: None,
+            platform: None,
+            source: None,
+        };
+        let early = ScheduledWatcher::default();
+        early.set_lead_seconds(300);
+        early.update(vec![item.clone()]);
+        assert!(early.due(start - chrono::Duration::seconds(301)).is_empty());
+        let due = early.due(start - chrono::Duration::seconds(300));
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0.scheduled_start, item.scheduled_start);
+        let at_start = ScheduledWatcher::default();
+        at_start.set_lead_seconds(0);
+        at_start.update(vec![item]);
+        assert!(at_start
+            .due(start - chrono::Duration::seconds(1))
+            .is_empty());
+        assert_eq!(at_start.due(start).len(), 1);
     }
 }
