@@ -749,6 +749,82 @@ it("ignores a blank dom-ready and keeps the honest status until real readiness",
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
+it("names an external sign-in host and offers one way back to the app", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const surface = appSurface(screen.container, entry);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
+
+  // A provider takes the guest off the app's origin; the pane must say where it
+  // went and how to get back, because a webview has no navigation chrome.
+  const provider = "https://accounts.google.com/v3/signin/identifier";
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => provider });
+  await act(async () => {
+    dispatchNavigation(guest, provider);
+  });
+  const notice = surface.querySelector("[data-workspace-app-foreign-signin]");
+  expect(notice?.textContent).toContain("accounts.google.com");
+  expect(notice?.textContent).toContain(entry.displayName);
+  const back = surface.querySelector<HTMLButtonElement>(
+    `button[aria-label="Back to ${entry.displayName}"]`,
+  );
+  expect(back).not.toBeNull();
+
+  const setAttribute = vi.spyOn(guest, "setAttribute");
+  await act(async () => {
+    back!.click();
+  });
+  expect(setAttribute).toHaveBeenCalledWith("src", entry.url);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  setAttribute.mockRestore();
+
+  // The webview's own loadURL is preferred when it exists: setting src to the value
+  // it already holds does not have to navigate.
+  const loadURL = vi.fn();
+  Object.defineProperty(guest, "loadURL", { configurable: true, value: loadURL });
+  await act(async () => {
+    dispatchNavigation(guest, provider);
+  });
+  await act(async () => {
+    surface
+      .querySelector<HTMLButtonElement>(`button[aria-label="Back to ${entry.displayName}"]`)!
+      .click();
+  });
+  expect(loadURL).toHaveBeenCalledWith(entry.url);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+});
+
+it("keeps the app's own navigation free of the external sign-in notice", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const inApp = new URL(entry.url);
+  inApp.pathname = `${inApp.pathname.replace(/\/$/, "")}/home`;
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => inApp.toString() });
+  await act(async () => {
+    dispatchNavigation(guest, inApp.toString());
+  });
+  const surface = appSurface(screen.container, entry);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
+});
+
 it("reruns partition setup on Retry after getConfig fails", async () => {
   installBridge();
   const entry = entries[0]!;
@@ -1287,4 +1363,71 @@ it("keeps the selected guest and saved selection when the per-guest close vetoes
   expect(selectedWorkspaceAppKey()).toBe(shellAppKey(mail));
   expect(window.localStorage.getItem("agent-native.workspace-app")).toBe(shellAppKey(mail));
   expect(loadedGuest(screen.container, mail).isSameNode(guest)).toBe(true);
+});
+
+it("renders an app's own settings inside its pane when the host supplies them", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      appSettings={() => <div data-testid="voice-settings">Voice app settings</div>}
+    />,
+    { router: false },
+  );
+  // Per-app settings placement: the control lives in the app's pane, hidden until opened.
+  expect(screen.container.querySelector('button[aria-label="App settings"]')).not.toBeNull();
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  await act(async () => {
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="App settings"]')!.click();
+  });
+  expect(screen.container.querySelector("[data-workspace-app-settings]")?.textContent).toContain(
+    "Voice app settings",
+  );
+});
+
+it("shows no app-settings control for an app with no native settings", async () => {
+  installBridge();
+  const mail = entries.find((entry) => entry.appId === "mail")!;
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={mail}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+    />,
+    { router: false },
+  );
+  expect(screen.container.querySelector('button[aria-label="App settings"]')).toBeNull();
+});
+
+it("drops an app's settings when the surface is hidden, keeping its guest webview", async () => {
+  installBridge();
+  const voice = entries.find((entry) => entry.appId === "voice")!;
+  const surface = (extra: { active?: boolean; visible?: boolean }) => (
+    <WorkspaceAppSurface
+      entry={voice}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      active={extra.active ?? true}
+      visible={extra.visible ?? true}
+      appSettings={() => <div>Voice app settings</div>}
+    />
+  );
+  await using screen = await render(surface({}), { router: false });
+  await act(async () => {
+    screen.container.querySelector<HTMLButtonElement>('button[aria-label="App settings"]')!.click();
+  });
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).not.toBeNull();
+
+  // Hidden behind a modal route: the settings surface unmounts, the guest stays.
+  await screen.rerender(surface({ visible: false }));
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  expect(screen.container.querySelector("webview")).not.toBeNull();
+
+  // Deactivated (another app selected, this one cached): still unmounted.
+  await screen.rerender(surface({ active: false }));
+  expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+  expect(screen.container.querySelector("webview")).not.toBeNull();
 });

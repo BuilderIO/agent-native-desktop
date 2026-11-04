@@ -1,8 +1,10 @@
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
+  IconArrowLeft,
   IconLayoutSidebarLeftCollapse,
   IconLoader2,
   IconMessageCircle,
+  IconSettings,
   IconX,
 } from "@tabler/icons-react";
 import {
@@ -524,14 +526,27 @@ export function WorkspaceAppSurface({
   getConfig,
   mode = "fullPage",
   active = true,
+  visible = true,
+  appSettings,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
   active?: boolean;
+  /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
+  visible?: boolean;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
+  /** The app's own native settings, rendered inside its pane. Null when the app has none. */
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const appSettingsContent = appSettings?.(entry) ?? null;
+  // A deactivated or hidden app must not keep its settings mounted: the Voice settings poll the
+  // native owner and hold the setup lease, which must close when the host goes away (t3-voice
+  // host-lifecycle handoff). Derived, not stored, so it unmounts with the host; the guest webview
+  // stays mounted either way.
+  const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
   const [viewError, setViewError] = useState<{
     key: string;
@@ -557,6 +572,10 @@ export function WorkspaceAppSurface({
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
   const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
+  // A provider sign-in (Google, and anything else the auth policy allows) takes
+  // the guest off the app's own origin. The pane then has no way back on its own,
+  // so it names the host and offers one.
+  const [foreignSignIn, setForeignSignIn] = useState<{ key: string; host: string } | null>(null);
   // The effect cleanup cancels the latest request, including a manual Retry,
   // so a late response cannot replace the next app or environment session.
   const cancelConfig = useRef<() => void>(() => {});
@@ -701,6 +720,26 @@ export function WorkspaceAppSurface({
       clearReady();
       setViewError((error) => (error?.key === key ? null : error));
       setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
+      const host = (() => {
+        try {
+          const parsed = new URL(url);
+          return parsed.protocol === "https:" ? parsed.host : null;
+        } catch {
+          return null;
+        }
+      })();
+      const appOrigin = (() => {
+        try {
+          return new URL(entry.url).origin;
+        } catch {
+          return null;
+        }
+      })();
+      const leftApp = host !== null && appOrigin !== null && `https://${host}` !== appOrigin;
+      setForeignSignIn((current) => {
+        if (leftApp && host !== null) return { key, host };
+        return current?.key === key ? null : current;
+      });
     };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
@@ -757,6 +796,26 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
   }, [key, current?.partition, entry.displayName, entry.url]);
+  // Returning means loading the app's own entry again: the provider page is not a
+  // document the app can navigate back through on its own. Prefer the webview's own
+  // loadURL, because setting src to the value it already holds need not navigate.
+  const backToApp = useCallback(() => {
+    const guest = guestRef.current;
+    setForeignSignIn((current) => (current?.key === key ? null : current));
+    setWarning((current) => (current?.key === key ? null : current));
+    setViewError((error) => (error?.key === key ? null : error));
+    if (!guest) return;
+    const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
+    if (typeof loadURL === "function") {
+      try {
+        loadURL.call(guest, entry.url);
+        return;
+      } catch {
+        // Fall through to the src attribute below.
+      }
+    }
+    guest.setAttribute("src", entry.url);
+  }, [entry.url, key]);
   const retry = useCallback(() => {
     setViewError(null);
     attemptRef.current += 1;
@@ -806,6 +865,33 @@ export function WorkspaceAppSurface({
         >
           <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {foreignSignIn?.key === key
+              ? tooltip(
+                  `Back to ${entry.displayName}`,
+                  <button
+                    type="button"
+                    aria-label={`Back to ${entry.displayName}`}
+                    onClick={backToApp}
+                    className={headerButton}
+                  >
+                    <IconArrowLeft size={16} aria-hidden="true" />
+                  </button>,
+                )
+              : null}
+            {appSettingsContent
+              ? tooltip(
+                  "App settings",
+                  <button
+                    type="button"
+                    aria-label="App settings"
+                    aria-pressed={settingsOpen}
+                    onClick={() => setSettingsOpen((open) => !open)}
+                    className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
+                  >
+                    <IconSettings size={16} aria-hidden="true" />
+                  </button>,
+                )
+              : null}
             {tooltip(
               modeLabel,
               <button
@@ -835,6 +921,18 @@ export function WorkspaceAppSurface({
           </div>
         </header>
       ) : null}
+      {active && foreignSignIn?.key === key ? (
+        <div
+          data-workspace-app-foreign-signin
+          aria-live="polite"
+          className="flex shrink-0 items-center border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
+        >
+          <span className="min-w-0 truncate">
+            Signing in with {foreignSignIn.host} — Back returns to {entry.displayName} to change
+            your account.
+          </span>
+        </div>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {!environmentId ? (
           <div className="p-4 text-sm text-muted-foreground">Desktop connection unavailable.</div>
@@ -863,6 +961,15 @@ export function WorkspaceAppSurface({
               <IconX size={16} />
             </button>
           </div>
+        ) : null}
+        {settingsMounted ? (
+          <section
+            data-workspace-app-settings
+            aria-label={`${entry.displayName} settings`}
+            className="absolute inset-0 z-30 overflow-y-auto bg-background p-4"
+          >
+            {appSettingsContent}
+          </section>
         ) : null}
         {errorMessage ? (
           <div
@@ -904,10 +1011,14 @@ export function WorkspaceAppHost({
   environmentId,
   getConfig,
   mode = "fullPage",
+  visible = true,
+  appSettings,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   mode?: WorkspaceAppMode;
+  visible?: boolean;
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -932,6 +1043,8 @@ export function WorkspaceAppHost({
         environmentId={environmentId}
         getConfig={getConfig}
         mode={mode}
+        visible={visible}
+        appSettings={appSettings}
       />
     ) : null;
   if (!apps.length) return null;
@@ -972,6 +1085,8 @@ export function WorkspaceAppHost({
               getConfig={getConfig}
               mode={mode}
               active={isActive}
+              visible={visible}
+              appSettings={appSettings}
             />
           </div>
         );
