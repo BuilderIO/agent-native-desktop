@@ -157,7 +157,13 @@ function RecordingPill(props: Props & { prefix: string }) {
         ActionLink,
         { action: finish ?? props.links[1]!, prefix: props.prefix, className: "pill-action" },
         h(
-          finish ? (props.pendingFinish ? IconRotateClockwise : IconPlayerStop) : IconMessageCircle,
+          finish
+            ? props.pendingFinish
+              ? IconRotateClockwise
+              : IconPlayerStop
+            : (finish ?? props.links[1]!)[0] === "notes"
+              ? IconNotes
+              : IconMessageCircle,
           { size: 13 },
         ),
       ),
