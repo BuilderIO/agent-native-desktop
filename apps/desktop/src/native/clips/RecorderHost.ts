@@ -10,12 +10,14 @@ import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./Ov
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
+import { SettingsError } from "./SettingsBackend.ts";
+import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts";
 import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type Mode = "popover" | "controls" | "bubble" | OverlayMode;
+type Mode = "popover" | "controls" | "bubble" | "settings" | "sign-in" | OverlayMode;
 const channel = "desktop:clips-recorder";
 const commandChannel = "desktop:clips-command";
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -53,6 +55,7 @@ export async function createRecorderHost(options: {
   openClip(id: string): void;
   openLibrary?(): void;
   openSettings?(): void;
+  settings?: Omit<SettingsHostOptions, "stateDir" | "platform" | "session" | "isCurrent">;
   registerWindow(window: Electron.BrowserWindow): void;
   onError(error: unknown): void;
 }) {
@@ -78,6 +81,57 @@ export async function createRecorderHost(options: {
   const controlShortcuts = new Set<string>();
   let disposed = false;
   let active = false;
+  let settingsSession: Electron.Session | undefined;
+  let settingsHost: ReturnType<typeof createSettingsHost> | undefined;
+  let stopSettingsWatching = () => {};
+  const closeSettingsScope = () => {
+    stopSettingsWatching();
+    stopSettingsWatching = () => {};
+    settingsHost?.dispose();
+    settingsHost = undefined;
+    settingsSession = undefined;
+    for (const mode of ["settings", "sign-in"] as const) {
+      windows.get(mode)?.destroy();
+      windows.delete(mode);
+    }
+  };
+  const settingsCurrent = () => {
+    try {
+      return !disposed && !!settingsSession && options.session() === settingsSession;
+    } catch {
+      return false;
+    }
+  };
+  async function openSettingsSurface(mode: "settings" | "sign-in", advanced = false) {
+    if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+    if (!settingsHost || !settingsCurrent()) {
+      closeSettingsScope();
+      const owner = options.session();
+      settingsSession = owner;
+      settingsHost = createSettingsHost({
+        ...options.settings,
+        stateDir: options.stateDir,
+        platform: options.platform,
+        session: () => owner,
+        isCurrent: () => settingsSession === owner && settingsCurrent(),
+      });
+      const host = settingsHost;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly && settingsHost === host) closeSettingsScope();
+      };
+      owner.cookies.on("changed", changed);
+      stopSettingsWatching = () => owner.cookies.removeListener("changed", changed);
+    }
+    windows.get(mode)?.destroy();
+    const window = await windowFor(mode);
+    if (!settingsCurrent()) {
+      window.destroy();
+      throw new Error("Recorder workspace changed");
+    }
+    if (advanced) await window.loadFile(document, { hash: "settings?tab=advanced" });
+    window.showInactive();
+    windows.get("popover")?.hide();
+  }
   let selected: Electron.DesktopCapturerSource | undefined;
   let selectedAudio = false;
   let bubbleCameraDeviceId: string | undefined;
@@ -262,20 +316,30 @@ export async function createRecorderHost(options: {
       }
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
-        width: fullSurface
-          ? display.bounds.width
-          : mode === "popover"
-            ? 320
-            : mode === "controls"
-              ? 193
-              : bubbleExtent,
-        height: fullSurface
-          ? display.bounds.height
-          : mode === "popover"
-            ? 540
-            : mode === "controls"
-              ? 42
-              : bubbleExtent + 40,
+        width:
+          mode === "settings"
+            ? 720
+            : mode === "sign-in"
+              ? 320
+              : fullSurface
+                ? display.bounds.width
+                : mode === "popover"
+                  ? 320
+                  : mode === "controls"
+                    ? 193
+                    : bubbleExtent,
+        height:
+          mode === "settings"
+            ? 562
+            : mode === "sign-in"
+              ? 374
+              : fullSurface
+                ? display.bounds.height
+                : mode === "popover"
+                  ? 540
+                  : mode === "controls"
+                    ? 42
+                    : bubbleExtent + 40,
         show: false,
         frame: false,
         resizable: false,
@@ -362,6 +426,33 @@ export async function createRecorderHost(options: {
     if (active) {
       windows.get("controls")?.showInactive();
       return;
+    }
+    if (options.settings) {
+      const owner = options.session();
+      const response = await owner.fetch(
+        "https://beta.clips.agent-native.com/_agent-native/auth/session",
+        { credentials: "include", redirect: "error" },
+      );
+      if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
+      if (response.status === 403 || response.status === 409)
+        throw new Error("The sign-in check was refused.");
+      if (!response.ok && response.status !== 401)
+        throw new Error("Could not verify sign-in. Please try again.");
+      const value: unknown = await response.json().catch(() => undefined);
+      if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
+      if (
+        object(value) &&
+        (value.approvalRequired === true ||
+          value.approved === false ||
+          ["refused", "denied", "approval_required"].includes(String(value.status)))
+      )
+        throw new Error("The sign-in check was refused.");
+      if (response.status === 401 || (object(value) && value.error === "Not authenticated")) {
+        await openSettingsSurface("sign-in");
+        return;
+      }
+      if (!object(value) || typeof value.email !== "string" || !value.email.trim())
+        throw new Error("Could not verify sign-in. Please try again.");
     }
     const window = await windowFor("popover");
     const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
@@ -501,7 +592,11 @@ export async function createRecorderHost(options: {
         throw new Error("Camera bubble closed");
       return result;
     }
-    if (command === "overlayState" && mode !== "popover" && mode !== "bubble")
+    if (
+      command === "overlayState" &&
+      mode !== undefined &&
+      ["controls", "countdown", "region", "guides", "border"].includes(mode)
+    )
       return {
         ...JSON.parse(lastStatus),
         ...completionState,
@@ -566,6 +661,54 @@ export async function createRecorderHost(options: {
       if (!current() || completed !== link || link.epoch !== uploadEpoch)
         throw new Error("Recorder workspace changed");
       return;
+    }
+    if (mode === "settings" || mode === "sign-in") {
+      if (!settingsHost || !settingsCurrent()) {
+        if (command === "settings") return { ok: false, code: "session_changed" };
+        throw new Error("Recorder workspace changed");
+      }
+      if (
+        command === "settingsResize" &&
+        mode === "sign-in" &&
+        object(payload) &&
+        Object.keys(payload).length === 1 &&
+        typeof payload.height === "number" &&
+        Number.isFinite(payload.height)
+      ) {
+        const window = windows.get(mode);
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window?.setSize(320, Math.max(100, Math.min(Math.ceil(payload.height), area.height)));
+        return;
+      }
+      if (command === "settings") {
+        try {
+          return { ok: true, value: await settingsHost.dispatch(payload) };
+        } catch (error) {
+          return {
+            ok: false,
+            code: error instanceof SettingsError ? error.code : "operation_failed",
+          };
+        }
+      }
+      if (command === "settingsNavigate" && object(payload) && Object.keys(payload).length === 1) {
+        if (payload.destination === "popover") {
+          await show();
+          windows.get(mode)?.destroy();
+          return;
+        }
+        if (payload.destination === "settings-server" || payload.destination === "sign-in") {
+          await openSettingsSurface(
+            payload.destination === "sign-in" ? "sign-in" : "settings",
+            payload.destination === "settings-server",
+          );
+          if (mode !== (payload.destination === "sign-in" ? "sign-in" : "settings"))
+            windows.get(mode)?.destroy();
+          return;
+        }
+      }
+      throw new Error("Recorder operation unavailable");
     }
     if (mode !== "popover") throw new Error("Recorder operation unavailable");
     if (
@@ -666,6 +809,7 @@ export async function createRecorderHost(options: {
       return;
     }
     if (command === "settings") {
+      if (options.settings) return openSettingsSurface("settings");
       if (!options.openSettings)
         throw new Error("Settings are unavailable. Try reopening the app.");
       options.openSettings();
@@ -1168,6 +1312,7 @@ export async function createRecorderHost(options: {
     stopWatching = () => {};
     restoreOperation?.controller.abort();
     uploadEpoch++;
+    closeSettingsScope();
     captureIdentity = undefined;
     completed = undefined;
     send("popover", "revoke");
@@ -1186,6 +1331,7 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      closeSettingsScope();
       restoreOperation?.controller.abort();
       completed = undefined;
       stopWatching();
