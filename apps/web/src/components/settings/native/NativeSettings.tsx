@@ -1,10 +1,8 @@
-import { useStableCallback } from "../../../hooks/useStableCallback";
 import { MenuBarSettings } from "./MenuBarSettings";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { VoiceNativeSettings } from "./VoiceNativeSettings";
+import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";
 import type {
   DesktopNativeApproval,
@@ -12,22 +10,11 @@ import type {
   DesktopWorkspaceMetadata,
   NativePermission,
   NativePermissionList,
-  DesktopVoiceResult,
 } from "@t3tools/contracts";
-import { DesktopVoiceSetupEventSchema } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
 import { BrowserControlSettings } from "@agent-native/shell/settings/browserControl";
-import {
-  VoiceSettings,
-  VoiceOnboarding,
-  VoiceOnboardingController,
-  createVoiceSetupClient,
-} from "@agent-native/shell/voice";
-
-const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventSchema);
-
 type CatalogState =
   | { readonly status: "loading" }
   | { readonly status: "unavailable" | "unreadable"; readonly rows: readonly [] }
@@ -128,160 +115,6 @@ const companionWarningsQuery = Atom.make(
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
-  const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
-  const [voiceUpdating, setVoiceUpdating] = useState(false);
-  const [voiceTogglePending, setVoiceTogglePending] = useState(false);
-  const voiceMutationPending = useRef(false);
-  const voiceReadGeneration = useRef(0);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [setupClient] = useState(() =>
-    typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
-      ? createVoiceSetupClient({
-          ...api,
-          onVoiceSetupEvent: (listener) =>
-            api.onVoiceSetupEvent((event) => {
-              const decoded = decodeVoiceSetupEvent(event);
-              if (Option.isSome(decoded)) listener(decoded.value);
-            }),
-        })
-      : null,
-  );
-  const [setupController, setSetupController] = useState<VoiceOnboardingController | null>(null);
-  const [setupPending, setSetupPending] = useState(false);
-  const setupGeneration = useRef(0);
-  const setupOpening = useRef(false);
-  const autoSetupStarted = useRef(false);
-  const [microphones, setMicrophones] = useState<readonly { id: string; name: string }[]>([]);
-  const openVoiceSetup = useStableCallback(async () => {
-    if (!setupClient || setupOpening.current) return;
-    const generation = ++setupGeneration.current;
-    setupOpening.current = true;
-    setSetupPending(true);
-    setVoiceError(null);
-    try {
-      const result = await setupClient.open();
-      if (generation === setupGeneration.current)
-        setSetupController(
-          new VoiceOnboardingController(setupClient.host, undefined, result.progress),
-        );
-    } catch (failure) {
-      if (generation === setupGeneration.current)
-        setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");
-    }
-    if (generation === setupGeneration.current) {
-      setupOpening.current = false;
-      setSetupPending(false);
-    }
-  });
-  const closeVoiceSetup = () => {
-    setupGeneration.current++;
-    setupOpening.current = false;
-    setSetupPending(false);
-    setSetupController(null);
-    void setupClient
-      ?.close()
-      .catch(() => setVoiceError("Voice setup cleanup could not be confirmed."));
-  };
-  const setVoiceEnabled = useStableCallback(async (enabled: boolean) => {
-    if (!api?.setVoiceEnabled || voiceMutationPending.current) return;
-    voiceMutationPending.current = true;
-    voiceReadGeneration.current++;
-    setVoiceTogglePending(true);
-    setVoiceError(null);
-    try {
-      const result = await api.setVoiceEnabled(enabled);
-      if (result.status !== "ok") {
-        setVoiceError("Voice dictation is unavailable. Check your workspace sign-in.");
-      } else {
-        setVoice(result);
-        if (result.setupRequired) await openVoiceSetup();
-        else if (result.error) setVoiceError(result.error);
-      }
-    } catch {
-      setVoiceError("Could not update voice dictation. Try again.");
-    }
-    voiceReadGeneration.current++;
-    voiceMutationPending.current = false;
-    setVoiceTogglePending(false);
-  });
-  const refreshMicrophones = useStableCallback(async () => {
-    if (!api?.voiceMicrophones) return;
-    try {
-      const result = await api.voiceMicrophones();
-      if (result.status === "ok") setMicrophones(result.microphones);
-    } catch {
-      setMicrophones([]);
-    }
-  });
-  const setLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
-    if (!api?.setLaunchAtLogin || voiceMutationPending.current) return;
-    voiceMutationPending.current = true;
-    voiceReadGeneration.current++;
-    setVoiceError(null);
-    try {
-      const result = await api.setLaunchAtLogin(enabled);
-      if (result.status === "ok") setVoice(result);
-      else setVoiceError("Could not change launch at login. Try again.");
-    } catch {
-      setVoiceError("Could not change launch at login. Try again.");
-    }
-    voiceReadGeneration.current++;
-    voiceMutationPending.current = false;
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
-  useEffect(
-    () => () => {
-      setupGeneration.current++;
-      void setupClient?.close().catch(() => {});
-    },
-    [setupClient],
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opens the local native first-run owner only after authenticated settings report setup is required.
-  useEffect(() => {
-    if (voice?.status === "ok" && voice.setupRequired && setupClient && !autoSetupStarted.current) {
-      autoSetupStarted.current = true;
-      void openVoiceSetup();
-    }
-  }, [voice, setupClient, openVoiceSetup]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the helper's microphone list for the settings chooser while Voice is available.
-  useEffect(() => {
-    if (voice?.status === "ok") void refreshMicrophones();
-  }, [voice?.status, refreshMicrophones]);
-  const voiceReading = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
-  useEffect(() => {
-    let active = true;
-    const refreshVoice = () => {
-      if (
-        !api?.voicePreferences ||
-        voiceUpdating ||
-        voiceMutationPending.current ||
-        voiceReading.current
-      )
-        return;
-      const generation = voiceReadGeneration.current;
-      voiceReading.current = true;
-      void api
-        .voicePreferences()
-        .then((result) => {
-          if (active && generation === voiceReadGeneration.current && !voiceMutationPending.current)
-            setVoice(result);
-        })
-        .catch(() => {
-          if (active && generation === voiceReadGeneration.current && !voiceMutationPending.current)
-            setVoice({ status: "unavailable" });
-        })
-        .finally(() => {
-          voiceReading.current = false;
-        });
-    };
-    refreshVoice();
-    const timer = window.setInterval(refreshVoice, 5000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [api, voiceUpdating]);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
@@ -503,87 +336,7 @@ export function NativeSettings() {
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
       </SettingsSection>
       <SettingsSection title="Voice">
-        {voice?.status === "ok" && (
-          <SettingsRow
-            title="Voice dictation"
-            control={
-              <Button
-                size="xs"
-                variant={voice.enabled ? "outline" : "default"}
-                disabled={
-                  voiceTogglePending ||
-                  setupPending ||
-                  setupController !== null ||
-                  !api?.setVoiceEnabled
-                }
-                onClick={() => void setVoiceEnabled(!voice.enabled)}
-              >
-                {voiceTogglePending
-                  ? "Updating voice dictation"
-                  : voice.enabled
-                    ? "Disable voice dictation"
-                    : "Enable voice dictation"}
-              </Button>
-            }
-          />
-        )}
-        {setupClient && (
-          <Button
-            variant="outline"
-            disabled={setupPending || setupController !== null}
-            onClick={() => {
-              void openVoiceSetup();
-            }}
-          >
-            {setupPending ? "Opening voice setup…" : "Run guided voice setup"}
-          </Button>
-        )}
-        {setupController && (
-          <VoiceOnboarding controller={setupController} onClose={closeVoiceSetup} />
-        )}
-
-        {voice?.status === "ok" ? (
-          <fieldset disabled={voiceUpdating || setupPending || setupController !== null}>
-            <VoiceSettings
-              preferences={{
-                ...voice.preferences,
-                dictionary: voice.preferences.dictionary.map(({ spoken, replacement, appId }) => ({
-                  spoken,
-                  replacement,
-                  ...(appId === undefined ? {} : { appId }),
-                })),
-              }}
-              {...(voice.error ? { localError: voice.error } : {})}
-              microphones={microphones}
-              onRefreshMicrophones={() => void refreshMicrophones()}
-              launchAtLogin={voice.launchAtLogin ?? false}
-              onLaunchAtLoginChange={(enabled) => void setLaunchAtLogin(enabled)}
-              onChange={(preferences) => {
-                setVoiceUpdating(true);
-                setVoiceError(null);
-                void api
-                  ?.updateVoicePreferences(preferences)
-                  .then((result) => {
-                    if (result.status === "ok") setVoice(result);
-                    else
-                      setVoiceError(
-                        "Voice settings are unavailable. Check your workspace sign-in.",
-                      );
-                  })
-                  .catch(() => setVoiceError("Could not update voice settings."))
-                  .finally(() => setVoiceUpdating(false));
-              }}
-            />
-            <p role="status">{voice.state}</p>
-          </fieldset>
-        ) : (
-          <p>
-            {voice == null && api?.voicePreferences
-              ? "Loading voice settings…"
-              : "Sign in to a Voice workspace to change settings."}
-          </p>
-        )}
-        {voiceError && <p role="alert">{voiceError}</p>}
+        <VoiceNativeSettings />
       </SettingsSection>
       <SettingsSection title="Clips">
         {companionWarnings.data?.includes("files-retained") && (
