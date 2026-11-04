@@ -137,6 +137,26 @@ test("snapshot returns observed account, provider and Labs state", async () => {
     expect(actual.advanced.signedInAs).toBe("person@example.test");
     expect(actual.labs.values[0]?.enabled).toBe(true);
     expect(actual.meetingsEnabled).toBe(true);
+    // The Meetings pane's feature-config values are validated when present: a real mode
+    // passes through, a fabricated one is rejected rather than rendering an unknown select.
+    const withMeetings = snapshot as { meetings?: unknown };
+    withMeetings.meetings = {
+      enabled: true,
+      transcriptionMode: "auto",
+      notificationsEnabled: false,
+    };
+    await expect(host.dispatch({ operation: "snapshot" })).resolves.toMatchObject({
+      meetings: { transcriptionMode: "auto", notificationsEnabled: false },
+    });
+    withMeetings.meetings = {
+      enabled: true,
+      transcriptionMode: "sometimes",
+      notificationsEnabled: false,
+    };
+    await expect(host.dispatch({ operation: "snapshot" })).rejects.toEqual(
+      expect.objectContaining({ code: "invalid_response" }),
+    );
+    delete withMeetings.meetings;
     delete (snapshot.advanced as Partial<typeof snapshot.advanced>).providerKeySet;
     await expect(host.dispatch({ operation: "snapshot" })).rejects.toEqual(
       expect.objectContaining({ code: "invalid_response" }),
