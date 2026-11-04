@@ -45,6 +45,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(target_os = "macos")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_MESSAGE_BYTES: u64 = 64 * 1024;
 type Client = Arc<Mutex<UnixStream>>;
@@ -451,6 +453,14 @@ fn start_audio(
         audio::start(Path::new(directory), capture_system, chunked, event)
     };
     let capture = capture.map_err(|message| json!({"code":-32000,"message":message}))?;
+    // This is the helper's acknowledgement-time wall clock, recorded only
+    // after audio::start has successfully returned. It is not sample PTS.
+    // A clock read failure must not invalidate an already-running capture.
+    let capture_started_at_unix_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+        .filter(|timestamp| (1..=9_007_199_254_740_991).contains(timestamp));
     let handles = capture.handles();
     *active = Some(Session {
         owner: owner.clone(),
@@ -459,7 +469,11 @@ fn start_audio(
         stop_error: None,
         _lease: lease,
     });
-    Ok(json!({"handles":handles}))
+    let mut result = json!({"handles":handles});
+    if let Some(timestamp) = capture_started_at_unix_ms {
+        result["captureStartedAtUnixMs"] = json!(timestamp);
+    }
+    Ok(result)
 }
 
 #[cfg(target_os = "macos")]

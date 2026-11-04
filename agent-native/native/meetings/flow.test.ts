@@ -17,6 +17,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
   let current = true;
   let publishCount = 0;
+  let sessionPublishCount = 0;
   let stopCount = 0;
   const startEntered = Promise.withResolvers<void>();
   const startGate = Promise.withResolvers<void>();
@@ -54,6 +55,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     selectedNoteId: () => null,
     onState: (state) => states.push(state),
     onRecordingNote: () => publishCount++,
+    onRecordingSession: () => sessionPublishCount++,
     createHost: () => helper,
   });
   try {
@@ -82,6 +84,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     await NodeAssert.rejects(starting, /session changed/);
     NodeAssert.deepEqual(helperCalls, ["capture.audio.start", "capture.audio.stop"]);
     NodeAssert.equal(publishCount, 0);
+    NodeAssert.equal(sessionPublishCount, 0);
     NodeAssert.equal(states.includes("recording"), false);
     NodeAssert.equal(stopCount, 1);
     NodeAssert.equal(
@@ -122,6 +125,11 @@ for (const systemAudio of [true, false])
       const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-flow-"));
       const states: string[] = [];
       const chunks: { track: string; seq: number; duration: number; recording: string }[] = [];
+      const recordingSessions: {
+        documentId: string;
+        clientRecordingId: string;
+        captureStartedAtUnixMs?: number;
+      }[] = [];
       let finish: Record<string, unknown> | undefined;
       const firstUpload = Promise.withResolvers<void>();
       const session = {
@@ -173,6 +181,7 @@ for (const systemAudio of [true, false])
         selectedNoteId: () => "note-1",
         captureSources: () => ({ systemAudio }),
         onState: (state) => states.push(state),
+        onRecordingSession: (session) => recordingSessions.push(session),
         createHost: fixtureHost,
       });
       try {
@@ -196,6 +205,9 @@ for (const systemAudio of [true, false])
           );
         }
         NodeAssert.equal(new Set(chunks.map((chunk) => chunk.recording)).size, 1);
+        NodeAssert.equal(recordingSessions.length, 1);
+        NodeAssert.equal(recordingSessions[0]?.documentId, "note-1");
+        NodeAssert.equal(recordingSessions[0]?.clientRecordingId, chunks[0]?.recording);
         NodeAssert.ok(chunks[0]);
         NodeAssert.deepEqual(finish, {
           documentId: "note-1",
