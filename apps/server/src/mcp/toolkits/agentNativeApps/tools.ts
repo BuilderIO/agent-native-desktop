@@ -119,7 +119,8 @@ const AppOpenTool = Tool.make("agent_native_app_open", {
     ),
   }),
   success: Schema.Struct({
-    status: Schema.Literals(["opened", "unavailable"]),
+    // No "unavailable": a failure to open now surfaces as the typed failure itself.
+    status: Schema.Literal("opened"),
     url: Schema.String,
   }),
 })

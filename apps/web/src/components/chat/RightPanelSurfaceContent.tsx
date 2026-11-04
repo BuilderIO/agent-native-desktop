@@ -95,6 +95,21 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
+    case "app":
+      // The app's own signed-in view. It is the same preview session the agent drives, shown under
+      // the app's name instead of a generic browser tab.
+      return (
+        <Suspense fallback={null}>
+          <PreviewPanel
+            mode="embedded"
+            threadRef={threadRef}
+            tabId={surface.tabId}
+            configuredUrls={props.configuredPreviewUrls}
+            visible={visible}
+            onSendAnnotation={props.onSendAnnotation}
+          />
+        </Suspense>
+      );
     case "terminal":
       return (
         <PersistentThreadTerminalPanel

@@ -69,6 +69,21 @@ const isolated =
   proofRootOption !== undefined ||
   proofUpdate ||
   process.argv.includes("--agent-native-verify");
+// A QA copy relaunched by the platform installer starts with no proof arguments, which would
+// open the daily profile. Quarantine it instead: keep its userdata beside its own bundle and
+// stop before any window or daily-profile write.
+if (process.versions.electron && !isolated) {
+  const { qaRelaunchMarkerExists, qaRelaunchQuarantineUserData } =
+    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  if (qaRelaunchMarkerExists(process.execPath, fs.existsSync)) {
+    const quarantine = qaRelaunchQuarantineUserData(process.execPath);
+    if (quarantine !== null) {
+      const { app } = require("electron") as typeof import("electron");
+      app.setPath("userData", quarantine);
+      app.exit(0);
+    }
+  }
+}
 if (process.versions.electron) {
   configureQaCdp({
     argv: process.argv,
