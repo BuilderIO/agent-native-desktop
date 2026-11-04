@@ -86,6 +86,9 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
+  // The original's primary is a two-line action: the verb and "& open Granola"
+  // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
+  const sublabel = primaryAction[0] === "stop" ? null : "& open note";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
@@ -101,9 +104,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
         "span",
         { className: "primary-copy" },
         h("span", null, label),
-        // The original's primary is a two-line action: the verb and "& open Granola"
-        // (notification chunk main:1124-1145). Ours opens the note.
-        h("span", { className: "primary-sub" }, "& open note"),
+        sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
       ),
     ),
     h(
