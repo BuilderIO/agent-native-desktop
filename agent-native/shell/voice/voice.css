@@ -497,7 +497,8 @@
 }
 .voice-result__intro {
   font-size: clamp(20px, 2.4cqw, 32px);
-  font-weight: 500;
+  line-height: 1.25;
+  font-weight: 600;
   margin: 0 0 38px;
 }
 /* Original tokens: comparisonRow 563px 1fr, gap 0 18px; bar 36px radius 4px;
@@ -562,6 +563,8 @@
 .voice-result__speed p {
   margin: 18px 0 0;
   font-size: clamp(13px, 1.8cqw, 24px);
+  line-height: clamp(18px, 2.4cqw, 32px);
+  font-weight: 600;
 }
 .voice-result__art {
   position: absolute;
