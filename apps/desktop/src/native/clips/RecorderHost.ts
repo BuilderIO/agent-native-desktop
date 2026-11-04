@@ -1377,10 +1377,71 @@ export async function createRecorderHost(options: {
     completionState = undefined;
     if (!retainingActiveCapture) releaseCapture();
   }
+  // Reconcile on identity, not session object: a replacement session that answers the auth
+  // check with the same {email,userId,orgId} is adopted and the pending upload continues. A
+  // genuine identity change (or a lost session) still invalidates.
+  let reconcilingIdentity = false;
+  async function adoptReconciledSession(next: Electron.Session, identity: string) {
+    if (reconcilingIdentity) return;
+    reconcilingIdentity = true;
+    const epoch = uploadEpoch;
+    try {
+      let value: unknown;
+      try {
+        const response = await next.fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+        });
+        value = await response.json().catch(() => undefined);
+        if (!response.ok) throw new Error("unauthenticated");
+      } catch {
+        if (!disposed && epoch === uploadEpoch) invalidate();
+        return;
+      }
+      if (disposed || epoch !== uploadEpoch) return;
+      const matches =
+        object(value) &&
+        typeof value.email === "string" &&
+        JSON.stringify([
+          value.email.trim().toLowerCase(),
+          value.userId ?? value.authUserId ?? null,
+          value.orgId ?? null,
+        ]) === identity;
+      if (!matches) {
+        invalidate();
+        return;
+      }
+      if (ownedSession === next) return;
+      stopWatching();
+      ownedSession = next;
+      const owner = next;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+    } finally {
+      reconcilingIdentity = false;
+    }
+  }
   return {
     show,
     reconcileSession() {
       if (ownedSession && current()) return;
+      let next: Electron.Session | undefined;
+      try {
+        next = options.session();
+      } catch {
+        next = undefined;
+      }
+      if (!next) {
+        invalidate();
+        return;
+      }
+      const identity = captureIdentity ?? retainedCaptureIdentity;
+      if (ownedSession && identity) {
+        return adoptReconciledSession(next, identity);
+      }
       invalidate();
     },
     invalidate,

@@ -180,6 +180,11 @@ async function fixture(
     revokeSession() {
       selectedSession = undefined;
     },
+    replaceSession() {
+      // A new Session object for the same signed-in identity: the shell re-resolved its app
+      // session (native-qa 11/3 14:20), which must not be mistaken for a workspace change.
+      selectedSession = { fetch, cookies } as unknown as Electron.Session;
+    },
     host,
     windows,
     invoke,
@@ -472,6 +477,65 @@ describe("recorder surfaces", () => {
     ).rejects.toThrow("workspace changed");
     expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
     expect([...(await NodeFSP.readFile((await f.spoolFile())!))]).toEqual([1, 2, 3]);
+  });
+  it("adopts a replacement session object for the same identity and keeps the pending upload", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    const result = (await f.invoke(0, "upload", {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "QA test replacement session",
+    })) as { url: string };
+    expect(result.url).toContain("/r/");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(true);
+  });
+  it("still invalidates when the replacement session answers with a different identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.fetch.mockImplementation(async () =>
+      Response.json({ email: "another@example.invalid", userId: "another-user", orgId: "x" }),
+    );
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
   });
   it("reserves upload admission before awaiting the fallback popover", async () => {
     await using f = await fixture();
