@@ -173,9 +173,17 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   );
   f.surfaces.dispose();
 });
-NodeTest.test("stale owner invalidates saved callbacks and destroys surfaces once", async () => {
+NodeTest.test("shows no floating meeting widget while idle", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: false });
+  // Like the original, the widget is absent until a call is detected or recording (Steve 11/4).
+  NodeAssert.equal(f.windows.length, 0);
+});
+
+NodeTest.test("stale owner invalidates saved callbacks and destroys surfaces once", async () => {
+  const f = fixture();
+  // The dock only exists while recording now, so start one to have a surface to revoke.
+  await f.surfaces.update({ upcoming: [], recording: true });
   const click = f.menu()[0]!.click!;
   f.revokeOwner();
   click();
@@ -263,9 +271,9 @@ NodeTest.test("quick chat accepts only one valid prompt and remains background",
   const f = fixture(true);
   await f.surfaces.update({ upcoming: [], recording: false });
   await f.surfaces.showQuickChat();
-  NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
-  NodeAssert.equal(f.optionsSeen[1]!.focusable, true);
-  const w = f.windows[1]!;
+  // No idle dock now, so the quick surface is the only floating window.
+  NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
+  const w = f.windows[0]!;
   NodeAssert.match(decodeURIComponent(w.loads[0]!), /name="prompt"/);
   for (const url of [
     "https://chat?prompt=hello",
@@ -365,8 +373,8 @@ NodeTest.test(
     f.surfaces.hideNotice();
     notice.navigate(current);
     NodeAssert.deepEqual(f.calls, []);
-    await f.surfaces.update({ upcoming: [], recording: false });
-    f.windows[1]!.navigate("meeting-action://start");
+    await f.surfaces.update({ upcoming: [], recording: true });
+    f.windows.at(-1)!.navigate("meeting-action://start");
     NodeAssert.deepEqual(f.calls, []);
     f.surfaces.dispose();
   },
