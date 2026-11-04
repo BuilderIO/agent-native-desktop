@@ -39,5 +39,7 @@ describe("recorder controller phase", () => {
     expect(readRecorderState().phase).toBe("idle");
     // With no feature config the Clips voice lab defaults on, so the Dictate hint shows.
     expect(readRecorderState().voiceDictationEnabled).toBe(true);
+    // Storage status unknown (not yet fetched) must not show the connect banner.
+    expect(readRecorderState().storageMissing).toBe(false);
   });
 });

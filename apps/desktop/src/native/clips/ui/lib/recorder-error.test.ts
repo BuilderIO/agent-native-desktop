@@ -21,6 +21,14 @@ describe("recorder error copy", () => {
     expect(recorderError("Camera permission denied").panes).toEqual(["camera"]);
   });
 
+  it("routes a storage-setup denial to the storage banner copy", () => {
+    // Source isStorageSetupFailureMessage (lib/recording-request.ts:30) + STORAGE_SETUP_HELP_TEXT.
+    const copy = recorderError('{"error":"No video storage configured"}');
+    expect(copy.kind).toBe("storage");
+    expect(copy.panes).toEqual([]);
+    expect(copy.message).toContain("Clips is 100% free and open source");
+  });
+
   it("uses the source's speech-recognition banner for a speech permission failure", () => {
     // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with panes
     // ["speech", "microphone"] and kind "speech" (app.tsx 5503-5506).

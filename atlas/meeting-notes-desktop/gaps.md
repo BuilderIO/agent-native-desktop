@@ -280,12 +280,40 @@ the source's `ZD` constants.
   box (`Yt`, nub renderer 533-556); it shows an icon, a status label and a capture dot. Ours is
   two 26px control links inside a `padding:4px` box. Restructuring to the source's single button
   moves the stop into the panel only (flow change vs checklist row 3), so it is recorded.
-- **Dock window size.** The source's collapsed window is `Tk()` = `{ width: 42, height: IRe() }`
-  (main:57185), and the 36x66 pill is centred in it; our window is exactly 36x66, so the pill's
-  0.75px ring and `0 2px 4px -1px` shadow are clipped at the window edge. Enlarging the window to
-  42x70 would need the source's hover-shape mouse tracking (main:56560-56565 sets
-  `setIgnoreMouseEvents(!hover)`), because our dock does not set ignore-mouse at all — so the
-  transparent padding would otherwise capture clicks. Recorded with that dependency.
+- **Dock window size (fixed 11/4).** The source's collapsed window is `Tk()` =
+  `{ width: 42, height: IRe() }` (main:57185), and the 36x66 pill is centred in it; our window was
+  exactly 36x66, so the pill's 0.75px ring and `0 2px 4px -1px` shadow were clipped at the window
+  edge. The window is now 42x70 with the pill centred, and it watches the pill's own hit region to
+  call `setIgnoreMouseEvents` (main:56560-56565), so the transparent padding passes clicks
+  through. The pointer watch is now per surface, since the notice and the dock can both be visible.
 - **Expanded panel.** The source nub's expanded chrome is its assistant panel (`Zt`/`Qt`, bg
   `oats-green-200` dark `rgba(38,38,38,.95)`, `p-1`, outline and two-part shadow), which is a
   different surface from our transcript rail; not mirrored.
+
+### Pill state table and quick chat / hot corner (11/3 23:35–11/4 00:38)
+
+The source nub renderer has five pill variants (`$t = [Yt, Zt, Yt, k(Yt, Xt), Qt]`, nub
+`nub-mzdBUjNK.js` 532-540) for the five states `jt = { IDLE:0, PROMPT_MEETING:1, ACTIVE:2,
+VCAM_WARNING:3, PROMPT_CONSENT:4 }` (270-276), with per-state corner radii
+`nn = [17, 16, 17, 24, 16]` (541). So the recording (ACTIVE) pill radius is 17px, not our 18px:
+
+- `Yt` collapsed: `w-8.5 border p-0 shadow-[0_2px_4px_-1px_rgba(0,0,0,0.7)] ring-[0.75px]
+  ring-black/80` over `Jt = border-oats-neutral-600/95 bg-[rgba(38,38,38,0.95)] text-white`.
+- `Xt` VCAM_WARNING (index 3, radius 24): `border-white/20 bg-oats-yellow-300
+  shadow-[0_1px_3px_0_rgba(0,0,0,0.35),0_0_3px_0_rgba(0,0,0,0.55),0_0_0_1px_rgba(0,0,0,0.70)]
+  ring-0` (yellow, not our dark).
+- `Qt` expanded: `k(Zt, Jt)` where `Zt = border-1 border-hairline bg-oats-green-200 p-1
+  text-ink-primary outline-[0.5px] outline-black/20 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),
+  0_4px_6px_-2px_rgba(0,0,0,0.05)]`.
+- Level bars: `Kt` = `h-[16px] w-[2px] rounded-full bg-(--bar-color)` (537-540); the transcribing
+  colour is `rn = var(--color-system-dancing-bars)` (#74bd00), the VCAM-warning colour is
+  `an = var(--color-oats-white)` (544-546). Our dot now uses #74bd00.
+
+The source collapsed pill itself is a single `O variant:"ghost" aria-label:"Open Granola"` button
+(nub 650-690) whose children are three spans on `cn = grid h-7.5 w-8 place-items-center`
+(30x32). Our pill keeps the two-control pill (open + stop) because the single-button form
+removes the quick-stop path and a tested expectation; recorded, not changed blind.
+
+Landed for source parity and no longer gaps: the quick chat (dark 56px pill, centred x, low
+anchor `workArea.bottom - round(height*0.05) - 80`) and the hot corner (bottom-left 260x260
+window, 220x220 surface panel with a 64px mark over a `bg-fill-primary` pill).

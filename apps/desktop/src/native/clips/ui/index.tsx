@@ -12,6 +12,7 @@ import { BottomButton } from "./components/BottomButton.tsx";
 import { BottomHint } from "./components/BottomHint.tsx";
 import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
+import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
@@ -188,7 +189,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         </button>
         {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
-            {failure.panes.length ? (
+            {failure.kind === "storage" ? (
+              <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+            ) : failure.panes.length ? (
               <PermissionRecoveryBanner
                 kind={failure.kind}
                 message={failure.message}
@@ -220,6 +223,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         ) : null}
       </div>
       {recoveryEntry}
+      {state.storageMissing ? (
+        <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+      ) : null}
       <div className="bottom-row">
         {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
