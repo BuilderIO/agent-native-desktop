@@ -32,6 +32,15 @@ describe("voice result accent tokens", () => {
     expect(voiceCss).toContain("background: #a26ec1;");
   });
 
+  it("uses the original onboarding header and subheading tokens", () => {
+    // Original kd shell (source ...:66743): .header heading(2xl) sans
+    // 32px/40px weight 600; .subheading body(lg, regular) 18px/28px weight
+    // 400, max-width 520px; .headerGroup gap 16px.
+    expect(voiceCss).toContain("font-size: 32px;");
+    expect(voiceCss).toContain("line-height: 40px;");
+    expect(voiceCss).toContain("max-width: 520px;");
+  });
+
   it("uses the original onboarding button tokens", () => {
     // Original button.container: body(sm, emphasis) 15px/20px weight 550,
     // 8px 16px padding, 8px radius; primary vast-950 #1a1a1a on sand-50
