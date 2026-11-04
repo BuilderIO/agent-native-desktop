@@ -1506,14 +1506,17 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
-  // A project change clears the app origin; within one project the first stamp wins, so a later
-  // pen click cannot silently move an app thread to another app.
+  // A project change clears the app origin. An app draft is never moved to a different app, but a
+  // plain draft is adopted by the app the user opens the chat from - otherwise an empty plain draft
+  // would be reused as an app chat, which Steve ruled out.
+  const requestedOriginApp = options?.originApp ?? null;
+  const existingOriginApp = projectChanged ? null : (existingThread?.originApp ?? null);
   const nextOriginApp =
     options?.originApp === undefined
-      ? projectChanged
-        ? null
-        : (existingThread?.originApp ?? null)
-      : (options.originApp ?? null);
+      ? existingOriginApp
+      : existingOriginApp !== null && existingOriginApp !== requestedOriginApp
+        ? existingOriginApp
+        : requestedOriginApp;
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1573,6 +1576,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
+    (left.originApp ?? null) === (right.originApp ?? null) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }

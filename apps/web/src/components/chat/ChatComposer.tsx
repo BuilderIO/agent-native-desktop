@@ -3210,7 +3210,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   aria-label="Expand composer"
                 >
                   {prompt.trim() ||
-                    (showProviderUnavailable ? "Connect AI to start chatting" : "Ask anything...")}
+                    (showProviderUnavailable ? "Connect AI to start chatting" : "Ask anything")}
                 </button>
                 {collapsedComposerImagePreviews}
                 <button
