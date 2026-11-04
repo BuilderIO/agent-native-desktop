@@ -19,7 +19,7 @@ import { createDesktopHostedExecution } from "./HostedNative.ts";
 
 const scope = { environmentId: "env", sessionId: "session", threadId: "thread", runId: "run" };
 const capability = "computer.observe@1";
-const origin = "https://beta.clips.agent-native.com";
+const origin = LABS_ORIGIN;
 function fixture(appOrigin = origin) {
   const cookies = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     get: () => Promise<any[]>;

@@ -10,6 +10,7 @@ import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
 import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
+import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
@@ -74,7 +75,12 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
-  const startLabel = recorderStartLabel(state.label, captureMode, state.phase);
+  const startLabel = recorderStartLabel(
+    state.label,
+    captureMode,
+    state.phase,
+    state.localRecordingMode,
+  );
   const retryFailure = () => {
     if (state.retry === "settings") {
       openPermission(lastPermissionPane.current);
@@ -114,6 +120,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ) : null}
       <div className="recorder-home-content">
         <Header mode={captureMode} onModeChange={chooseMode} />
+        {state.localRecordingMode !== "off" ? (
+          <LocalRecordingModeBanner
+            mode={state.localRecordingMode === "separate" ? "separate" : "composed"}
+          />
+        ) : null}
         <div className="panel" inert={startPending}>
           {captureMode !== "camera" ? (
             <SourceRow

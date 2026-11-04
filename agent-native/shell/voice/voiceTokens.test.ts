@@ -22,5 +22,7 @@ describe("voice result accent tokens", () => {
     // Original continueButton: width 355px, sand-600 background, vast-950 text.
     expect(voiceCss).toContain("width: clamp(220px, 26.3cqw, 355px);");
     expect(voiceCss).toContain("color: #1a1a1a;");
+    // Original multiplierSubtitle heading(lg): 24px/32px weight 600.
+    expect(voiceCss).toContain("line-height: clamp(18px, 2.4cqw, 32px);");
   });
 });

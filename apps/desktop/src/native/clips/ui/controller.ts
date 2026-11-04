@@ -13,7 +13,7 @@ const options = (id: string) =>
   Array.from(element<HTMLSelectElement>(id).options)
     .filter((item) => item.value)
     .map((item) => ({ id: item.value, label: item.textContent || "" }));
-function read() {
+export function readRecorderState() {
   return {
     camera: element("camera").getAttribute("aria-pressed") === "true",
     mic: element("mic").getAttribute("aria-pressed") === "true",
@@ -25,7 +25,10 @@ function read() {
     sourceId: element<HTMLSelectElement>("source").value,
     capture: element<HTMLSelectElement>("mode").value,
     disabled: element<HTMLButtonElement>("start").disabled,
-    phase: element("popover").getAttribute("data-recorder-phase") || "idle",
+    phase:
+      element("popover").getAttribute("data-recorder-phase") ||
+      element("start").getAttribute("data-recorder-phase") ||
+      "idle",
     label: element("start-label").textContent || "Start recording",
     confirm: element("mic-off").hasAttribute("open"),
     retry: element("error").getAttribute("data-retry") || "sources",
@@ -37,13 +40,18 @@ function read() {
     copy: !element("copy").hidden,
     save: !element("save").hidden,
     region: !element("region").hidden,
+    localRecordingMode: featureConfig?.localRecordingMode ?? "off",
   };
 }
-let snapshot: ReturnType<typeof read>;
+// The current Clips app keeps local recording mode in the local feature config (source
+// config.rs feature-config.json); the host serves it over the recorder bridge.
+let featureConfig: { localRecordingMode?: string } | undefined;
+type RecorderState = ReturnType<typeof readRecorderState>;
+let snapshot: RecorderState;
 let key = "";
 const listeners = new Set<() => void>();
 function refresh() {
-  const next = read();
+  const next = readRecorderState();
   const nextKey = JSON.stringify(next);
   if (key === nextKey) return;
   key = nextKey;
@@ -52,6 +60,14 @@ function refresh() {
 }
 export function installController() {
   refresh();
+  void bridge()
+    .request("featureConfig")
+    .then((value) => {
+      if (value && typeof value === "object")
+        featureConfig = value as { localRecordingMode?: string };
+      refresh();
+    })
+    .catch(() => {});
   const observer = new MutationObserver(refresh);
   observer.observe(element("popover"), {
     attributes: true,
