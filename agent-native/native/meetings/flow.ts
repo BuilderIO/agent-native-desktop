@@ -4,6 +4,7 @@ import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts"
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
+import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
 const MeetingOwnerChangedError = MeetingIdentityRevokedError;
@@ -14,6 +15,7 @@ type Owner = {
   abort: AbortController;
   recording: MeetingChunkRecording;
   host: CaptureHelperHost;
+  audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
 };
 
@@ -32,6 +34,8 @@ export function createMeetingFlow(options: {
     clientRecordingId: string;
     captureStartedAtUnixMs?: number;
   }) => void;
+  onAudioLevels?: (levels: MeetingAudioLevels) => void;
+  onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
@@ -57,6 +61,7 @@ export function createMeetingFlow(options: {
   };
   const cleanup = async (run: Owner, discard: boolean) => {
     if (run.poll) clearInterval(run.poll);
+    run.audioLevels?.stop();
     try {
       if (discard) {
         run.abort.abort();
@@ -74,6 +79,7 @@ export function createMeetingFlow(options: {
   const pause = async (run: Owner) => {
     if (run.poll) clearInterval(run.poll);
     delete run.poll;
+    run.audioLevels?.stop();
     await run.recording.suspend();
     await run.host.stop();
     if (owner === run && !run.abort.signal.aborted) options.onRecoveryNeeded?.();
@@ -229,6 +235,45 @@ export function createMeetingFlow(options: {
         sources,
       );
       owner = run;
+      if (options.onAudioLevels) {
+        run.audioLevels = createMeetingAudioLevels({
+          host,
+          documentId: selected,
+          isCurrent: (recordingId) => {
+            if (
+              disposed ||
+              run.abort.signal.aborted ||
+              owner !== run ||
+              options.session() !== session
+            )
+              return false;
+            try {
+              return run.recording.currentRecording()?.clientRecordingId === recordingId;
+            } catch {
+              return false;
+            }
+          },
+          onLevels: options.onAudioLevels,
+          onClear: (recordingId) => {
+            if (
+              disposed ||
+              run.abort.signal.aborted ||
+              owner !== run ||
+              options.session() !== session
+            )
+              return;
+            try {
+              if (run.recording.currentRecording()?.clientRecordingId !== recordingId) return;
+            } catch {
+              return;
+            }
+            options.onAudioLevelsCleared?.({
+              documentId: selected!,
+              clientRecordingId: recordingId,
+            });
+          },
+        });
+      }
       try {
         await validate(run);
         assertStartupCurrent();
@@ -245,6 +290,8 @@ export function createMeetingFlow(options: {
         const currentRecording = run.recording.currentRecording?.() ?? null;
         synchronousCheck(run);
         if (currentRecording) {
+          run.audioLevels?.start(currentRecording.clientRecordingId);
+          synchronousCheck(run);
           options.onRecordingSession?.({
             documentId: selected,
             clientRecordingId: currentRecording.clientRecordingId,
@@ -278,6 +325,7 @@ export function createMeetingFlow(options: {
   const stop = async () => {
     const run = owner;
     if (!run) return;
+    run.audioLevels?.stop();
     options.onState("stopping");
     try {
       await validate(run);

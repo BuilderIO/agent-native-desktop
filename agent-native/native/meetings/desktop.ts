@@ -14,6 +14,7 @@ import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
 import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
 import { createMeetingFlow, type MeetingState } from "./flow.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 import {
   createMeetingDetection,
   createDetectionHelper,
@@ -26,7 +27,10 @@ type FlowOptions = Parameters<typeof createMeetingFlow>[0];
 type Flow = Omit<ReturnType<typeof createMeetingFlow>, "startForNote"> &
   Partial<Pick<ReturnType<typeof createMeetingFlow>, "startForNote">>;
 type DetectionOptions = Parameters<typeof createMeetingDetection<VoiceSession>>[0];
-export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated"> & {
+export type DesktopMeetingOptions = Omit<
+  FlowOptions,
+  "onState" | "onNoteCreated" | "onAudioLevels" | "onAudioLevelsCleared"
+> & {
   permissionGranted(sources?: { systemAudio: boolean }): Promise<boolean>;
   detectionPermissionGranted?(): Promise<boolean>;
   createDetectionHelper?: DetectionOptions["createHelper"];
@@ -44,6 +48,8 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   onError(error: Error): void;
   onState?(state: MeetingState): void;
   onRevoked?(): void;
+  /** Null clears the previous recording's levels; mute remains unknown when unobserved. */
+  onAudioLevels?(levels: MeetingAudioLevels | null): void;
   /** Defaults on; tests may supply their own calendar snapshots. */
   calendarPolling?: boolean;
   /** Delay before a detected-call offer; the ordinary default is two seconds. */
@@ -137,6 +143,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
+  const publishLevels = (levels: MeetingAudioLevels | null) => {
+    try {
+      options.onAudioLevels?.(levels);
+    } catch (error) {
+      report(error);
+    }
+  };
   const clearLive = () => {
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
@@ -148,6 +161,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     recordingId = undefined;
     timingDeniedRecordingId = undefined;
     liveOffset = 0;
+    publishLevels(null);
   };
   let captureStarting = false;
   let recordingEpoch = 0;
@@ -336,6 +350,27 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const flow = (options.createFlow ?? createMeetingFlow)({
     ...options,
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
+    onAudioLevelsCleared(session) {
+      if (
+        flowOwner &&
+        current(flowOwner) &&
+        recording &&
+        recordingNote === session.documentId &&
+        recordingId === session.clientRecordingId
+      )
+        publishLevels(null);
+    },
+    onAudioLevels(levels) {
+      if (
+        !flowOwner ||
+        !current(flowOwner) ||
+        !recording ||
+        recordingNote !== levels.documentId ||
+        recordingId !== levels.clientRecordingId
+      )
+        return;
+      publishLevels(levels);
+    },
     onRecordingNote(id) {
       if (!flowOwner || !current(flowOwner)) return;
       clearLive();
@@ -375,6 +410,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         liveAbort?.abort();
         liveAbort = undefined;
         recordingId = undefined;
+        publishLevels(null);
       }
       if (state === "ready" || state === "disabled" || state === "error") {
         clearLive();

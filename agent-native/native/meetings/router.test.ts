@@ -20,6 +20,7 @@ NodeTest.test(
     await router.call({ id: "notes" }, "capture.audio@1", "start", {
       recordingId: "00000000-0000-4000-8000-000000000001",
     });
+    NodeAssert.equal(calls[0]!.params.recordingId, "00000000-0000-4000-8000-000000000001");
     NodeAssert.equal(calls[0]!.params.captureSystem, false);
     NodeAssert.equal(calls[0]!.params.chunked, true);
     await NodeAssert.rejects(
