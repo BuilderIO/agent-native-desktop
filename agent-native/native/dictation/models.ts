@@ -80,6 +80,16 @@ export const voiceModelArtifacts: readonly VoiceModelArtifact[] = [
   },
 ];
 
+async function sizeMatches(file: string, artifact: VoiceModelArtifact): Promise<boolean> {
+  try {
+    return (await NodeFSP.stat(file)).size === artifact.bytes;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+      return false;
+    throw error;
+  }
+}
+
 async function verify(file: string, artifact: VoiceModelArtifact): Promise<boolean> {
   try {
     if ((await NodeFSP.stat(file)).size !== artifact.bytes) return false;
@@ -223,5 +233,24 @@ export function createVoiceModelStore(options: {
       }
     }
   };
-  return { prepare };
+  return {
+    prepare,
+    /** Cheap status for the loopback surface: existence + byte length, no full re-hash. */
+    async status() {
+      const artifacts = options.artifacts ?? voiceModelArtifacts;
+      return Promise.all(
+        artifacts.map(async (artifact) => {
+          const file = NodePath.join(options.directory, `${artifact.sha256}.gguf`);
+          const ready = await sizeMatches(file, artifact);
+          return {
+            id: artifact.id,
+            state: (ready ? "ready" : "missing") as "ready" | "missing",
+            bytes: artifact.bytes,
+            downloadedBytes: ready ? artifact.bytes : 0,
+            license: artifact.license,
+          };
+        }),
+      );
+    },
+  };
 }

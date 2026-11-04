@@ -52,6 +52,25 @@ it.each(["short", "oversize", "corrupt"])(
   },
 );
 
+it("reports model status by length without re-hashing", async () => {
+  const { store, directory } = await fixture(async () => response(content));
+  expect(await store.status()).toEqual([
+    { id: "test", state: "missing", bytes: artifact.bytes, downloadedBytes: 0, license: "test" },
+  ]);
+  await NodeFSP.writeFile(NodePath.join(directory, `${artifact.sha256}.gguf`), content, {
+    mode: 0o600,
+  });
+  expect(await store.status()).toEqual([
+    {
+      id: "test",
+      state: "ready",
+      bytes: artifact.bytes,
+      downloadedBytes: artifact.bytes,
+      license: "test",
+    },
+  ]);
+});
+
 it("redownloads a corrupted cache", async () => {
   const fetcher = vi.fn(async () => response(content));
   const { store } = await fixture(fetcher);
