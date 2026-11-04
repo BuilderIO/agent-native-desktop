@@ -7,15 +7,22 @@ for (const argument of process.argv) {
   if (!argument.startsWith("--agent-native-proof-")) continue;
   if (
     argument === "--agent-native-proof-no-shortcut" ||
+    argument === "--agent-native-proof-update" ||
     argument.startsWith("--agent-native-proof-root=") ||
     argument.startsWith("--agent-native-proof-profile=")
   )
     continue;
   throw new Error("Malformed proof option");
 }
+if (process.argv.filter((argument) => argument === "--agent-native-proof-update").length > 1)
+  throw new Error("Duplicate proof update");
 const profileOption = process.argv.find((argument) =>
   argument.startsWith("--agent-native-proof-profile="),
 );
+if (
+  process.argv.filter((argument) => argument.startsWith("--agent-native-proof-profile=")).length > 1
+)
+  throw new Error("Duplicate proof profile");
 const proofRootPrefix = "--agent-native-proof-root=";
 const proofRootOption = process.argv.find((argument) => argument.startsWith(proofRootPrefix));
 if (process.argv.filter((argument) => argument.startsWith(proofRootPrefix)).length > 1)
@@ -39,11 +46,48 @@ if (proofRootOption !== undefined) {
   if (canonicalRoot !== proofRoot)
     throw new Error("Proof root must be an existing non-symlink path");
 }
+const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =
   profileOption !== undefined ||
   proofRootOption !== undefined ||
+  proofUpdate ||
   process.argv.includes("--agent-native-verify");
 const userHome = os.userInfo().homedir;
+// Explicit operator opt-out survives the isolation scrub; never overridden.
+const operatorUpdateSetting = process.env.T3CODE_DISABLE_AUTO_UPDATE;
+// Strict isolated QA update acceptance: validate every precondition before any
+// mkdir or env mutation, so a malformed request cannot touch the filesystem.
+if (proofUpdate) {
+  if (proofRootOption === undefined || profileOption === undefined)
+    throw new Error("Proof update requires explicit proof root and profile");
+  for (const required of [
+    "--agent-native-background-proof",
+    "--agent-native-proof-no-shortcut",
+    "--use-mock-keychain",
+  ])
+    if (!process.argv.includes(required)) throw new Error("Proof update missing required flag");
+  const profile = profileOption.slice("--agent-native-proof-profile=".length);
+  const expectedBinary = path.join(
+    userHome,
+    "Applications",
+    "QA",
+    `update-${profile}`,
+    "Agent-Native.app",
+    "Contents",
+    "MacOS",
+    "Agent-Native",
+  );
+  let execRealpath: string;
+  try {
+    execRealpath = fs.realpathSync(process.execPath);
+  } catch {
+    throw new Error("Proof update binary must be the dedicated QA path");
+  }
+  if (process.execPath !== expectedBinary || execRealpath !== expectedBinary)
+    throw new Error("Proof update binary must be the dedicated QA path");
+  const expectedPlanRoot = path.join(userHome, "Applications", "QA", `update-${profile}`);
+  if (proofRoot !== expectedPlanRoot) throw new Error("Proof update profile must match run root");
+}
 // Shipped launches keep the user's real HOME: macOS finds the login keychain through it.
 if (isolated) {
   const profile = profileOption?.slice("--agent-native-proof-profile=".length) ?? "daily-driver";
@@ -82,15 +126,25 @@ if (isolated) {
     TMPDIR: path.join(home, "tmp"),
   });
   fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
+  // Only a strictly validated QA update launch publishes its profile so the
+  // source-side qaUpdater helper can re-validate and configure the cache.
+  if (proofUpdate) process.env.AGENT_NATIVE_QA_UPDATE_PROFILE = profile;
+  // The scrub above drops non-allowlisted keys (including any prior opt-out);
+  // a QA-update launch must preserve an explicit operator opt-out untouched.
+  if (proofUpdate && operatorUpdateSetting !== undefined) {
+    process.env.T3CODE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
+  }
 } else {
   process.env.T3CODE_HOME ??= path.join(userHome, ".agent-native-desktop");
 }
 Object.assign(process.env, {
   AGENT_NATIVE_PROOF_MODE: "1",
-  T3CODE_DISABLE_AUTO_UPDATE: "1",
   T3CODE_TELEMETRY_ENABLED: "false",
   DO_NOT_TRACK: "1",
 });
+// Proof/verify launches stay forced-disabled by default; normal shipped launches
+// keep the real updater enabled. Explicit operator opt-out is always honored.
+if (!proofUpdate && isolated) process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
 if (isolated) require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 require("./compileCache.cjs");
 require("./main.cjs");
