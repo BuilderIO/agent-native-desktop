@@ -13,7 +13,11 @@ import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
-import { recorderStartLabel } from "./lib/recorder-copy.ts";
+import {
+  recorderRecordingInFlight,
+  recorderStartLabel,
+  recorderStartPending,
+} from "./lib/recorder-copy.ts";
 import type { MacosPrivacyPane } from "./lib/permission-status.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
@@ -66,6 +70,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       });
   };
   const failure = recorderError(state.error);
+  const startPending = recorderStartPending(state.phase);
+  const recordingInFlight = recorderRecordingInFlight(state.phase);
   const retryFailure = () => {
     if (state.retry === "settings") {
       openPermission(lastPermissionPane.current);
@@ -104,8 +110,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         />
       ) : null}
       <div className="recorder-home-content">
-        <Header mode={captureMode} onModeChange={chooseMode} disabled={state.disabled} />
-        <div className="panel" inert={state.disabled}>
+        <Header mode={captureMode} onModeChange={chooseMode} />
+        <div className="panel" inert={startPending}>
           {captureMode !== "camera" ? (
             <SourceRow
               value={state.capture === "window" && state.sourceId ? state.sourceId : source}
@@ -148,17 +154,22 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               setSystemAudio(enabled);
               element<HTMLInputElement>("system-audio").checked = enabled;
             }}
-            meterActive={!state.disabled}
+            meterActive={!recordingInFlight}
           />
         </div>
         <button
-          className="primary start"
+          className={startPending ? "primary start start-loading" : "primary start"}
           disabled={state.disabled}
           aria-busy={state.disabled}
           onClick={() => click("start")}
         >
           <span className="rec-dot" aria-hidden="true" />
-          <span className="start-label">{recorderStartLabel(state.label, captureMode)}</span>
+          <span className="start-label">
+            {recorderStartLabel(state.label, captureMode, startPending)}
+          </span>
+          {startPending ? (
+            <span aria-hidden="true" className="start-loading-shimmer skeleton-shimmer" />
+          ) : null}
         </button>
         {state.error && (!state.recovery || !state.recoveryRetained) ? (
           <>
