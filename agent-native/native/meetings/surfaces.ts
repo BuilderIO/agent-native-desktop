@@ -115,6 +115,11 @@ export interface MeetingSurfacesOptions {
   workArea(): { x: number; y: number; width: number; height: number };
   /** Full display bounds of the active display; the nub anchors to these, not the work area. */
   displayBounds?(): { x: number; y: number; width: number; height: number };
+  /** Product widget display, retained independently of pointer movement. */
+  widgetDisplay?(): {
+    workArea: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
+  };
   cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
@@ -377,12 +382,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version) return;
+        const widgetDisplay =
+          kind === "dock" || kind === "transcript" ? options.widgetDisplay?.() : undefined;
         const w = getWindow(kind),
-          area = options.workArea(),
+          area = widgetDisplay?.workArea ?? options.workArea(),
           [width, height] = dimensions[kind];
         // The original's collapsed nub sits at 70% of the full display height, not the vertical
         // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
-        const dock = options.displayBounds?.() ?? area;
+        const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
         const pillX = Math.max(area.x, area.x + area.width - dimensions.dock[0]);
         const pillY = dock.y + Math.round((dock.height - 37) * 0.7);
         const bounds = {

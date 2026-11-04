@@ -11,6 +11,7 @@ function fixture(
   submit: boolean | ((prompt: string) => Promise<void>) = false,
   notifications?: { show(title: string, start: () => void): { close(): void } },
   cursorPoint?: () => { x: number; y: number },
+  widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
 ) {
   let owner = true,
     destroyed = 0,
@@ -94,6 +95,7 @@ function fixture(
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
     ...(cursorPoint ? { cursorPoint } : {}),
+    ...(widgetDisplay ? { widgetDisplay } : {}),
     ...(notifications ? { notifications } : {}),
     createWindow(options) {
       optionsSeen.push(options);
@@ -792,6 +794,24 @@ NodeTest.test(
     NodeAssert.deepEqual(f.calls, ["notes"]);
     NodeAssert.equal(f.windows.length, 1);
     NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "pill and transcript geometry use the product display instead of cursor work area",
+  async () => {
+    const f = fixture(false, undefined, undefined, () => ({
+      bounds: { x: 1000, y: 0, width: 1200, height: 1000 },
+      workArea: { x: 1000, y: 25, width: 1200, height: 975 },
+    }));
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    const pill = f.windows[0]!;
+    NodeAssert.deepEqual(pill.bounds, { x: 2158, y: 674, width: 42, height: 70 });
+    pill.navigate(pill.action("transcript"));
+    await f.surfaces.update(state);
+    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1862, y: 474, width: 300, height: 350 });
     f.surfaces.dispose();
   },
 );

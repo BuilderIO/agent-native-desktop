@@ -36,6 +36,18 @@ export type MeetingElectronHost = {
     getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
 };
+
+export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
+  let anchor: Point | undefined;
+  return () => {
+    const display = screen.getDisplayNearestPoint(anchor ?? screen.getCursorScreenPoint());
+    anchor = {
+      x: display.bounds.x + Math.round(display.bounds.width / 2),
+      y: display.bounds.y + Math.round(display.bounds.height / 2),
+    };
+    return display;
+  };
+}
 /** Install from the desktop lifecycle after app ready. All account and app navigation
  * callbacks come from the existing trusted shell. No cookie or credentials are copied.
  */
@@ -96,6 +108,7 @@ export function bootMeetingDesktopElectron(
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
+      const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
         ? {
@@ -160,6 +173,7 @@ export function bootMeetingDesktopElectron(
         actions,
         isOwnerCurrent,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
+        widgetDisplay,
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         displayBounds: () =>

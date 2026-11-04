@@ -1,7 +1,33 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
-import { bootMeetingDesktopElectron, type MeetingElectronHost } from "./electron.ts";
+import {
+  bootMeetingDesktopElectron,
+  meetingWidgetDisplay,
+  type MeetingElectronHost,
+} from "./electron.ts";
+
+NodeTest.test("recording widget retains its display as the cursor crosses monitors", () => {
+  let cursor = { x: 100, y: 100 };
+  let firstWidth = 1000;
+  const first = () => ({
+    bounds: { x: 0, y: 0, width: firstWidth, height: 900 },
+    workArea: { x: 0, y: 25, width: firstWidth, height: 875 },
+  });
+  const second = {
+    bounds: { x: 1000, y: 0, width: 1200, height: 1000 },
+    workArea: { x: 1000, y: 25, width: 1200, height: 975 },
+  };
+  const display = meetingWidgetDisplay({
+    getCursorScreenPoint: () => cursor,
+    getDisplayNearestPoint: (point) => (point.x < 1000 ? first() : second),
+  });
+  NodeAssert.deepEqual(display(), first());
+  cursor = { x: 1800, y: 200 };
+  NodeAssert.deepEqual(display(), first());
+  firstWidth = 900;
+  NodeAssert.equal(display().workArea.width, 900);
+});
 
 NodeTest.test(
   "electron adapter owns tray lifecycle and keeps hot-corner polling off until enabled",
