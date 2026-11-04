@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - One-time npm install into the app's own state directory, run through Promise-based helpers.
 /**
- * The agent runtime behind Builder.io. Users only ever see "Builder.io"; this is the pinned
- * copy installed next to the app's data, so it never touches or depends on a copy of their own.
+ * The agent runtime behind Builder.io. Users only ever see "Builder.io"; a packaged app runs the
+ * pinned copy it carries in its own bundle, and only a dev checkout installs one beside the data.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -9,22 +9,16 @@ import * as NodePath from "node:path";
 
 import {
   BUILDER_RUNTIME_PACKAGE,
-  BUILDER_RUNTIME_RESOURCE_DIR,
   BUILDER_RUNTIME_VERSION,
   builderRuntimeBinaryPath,
-  bundledBuilderRuntimeBinary,
+  bundledBuilderRuntimeEntry,
+  renderBuilderRuntimeLauncher,
 } from "@t3tools/shared/builderRuntime";
 
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
 const OUTPUT_TAIL_BYTES = 2_000;
 
-export {
-  BUILDER_RUNTIME_PACKAGE,
-  BUILDER_RUNTIME_RESOURCE_DIR,
-  BUILDER_RUNTIME_VERSION,
-  builderRuntimeBinaryPath,
-  bundledBuilderRuntimeBinary,
-};
+export { builderRuntimeBinaryPath, bundledBuilderRuntimeEntry };
 
 /** Electron sets `process.resourcesPath`; plain Node leaves it undefined. */
 const processResourcesPath = (): string | undefined => {
@@ -93,6 +87,23 @@ function installRuntime(
   });
 }
 
+/** Writes a launcher that runs the bundled runtime entry on the app's own Node. */
+async function installBundledBuilderRuntime(
+  runtimeDir: string,
+  platform: NodeJS.Platform,
+  entry: string,
+): Promise<string> {
+  const binary = builderRuntimeBinaryPath(runtimeDir, platform);
+  await NodeFSP.mkdir(NodePath.dirname(binary), { recursive: true });
+  await NodeFSP.writeFile(
+    binary,
+    renderBuilderRuntimeLauncher({ executable: process.execPath, entry }),
+    { mode: 0o755 },
+  );
+  await NodeFSP.chmod(binary, 0o755);
+  return binary;
+}
+
 const installing = new Map<string, Promise<string>>();
 
 /** Installs the runtime once, then returns the path of its executable. */
@@ -100,15 +111,17 @@ export function ensureBuilderRuntime(
   runtimeDir: string,
   platform: NodeJS.Platform,
   spawn: SpawnNpm = spawnNpm,
-  bundledBinary: string | undefined = bundledBuilderRuntimeBinary(processResourcesPath(), platform),
+  bundledEntry: string | undefined = bundledBuilderRuntimeEntry(processResourcesPath(), platform),
 ): Promise<string> {
   const binary = builderRuntimeBinaryPath(runtimeDir, platform);
   const pending = installing.get(runtimeDir);
   if (pending) return pending;
   const started = (async () => {
+    // A packaged app carries the runtime already, so it never needs npm or a Node.js install. Its
+    // launcher is written beside the app's data, so nothing inside the signed bundle changes.
+    if (bundledEntry !== undefined && (await exists(bundledEntry)))
+      return await installBundledBuilderRuntime(runtimeDir, platform, bundledEntry);
     if (await exists(binary)) return binary;
-    // A packaged app carries the runtime already, so it never needs npm or a Node.js install.
-    if (bundledBinary !== undefined && (await exists(bundledBinary))) return bundledBinary;
     await NodeFSP.mkdir(runtimeDir, { recursive: true });
     const manifest = NodePath.join(runtimeDir, "package.json");
     if (!(await exists(manifest))) {
