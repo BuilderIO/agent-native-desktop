@@ -1,0 +1,154 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { McpSchema, McpServer } from "effect/ai";
+
+import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { layer as agentNativeAppsHandlersLayer } from "./handlers.ts";
+import { AgentNativeAppsToolkit } from "./tools.ts";
+
+const environmentId = EnvironmentId.make("environment-apps-open-test");
+const threadId = ThreadId.make("thread-apps-open-test");
+const calendar = {
+  app: "calendar",
+  name: "Calendar",
+  url: "https://labs.agent-native.com/calendar-2",
+  profileId: "labs-calendar-2",
+  mcpUrl: "https://labs.agent-native.com/calendar-2/mcp",
+};
+const invocation = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) => ({
+  environmentId,
+  requestNamespace: "provider-session-apps-open-test",
+  thread: {
+    threadId,
+    providerSessionId: "provider-session-apps-open-test",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
+  capabilities: new Set(capabilities),
+  issuedAt: 1,
+});
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "mcp-test", version: "1.0.0" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "mcp-test", version: "1.0.0" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const run = <A, E>(
+  capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  program: (
+    call: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Effect.Effect<
+      McpSchema.CallToolResult,
+      McpSchema.InternalError | McpSchema.InvalidParams,
+      McpServer.McpServer
+    >,
+    invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
+  ) => Effect.Effect<A, E, McpServer.McpServer>,
+  invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
+) => {
+  const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    list: () => [calendar],
+    find: (app) => (app === calendar.app ? calendar : undefined),
+    isConnected: () => Effect.succeed(true),
+    connect: () => Effect.die("connect not used by app_open"),
+    describe: () => Effect.die("describe not used by app_open"),
+    call: () => Effect.die("call not used by app_open"),
+    markRead: () => true,
+  });
+  const layerBroker = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
+    connect: () => Effect.die("connect not used"),
+    focusHost: () => Effect.void,
+    respond: () => Effect.void,
+    invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
+      Effect.sync(() => {
+        invocations.push(request);
+        return undefined;
+      })) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    McpServer.McpServer.pipe(
+      Effect.flatMap((server) => server.callTool({ name, arguments: args })),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(McpSchema.McpServerClient, client),
+    );
+  return program(call, invocations).pipe(
+    Effect.scoped,
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(layerApps),
+        Layer.provide(layerBroker),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+};
+
+const text = (result: McpSchema.CallToolResult) =>
+  result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
+
+describe("agent_native_app_open", () => {
+  // A failure to open the pane used to collapse into a successful {status:"unavailable"} reply,
+  // which hid the real cause (here: the thread has no preview capability).
+  it.effect("returns the failure instead of reporting the app as unavailable", () =>
+    run([], (call) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", { app: "calendar" });
+        expect(result.isError).toBe(true);
+        // The old code answered {status:"unavailable"} with isError === false.
+        expect(text(result)).not.toBe("");
+      }),
+    ),
+  );
+
+  it.effect("opens the app's own origin in the pane and reports opened", () =>
+    run(["preview"], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", { app: "calendar" });
+        expect(result.isError).toBe(false);
+        expect(text(result)).toContain("opened");
+        expect(invocations).toHaveLength(1);
+        expect(invocations[0]?.operation).toBe("open");
+        expect(invocations[0]?.input).toMatchObject({
+          url: calendar.url,
+          profileId: calendar.profileId,
+          open: true,
+          show: true,
+          reuseExistingTab: true,
+        });
+      }),
+    ),
+  );
+
+  it.effect("refuses a link that is not on the app's origin", () =>
+    run(["preview"], (call) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", {
+          app: "calendar",
+          url: "https://example.com/calendar-2",
+        });
+        expect(result.isError).toBe(true);
+        expect(text(result)).toContain("not on Calendar");
+      }),
+    ),
+  );
+});
