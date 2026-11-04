@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - The guard reads the shipped sources from disk; no Effect runtime is involved.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
