@@ -7,7 +7,10 @@ import { defaultMeetingPreferences } from "./preferences.ts";
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
 };
-function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> = {}) {
+function fixture(
+  options: Partial<import("./desktop.ts").DesktopMeetingOptions> = {},
+  productionNoticeTiming = false,
+) {
   let account = "one",
     permitted = true;
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
@@ -56,6 +59,8 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   const prompts: string[] = [];
   const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
+    // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
+    ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0 }),
     ...options,
     executable: "fixture",
     calendarPolling: false,
@@ -1132,6 +1137,68 @@ NodeTest.test(
     NodeAssert.equal(f.desktop.recordingState().recording, true);
     await f.desktop.finish();
     NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the production call notice waits two seconds before presenting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture({}, true);
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1999);
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1);
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+NodeTest.test("a short call or revoked owner cannot present a delayed call notice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const reason of ["ended", "revoked"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    t.mock.timers.tick(500);
+    if (reason === "ended") {
+      f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+      await tick();
+    } else await f.desktop.revoke();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "delayed notice authorization cannot show after an account replacement",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    const b = barrier<Response>();
+    f.setFetchHook((url) => (url.includes("auth/session") ? b.wait() : undefined));
+    t.mock.timers.tick(2000);
+    await b.entered;
+    await f.desktop.revoke();
+    f.setFetchHook(undefined);
+    f.switchAccount();
+    await f.desktop.enable();
+    b.resolve(auth());
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.ownerCheck(), true);
+    NodeAssert.equal(f.calls.includes("start"), false);
     await f.desktop.dispose();
   },
 );

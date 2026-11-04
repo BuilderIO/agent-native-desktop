@@ -41,6 +41,8 @@ export type DesktopMeetingOptions = Omit<FlowOptions, "onState" | "onNoteCreated
   onRevoked?(): void;
   /** Defaults on; tests may supply their own calendar snapshots. */
   calendarPolling?: boolean;
+  /** Delay before a detected-call offer; the ordinary default is two seconds. */
+  callNoticeDelayMs?: number;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
@@ -122,6 +124,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let revoking: Promise<void> | undefined;
   let surfaces: MeetingSurfaces | undefined;
   let pendingNotice: DetectionNotice | undefined;
+  let callNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearCallNoticeTimer = () => {
+    if (callNoticeTimer) clearTimeout(callNoticeTimer);
+    callNoticeTimer = undefined;
+  };
   let recording = false;
   let pendingFinish = false;
   let recordingNote: string | undefined;
@@ -191,6 +198,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     owner = undefined;
     flowOwner = undefined;
     pendingNotice = undefined;
+    clearCallNoticeTimer();
     recording = false;
     pendingFinish = false;
     upcoming = [];
@@ -338,48 +346,88 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onNotice(notice) {
       if (!current() || !preferences.autoDetect || recording || captureStarting || pendingFinish)
         return;
+      clearCallNoticeTimer();
+      if (pendingNotice && pendingNotice !== notice) surfaces?.hideNotice();
       pendingNotice = notice;
-      const meeting = notice.event.meeting as
-        | {
-            title?: unknown;
-            scheduledStart?: unknown;
-            scheduled_start?: unknown;
-            scheduledEnd?: unknown;
-            scheduled_end?: unknown;
-          }
-        | undefined;
-      const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
-      const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
-      const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
-      const platform = notice.event.platform;
-      const phase =
-        typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
-      void surfaces
-        ?.showAskToRecord(
-          title,
-          phase,
-          typeof start === "string" ? Date.parse(start) : undefined,
-          noticeTimeRange(start, end) ??
-            (typeof platform === "string" ? callAppNames[platform] : undefined),
-          notice.event.source === "calendar",
+      const present = () => {
+        if (
+          !current() ||
+          pendingNotice !== notice ||
+          !preferences.autoDetect ||
+          recording ||
+          captureStarting ||
+          pendingFinish
         )
-        .catch(report);
+          return;
+        const meeting = notice.event.meeting as
+          | {
+              title?: unknown;
+              scheduledStart?: unknown;
+              scheduled_start?: unknown;
+              scheduledEnd?: unknown;
+              scheduled_end?: unknown;
+            }
+          | undefined;
+        const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
+        const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
+        const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
+        const platform = notice.event.platform;
+        const phase =
+          typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
+        void surfaces
+          ?.showAskToRecord(
+            title,
+            phase,
+            typeof start === "string" ? Date.parse(start) : undefined,
+            noticeTimeRange(start, end) ??
+              (typeof platform === "string" ? callAppNames[platform] : undefined),
+            notice.event.source === "calendar",
+          )
+          .catch(report);
+      };
+      const configured = options.callNoticeDelayMs;
+      const delay =
+        configured !== undefined &&
+        Number.isFinite(configured) &&
+        configured >= 0 &&
+        configured <= 2_147_483_647
+          ? configured
+          : 2000;
+      if (notice.event.source === "calendar" || delay === 0) present();
+      else {
+        const run = owner;
+        callNoticeTimer = setTimeout(() => {
+          callNoticeTimer = undefined;
+          void notice
+            .authorize()
+            .then(() => {
+              if (current(run)) present();
+            })
+            .catch((error) => {
+              if (current(run) && pendingNotice === notice) report(error);
+            });
+        }, delay);
+        callNoticeTimer.unref();
+      }
     },
     onEnd(notice) {
       if (!current()) return;
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(notice.event)) {
         pendingNotice = undefined;
+        clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
     },
     onAbstain(event) {
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
         pendingNotice = undefined;
+        clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
     },
     onClear(reason) {
       pendingNotice = undefined;
+      clearCallNoticeTimer();
       surfaces?.hideNotice();
       if (reason === "revoked" && !pausingDetection && !disposed && owner && !detection.owner())
         void revoke().catch(report);
@@ -421,6 +469,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       recordingEpoch++;
 
       pendingNotice = undefined;
+      clearCallNoticeTimer();
       surfaces?.hideNotice();
       try {
         captureStarting = true;
@@ -710,6 +759,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       recordingEpoch++;
 
       pendingNotice = undefined;
+      clearCallNoticeTimer();
       surfaces?.hideNotice();
       flowOwner = run;
       captureStarting = true;
@@ -746,6 +796,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           await authorize(run);
           preferences = next;
           pendingNotice = undefined;
+          clearCallNoticeTimer();
           surfaces?.hideNotice();
           if (!next.autoDetect && detection.owner()) {
             pausingDetection = true;
