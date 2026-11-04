@@ -39,13 +39,13 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 .voice-pill--ready{width:40px;height:8px;border-radius:6px;border-color:#ffffff80;background:#00000080}
 .voice-pill--locked{width:102.5px}.voice-pill--transcribing{width:98px;padding:6px 12px}.voice-pill--error{width:91px;padding:6px;gap:2px;border:1.5px solid #ee6a6a;color:#ffaca5}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
-.voice-pill__wave{display:flex;gap:2px;height:20px;align-items:center;--voice-level:0}
-.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(var(--voice-bar-scale));border-radius:.5px;background:#fff;animation:voice-pill-wave 1s infinite ease-in-out}
+.voice-pill__wave{display:flex;gap:2px;height:18px;padding:8px 4px;box-sizing:border-box;align-items:center}
+.voice-pill__wave i{display:block;width:2px;min-height:2px;height:2px;transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1)));border-radius:.5px;background:#fff;animation:voice-pill-wave 1s infinite ease-in-out}
 .voice-pill__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .voice-pill__error{position:absolute;bottom:48px;max-width:290px;padding:12px 16px;border:1px solid #414141;border-radius:12px;background:#202020;text-align:center;color:#fff;line-height:1.5}
 .voice-pill__error strong{display:block;margin-bottom:4px;font-weight:550}.voice-pill__error span{color:#d2d2d2}
 @keyframes voice-pill-spin{to{transform:rotate(360deg)}}
-@keyframes voice-pill-wave{0%,100%{transform:scaleY(var(--voice-bar-scale))}20%{transform:scaleY(calc(var(--voice-bar-scale) * 1.2))}40%{transform:scaleY(calc(var(--voice-bar-scale) * 1.5))}80%{transform:scaleY(calc(var(--voice-bar-scale) * 1.1))}90%{transform:scaleY(calc(var(--voice-bar-scale) * 1.3))}}
+@keyframes voice-pill-wave{0%,100%{transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1)))}20%{transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1) * 1.2))}40%{transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1) * 1.5))}80%{transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1) * 1.1))}90%{transform:scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1) * 1.3))}}
 @media(prefers-reduced-motion:reduce){.voice-pill__spin{animation:none}.voice-pill__wave i{transition:none}}
 `;
 
@@ -76,7 +76,7 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
               <div
                 className="voice-pill__wave"
                 aria-hidden="true"
-                style={{ "--voice-level": measured } as CSSProperties}
+                style={{ "--audio-scale": Math.max(1, 5 * measured) } as CSSProperties}
               >
                 {voicePillWaveBars.map(({ id, heightScale, delaySeconds }) => (
                   <i
@@ -84,7 +84,6 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
                     style={
                       {
                         "--bar-height-scale": heightScale,
-                        "--voice-bar-scale": `calc((.11 + var(--voice-level) * .89) * ${heightScale})`,
                         animationDelay: `${delaySeconds}s`,
                       } as CSSProperties
                     }
