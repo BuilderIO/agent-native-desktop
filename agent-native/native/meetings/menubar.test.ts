@@ -126,3 +126,45 @@ NodeTest.test("signed-out tray entry uses the source Login label", () => {
   const result = meetingMenuModel({ phase: "signed-out", events: [] }, { now });
   NodeAssert.equal(result.status, "Login");
 });
+
+NodeTest.test("recording tray offers Stop recording only while recording", () => {
+  let menu: Array<{ id?: string; label?: string; click?: () => void }> = [];
+  let stops = 0;
+  class Tray {
+    getTitle() {
+      return "";
+    }
+    setTitle() {}
+    setToolTip() {}
+    setContextMenu(value: typeof menu) {
+      menu = value;
+    }
+    destroy() {}
+  }
+  const bar = bootMeetingMenuBar({
+    electron: { Tray, Menu: { buildFromTemplate: (rows) => rows } },
+    icon: "fixture",
+    version: "1",
+    now: () => now,
+    actions: {
+      open() {},
+      newNote() {},
+      settings() {},
+      quit() {},
+      openMeeting() {},
+      stopRecording() {
+        stops++;
+      },
+    },
+    onError() {},
+    schedule: false,
+  });
+  bar.update({ phase: "ready", events: [] });
+  NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
+  bar.update({ phase: "ready", events: [], recording: true });
+  const stop = menu.find((row) => row.id === "meeting-stop")!;
+  NodeAssert.equal(stop.label, "Stop recording");
+  stop.click?.();
+  NodeAssert.equal(stops, 1);
+  bar.dispose();
+});
