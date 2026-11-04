@@ -11,6 +11,8 @@ async function boot(
   options?: {
     realpathSync?: (path: string) => string;
     mkdirSync?: (path: string) => void;
+    env?: Record<string, string>;
+    execPath?: string;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -20,9 +22,16 @@ async function boot(
   const code = NodeModule.stripTypeScriptTypes(source);
   const env: Record<string, string> = { PATH: "/usr/bin", PRIVATE_TEST_VALUE: "discard" };
   if (existingHome !== undefined) env.HOME = existingHome;
+  Object.assign(env, options?.env);
   let harness = false;
   NodeVM.runInNewContext(code, {
-    process: { argv, env },
+    process: {
+      argv,
+      env,
+      execPath:
+        options?.execPath ??
+        "/private/test-user/Applications/QA/update-qa-night/Agent-Native.app/Contents/MacOS/Agent-Native",
+    },
     require(id: string) {
       if (id === "node:path") return NodePath;
       if (id === "node:os") return { userInfo: () => ({ homedir: "/private/test-user" }) };
@@ -43,14 +52,47 @@ async function boot(
   return { env, harness };
 }
 
-NodeTest.test("shipped launches keep the real home so the keychain resolves", async () => {
+NodeTest.test(
+  "shipped launches keep the real home so the keychain resolves (operator opt-out)",
+  async () => {
+    const { env, harness } = await boot([], undefined, {
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "1" },
+    });
+    NodeAssert.equal(env.HOME, undefined);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+    NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+    NodeAssert.equal(harness, false);
+  },
+);
+
+NodeTest.test("normal shipped launch leaves the real updater enabled by default", async () => {
   const { env, harness } = await boot([]);
   NodeAssert.equal(env.HOME, undefined);
-  NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
   NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
   NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
-  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_PROOF_MODE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
   NodeAssert.equal(harness, false);
+});
+
+for (const [label, value, expected] of [
+  ["false", "false", "false"],
+  ["true", "true", "true"],
+] as const) {
+  NodeTest.test(`normal launch honors explicit operator value ${label}`, async () => {
+    const { env } = await boot([], undefined, { env: { T3CODE_DISABLE_AUTO_UPDATE: value } });
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, expected);
+  });
+}
+
+NodeTest.test("default isolated proof launch stays forced-disabled", async () => {
+  const { env } = await boot(["--agent-native-verify"]);
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
 });
 
 NodeTest.test("verification is opt-in and isolated in the daily profile", async () => {
@@ -261,3 +303,177 @@ NodeTest.test(
     NodeAssert.equal(created, 0);
   },
 );
+
+const qaRoot = "/private/test-user/Applications/QA/update-qa-night";
+const qaBinary = `${qaRoot}/Agent-Native.app/Contents/MacOS/Agent-Native`;
+const qaArgv = [
+  "--agent-native-proof-update",
+  `--agent-native-proof-root=${qaRoot}`,
+  "--agent-native-proof-profile=qa-night",
+  "--agent-native-background-proof",
+  "--agent-native-proof-no-shortcut",
+  "--use-mock-keychain",
+];
+
+NodeTest.test(
+  "restricted QA update launch enables the updater with its own isolated stores",
+  async () => {
+    const { env, harness } = await boot([...qaArgv], "/private/test-user", {
+      execPath: qaBinary,
+    });
+    const profile = `${qaRoot}/.agent-native-desktop-proof/qa-night`;
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+    NodeAssert.equal(env.HOME, "/private/test-user");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, "qa-night");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    for (const key of [
+      "T3CODE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "PI_CODING_AGENT_DIR",
+      "TMPDIR",
+    ])
+      NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("restricted QA update preserves an explicit operator opt-out", async () => {
+  const { env } = await boot([...qaArgv], "/private/test-user", {
+    execPath: qaBinary,
+    env: { T3CODE_DISABLE_AUTO_UPDATE: "1" },
+  });
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, "qa-night");
+});
+
+NodeTest.test("restricted QA update refuses duplicate flag before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv, "--agent-native-proof-update"], "/private/test-user", {
+      execPath: qaBinary,
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /Duplicate proof update/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+for (const [label, argv] of [
+  ["missing root", qaArgv.filter((a) => !a.startsWith("--agent-native-proof-root="))],
+  ["missing profile", qaArgv.filter((a) => !a.startsWith("--agent-native-proof-profile="))],
+  ["missing background proof", qaArgv.filter((a) => a !== "--agent-native-background-proof")],
+  ["missing no-shortcut", qaArgv.filter((a) => a !== "--agent-native-proof-no-shortcut")],
+  ["missing mock keychain", qaArgv.filter((a) => a !== "--use-mock-keychain")],
+] as const) {
+  NodeTest.test(`restricted QA update rejects ${label} before mkdir`, async () => {
+    let created = 0;
+    await NodeAssert.rejects(
+      boot([...argv], "/private/test-user", {
+        execPath: qaBinary,
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      /Proof update (requires|missing)/,
+    );
+    NodeAssert.equal(created, 0);
+  });
+}
+
+NodeTest.test("restricted QA update rejects a foreign binary path before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv], "/private/test-user", {
+      execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /dedicated QA path/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("restricted QA update rejects a symlinked binary before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv], "/private/test-user", {
+      execPath: qaBinary,
+      realpathSync: (path) => (path === qaBinary ? `${qaBinary}-symlink` : path),
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /dedicated QA path/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("restricted QA update rejects a mismatched run root before mkdir", async () => {
+  let created = 0;
+  const otherRoot = "/private/test-user/Applications/QA/update-other";
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-proof-update",
+        `--agent-native-proof-root=${otherRoot}`,
+        "--agent-native-proof-profile=qa-night",
+        "--agent-native-background-proof",
+        "--agent-native-proof-no-shortcut",
+        "--use-mock-keychain",
+      ],
+      "/private/test-user",
+      {
+        execPath: qaBinary,
+        mkdirSync: () => {
+          created++;
+        },
+      },
+    ),
+    /profile must match run root/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("unknown proof-update suffix is rejected as malformed", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-proof-updatex"], "/private/test-user"),
+    /Malformed proof option/,
+  );
+});
+
+for (const value of ["TRUE", "yes", "on", "invalid"] as const) {
+  NodeTest.test(
+    `restricted QA bootstrap preserves the supplied update setting ${value}`,
+    async () => {
+      const { env } = await boot([...qaArgv], "/private/test-user", {
+        execPath: qaBinary,
+        env: { T3CODE_DISABLE_AUTO_UPDATE: value },
+      });
+      NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, value);
+    },
+  );
+}
+
+NodeTest.test("duplicate proof profile is rejected before any profile creation", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv, "--agent-native-proof-profile=other"], "/private/test-user", {
+      execPath: qaBinary,
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /Duplicate proof profile/,
+  );
+  NodeAssert.equal(created, 0);
+});
