@@ -25,6 +25,8 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
+
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -122,44 +124,29 @@ function ChatRouteLayout() {
   useEffect(
     () =>
       window.desktopBridge?.native.onOpenApp((appId) => {
-        if (appId === "native-settings") {
-          void navigate({ to: "/settings/native" });
-          return;
-        }
-        if (appId === "voice-settings") {
-          // A native Voice setup request must land in the Voice app, whose own settings carry
-          // the guided setup; the global native settings page never mounted them. The shell
-          // arms the request only for a committed selection and surfaces its own failures.
-          const voiceEntry = resolveWorkspaceApps(
-            DESKTOP_WORKSPACES,
-            DESKTOP_ORIGIN_ALLOWLIST,
-          ).entries.find((candidate) => candidate.appId === "voice");
-          if (!voiceEntry) return;
-          void openWorkspaceAppSettings(voiceEntry);
-          return;
-        }
-        const entry = resolveWorkspaceApps(
-          DESKTOP_WORKSPACES,
-          DESKTOP_ORIGIN_ALLOWLIST,
-        ).entries.find((candidate) => candidate.appId === appId);
-        if (appId === "chat") closeWorkspaceApp();
-        else {
-          if (!entry) return;
-          openWorkspaceApp(entry);
-        }
-        if (modalOpen || appId === "chat") {
-          if (shownTarget?.kind === "server")
-            void navigate({
-              to: "/$environmentId/$threadId",
-              params: {
-                environmentId: shownTarget.threadRef.environmentId,
-                threadId: shownTarget.threadRef.threadId,
-              },
-            });
-          else if (shownTarget?.kind === "draft")
-            void navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
-          else void navigate({ to: "/" });
-        }
+        const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+        handleNativeOpenApp(appId, {
+          entries,
+          modalOpen,
+          // The app host is hidden behind a modal route, so showing an app means leaving it.
+          dismissModal: () => {
+            if (shownTarget?.kind === "server")
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: {
+                  environmentId: shownTarget.threadRef.environmentId,
+                  threadId: shownTarget.threadRef.threadId,
+                },
+              });
+            else if (shownTarget?.kind === "draft")
+              void navigate({ to: "/draft/$draftId", params: { draftId: shownTarget.draftId } });
+            else void navigate({ to: "/" });
+          },
+          openApp: (entry) => void openWorkspaceApp(entry),
+          openAppSettings: (entry) => void openWorkspaceAppSettings(entry),
+          closeApp: () => void closeWorkspaceApp(),
+          openNativeSettings: () => void navigate({ to: "/settings/native" }),
+        });
       }),
     [modalOpen, navigate, shownTarget],
   );
