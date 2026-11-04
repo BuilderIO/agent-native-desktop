@@ -128,6 +128,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
 }
 function RecordingPill(props: Props & { prefix: string }) {
   const toggle = props.links.find(([id]) => id === "transcript");
+  const openNote = props.links.find(([id]) => id === "notes");
   const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
@@ -140,12 +141,22 @@ function RecordingPill(props: Props & { prefix: string }) {
       { className: "recording-pill", "aria-label": status },
       toggle
         ? h(
-            ActionLink,
-            { action: toggle, prefix: props.prefix, className: "pill-open" },
-            h(IconNotes, { size: 16, stroke: 1.5 }),
-            props.pendingFinish
-              ? h(IconRotateClockwise, { size: 13 })
-              : h("span", { className: "recording-dot", "aria-hidden": true }),
+            "div",
+            { className: "pill-open" },
+            openNote
+              ? h(
+                  ActionLink,
+                  { action: openNote, prefix: props.prefix, className: "pill-note" },
+                  h(IconNotes, { size: 16, stroke: 1.5 }),
+                )
+              : null,
+            h(
+              ActionLink,
+              { action: toggle, prefix: props.prefix, className: "pill-transcript" },
+              props.pendingFinish
+                ? h(IconRotateClockwise, { size: 13 })
+                : h("span", { className: "recording-dot", "aria-hidden": true }),
+            ),
           )
         : h(
             ActionLink,

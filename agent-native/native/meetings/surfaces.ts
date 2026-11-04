@@ -649,12 +649,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         pendingFinish
           ? [
               ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["notes", "Open note"],
               ["stop", "Retry finishing"],
             ]
           : [
               ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["notes", "Open note"],
               ["stop", expanded ? "Finish" : "End"],
             ],
       );

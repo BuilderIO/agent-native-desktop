@@ -781,3 +781,17 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "the recording pill note glyph opens the note without replacing the pill",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    pill.navigate(pill.action("notes"));
+    NodeAssert.deepEqual(f.calls, ["notes"]);
+    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
+    f.surfaces.dispose();
+  },
+);
