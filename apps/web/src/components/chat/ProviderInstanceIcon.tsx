@@ -7,8 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
 import { BUILDER_PROVIDER_DISPLAY_NAME, ProviderDriverKind } from "@t3tools/contracts";
-import { BlocksIcon } from "lucide-react";
-import { AntigravityIcon, ClaudeAI, Icon, OpenAI } from "../Icons";
+import { AntigravityIcon, BuilderIO, ClaudeAI, Icon, OpenAI } from "../Icons";
 
 import { cn } from "~/lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
@@ -112,7 +111,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           icon={acpRegistryIconUrl}
         />
       ) : isBuilder ? (
-        <BlocksIcon className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
+        <BuilderIO className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : packageIcon ? (
         <ProviderPackageIcon
           icon={packageIcon}

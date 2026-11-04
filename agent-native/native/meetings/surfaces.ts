@@ -688,13 +688,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       cornerInside = true;
       if (now - lastCorner < 1000) return Promise.resolve();
       lastCorner = now;
-      return render("corner", "New Note", [["new", "New Note"]]);
+      return render("corner", "New Note", [["new", "Start transcribing"]]);
     },
     showQuickChat: () => {
       quickActive = true;
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
-    showHotCorner: () => render("corner", "New Note", [["new", "New Note"]]),
+    showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
     hideNotice: () => hide("notice"),
     revoke,
     dispose: revoke,
