@@ -16,8 +16,13 @@ class FakeWindow implements StatusWindow {
   setAlwaysOnTop(value: boolean, level?: string) {
     this.calls.push(`ontop:${value}:${level ?? ""}`);
   }
-  setVisibleOnAllWorkspaces(value: boolean) {
-    this.calls.push(`allspaces:${value}`);
+  setVisibleOnAllWorkspaces(
+    value: boolean,
+    options?: { visibleOnFullScreen?: boolean; skipTransformProcessType?: boolean },
+  ) {
+    this.calls.push(
+      `allspaces:${value}:${options?.visibleOnFullScreen ?? false}:${options?.skipTransformProcessType ?? false}`,
+    );
   }
   setFullScreenable(value: boolean) {
     this.calls.push(`fullscreenable:${value}`);
@@ -59,13 +64,16 @@ NodeTest.test(
     NodeAssert.equal(config?.hasShadow, false);
     NodeAssert.equal(config?.movable, false);
     NodeAssert.equal(config?.resizable, false);
+    // Original: mac panel type kept out of Mission Control (main:220936-220957).
+    NodeAssert.equal(config?.type, "panel");
+    NodeAssert.equal(config?.hiddenInMissionControl, true);
     // Original keeps it above fullscreen apps on every Space (main:220956-220962).
     NodeAssert.deepEqual(fake.calls, [
       "focusable:false",
       "ignore:true",
       "ontop:true:screen-saver",
       "fullscreenable:false",
-      "allspaces:true",
+      "allspaces:true:true:true",
       "showInactive",
     ]);
     NodeAssert.match(decodeURIComponent(fake.urls[0]), /Recording meeting/);
@@ -212,6 +220,9 @@ NodeTest.test("all-Space visibility is mac-only, always-on-top level is not", as
   const overlay = createStatusOverlay({ createWindow: () => fake, platform: "linux" });
   await overlay.setVoice("recording");
   NodeAssert.equal(fake.calls.includes("ontop:true:screen-saver"), true);
-  NodeAssert.equal(fake.calls.includes("allspaces:true"), false);
+  NodeAssert.equal(
+    fake.calls.some((call) => call.startsWith("allspaces:")),
+    false,
+  );
   await overlay.dispose();
 });
