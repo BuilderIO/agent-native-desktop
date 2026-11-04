@@ -13,11 +13,13 @@ import type {
 import { AsyncResult } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";
+import { workspaceAppEntries } from "@agent-native/shell";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
   usePreviewMiniPlayerStore,
 } from "../../previewMiniPlayerStore";
+import { workspaceAppEntryForSession } from "./workspaceAppSession";
 import {
   previewStateAtom,
   previewThreadRefsAtom,
@@ -64,15 +66,38 @@ export function revealServerTabs(
 export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadPreviewState): void {
   if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
   const sessions = Object.values(state.sessions);
+  // A preview the agent opened on a workspace app is that app's own tab, not a browser tab. Its
+  // session stays the one the agent drives, so operations keep targeting what the user sees.
+  const entries = workspaceAppEntries();
+  const sessionUrl = (session: (typeof sessions)[number]): string | undefined =>
+    session.navStatus._tag === "Idle" ? undefined : session.navStatus.url;
+  const appSessions = sessions.flatMap((session) => {
+    const entry = workspaceAppEntryForSession(
+      { profileId: session.profileId, url: sessionUrl(session) },
+      entries,
+    );
+    return entry === undefined ? [] : [{ session, entry }];
+  });
+  const appTabIds = new Set(appSessions.map(({ session }) => session.tabId));
+  for (const { session, entry } of appSessions) {
+    useRightPanelStore.getState().openWorkspaceApp(threadRef, {
+      appId: entry.appId,
+      url: sessionUrl(session) ?? entry.url,
+      tabId: session.tabId,
+      title: entry.displayName,
+    });
+  }
+  const browserSessions = sessions.filter((session) => !appTabIds.has(session.tabId));
   useRightPanelStore.getState().reconcileBrowserSurfaces(
     threadRef,
-    sessions.map((session) => session.tabId),
+    browserSessions.map((session) => session.tabId),
     new Set(
-      sessions
+      browserSessions
         .filter((session) => session.runtime === "server" && session.reveal === false)
         .map((session) => session.tabId),
     ),
   );
+  useRightPanelStore.getState().reconcileWorkspaceAppSurfaces(threadRef, [...appTabIds]);
   const miniPlayer = usePreviewMiniPlayerStore.getState();
   const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
   if (source?.kind === "browser" && !state.sessions[source.tabId]) miniPlayer.close(threadRef);

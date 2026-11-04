@@ -139,6 +139,14 @@ export async function reopenClosedView(
     case "side-chat":
       panels.openSideChat(ref, surface.threadId);
       break;
+    case "app":
+      panels.openWorkspaceApp(ref, {
+        appId: surface.appId,
+        url: surface.url,
+        tabId: surface.tabId,
+        ...(surface.title === undefined ? {} : { title: surface.title }),
+      });
+      break;
     default:
       panels.open(ref, surface.kind);
   }

@@ -26,6 +26,14 @@ import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tan
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
+import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
+import {
+  WorkspaceAppLauncherProvider,
+  type WorkspaceAppLauncher,
+} from "../components/chat/workspaceAppLauncher";
+import { previewEnvironment } from "../state/preview";
+import { useAtomCommand } from "../state/use-atom-command";
+import { useStableCallback } from "../hooks/useStableCallback";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -53,6 +61,7 @@ function ChatRouteLayout() {
   const appMode = useWorkspaceAppMode();
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+
   const visibleWorkspaceApp =
     workspaceApp &&
     (!workspaceAppCache.length ||
@@ -150,67 +159,80 @@ function ChatRouteLayout() {
       }),
     [modalOpen, navigate, shownTarget],
   );
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
+    if (shownTarget?.kind !== "server") return;
+    void addWorkspaceAppSurface({
+      threadRef: shownTarget.threadRef,
+      app: entry,
+      openPreview,
+    }).catch(() => undefined);
+  });
+  const workspaceAppLauncher: WorkspaceAppLauncher = { openApp: openWorkspaceAppFromLauncher };
+
   return (
-    <>
-      {shownTarget?.kind === "server" && !modalOpen ? (
-        <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
-      ) : null}
-      {/* One host keeps every opened guest mounted; only visibility toggles. */}
-      <WorkspaceAppLayout>
-        <div
-          // The chat pane beside an app keys its composer gaps to its own width (index.css), so
-          // a narrow side pane never inherits the wide-window padding.
-          data-app-split-chat={
-            visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
-          }
-          className={
-            visibleWorkspaceApp && !modalOpen
-              ? appMode === "panel"
-                ? "w-1/2 min-w-0 shrink-0"
-                : "hidden"
-              : "w-full min-w-0"
-          }
-        >
-          {shownTarget ? (
-            <ThreadRouteView
-              target={shownTarget}
-              background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
-              compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
+    <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
+      <>
+        {shownTarget?.kind === "server" && !modalOpen ? (
+          <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
+        ) : null}
+        {/* One host keeps every opened guest mounted; only visibility toggles. */}
+        <WorkspaceAppLayout>
+          <div
+            // The chat pane beside an app keys its composer gaps to its own width (index.css), so
+            // a narrow side pane never inherits the wide-window padding.
+            data-app-split-chat={
+              visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
+            }
+            className={
+              visibleWorkspaceApp && !modalOpen
+                ? appMode === "panel"
+                  ? "w-1/2 min-w-0 shrink-0"
+                  : "hidden"
+                : "w-full min-w-0"
+            }
+          >
+            {shownTarget ? (
+              <ThreadRouteView
+                target={shownTarget}
+                background={modalOpen || (!!visibleWorkspaceApp && appMode === "fullPage")}
+                compactComposer={!!visibleWorkspaceApp && appMode === "panel"}
+              />
+            ) : modalOpen ? (
+              <SidebarInset className="h-dvh" />
+            ) : (
+              <Outlet />
+            )}
+          </div>
+          <div
+            className={
+              visibleWorkspaceApp && !modalOpen
+                ? appMode === "panel"
+                  ? "relative h-full w-1/2 shrink-0 border-l border-border"
+                  : "relative h-full min-w-0 flex-1"
+                : "invisible absolute h-0 w-0 overflow-hidden"
+            }
+          >
+            <WorkspaceAppHost
+              environmentId={primaryEnvironmentId}
+              getConfig={getWorkspaceAppConfig}
+              mode={appMode}
+              visible={!!visibleWorkspaceApp && !modalOpen}
+              appSettings={renderWorkspaceAppSettings}
             />
-          ) : modalOpen ? (
-            <SidebarInset className="h-dvh" />
-          ) : (
-            <Outlet />
-          )}
-        </div>
-        <div
-          className={
-            visibleWorkspaceApp && !modalOpen
-              ? appMode === "panel"
-                ? "relative h-full w-1/2 shrink-0 border-l border-border"
-                : "relative h-full min-w-0 flex-1"
-              : "invisible absolute h-0 w-0 overflow-hidden"
-          }
-        >
-          <WorkspaceAppHost
-            environmentId={primaryEnvironmentId}
-            getConfig={getWorkspaceAppConfig}
-            mode={appMode}
-            visible={!!visibleWorkspaceApp && !modalOpen}
-            appSettings={renderWorkspaceAppSettings}
-          />
-        </div>
-      </WorkspaceAppLayout>
-      {!workspaceApp && workspaceAppError ? (
-        <div
-          role="alert"
-          className="fixed inset-x-4 bottom-4 z-50 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
-        >
-          {workspaceAppError}
-        </div>
-      ) : null}
-      {modalOpen ? <Outlet /> : null}
-    </>
+          </div>
+        </WorkspaceAppLayout>
+        {!workspaceApp && workspaceAppError ? (
+          <div
+            role="alert"
+            className="fixed inset-x-4 bottom-4 z-50 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+          >
+            {workspaceAppError}
+          </div>
+        ) : null}
+        {modalOpen ? <Outlet /> : null}
+      </>
+    </WorkspaceAppLauncherProvider>
   );
 }
 
