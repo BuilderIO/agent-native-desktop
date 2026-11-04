@@ -749,6 +749,67 @@ it("ignores a blank dom-ready and keeps the honest status until real readiness",
   expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
+it("names an external sign-in host and offers one way back to the app", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const surface = appSurface(screen.container, entry);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
+
+  // A provider takes the guest off the app's origin; the pane must say where it
+  // went and how to get back, because a webview has no navigation chrome.
+  const provider = "https://accounts.google.com/v3/signin/identifier";
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => provider });
+  await act(async () => {
+    dispatchNavigation(guest, provider);
+  });
+  const notice = surface.querySelector("[data-workspace-app-foreign-signin]");
+  expect(notice?.textContent).toContain("accounts.google.com");
+  expect(notice?.textContent).toContain(entry.displayName);
+  const back = surface.querySelector<HTMLButtonElement>(
+    `button[aria-label="Back to ${entry.displayName}"]`,
+  );
+  expect(back).not.toBeNull();
+
+  const setAttribute = vi.spyOn(guest, "setAttribute");
+  await act(async () => {
+    back!.click();
+  });
+  expect(setAttribute).toHaveBeenCalledWith("src", entry.url);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  setAttribute.mockRestore();
+});
+
+it("keeps the app's own navigation free of the external sign-in notice", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  await using screen = await render(
+    <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
+    { router: false },
+  );
+  await act(async () => {
+    await openWorkspaceApp(entry);
+  });
+  const guest = loadedGuest(screen.container, entry);
+  const inApp = new URL(entry.url);
+  inApp.pathname = `${inApp.pathname.replace(/\/$/, "")}/home`;
+  Object.defineProperty(guest, "getURL", { configurable: true, value: () => inApp.toString() });
+  await act(async () => {
+    dispatchNavigation(guest, inApp.toString());
+  });
+  const surface = appSurface(screen.container, entry);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
+  expect(surface.querySelector(`button[aria-label="Back to ${entry.displayName}"]`)).toBeNull();
+});
+
 it("reruns partition setup on Retry after getConfig fails", async () => {
   installBridge();
   const entry = entries[0]!;
