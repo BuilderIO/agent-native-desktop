@@ -391,6 +391,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let overlayWindow: Electron.BrowserWindow | undefined;
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
+    platform: environment.platform,
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
