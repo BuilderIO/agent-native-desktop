@@ -1299,7 +1299,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         voiceOwner.invalidate();
         void closeVoiceSetup().catch(report);
       }
-      if (origin === clipsOrigin) recorder?.invalidate();
       if (origin === calendarOrigin) {
         calendar?.dispose();
         calendar = undefined;
@@ -1307,6 +1306,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
       background.set(origin, session);
       watchSession(session, origin);
+      if (origin === clipsOrigin) {
+        cached.delete(origin);
+        cachedMain.delete(origin);
+        recorder?.reconcileSession();
+      }
     }
     void (fixture?.attach(session, routes.entryFor(origin)!.url) ?? Promise.resolve())
       .then(() => bindings.remember(scope))
@@ -1345,9 +1349,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       await Electron.shell.openExternal(target.href);
     },
     requestPermissions: async () => {
-      if (disposed) return;
-      if (!meetingHost) throw new Error("Open Meeting Notes first");
-      await meetingHost.showPermissions();
+      const epoch = bindingEpoch;
+      const owned = background.get(meetingOrigin);
+      const current = () =>
+        !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
+      await captureAccess.fix(current);
+      if (owned && current()) await meetingHost?.showPermissions();
     },
     startRecordingNote: async (id, event) => {
       if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")
