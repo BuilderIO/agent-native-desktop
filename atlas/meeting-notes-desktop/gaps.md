@@ -133,3 +133,16 @@ pass with zero skips. The packaged fixture uploads six synthetic microphone/syst
 chunks, retries finalization once and confirms helper/window teardown. No helper
 implementation or expectation was weakened.
 The camera system extension remains unstarted.
+
+## t3-meetings source evidence 11/3 18:37 (ownerRound overlays-r5)
+
+Recent source slices, all in team-dmg (PR10 `1f3cfe492`, PR36 `f96406e48`, PR38 `d5893faa5`):
+
+- **No OS calendar framework**: `helper/src/eventkit.rs`, the `NSCalendars*` Info.plist keys and the build flag are removed; upcoming meetings, the menu countdown and detection read the authenticated workspace `list-meeting-calendar-events` connection. Tests: "meeting capture ships no local calendar framework or permission declaration", "connected calendars never expose or request an OS calendar permission".
+- **Permission prompt, never silent**: a not-determined microphone asks macOS once (`askForMediaAccess`), an unknown system-audio state goes through the screen-capture request, a denial shows the guide. Tests in `MeetingCaptureAccess.test.ts` and `BrowserSession.test.ts`.
+- **Meeting access renders**: `MeetingDesktopHost.showPermissions()` calls `auxiliary.showPermissions(statuses, undefined, setup, "status")`, which bypasses the repair-only hide branch. The menu-session background session resolves at startup (`resolveMissingBackground`), so the panel opens without a note being open.
+- **Meeting settings mount**: `settings` is supplied via `meetingSettingsAdapter` (guarded read/update + `openCalendars`); the application-menu "Meeting settings" item calls `meetingHost.showSettings()`; a helper-down case falls back to opening the settings view. Tests in `desktop.test.ts` and `MeetingDesktopHost.test.ts`.
+- **Audio-source preference**: `captureAccess.prepare`/`fix` now receive the controller's `{ systemAudio }`, resolved at demand time through `prepareCaptureWith`; "Microphone only" no longer requires Screen Recording.
+- **In-page record root cause**: the web Transcript panel's "Start recording" is a browser `MediaRecorder` (`getUserMedia` + `getDisplayMedia`), not this native helper; it is fixed by the app-main-frame media grant in `BrowserSession.ts` (`appOriginForProfile` for meeting-notes is `LABS_ORIGIN` on the shared `labs-session` partition).
+
+Still open, none owned by a source change here: (1) the optional `setup` adapter's notification half needs an OS authorization probe Electron 44 does not expose; (2) matched real running-app originals for the notice/nub/menu (and desktop onboarding/settings) — desktop-meetings 0/41; (3) installed hardware proof of all six rows (native-qa). No screen has a style-score and none is claimed.
