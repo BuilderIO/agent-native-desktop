@@ -229,8 +229,10 @@ read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted eve
 `menubar.ts` does. The truncations also match: title `myt` (main:162466) threshold `$vt=60`
 (main:162283) sliced to 57 + `...` — ours `truncate(title, 60)`; sublabel `gyt` (main:162474)
 `maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
-So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
-5 vs 10 minutes and is a minor follow-up, not a structure difference.)
+So the tray menu is aligned to the source; no change needed. The icon/join condition also matches:
+the source's `c = ongoing || start - now <= 6e5` (main:162552-162559, 6e5 = 10 minutes) and ours is
+`highlighted && Date.parse(start) - now <= 10 * minute` (menubar.ts) — both 10 minutes, used for
+the provider icon and the join URI. (An earlier note here said 5 vs 10 minutes; that was wrong.)
 
 ### Notification title/body from the source (11/3 21:14)
 
@@ -328,3 +330,33 @@ main:3491-3549). (2) The rail colour is the event calendar's `backgroundColor`, 
 t.id === e.calendarId)?.backgroundColor ?? "#9fe1e7"` (main:121237-121242). Our feed does not
 carry the calendar `backgroundColor`, so the rail now uses the source fallback `#9fe1e7`
 (`--event`) instead of the brand accent; the real per-calendar colour still needs a feed addition.
+
+### Recording level meter (11/4 02:25) — recorded, not changed blind
+
+The source collapsed pill's level indicator is a live meter, not a dot: `Wt`
+(nub `nub-mzdBUjNK.js:450-493`) is a `grid` of two `Gt` rows (normal + `-scale-y-100`
+mirrored), and `Gt` (494-517) is `flex h-[10px] w-[12px] justify-between gap-[3px]
+overflow-hidden` holding three `Kt` bars (520-531) of `h-[16px] w-[2px] rounded-full
+bg-(--bar-color)` moved by `transform: translateY(...)`. It is driven by the live
+microphone gain (`gain` prop) and the transcribing colour `rn =
+var(--color-system-dancing-bars)` (#74bd00), with a `Vt` stale/overlay colour. Ours is a
+static 6px dot. Replacing it needs the live gain in the surface view (a data seam) and a
+per-frame meter, so it is recorded rather than approximated with a frozen or fake
+animation; the dot already uses the correct #74bd00.
+
+### Active-listening notice is a richer 400x400 surface (11/4 02:35) — recorded
+
+The source's active-listening notice window is 400x400 (main:53374-53389 `lT=400`,
+`zFe=400`, `uT=0`; `bT()` anchors it top-right `x = workArea.right - 400`,
+`y = workArea.y`; `focusable:false`, `panel`, transparent, `showInactive`, and it toggles
+`setIgnoreMouseEvents(true,{forward:true})` from the renderer — main:53409-53467,
+53519-53528). The card (chunk `active-listening-notification-CNUy0BHq.js`) is
+`overflow-hidden rounded-2xl select-none` with `relative px-5 py-2`; the header row is a
+32px `size-8 rounded-xl bg-fill-soft-opaque text-ink-secondary` icon tile + a
+`truncate text-base text-ink-primary` title + `text-sm text-ink-secondary` subtitle, and
+it has many states: a crew/calendar card with "Open Calendar" (chunk 393-404), a
+"Searching..." state (443-444), an answer card (`text-base whitespace-pre-wrap` 552), and
+Good/Bad answer feedback (498-516). Ours (`auxiliary.ts` `showListening`, dims
+`listening: {400,160}`) is a single title + "Meeting audio is being captured." card with
+`clickThrough: true`. Replicating the surface means porting its state machine (card kinds,
+loading-expiry `VFe=1e4`, dismiss/accept `yT`), not a chrome tweak, so it is recorded.
