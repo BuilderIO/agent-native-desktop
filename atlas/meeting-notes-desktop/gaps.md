@@ -244,3 +244,16 @@ phase ("Meeting detected" / "Starting soon" / "Meeting ended") as the body, so t
 case matches on `Meeting detected` but the calendar case should carry the event body rather than
 the phase. The event body and calendar colour are not on our `MenuBarEvent`/notice feed yet, so
 this needs a feed addition before the card can match. Recorded, not changed.
+
+### Tray menu has no stop entry in the source either (11/3 21:17)
+
+Read `T7` fully (main:162860-162985): the tray menu is upcoming-meeting groups + `Open
+Granola` / `New Note` / `Settings`, then the disabled version row, update rows
+(`Checking for updates…` / `Check for updates` / `Install Latest Version (v<x>)`), a
+separator, and `Quit` (with a `Quit Options` submenu containing `Don't show events in the
+menu bar` and `Quit Completely`). There is **no Stop/Finish entry while recording** — the
+tray icon/title is the next-meeting countdown (`C7` main:162690, `kyt`), not a recording
+control. So native-qa's "the menu bar has no stop item" is not a divergence from the app's
+own menu; our tray matches. The recording stop lives on the on-screen rail/panel (ours: the
+pill's stop control and the expanded panel `Finish`), which is what the checklist row 3 names.
+No change needed.
