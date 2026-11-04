@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { CaptureHelperHost } from "./host.ts";
-import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
+import { MeetingChunkRecording, meetingRecordingUrl } from "./meeting-chunk-recording.ts";
 import { MeetingIdentityRevokedError } from "./identity.ts";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
@@ -841,3 +841,16 @@ NodeTest.test(
     await flow.dispose();
   },
 );
+
+NodeTest.test("recording upload keeps the app base path instead of the server root", () => {
+  // The app's own route is mounted under its base path; a leading-slash request
+  // resolves to the server root and 404s (native-qa 11/4 05:15).
+  NodeAssert.equal(
+    meetingRecordingUrl("https://labs.example.invalid/meeting-notes-2/"),
+    "https://labs.example.invalid/meeting-notes-2/api/meeting-recording",
+  );
+  NodeAssert.equal(
+    meetingRecordingUrl("https://labs.example.invalid/"),
+    "https://labs.example.invalid/api/meeting-recording",
+  );
+});
