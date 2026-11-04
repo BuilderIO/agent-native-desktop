@@ -34,6 +34,7 @@ function provider(input: {
   provider?: ProviderDriverKind;
   instanceId: string;
   models?: ReadonlyArray<string>;
+  legacyModels?: ReadonlyArray<string>;
   supportsTextGeneration?: boolean;
 }): ServerProvider {
   const driver =
@@ -53,11 +54,12 @@ function provider(input: {
     status: "ready",
     auth: { status: "authenticated" },
     checkedAt: "2026-01-01T00:00:00.000Z",
-    models: (input.models ?? []).map((slug) => ({
+    models: [...(input.models ?? []), ...(input.legacyModels ?? [])].map((slug) => ({
       slug,
       name: slug,
       isCustom: false,
       capabilities: {},
+      ...((input.legacyModels ?? []).includes(slug) ? { isLegacy: true } : {}),
     })),
     slashCommands: [],
     skills: [],
@@ -451,6 +453,24 @@ describe("instance-scoped model selection", () => {
           isUnavailable: true,
         }),
       ]);
+    });
+
+    it("keeps legacy models out of the picker unless one is the current selection", () => {
+      const providers = [
+        provider({ instanceId: "codex", models: ["gpt-6-sol"], legacyModels: ["gpt-5-legacy"] }),
+      ];
+      const entry = deriveProviderInstanceEntries(providers)[0]!;
+
+      expect(
+        getAppModelOptionsForInstance(settingsWithProviderInstances(), entry).map(
+          (option) => option.slug,
+        ),
+      ).toEqual(["gpt-6-sol"]);
+      expect(
+        getAppModelOptionsForInstance(settingsWithProviderInstances(), entry, "gpt-5-legacy").map(
+          (option) => option.slug,
+        ),
+      ).toEqual(["gpt-6-sol", "gpt-5-legacy"]);
     });
 
     it("does not resurrect a hidden model when the raw catalog omits it", () => {

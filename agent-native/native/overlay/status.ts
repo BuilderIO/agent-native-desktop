@@ -12,7 +12,10 @@ export interface StatusWindow {
   setFocusable(value: boolean): void;
   setIgnoreMouseEvents(value: boolean): void;
   setAlwaysOnTop?(value: boolean, level?: string): void;
-  setVisibleOnAllWorkspaces?(value: boolean, options?: { visibleOnFullScreen?: boolean }): void;
+  setVisibleOnAllWorkspaces?(
+    value: boolean,
+    options?: { visibleOnFullScreen?: boolean; skipTransformProcessType?: boolean },
+  ): void;
   setFullScreenable?(value: boolean): void;
   showInactive(): void;
   hide(): void;
@@ -32,6 +35,8 @@ export type StatusWindowOptions = {
   alwaysOnTop: true;
   hasShadow: false;
   movable: false;
+  type?: "panel";
+  hiddenInMissionControl?: true;
   webPreferences: {
     nodeIntegration: false;
     contextIsolation: true;
@@ -97,9 +102,12 @@ export function createStatusOverlay(options: {
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      // Original: hasShadow:!1 (main/index.js:220936-220957).
+      // Original: hasShadow:!1, type panel, hiddenInMissionControl (main/index.js:220936-220957).
       hasShadow: false,
       movable: false,
+      ...(options.platform === "darwin"
+        ? { type: "panel" as const, hiddenInMissionControl: true as const }
+        : {}),
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -114,7 +122,10 @@ export function createStatusOverlay(options: {
     window.setAlwaysOnTop?.(true, "screen-saver");
     window.setFullScreenable?.(false);
     if (options.platform === "darwin")
-      window.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+      window.setVisibleOnAllWorkspaces?.(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      });
     return window;
   }
   function update(): Promise<void> {
