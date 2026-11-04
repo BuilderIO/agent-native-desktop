@@ -3,10 +3,97 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
 import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
 };
+
+NodeTest.test(
+  "audio levels belong only to the active note and recording and clear on stop",
+  async () => {
+    let recordingId = "recording-one";
+    const observed: (MeetingAudioLevels | null)[] = [];
+    const f = fixture({
+      testRecordingId: () => recordingId,
+      onAudioLevels: (level) => observed.push(level),
+    });
+    const levels: MeetingAudioLevels = {
+      documentId: "qa-recording",
+      clientRecordingId: recordingId,
+      microphone: 0.5,
+      system: 0.25,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    };
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels({ ...levels, documentId: "other-note" });
+    f.emitAudioLevels({ ...levels, clientRecordingId: "other-recording" });
+    NodeAssert.equal(observed.length, 0);
+    f.emitAudioLevels(levels);
+    NodeAssert.deepEqual(observed, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "other-recording" });
+    NodeAssert.deepEqual(observed, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: recordingId });
+    NodeAssert.equal(observed.at(-1), null);
+    f.emitAudioLevels(levels);
+    f.flowState("stopping");
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppingCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppingCount);
+    await f.desktop.finish();
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppedCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppedCount);
+    recordingId = "recording-two";
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, 1);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "recording-one" });
+    NodeAssert.equal(observed.length, 1);
+    await f.desktop.revoke();
+    NodeAssert.equal(observed.at(-1), null);
+    const revokedCount = observed.length;
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, revokedCount);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a level observer failure cannot prevent recording or its cleanup", async () => {
+  const f = fixture({
+    testRecordingId: () => "recording-one",
+    onAudioLevels: () => {
+      throw new Error("Observer unavailable");
+    },
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.emitAudioLevels({
+    documentId: "qa-recording",
+    clientRecordingId: "recording-one",
+    microphone: 0,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  });
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((call) => call === "start").length, 1);
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+  await f.desktop.revoke();
+  await f.desktop.dispose();
+});
 function fixture(
   input: Partial<import("./desktop.ts").DesktopMeetingOptions> & {
     testRecordingId?: () => string;
@@ -16,6 +103,10 @@ function fixture(
   const { testRecordingId, testOrigin, ...options } = input;
   let account = "one",
     permitted = true;
+  let audioLevels: ((levels: MeetingAudioLevels) => void) | undefined;
+  let audioLevelsCleared:
+    | ((session: { documentId: string; clientRecordingId: string }) => void)
+    | undefined;
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request: () => Promise<unknown>;
     stop: () => Promise<void>;
@@ -72,6 +163,8 @@ function fixture(
     permissionGranted: async () => (permissionHook ? permissionHook() : permitted),
     createDetectionHelper: () => helper,
     createFlow: (options) => {
+      audioLevels = options.onAudioLevels;
+      audioLevelsCleared = options.onAudioLevelsCleared;
       captureSources = options.captureSources;
       flowState = options.onState;
       return {
@@ -158,6 +251,9 @@ function fixture(
   });
   return {
     desktop,
+    emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
+    emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
+      audioLevelsCleared?.(session),
     captureSources: () => captureSources?.(),
     helper,
     setFetchHook: (hook: typeof fetchHook) => {
@@ -189,7 +285,7 @@ function fixture(
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
     actions: () => surfaceActions!,
-    flowState: (state: "ready" | "recording") => flowState!(state),
+    flowState: (state: import("./flow.ts").MeetingState) => flowState!(state),
     setStartHook: (hook: typeof startHook) => {
       startHook = hook;
     },
