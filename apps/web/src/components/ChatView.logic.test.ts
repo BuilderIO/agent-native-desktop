@@ -9,7 +9,11 @@ import {
   deriveWorkspaceMutationId,
   resolveDraftHeroState,
 } from "./ChatView.logic";
-import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
+import {
+  recallCheckoutIsRepo,
+  rememberCheckoutIsRepo,
+  resolveRightPanelOpen,
+} from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
@@ -1273,5 +1277,17 @@ describe("deriveWorkspaceMutationId", () => {
     expect(deriveWorkspaceMutationId([item("reply", "assistant_message", "completed")], null)).toBe(
       null,
     );
+  });
+});
+
+describe("resolveRightPanelOpen", () => {
+  it("never opens a right panel beside an open app", () => {
+    expect(resolveRightPanelOpen({ chatBesideApp: true, requestedOpen: true })).toBe(false);
+    expect(resolveRightPanelOpen({ chatBesideApp: true, requestedOpen: false })).toBe(false);
+  });
+
+  it("keeps the requested panel state in plain chat", () => {
+    expect(resolveRightPanelOpen({ chatBesideApp: false, requestedOpen: true })).toBe(true);
+    expect(resolveRightPanelOpen({ chatBesideApp: false, requestedOpen: false })).toBe(false);
   });
 });
