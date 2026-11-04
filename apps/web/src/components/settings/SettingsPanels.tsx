@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { useQuietThreadShells } from "~/state/entities";
 import { NotificationSettings } from "./NotificationSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
@@ -146,6 +148,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
+  const threads = useQuietThreadShells();
   const updateState = useDesktopUpdateState();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
@@ -202,8 +205,17 @@ function AboutVersionSection() {
     if (action === "install") {
       if (isUpdateActionPending) return;
       setIsUpdateActionPending(true);
-      // One click starts the update. No confirmation step: the button already names the action,
-      // and progress shows in place of the button while it runs.
+      // One click starts the update, with no confirmation step. A working turn is the exception:
+      // installing stops the backends, which kills the turn mid-flight, so ask before doing that.
+      if (threads.some((thread) => isThreadWorking(thread))) {
+        const stopIt = await ensureLocalApi()
+          .dialogs.confirm("A turn is still running. Stop it and start the update now?")
+          .catch(() => false);
+        if (!stopIt) {
+          setIsUpdateActionPending(false);
+          return;
+        }
+      }
       void bridge
         .installUpdate()
         .catch((error: unknown) => {
