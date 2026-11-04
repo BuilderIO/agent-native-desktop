@@ -446,3 +446,18 @@ chat. <title>`), an email compose (`Review emails`, `Send email`, `Your sent ema
 Ours (`surfaces.ts` `showReminder`) is a plain notice with Open Notes / Dismiss. Building
 the reminder-agent surface is a new component tree plus AI action plumbing; recorded, not
 attempted.
+
+### In-app recording controls and the idle check-in (11/4 07:12) — recorded
+
+Read the main renderer (`primary-*.js`) and the nub renderer for the recording controls.
+The web app's own transcript toolbar carries `aria-label: Finish` (an `xs` icon button),
+`Stop transcript` (tooltip) / `Stop transcription` (aria-label), `Resume` / `Start now`
+(a join-style trailing action), and the meeting header has `Adjust meeting end time` with
+`End time` / `End`. Those are the renderer's controls (the `meeting-notes-2` lane); our
+native dock/tray use `Finish`, `End` (collapsed) and `Stop recording`, which stay the
+closest native equivalents, so no change here.
+
+The nub renderer also mounts an idle check-in panel whose window `title` is
+`Are you still there?` (`type: panel`, `showInactive`, `focusable: true`, dynamic body).
+Our lane has no recording-idle check-in; adding it needs an idle timer plus a response
+path, so it is recorded rather than guessed.
