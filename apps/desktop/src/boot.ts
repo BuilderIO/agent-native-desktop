@@ -26,7 +26,8 @@ for (const argument of process.argv) {
     argument === "--agent-native-proof-no-shortcut" ||
     argument === "--agent-native-proof-update" ||
     argument.startsWith("--agent-native-proof-root=") ||
-    argument.startsWith("--agent-native-proof-profile=")
+    argument.startsWith("--agent-native-proof-profile=") ||
+    argument.startsWith("--agent-native-proof-project=")
   )
     continue;
   throw new Error("Malformed proof option");
@@ -63,6 +64,10 @@ if (proofRootOption !== undefined) {
   if (canonicalRoot !== proofRoot)
     throw new Error("Proof root must be an existing non-symlink path");
 }
+// An isolated proof launch may name one project folder for the app to open through its own
+// activation path, so a proof profile can reach thread-level rows without a native folder picker.
+require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
+
 const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =
   profileOption !== undefined ||

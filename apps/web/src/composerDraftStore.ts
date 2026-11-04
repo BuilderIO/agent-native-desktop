@@ -318,6 +318,8 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The workspace app a draft was started beside, carried onto the thread when it is created. */
+  originApp: Schema.optionalKey(Schema.NullOr(Schema.String)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -411,6 +413,8 @@ export interface DraftSessionState {
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
+  /** The workspace app this draft was started beside, carried onto the thread when it is created. */
+  originApp?: string | null;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -463,6 +467,7 @@ interface ComposerDraftStoreState {
       startFromOrigin?: boolean;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
+      originApp?: string | null;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
     },
@@ -1476,6 +1481,7 @@ function createDraftThreadState(
     interactionMode?: ProviderInteractionMode;
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
+    originApp?: string | null;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1500,6 +1506,14 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
+  // A project change clears the app origin; within one project the first stamp wins, so a later
+  // pen click cannot silently move an app thread to another app.
+  const nextOriginApp =
+    options?.originApp === undefined
+      ? projectChanged
+        ? null
+        : (existingThread?.originApp ?? null)
+      : (options.originApp ?? null);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1524,6 +1538,7 @@ function createDraftThreadState(
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     startFromOrigin: nextStartFromOrigin,
+    ...(nextOriginApp === null ? {} : { originApp: nextOriginApp }),
     promotedTo: null,
   };
 }
