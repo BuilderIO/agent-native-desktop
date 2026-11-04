@@ -84,7 +84,18 @@ export function createMeetingFlow(options: {
     title = "",
     verified = false,
     expectedIdentity?: string,
+    startupCurrent: () => boolean = () => true,
   ) => {
+    const assertStartupCurrent = () => {
+      let current: boolean;
+      try {
+        current = startupCurrent();
+      } catch {
+        current = false;
+      }
+      if (!current) throw new Error("Meeting session changed");
+    };
+    assertStartupCurrent();
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
     let selected = createNew ? null : verified ? noteId : options.selectedNoteId();
     if (
@@ -98,6 +109,7 @@ export function createMeetingFlow(options: {
     try {
       const session = options.session();
       const identity = await sessionIdentity(session, origin);
+      assertStartupCurrent();
       if (expectedIdentity !== undefined && identity !== expectedIdentity)
         throw new MeetingOwnerChangedError();
       if (
@@ -115,12 +127,16 @@ export function createMeetingFlow(options: {
           redirect: "error",
           cache: "no-store",
         });
+        assertStartupCurrent();
         const data: unknown = response.ok ? await response.json() : null;
+        assertStartupCurrent();
+        const verifiedIdentity = await sessionIdentity(session, origin);
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
           options.session() !== session ||
-          (await sessionIdentity(session, origin)) !== identity ||
+          verifiedIdentity !== identity ||
           disposed ||
           epoch !== startEpoch ||
           options.session() !== session
@@ -140,6 +156,7 @@ export function createMeetingFlow(options: {
             body: JSON.stringify({ title }),
           },
         );
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
@@ -152,6 +169,7 @@ export function createMeetingFlow(options: {
           throw new Error("Meeting session changed");
         if (!response.ok) throw new Error("Could not create meeting note");
         const data: unknown = await response.json();
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
@@ -206,10 +224,15 @@ export function createMeetingFlow(options: {
       owner = run;
       try {
         await validate(run);
+        assertStartupCurrent();
         await run.recording.recover();
+        assertStartupCurrent();
         await validate(run);
+        assertStartupCurrent();
         await run.recording.start(selected, identity, run.abort.signal);
+        assertStartupCurrent();
         await validate(run);
+        assertStartupCurrent();
         options.onRecordingNote?.(selected);
         options.onState("recording");
         run.poll = setInterval(() => {
@@ -257,8 +280,8 @@ export function createMeetingFlow(options: {
     start: (noteId?: string) => begin(noteId, false),
     startNew: (title = "", expectedIdentity?: string) =>
       begin(undefined, true, title, false, expectedIdentity),
-    startForNote: (id: string, expectedIdentity?: string) =>
-      begin(id, false, "", true, expectedIdentity),
+    startForNote: (id: string, expectedIdentity?: string, startupCurrent?: () => boolean) =>
+      begin(id, false, "", true, expectedIdentity, startupCurrent),
     stop,
     cancel,
     async dispose() {

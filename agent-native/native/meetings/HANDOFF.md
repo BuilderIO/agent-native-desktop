@@ -1,5 +1,22 @@
 # Meeting Notes desktop host integration
 
+## Recording from an app note
+
+The sandboxed app preload exposes `window.agentNativeMeetingRecording` with
+`start(noteId)`, `stop(noteId)` and `status(noteId)`. Each returns a promise of
+`{ state, active }`. The host accepts only the current Meeting Notes guest main
+frame, its selected authenticated session and the uniquely open note's ID.
+`start` uses the menu's existing permission and native-helper recording path.
+`stop` cannot finish another note. A rejected start or finish must remain a
+visible retryable failure; never fall back to browser capture after rejection.
+
+The hosted note's recording control must use this bridge when present, poll
+status while active, and use browser recording only when the bridge is absent.
+Native recording persists when navigating away from the note. The note's server
+recording and transcript queries continue to supply durable state and segments.
+Bridge availability and unit tests do not establish installed capture success;
+that requires a note-page start and non-zero helper frames in the signed build.
+
 The owned controller is exported from `@agent-native/native/meeting-desktop-electron`. The integrator owns the existing desktop native host and shell mounts. This track does not edit those shared seams.
 
 ## Wiring
