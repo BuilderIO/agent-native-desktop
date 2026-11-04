@@ -592,6 +592,18 @@ NodeTest.test("listening toggles and status renders escaped local text", async (
   NodeAssert.doesNotMatch(html, /Note <ready>/);
 });
 
+NodeTest.test("listening card is a single-row tile card with the source chrome", async () => {
+  const f = fixture();
+  await f.auxiliary.showListening({ active: true, title: "Listening" });
+  const html = markup(f.windows[0]!);
+  NodeAssert.match(html, /<body class="listening">/);
+  NodeAssert.match(html, /class="card"><div class="tile">/);
+  NodeAssert.match(html, /<div class="stack"><div class="title">Listening<\/div>/);
+  NodeAssert.match(html, /Meeting audio is being captured\./);
+  NodeAssert.match(html, /viewBox="0 0 24 24"/);
+  NodeAssert.doesNotMatch(html, /class="head"/);
+});
+
 NodeTest.test("permission guide dismissal releases its host watcher", async () => {
   const windows: FakeWindow[] = [];
   const hidden: string[] = [];
