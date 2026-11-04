@@ -360,15 +360,20 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           x:
             kind === "quick"
               ? area.x + Math.round((area.width - width) / 2)
-              : Math.max(
-                  area.x,
-                  area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
-                ),
+              : kind === "corner"
+                ? area.x
+                : Math.max(
+                    area.x,
+                    area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
+                  ),
           y:
             kind === "notice"
               ? area.y + 4
               : kind === "corner"
-                ? area.y
+                ? // The original hot corner is a bottom-left display corner, not top-right
+                  // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
+                  // y=display.y+display.height-Y0`).
+                  area.y + area.height - height
                 : kind === "dock"
                   ? dock.y + Math.round((dock.height - 37) * 0.7)
                   : kind === "quick"
@@ -613,10 +618,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (!cornerEnabled) return Promise.resolve();
       const area = options.workArea();
       const inside =
-        point.x >= area.x + area.width - 8 &&
-        point.x < area.x + area.width &&
-        point.y >= area.y &&
-        point.y < area.y + 8;
+        point.x >= area.x &&
+        point.x < area.x + 8 &&
+        point.y >= area.y + area.height - 8 &&
+        point.y < area.y + area.height;
       if (!inside) {
         cornerInside = false;
         hide("corner");
