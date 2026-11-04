@@ -397,6 +397,8 @@ NodeTest.test("a detected call notice carries no calendar rail", async () => {
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
   await tick();
   NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.notices[0], "Meeting detected");
+  NodeAssert.equal(f.noticeBodies[0], "Zoom");
   NodeAssert.equal(f.noticeCalendars[0], false);
   await f.desktop.dispose();
 });
