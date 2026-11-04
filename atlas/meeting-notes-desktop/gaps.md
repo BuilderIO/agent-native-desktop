@@ -219,3 +219,15 @@ with ` · location`; highlight row joins + starts). One difference: ours adds an
 group for the highlighted event (`Now` / `Starts X` / `Ends in X`) before the `Today` /
 `Tomorrow` groups, where the source keeps only `Today`/`Tomorrow`. Recorded as a candidate
 structure difference; not changed (needs the running-app capture to accept a menu).
+
+### Correction: the tray heading group and truncations DO match the source (11/3 20:45)
+
+The earlier "candidate difference" note was my mistake because I stopped at `vyt` and had not
+read `uyt`. `uyt` (main:162396) builds exactly three groups: the highlighted event under
+`dyt(event, now)` (main:162434) — `Ends in X` / `Now` / `Starts X` — then `Today`, then
+`Tomorrow`; the highlighted event is removed from the Today/Tomorrow lists. That is what our
+`menubar.ts` does. The truncations also match: title `myt` (main:162466) threshold `$vt=60`
+(main:162283) sliced to 57 + `...` — ours `truncate(title, 60)`; sublabel `gyt` (main:162474)
+`maxChars` = `eyt=42` with an icon or `v7=50` without (main:162284-162285) — ours `provider ? 42 : 50`.
+So the tray menu is aligned to the source; no change needed. (The icon-time condition differs by
+5 vs 10 minutes and is a minor follow-up, not a structure difference.)
