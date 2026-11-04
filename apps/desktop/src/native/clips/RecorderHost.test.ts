@@ -61,7 +61,10 @@ vi.mock("electron", () => ({
   systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
 }));
 
-async function fixture(conflict = false) {
+async function fixture(
+  conflict = false,
+  settings?: Parameters<typeof createRecorderHost>[0]["settings"],
+) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
   mocks.register.mockReturnValue(true);
@@ -137,6 +140,7 @@ async function fixture(conflict = false) {
     openSettings,
     registerWindow: registered,
     onError,
+    ...(settings ? { settings } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -376,6 +380,57 @@ describe("recorder surfaces", () => {
     expect(f.onError).toHaveBeenCalledOnce();
     f.host.dispose();
     expect(mocks.unregister).not.toHaveBeenCalled();
+  });
+  it("watches recovery identity changes even before a recording has been prepared", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await expect(f.invoke(0, "recoveryList")).resolves.toEqual([]);
+    expect(f.cookies.listenerCount("changed")).toBe(1);
+    f.cookies.emit("changed", {}, { httpOnly: true });
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "revoke");
+    expect(f.cookies.listenerCount("changed")).toBe(0);
+  });
+  it("opens the source sign-in surface when the selected shared session is signed out", async () => {
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    f.fetch.mockImplementation(async () => Response.json({ error: "Not authenticated" }));
+    await f.host.show();
+    expect(f.windows[0]!.webContents.getURL()).toMatch(/#sign-in$/);
+    expect(f.windows[0]!.config).toEqual(expect.objectContaining({ width: 320, height: 374 }));
+    expect(f.fetch).toHaveBeenCalledOnce();
+  });
+  it("closes settings on an account-cookie change even when the browser session object stays the same", async () => {
+    const readSignIn = vi.fn(async () => ({
+      serverHost: "fixture.invalid",
+      serverReachable: true,
+    }));
+    await using f = await fixture(false, {
+      services: { readSignIn } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows[1]!.config).toEqual(expect.objectContaining({ width: 720, height: 562 }));
+    await expect(f.invoke(1, "settings", { operation: "signin.snapshot" })).resolves.toEqual({
+      ok: true,
+      value: { serverHost: "fixture.invalid", serverReachable: true },
+    });
+    f.cookies.emit("changed", {}, { httpOnly: false });
+    expect(f.windows[1]!.destroyed).toBe(false);
+    f.cookies.emit("changed", {}, { httpOnly: true });
+    expect(f.windows[1]!.destroyed).toBe(true);
+    await expect(f.invoke(1, "settings", { operation: "signin.snapshot" })).rejects.toThrow(
+      "Untrusted",
+    );
+    expect(readSignIn).toHaveBeenCalledOnce();
   });
   it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
     await using f = await fixture();
