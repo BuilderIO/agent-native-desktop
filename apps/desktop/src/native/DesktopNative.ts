@@ -25,7 +25,7 @@ import {
   resolveBackgroundAppScope,
 } from "./AppSessionBindings.ts";
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
-import { createMeetingCaptureAccess } from "./MeetingCaptureAccess.ts";
+import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import * as Electron from "electron";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -642,13 +642,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
-    permissionGranted: async () => {
+    permissionGranted: async (sources) => {
       const epoch = bindingEpoch;
       const owned = selectSession(meetingOrigin);
       const identity = await readMeetingIdentity(owned, meetingOrigin);
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      await captureAccess.prepare(current);
+      await captureAccess.prepare(current, sources);
       if (
         !current() ||
         (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
@@ -1380,7 +1380,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       const owned = background.get(meetingOrigin);
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      await captureAccess.fix(current);
+      await captureAccess.fix(current, meeting?.captureSources());
       if (owned && current()) await meetingHost?.showPermissions();
     },
     startRecordingNote: async (id, event) => {
@@ -1392,7 +1392,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
       if (!current()) throw new Error("Meeting session changed");
-      await captureAccess.prepare(current);
+      await prepareCaptureWith(
+        captureAccess,
+        () => meeting?.captureSources() ?? { systemAudio: true },
+        current,
+      );
       if (
         !current() ||
         (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
