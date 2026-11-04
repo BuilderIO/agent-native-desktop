@@ -383,3 +383,39 @@ Changing this touches the capture/permission seam that belongs to sol-t3-capture
 20:50), so it is recorded here and posted as a NOTE for that lane, not patched in this branch.
 The granted-case labels we already match ("Open note" + "& open note" = the brand-neutral
 form of the source's `Open <app>` / `& open <app>`; "Dismiss notification").
+
+### Notice variant map and the overflow menu we do not render (11/4 04:05) — recorded
+
+Correction + detail after reading the notice root (`He`, chunk `notification--YlSz5cz.js`
+2737-2917). The root picks the card by notification field:
+`variant === "gmail-early-access"` → one card, `variant === "watermark-setup-required"` →
+another, else `accessibilityRequiredByWorkspace === undefined ? (flag ? Be : Ce) : pe` wrapped
+in a client provider. So the **normal meeting notice is `Ce`** (the rail + copy + action segment
+we already match), `pe` is the **workspace-accessibility-required** variant (its
+"Open Accessibility settings" / "Allow and start notes" / "Allow and join <app>" primary and
+"Continue without <app>" / "Join <app> without <app>" secondary), and the earlier note in this
+file about that permission label set applies to `pe`, not to the general notice.
+
+`Ce` details, all read:
+
+- Copy column `flex grow flex-col justify-center truncate pr-2 leading-snug select-none`, title
+  `truncate text-sm font-book text-ink-primary`, body `text-sm text-ink-secondary-strong` — ours
+  matches.
+- Action segment `flex shrink-0 rounded-xl shadow-xs` = left button `rounded-r-none` (app icon
+  `size-6 rounded-md`, or a VCAM icon when `vcMetadata` is present) whose label is
+  `te = vcMetadata?.joinURI ? "Join " + (appName ?? "Meeting") : "Take notes"` and whose
+  second line is `Auto-starting...` when `autoStart`, else `& open <app>` when a note exists and
+  the notice is not mic-app triggered. **Ours matches "Take notes" and "& open note" (the
+  brand-neutral form); "Join <app>" and "Auto-starting..." need the join URI / autostart state**,
+  which our notice feed does not carry.
+- Right chevron button `h-12 rounded-l-none border-l-0 p-1.5` opens a dropdown with:
+  `Join Meeting` (`join_meeting`), separator + `Cancel` (when autoStart), `Open <app>`
+  (`start_note`), separator, `Turn off notifications for <app>` (when mic-app + known app id),
+  `Change Notification Settings` (`openSettings("notifications")`). The root also has a
+  `Last time · <date>` recap panel (`px-2 pb-2`, `rounded-xl px-2.5 py-2`, `mb-1 text-[11px]`).
+
+Ours renders a single primary + dismiss and no overflow. Adding the chevron/dropdown needs the
+host actions above (`join_meeting`, `start_note`, `turn_off_notifications_for_app`,
+`openSettings("notifications")`), the join/recap state on the notice feed, and a window that
+resizes or grows so the menu is not clipped by the 404x104 notice — so it is recorded, not
+changed here.
