@@ -47,6 +47,7 @@ import {
   createVoiceSetupStore,
   createVoiceFlow,
   createVoiceRuntime,
+  createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
@@ -423,7 +424,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         scope,
       ).load();
       voiceSetupRequired = completion === null;
-      return createVoiceRuntime({
+      const runtime = await createVoiceRuntime({
         ...voiceOptions,
         session: () => {
           const current = selectSession(voiceOrigin);
@@ -438,6 +439,39 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           draw();
         },
       });
+      // Loopback surface for first-party clients (RUNTIME-INTERFACE.md v1).
+      const server = await createVoiceRuntimeServer({
+        provider: {
+          busy: () => runtime.busy(),
+          defaultModel: () => runtime.preferences().modelId,
+          models: () => runtime.modelStatus(),
+          prepare: (id, signal) => runtime.prepareModel(id, signal),
+          transcribe: async (input, signal) => {
+            const text = await runtime.transcribe(
+              {
+                audio: input.audio,
+                format: input.format,
+                ...(input.sampleRate === undefined ? {} : { sampleRate: input.sampleRate }),
+                channels: input.channels,
+                language: input.language,
+              },
+              signal,
+            );
+            return {
+              text,
+              model: input.model || runtime.preferences().modelId,
+              language: input.language,
+            };
+          },
+        },
+        directory: environment.stateDir,
+      });
+      const disposeRuntime = runtime.dispose.bind(runtime);
+      runtime.dispose = async () => {
+        await server.close().catch(() => {});
+        await disposeRuntime();
+      };
+      return runtime;
     },
     onInvalidated() {
       voice = undefined;

@@ -15,10 +15,12 @@ export type VoiceRuntimeModel = {
   license: string;
 };
 export type VoiceRuntimeTimings = { queueMs: number; transcribeMs: number; totalMs: number };
-export type VoiceRuntimeTranscription = {
+export type VoiceRuntimeTranscriptionResult = {
   text: string;
   model: string;
   language: string;
+};
+export type VoiceRuntimeTranscription = VoiceRuntimeTranscriptionResult & {
   timings: VoiceRuntimeTimings;
 };
 export type VoiceRuntimeTranscribeInput = {
@@ -32,12 +34,12 @@ export type VoiceRuntimeTranscribeInput = {
 export type VoiceRuntimeProvider = {
   busy(): boolean;
   defaultModel(): string;
-  models(): VoiceRuntimeModel[];
+  models(): VoiceRuntimeModel[] | Promise<VoiceRuntimeModel[]>;
   prepare(id: string, signal: AbortSignal): Promise<void>;
   transcribe(
     input: VoiceRuntimeTranscribeInput,
     signal: AbortSignal,
-  ): Promise<VoiceRuntimeTranscription>;
+  ): Promise<VoiceRuntimeTranscriptionResult>;
 };
 
 export type VoiceRuntimeErrorCode = "model-missing" | "busy" | "too-long" | "internal";
@@ -206,21 +208,22 @@ export async function createVoiceRuntimeServer(options: {
         if (method === "GET" && url.pathname === "/v1/models") {
           respond(response, 200, {
             default: options.provider.defaultModel(),
-            models: options.provider.models(),
+            models: await options.provider.models(),
           });
           return;
         }
         const prepare = /^\/v1\/models\/([^/]+)\/prepare$/.exec(url.pathname);
         if (method === "POST" && prepare) {
           const id = decodeURIComponent(prepare[1] ?? "");
-          if (!options.provider.models().some((entry) => entry.id === id))
+          const models = await options.provider.models();
+          if (!models.some((entry) => entry.id === id))
             throw new VoiceRuntimeError(
               "model-missing",
               "This local speech model is not available",
             );
           await options.provider.prepare(id, controller.signal);
           respond(response, 202, {
-            model: options.provider.models().find((entry) => entry.id === id),
+            model: models.find((entry) => entry.id === id),
           });
           return;
         }
@@ -234,9 +237,14 @@ export async function createVoiceRuntimeServer(options: {
           } catch {
             throw new VoiceRuntimeError("internal", "Invalid request body", "INVALID_REQUEST");
           }
-          const input = parseTranscribeBody(parsed, options.provider.models(), maxAudioBytes);
+          const input = parseTranscribeBody(parsed, await options.provider.models(), maxAudioBytes);
+          const started = Date.now();
           const result = await options.provider.transcribe(input, controller.signal);
-          respond(response, 200, result);
+          const transcribeMs = Date.now() - started;
+          respond(response, 200, {
+            ...result,
+            timings: { queueMs: 0, transcribeMs, totalMs: transcribeMs },
+          });
           return;
         }
         respond(response, 404, {
@@ -281,7 +289,18 @@ export async function createVoiceRuntimeServer(options: {
       active.clear();
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await NodeFSP.rm(descriptorPath, { force: true }).catch(() => {});
+      // Only remove our own descriptor; a replacement runtime may already own the file.
+      try {
+        const current: unknown = JSON.parse(await NodeFSP.readFile(descriptorPath, "utf8"));
+        if (
+          current &&
+          typeof current === "object" &&
+          (current as { token?: unknown }).token === token
+        )
+          await NodeFSP.rm(descriptorPath, { force: true });
+      } catch {
+        // Descriptor already gone or unreadable; nothing to clean up.
+      }
     },
   };
 }
