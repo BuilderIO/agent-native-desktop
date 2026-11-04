@@ -82,11 +82,9 @@ function MeetingNotice(props: Props & { prefix: string }) {
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
-    h(
-      "span",
-      { className: "app-mark", "aria-hidden": true },
-      h(IconNotes, { size: 22, stroke: 1.7 }),
-    ),
+    // The original's notice card leads with a thin calendar-colour rail, not a logo tile
+    // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
+    h("span", { className: "notice-mark", "aria-hidden": true }),
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
     h(
       ActionLink,

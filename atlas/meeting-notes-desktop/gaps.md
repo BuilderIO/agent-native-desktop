@@ -204,3 +204,18 @@ Not changed this turn: the notice's action set is state-dependent (calendar vs d
 call) and the overflow needs a source read of the notification's action model, plus the
 real-app capture to accept any of it. Recorded with the chunk name for the round that has
 the capture.
+
+### Tray menu structure and meeting rows from the source (11/3 20:26)
+
+Tray menu template `T7` (main:162860-162915) when signed in:
+upcoming-meeting groups (`vyt` main:162527) + separator, then `Open Granola`, `New Note`,
+`Settings` (opens settings/calendar), then a disabled version row `Granola v<version>`, then
+update rows and Quit options. Group labels are `Today`/`Tomorrow` (main:162534); each event row
+is `_yt` (main:162492): `label = myt(event)` (title), `sublabel = gyt(event, …)`
+(main:162474) = `start - end`, plus ` · location` when shown, truncated; the highlighted
+(current/next) row gets a join icon and opens the join URI then starts a note.
+Ours (`menubar.ts` row) matches the row shape (title label; `HH:MM AM - HH:MM AM` sublabel
+with ` · location`; highlight row joins + starts). One difference: ours adds an extra heading
+group for the highlighted event (`Now` / `Starts X` / `Ends in X`) before the `Today` /
+`Tomorrow` groups, where the source keeps only `Today`/`Tomorrow`. Recorded as a candidate
+structure difference; not changed (needs the running-app capture to accept a menu).
