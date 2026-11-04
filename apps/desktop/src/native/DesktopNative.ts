@@ -607,6 +607,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       stateDir: environment.stateDir,
       platform: environment.platform,
       anchor: () => menuBar.inspectItems().clips?.bounds,
+      serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
       session: () => selectSession(clipsOrigin),
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
