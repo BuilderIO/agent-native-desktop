@@ -7,6 +7,34 @@ NodeTest.test(
   "electron adapter owns tray lifecycle and keeps hot-corner polling off until enabled",
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval"] });
+    let starts = 0;
+    let notified!: () => void;
+    let recorded!: () => void;
+    const notificationShown = new Promise<void>((resolve) => {
+      notified = resolve;
+    });
+    const recordingStarted = new Promise<void>((resolve) => {
+      recorded = resolve;
+    });
+    const notifications: Notification[] = [];
+    class Notification extends NodeEvents.EventEmitter {
+      closed = 0;
+      readonly options: { title: string; body: string; silent: boolean };
+      constructor(options: { title: string; body: string; silent: boolean }) {
+        super();
+        this.options = options;
+        notifications.push(this);
+      }
+      static isSupported() {
+        return true;
+      }
+      show() {
+        notified();
+      }
+      close() {
+        this.closed++;
+      }
+    }
     let trays = 0,
       destroyed = 0,
       menus = 0,
@@ -64,6 +92,7 @@ NodeTest.test(
       }
     }
     const electron = {
+      Notification,
       Tray,
       BrowserWindow: Window,
       Menu: { buildFromTemplate: (entries: unknown) => entries },
@@ -95,7 +124,10 @@ NodeTest.test(
         flowState = options.onState;
         return {
           start: async () => {},
-          startNew: async () => {},
+          startNew: async () => {
+            starts++;
+            recorded();
+          },
           stop: async () => {},
           cancel: async () => {},
           dispose: async () => {},
@@ -119,7 +151,15 @@ NodeTest.test(
     NodeAssert.equal(windows.length, 1);
     NodeAssert.match(windows[0]!.html, /Denied/);
     await desktop.enable();
-    await desktop.startRecording();
+    helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await notificationShown;
+    NodeAssert.equal(starts, 0);
+    NodeAssert.equal(notifications[0]!.options.title, "Take meeting notes?");
+    notifications[0]!.emit("click");
+    notifications[0]!.emit("click");
+    await recordingStarted;
+    NodeAssert.equal(starts, 1);
+    NodeAssert.equal(notifications[0]!.closed, 1);
     flowState?.("recording");
     for (let i = 0; i < 24; i++) await Promise.resolve();
     const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));

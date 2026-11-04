@@ -210,3 +210,11 @@ it("does not refresh the menu when a fix request is no longer valid", async () =
   expect(f.changed).not.toHaveBeenCalled();
   expect(f.showGuide).not.toHaveBeenCalled();
 });
+
+it("microphone-only capture and repair never request or require system audio", async () => {
+  const f = fixture({ "system-audio": "denied" });
+  await f.access.prepare(() => true, { systemAudio: false });
+  expect(f.calls).toEqual([]);
+  await f.access.fix(() => true, { systemAudio: false });
+  expect(f.calls).toEqual(["changed"]);
+});

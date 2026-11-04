@@ -15,6 +15,14 @@ import {
 type Rectangle = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 export type MeetingElectronHost = {
+  Notification?: {
+    new (options: { title: string; body: string; silent: boolean }): {
+      on(event: "click" | "failed", callback: () => void): unknown;
+      show(): void;
+      close(): void;
+    };
+    isSupported(): boolean;
+  };
   BrowserWindow: new (options: SurfaceWindowOptions) => SurfaceWindow;
   Tray: new (icon: string) => {
     setTitle(title: string): void;
@@ -109,8 +117,49 @@ export function bootMeetingDesktopElectron(
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) => new electron.BrowserWindow(config),
         tray,
+        ...(electron.Notification
+          ? {
+              notifications: {
+                show(title: string, start: () => void) {
+                  const Notification = electron.Notification!;
+                  let notification: InstanceType<typeof Notification> | undefined;
+                  let active = true;
+                  const report = () => {
+                    if (active && isOwnerCurrent())
+                      options.onError(new Error("Meeting notification unavailable"));
+                  };
+                  try {
+                    if (!Notification.isSupported()) throw new Error("Unavailable");
+                    notification = new Notification({
+                      title: "Take meeting notes?",
+                      body: title.slice(0, 500),
+                      silent: true,
+                    });
+                    notification.on("click", () => {
+                      if (active && isOwnerCurrent()) start();
+                    });
+                    notification.on("failed", report);
+                    notification.show();
+                  } catch {
+                    report();
+                  }
+                  return {
+                    close() {
+                      active = false;
+                      try {
+                        notification?.close();
+                      } catch {
+                        /* Invalidated before native teardown. */
+                      }
+                    },
+                  };
+                },
+              },
+            }
+          : {}),
         actions,
         isOwnerCurrent,
+        cursorPoint: () => electron.screen.getCursorScreenPoint(),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         ...(options.backgroundProof === undefined
@@ -167,6 +216,7 @@ export {
   type MeetingAuxiliaryOptions,
   type PermissionKind,
   type PermissionStatuses,
+  type MeetingSetupState,
   type PresenceState,
   type PrivacyState,
 } from "./auxiliary.ts";
@@ -184,3 +234,5 @@ export { createMeetingMenuSession } from "./menubar-session.ts";
 export { meetingProviderIcon } from "./provider-icons.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
+
+export { type MeetingPreferences } from "./preferences.ts";

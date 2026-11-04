@@ -5,7 +5,7 @@ import { ClipsCompanion } from "./clips/index.ts";
 import { ComputerClient } from "./computer/index.ts";
 import type { CallerContext } from "./context.ts";
 
-NodeTest.test("maps fake Electron and calendar states and delegates grant help", async () => {
+NodeTest.test("maps Electron states and keeps calendar setup outside OS grant help", async () => {
   const opened: string[] = [];
   const adapter = new PermissionStateAdapter({
     platform: "darwin",
@@ -21,16 +21,15 @@ NodeTest.test("maps fake Electron and calendar states and delegates grant help",
   });
   NodeAssert.equal(await adapter.state("microphone"), "not-determined");
   NodeAssert.equal(await adapter.state("camera"), "restricted");
-  NodeAssert.equal(await adapter.state("calendar"), "denied");
+  NodeAssert.equal(await adapter.state("calendar"), "unavailable");
   NodeAssert.equal(await adapter.state("accessibility"), "unknown");
   NodeAssert.equal(await adapter.state("full-disk-access"), "unknown");
   await adapter.openGrantHelp("screen-recording");
-  await adapter.openGrantHelp("calendar");
+  await NodeAssert.rejects(adapter.openGrantHelp("calendar"), /connected calendar provider/);
   NodeAssert.equal(opened[0], "screen-recording");
-  NodeAssert.match(opened[1]!, /Privacy_Calendars/);
+  NodeAssert.deepEqual(opened, ["screen-recording"]);
   NodeAssert.deepEqual(appPermissions(["capture.audio@1", "calendar.read@1", "capture.audio@1"]), [
     "microphone",
-    "calendar",
   ]);
 });
 
