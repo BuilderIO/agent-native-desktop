@@ -2,7 +2,13 @@ import type { VoiceSession } from "../dictation/flow.ts";
 
 export type LiveMeetingNote = {
   title: string;
-  segments: { speaker: string | null; content: string }[];
+  segments: {
+    speaker: string | null;
+    content: string;
+    source?: "microphone" | "system" | null;
+    /** Sample-relative milliseconds; never a wall-clock timestamp. */
+    startMs?: number | null;
+  }[];
   phase: "loading" | "ready" | "unavailable";
 };
 
@@ -57,12 +63,21 @@ export async function readLiveMeetingNote(options: {
         typeof segment !== "object" ||
         segment.documentId !== noteId ||
         typeof segment.content !== "string" ||
-        (segment.speaker !== null && typeof segment.speaker !== "string")
+        (segment.speaker !== null && typeof segment.speaker !== "string") ||
+        (segment.source !== undefined &&
+          segment.source !== null &&
+          segment.source !== "microphone" &&
+          segment.source !== "system") ||
+        (segment.startMs !== undefined &&
+          segment.startMs !== null &&
+          (!Number.isSafeInteger(segment.startMs) || segment.startMs < 0))
       )
         throw new Error("Invalid live transcript segment");
       tail.push({
         speaker: segment.speaker?.slice(0, 100) ?? null,
         content: segment.content.slice(0, 2000),
+        ...(segment.source !== undefined ? { source: segment.source } : {}),
+        ...(segment.startMs !== undefined ? { startMs: segment.startMs } : {}),
       });
       if (tail.length > 8) tail.shift();
     }
