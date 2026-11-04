@@ -1355,6 +1355,16 @@ export function createServerEnvironmentAtoms<R, E>(
           ),
         ),
     }),
+    connectBuilder: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:connect-builder",
+      tag: WS_METHODS.providerBuilderConnect,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    disconnectBuilder: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:disconnect-builder",
+      tag: WS_METHODS.providerBuilderDisconnect,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     consumeResetCredit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:consume-reset-credit",
       tag: WS_METHODS.providerConsumeResetCredit,

@@ -36,22 +36,25 @@ export function NoProjectsHero() {
           <div className="flex min-h-0 flex-1 flex-col">
             <div aria-hidden className="min-h-0 flex-1" />
             <div className="border-t border-border px-6 py-4">
-              <p className="mb-3 text-center text-xs text-muted-foreground">Start a chat</p>
+              <p className="mb-3 text-center text-xs text-muted-foreground">No chat open</p>
               <div className="flex justify-center gap-2">
-                <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
-                  <PlusIcon className="size-4" />
-                  Add project
-                </Button>
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button
                     size="sm"
-                    variant="outline"
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
-                    Start without a project
+                    Start a chat
                   </Button>
                 )}
+                <Button
+                  size="sm"
+                  variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
+                  onClick={() => openCommandPalette({ open: "add-project" })}
+                >
+                  <PlusIcon className="size-4" />
+                  Add project
+                </Button>
               </div>
             </div>
           </div>
@@ -72,27 +75,30 @@ export function NoProjectsHero() {
         <Empty size="hero" className="flex-1">
           <div className="w-full max-w-lg px-8 py-12">
             <EmptyHeader className="max-w-none">
-              <EmptyTitle>What should we work on?</EmptyTitle>
+              <EmptyTitle>What can I help with?</EmptyTitle>
               <EmptyDescription>
                 {scratchTargetEnvironmentId === null
                   ? "Add a project to start your first thread."
-                  : "Add a project, or start without one."}
+                  : "Start a chat, or add a project to work in."}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
-                <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
-                  <PlusIcon className="size-4" />
-                  Add project
-                </Button>
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button
                     size="sm"
-                    variant="outline"
                     onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
                   >
                     <MessageSquareDashedIcon className="size-4" />
-                    Start without a project
+                    Start a chat
                   </Button>
                 )}
+                <Button
+                  size="sm"
+                  variant={scratchTargetEnvironmentId === null ? "default" : "outline"}
+                  onClick={() => openCommandPalette({ open: "add-project" })}
+                >
+                  <PlusIcon className="size-4" />
+                  Add project
+                </Button>
               </div>
             </EmptyHeader>
           </div>
