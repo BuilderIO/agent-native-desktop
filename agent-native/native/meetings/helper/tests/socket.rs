@@ -235,11 +235,11 @@ fn fake_capture_closes_chunks_before_stop_and_flushes_final_chunks() {
     assert!(start.get("result").is_some(), "{start}");
     assert!(dir.join("capture-helper.pid").is_file());
     for source in ["microphone", "system"] {
-        for seq in 0..2 {
-            let file = dir.join(format!("{source}-{seq}-960000.wav"));
+        for (seq, samples) in [(0, 160000), (1, 960000)] {
+            let file = dir.join(format!("{source}-{seq}-{samples}.wav"));
             assert!(file.is_file());
         }
-        assert!(!dir.join(format!("{source}-2-16000.wav")).exists());
+        assert!(!dir.join(format!("{source}-2-816000.wav")).exists());
     }
     writeln!(
         stream,
@@ -253,7 +253,7 @@ fn fake_capture_closes_chunks_before_stop_and_flushes_final_chunks() {
     assert!(stop.get("result").is_some(), "{stop}");
     assert!(!dir.join("capture-helper.pid").exists());
     for source in ["microphone", "system"] {
-        for (seq, samples) in [(0, 960000), (1, 960000), (2, 16000)] {
+        for (seq, samples) in [(0, 160000), (1, 960000), (2, 816000)] {
             let file = dir.join(format!("{source}-{seq}-{samples}.wav"));
             assert_eq!(
                 std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,

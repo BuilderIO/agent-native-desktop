@@ -40,11 +40,12 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 .voice-pill--locked{width:102px}.voice-pill--error{width:91px;border:1.5px solid #e66d64;color:#ffaca5}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
 .voice-pill__wave{display:flex;gap:2px;height:20px;align-items:center;--voice-level:0}
-.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(calc((.11 + var(--voice-level) * .89) * var(--bar-height-scale, 1)));border-radius:.5px;background:#fff;transition:transform 60ms linear}
+.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(var(--voice-bar-scale));border-radius:.5px;background:#fff;animation:voice-pill-wave 1s infinite ease-in-out}
 .voice-pill__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .voice-pill__error{position:absolute;bottom:48px;max-width:290px;padding:12px 16px;border:1px solid #414141;border-radius:12px;background:#202020;text-align:center;color:#fff;line-height:1.5}
 .voice-pill__error strong{display:block;margin-bottom:4px;font-weight:550}.voice-pill__error span{color:#d2d2d2}
 @keyframes voice-pill-spin{to{transform:rotate(360deg)}}
+@keyframes voice-pill-wave{0%,100%{transform:scaleY(var(--voice-bar-scale))}20%{transform:scaleY(calc(var(--voice-bar-scale) * 1.2))}40%{transform:scaleY(calc(var(--voice-bar-scale) * 1.5))}80%{transform:scaleY(calc(var(--voice-bar-scale) * 1.1))}90%{transform:scaleY(calc(var(--voice-bar-scale) * 1.3))}}
 @media(prefers-reduced-motion:reduce){.voice-pill__spin{animation:none}.voice-pill__wave i{transition:none}}
 `;
 
@@ -83,6 +84,7 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
                     style={
                       {
                         "--bar-height-scale": heightScale,
+                        "--voice-bar-scale": `calc((.11 + var(--voice-level) * .89) * ${heightScale})`,
                         animationDelay: `${delaySeconds}s`,
                       } as CSSProperties
                     }

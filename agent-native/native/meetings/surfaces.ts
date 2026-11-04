@@ -534,7 +534,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       recordingOffer = true;
       await render("notice", title, [
         ["start", "Start recording"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
@@ -552,7 +552,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             noticePhase = "started";
             void render("notice", title, [
               ["start", "Start recording"],
-              ["dismiss", "Dismiss"],
+              ["dismiss", "Dismiss notification"],
             ]).catch(() => {});
           },
           Math.max(0, delay),
@@ -569,7 +569,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       return render("notice", title, [
         ["notes", "Open Notes"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
     },
     showEndPrompt(title) {

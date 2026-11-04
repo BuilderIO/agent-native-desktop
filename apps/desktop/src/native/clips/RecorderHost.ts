@@ -227,7 +227,9 @@ export async function createRecorderHost(options: {
       return callback(false);
     if (permission !== "media" || options.platform !== "darwin") return callback(true);
     const types = "mediaTypes" in details ? details.mediaTypes : undefined;
-    if (!types?.length || types.some((kind) => kind !== "audio" && kind !== "video"))
+    // Electron 44 sends an empty media list for getDisplayMedia. The display
+    // handler below still requires this recorder's explicit source selection.
+    if (types === undefined || types.some((kind) => kind !== "audio" && kind !== "video"))
       return callback(false);
     const grant = async () => {
       for (const type of types) {
