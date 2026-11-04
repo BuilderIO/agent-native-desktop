@@ -1422,3 +1422,61 @@ NodeTest.test("meter script updates mirrored halves only for its rendered versio
   );
   f.surfaces.dispose();
 });
+
+NodeTest.test("consent indicator animates only during the current consent window", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+  const w = f.windows[0]!;
+  w.navigate(w.action("start"));
+  for (let i = 0; i < 32; i++) await Promise.resolve();
+  const html = decodeURIComponent(w.loads.at(-1)!);
+  NodeAssert.equal((html.match(/data-consent-bar=/g) ?? []).length, 6);
+  const meterScripts = () => w.scripts.filter((script) => script.includes("data-consent-bar"));
+  NodeAssert.equal(meterScripts().length, 1);
+  t.mock.timers.tick(200);
+  NodeAssert.equal(meterScripts().length, 2);
+  const script = meterScripts().at(-1)!;
+  const bars = Array.from({ length: 6 }, () => ({ style: { transform: "" } }));
+  const doc = { body: { dataset: { meterVersion: "offer:999" } }, querySelectorAll: () => bars };
+  NodeVM.runInNewContext(script, { document: doc });
+  NodeAssert.ok(bars.every((bar) => bar.style.transform === ""));
+  doc.body.dataset.meterVersion = /data-meter-version="([^"]+)"/.exec(html)![1]!;
+  NodeVM.runInNewContext(script, { document: doc });
+  NodeAssert.ok(bars.every((bar) => /^translateY\([3-8]px\)$/.test(bar.style.transform)));
+  NodeAssert.deepEqual(
+    bars.slice(0, 3).map((bar) => bar.style.transform),
+    bars.slice(3).map((bar) => bar.style.transform),
+  );
+  f.surfaces.hideNotice();
+  const count = meterScripts().length;
+  t.mock.timers.tick(1000);
+  NodeAssert.equal(meterScripts().length, count);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("consent animation stops on recording transition and owner revocation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  for (const end of ["recording", "revoke", "owner-loss", "failure"] as const) {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+    const w = f.windows[0]!;
+    w.navigate(w.action("start"));
+    for (let i = 0; i < 32; i++) await Promise.resolve();
+    if (end === "recording") {
+      await f.surfaces.update({ upcoming: [], recording: true });
+      t.mock.timers.tick(5000);
+      for (let i = 0; i < 32; i++) await Promise.resolve();
+    } else if (end === "failure") await f.surfaces.recordingStartFailed?.();
+    else if (end === "owner-loss") f.revokeOwner();
+    else f.surfaces.revoke();
+    const count = w.scripts.filter((script) => script.includes("data-consent-bar")).length;
+    t.mock.timers.tick(400);
+    NodeAssert.equal(
+      w.scripts.filter((script) => script.includes("data-consent-bar")).length,
+      count,
+      end,
+    );
+    f.surfaces.dispose();
+  }
+});

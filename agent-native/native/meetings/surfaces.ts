@@ -179,6 +179,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let offerConsent = false;
   let consentReady = false;
   let consentTimer: ReturnType<typeof setTimeout> | undefined;
+  let consentAnimation: ReturnType<typeof setInterval> | undefined;
+  const stopConsentAnimation = () => {
+    if (consentAnimation) clearInterval(consentAnimation);
+    consentAnimation = undefined;
+  };
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
@@ -221,6 +226,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    stopConsentAnimation();
     if (consentTimer) clearTimeout(consentTimer);
     consentTimer = undefined;
     offerConsent = false;
@@ -322,6 +328,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function assignWindowRole(window: SurfaceWindow, kind: Kind) {
     const previous = windowRoles.get(window);
     if (previous && previous !== kind) {
+      if (previous === "offer") stopConsentAnimation();
       versions.set(previous, (versions.get(previous) ?? 0) + 1);
       active.delete(previous);
       stopPointerWatch(previous);
@@ -528,6 +535,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       revoke();
       return Promise.resolve();
     }
+    if (kind === "offer") stopConsentAnimation();
     const version = (versions.get(kind) ?? 0) + 1;
     versions.set(kind, version);
     const epoch = generation;
@@ -785,6 +793,45 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (options.backgroundProof) w.hide();
         else w.showInactive();
         if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
+        if (
+          kind === "offer" &&
+          offerConsent &&
+          !options.backgroundProof &&
+          w.webContents.executeJavaScript
+        ) {
+          stopConsentAnimation();
+          const animate = () => {
+            if (
+              !current() ||
+              !offerConsent ||
+              versions.get("offer") !== version ||
+              windowRoles.get(w) !== "offer" ||
+              w.isDestroyed()
+            ) {
+              stopConsentAnimation();
+              return;
+            }
+            const gain = 0.3 + Math.random() * 0.5;
+            const offsets = [2, 1, 2].map((divisor) =>
+              Math.round(
+                10 -
+                  Math.min(
+                    Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5,
+                    7,
+                  ),
+              ),
+            );
+            const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`offer:${version}`)}) return; const offsets = ${JSON.stringify(offsets)}; document.querySelectorAll('[data-consent-bar]').forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)'; }); })()`;
+            try {
+              void w.webContents.executeJavaScript!(script).catch(() => {});
+            } catch {
+              /* The renderer may have closed. */
+            }
+          };
+          animate();
+          consentAnimation = setInterval(animate, 200);
+          consentAnimation.unref();
+        }
       });
     pending.set(kind, task);
     return task;
