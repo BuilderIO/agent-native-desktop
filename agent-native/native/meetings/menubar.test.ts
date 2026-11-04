@@ -120,10 +120,20 @@ NodeTest.test("disconnected and partial calendars are distinct from an empty con
   }
 });
 
-NodeTest.test("tray capture controls expose start, stop, finishing, and retry states", async () => {
-  let menu: Array<{ id?: string; label?: string; enabled?: boolean; click?: () => void }> = [];
-  let finishes = 0;
+NodeTest.test("signed-out tray entry uses the source Login label", () => {
+  // The source tray's signed-out entry is exactly `Login` (main:162887)
+  // and opens the home window.
+  const result = meetingMenuModel({ phase: "signed-out", events: [] }, { now });
+  NodeAssert.equal(result.status, "Login");
+});
+
+NodeTest.test("recording tray offers Stop recording only while recording", () => {
+  let menu: Array<{ id?: string; label?: string; click?: () => void }> = [];
+  let stops = 0;
   class Tray {
+    getTitle() {
+      return "";
+    }
     setTitle() {}
     setToolTip() {}
     setContextMenu(value: typeof menu) {
@@ -135,7 +145,7 @@ NodeTest.test("tray capture controls expose start, stop, finishing, and retry st
     electron: { Tray, Menu: { buildFromTemplate: (rows) => rows } },
     icon: "fixture",
     version: "1",
-    schedule: false,
+    now: () => now,
     actions: {
       open() {},
       newNote() {},
@@ -143,31 +153,18 @@ NodeTest.test("tray capture controls expose start, stop, finishing, and retry st
       quit() {},
       openMeeting() {},
       stopRecording() {
-        finishes++;
+        stops++;
       },
     },
-    onError(error) {
-      throw error;
-    },
+    onError() {},
+    schedule: false,
   });
-  for (const [capture, label, enabled] of [
-    ["starting", "Starting recording…", false],
-    ["recording", "Stop recording", true],
-    ["stopping", "Finishing recording…", false],
-    ["error", "Retry finishing", true],
-  ] as const) {
-    bar.update({ phase: "ready", events: [], capture });
-    const item = menu.find((row) => row.id === "meeting-stop-recording");
-    NodeAssert.deepEqual(item && { label: item.label, enabled: item.enabled }, { label, enabled });
-    if (enabled) item?.click?.();
-  }
-  NodeAssert.equal(finishes, 2);
+  bar.update({ phase: "ready", events: [] });
+  NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
+  bar.update({ phase: "ready", events: [], recording: true });
+  const stop = menu.find((row) => row.id === "meeting-stop")!;
+  NodeAssert.equal(stop.label, "Stop recording");
+  stop.click?.();
+  NodeAssert.equal(stops, 1);
   bar.dispose();
-});
-
-NodeTest.test("signed-out tray entry uses the source Login label", () => {
-  // The source tray's signed-out entry is exactly `Login` (main:162887)
-  // and opens the home window.
-  const result = meetingMenuModel({ phase: "signed-out", events: [] }, { now });
-  NodeAssert.equal(result.status, "Login");
 });

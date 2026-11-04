@@ -17,6 +17,8 @@ export type MeetingMenuState = {
   partial?: boolean;
   detection?: "active" | "permission" | "unavailable";
   capture?: "starting" | "recording" | "stopping" | "error";
+  /** True while a note is recording, so the tray can offer Stop. */
+  recording?: boolean;
 };
 export type MenuBarEntry = {
   id?: string;
@@ -299,8 +301,15 @@ export function bootMeetingMenuBar(options: {
             : (options.actions.retry ?? options.actions.settings),
         ),
       });
+    entries.push({ type: "separator" });
+    // A detailed capture state owns one control; boolean-only feeds remain supported.
+    if (!state.capture && state.recording && options.actions.stopRecording)
+      entries.push({
+        id: "meeting-stop",
+        label: "Stop recording",
+        click: run(options.actions.stopRecording),
+      });
     entries.push(
-      { type: "separator" },
       { id: "meeting-open", label: "Open Agent-Native", click: run(options.actions.open) },
       {
         id: "meeting-new",

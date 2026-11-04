@@ -1339,9 +1339,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           : meetingRecordingNoteId && meetingState.endsWith("error")
             ? "error"
             : undefined;
+    const recording = meetingState === "Meeting recording" || meetingState === "Meeting stopping";
     menuBar.update({
       ...menuState,
       ...(capture ? { capture } : {}),
+      ...(recording ? { recording: true } : {}),
       ...((menuState.phase === "ready" || menuState.phase === "disconnected") && missing
         ? { detection: "permission" as const }
         : {}),
