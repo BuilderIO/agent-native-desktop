@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,6 +9,7 @@ import * as NodeTest from "node:test";
 import { createMeetingFlow } from "./flow.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkStore } from "./meeting-chunk-store.ts";
+import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
 
 // Opt in with a helper built using `cargo build --features fake-capture`.
 const executable = process.env.MEETING_FAKE_HELPER;
@@ -17,6 +19,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-page-start-"));
   let current = true;
   let publishCount = 0;
+  let sessionPublishCount = 0;
   let stopCount = 0;
   const startEntered = Promise.withResolvers<void>();
   const startGate = Promise.withResolvers<void>();
@@ -54,6 +57,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     selectedNoteId: () => null,
     onState: (state) => states.push(state),
     onRecordingNote: () => publishCount++,
+    onRecordingSession: () => sessionPublishCount++,
     createHost: () => helper,
   });
   try {
@@ -82,6 +86,7 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     await NodeAssert.rejects(starting, /session changed/);
     NodeAssert.deepEqual(helperCalls, ["capture.audio.start", "capture.audio.stop"]);
     NodeAssert.equal(publishCount, 0);
+    NodeAssert.equal(sessionPublishCount, 0);
     NodeAssert.equal(states.includes("recording"), false);
     NodeAssert.equal(stopCount, 1);
     NodeAssert.equal(
@@ -101,6 +106,100 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+NodeTest.test(
+  "flow accepts paired levels after start ack and forwards current disconnect clears",
+  async (t) => {
+    const recordingId = "00000000-0000-4000-8000-000000000099";
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request(): Promise<unknown>;
+      stop(): Promise<void>;
+      terminateSession(): Promise<void>;
+    };
+    helper.request = async () => ({ status: "ok" });
+    helper.stop = async () => {};
+    helper.terminateSession = async () => {};
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
+      helper.emit("capture.audio.levels", {
+        recordingId,
+        microphone: 0.4,
+        system: 0.2,
+        systemEnabled: true,
+        microphoneMuted: null,
+        systemMuted: null,
+      });
+    });
+    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+      clientRecordingId: recordingId,
+    }));
+    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const session = {
+      async fetch(url: string) {
+        if (new URL(url).pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        throw new Error(`Unexpected request ${new URL(url).pathname}`);
+      },
+    };
+    const levels: unknown[] = [];
+    const clears: unknown[] = [];
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: "fixture",
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      createHost: () => helper as unknown as CaptureHelperHost,
+      onState() {},
+      onAudioLevels: (sample) => levels.push(sample),
+      onAudioLevelsCleared: (recording) => clears.push(recording),
+    });
+    await flow.start("note-1");
+    NodeAssert.equal(levels.length, 0, "pre-ack event is dropped");
+    helper.emit("capture.audio.levels", {
+      recordingId: "00000000-0000-4000-8000-000000000098",
+      microphone: 0.8,
+      system: 0.8,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    helper.emit("capture.audio.levels", {
+      recordingId,
+      microphone: 0.3,
+      system: 0,
+      systemEnabled: false,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    NodeAssert.deepEqual(levels, [
+      {
+        documentId: "note-1",
+        clientRecordingId: recordingId,
+        microphone: 1,
+        system: 0,
+        systemEnabled: false,
+        microphoneMuted: null,
+        systemMuted: null,
+      },
+    ]);
+    helper.emit("disconnected");
+    NodeAssert.deepEqual(clears, [{ documentId: "note-1", clientRecordingId: recordingId }]);
+    await flow.stop();
+    helper.emit("capture.audio.levels", {
+      recordingId,
+      microphone: 0.9,
+      system: 0.9,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    NodeAssert.equal(levels.length, 1, "stopped flow does not publish levels");
+    NodeAssert.equal(helper.listenerCount("capture.audio.levels"), 0);
+    await flow.dispose();
+  },
+);
 
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {
@@ -122,6 +221,11 @@ for (const systemAudio of [true, false])
       const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-flow-"));
       const states: string[] = [];
       const chunks: { track: string; seq: number; duration: number; recording: string }[] = [];
+      const recordingSessions: {
+        documentId: string;
+        clientRecordingId: string;
+        captureStartedAtUnixMs?: number;
+      }[] = [];
       let finish: Record<string, unknown> | undefined;
       const firstUpload = Promise.withResolvers<void>();
       const session = {
@@ -173,6 +277,7 @@ for (const systemAudio of [true, false])
         selectedNoteId: () => "note-1",
         captureSources: () => ({ systemAudio }),
         onState: (state) => states.push(state),
+        onRecordingSession: (session) => recordingSessions.push(session),
         createHost: fixtureHost,
       });
       try {
@@ -196,6 +301,9 @@ for (const systemAudio of [true, false])
           );
         }
         NodeAssert.equal(new Set(chunks.map((chunk) => chunk.recording)).size, 1);
+        NodeAssert.equal(recordingSessions.length, 1);
+        NodeAssert.equal(recordingSessions[0]?.documentId, "note-1");
+        NodeAssert.equal(recordingSessions[0]?.clientRecordingId, chunks[0]?.recording);
         NodeAssert.ok(chunks[0]);
         NodeAssert.deepEqual(finish, {
           documentId: "note-1",

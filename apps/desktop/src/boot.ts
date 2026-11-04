@@ -163,8 +163,22 @@ if (isolated) {
     process.env.T3CODE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
   }
 } else {
-  process.env.T3CODE_HOME ??= path.join(userHome, ".agent-native-desktop");
+  const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
+  process.env.T3CODE_HOME ??= shippedBaseDir;
+  // First-launch provenance, captured before this launch writes any state: a
+  // pre-existing base dir means the app has run before, so the OS login state is
+  // authoritative and preserved (see app/FirstLaunchProvenance.ts).
+  try {
+    process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING = fs.existsSync(shippedBaseDir)
+      ? "true"
+      : "false";
+  } catch {
+    process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING = "unknown";
+  }
 }
+// QA/proof and anything that failed to sample the base dir is never a real
+// end-user first launch.
+process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING ??= "unknown";
 Object.assign(process.env, {
   AGENT_NATIVE_PROOF_MODE: "1",
   T3CODE_TELEMETRY_ENABLED: "false",

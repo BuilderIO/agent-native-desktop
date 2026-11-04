@@ -1,6 +1,6 @@
 import type * as Electron from "electron";
 
-export type OverlayMode = "countdown" | "region" | "guides" | "border";
+export type OverlayMode = "countdown" | "region" | "guides" | "border" | "preparing";
 export type NormalizedRegion = { x: number; y: number; width: number; height: number };
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -94,6 +94,15 @@ export function createRecorderOverlays(options: {
     state() {
       return { rect: region, rects: region ? [{ id: "capture-region", ...region }] : [] };
     },
+    async showPreparing() {
+      const window = await options.window("preparing");
+      window.setBounds(options.display().bounds);
+      window.setIgnoreMouseEvents(true);
+      window.showInactive();
+    },
+    hidePreparing() {
+      options.existing("preparing")?.destroy();
+    },
     async showBorder(value: unknown) {
       const next = normalizedRegion(value);
       if (!next) throw new Error("Invalid recording region");
@@ -112,7 +121,7 @@ export function createRecorderOverlays(options: {
       generation++;
       cancel();
       region = null;
-      for (const mode of ["countdown", "region", "guides", "border"] as const)
+      for (const mode of ["countdown", "region", "guides", "border", "preparing"] as const)
         options.existing(mode)?.destroy();
     },
   };

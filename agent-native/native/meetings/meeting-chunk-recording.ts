@@ -7,7 +7,9 @@ import * as NodeTimersPromises from "node:timers/promises";
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 
 type CapabilityApp = { id: string };
-type CapabilityResult = { status: "ok" } | { status: "unavailable"; reason: string };
+type CapabilityResult =
+  | { status: "ok"; captureStartedAtUnixMs?: number }
+  | { status: "unavailable"; reason: string };
 export interface CaptureRouter {
   call(
     app: CapabilityApp,
@@ -140,6 +142,18 @@ export class MeetingChunkRecording {
     );
   }
 
+  currentRecording(): { clientRecordingId: string; captureStartedAtUnixMs?: number } | null {
+    const active = this.active;
+    if (!active) return null;
+    this.validate(active.context);
+    return {
+      clientRecordingId: active.store.manifest.id,
+      ...(active.store.manifest.captureStartedAtUnixMs === undefined
+        ? {}
+        : { captureStartedAtUnixMs: active.store.manifest.captureStartedAtUnixMs }),
+    };
+  }
+
   start(documentId: string, expectedScope?: string, signal?: AbortSignal): Promise<void> {
     if (this.starting || this.discarding)
       return Promise.reject(new Error("Meeting capture is busy"));
@@ -177,6 +191,7 @@ export class MeetingChunkRecording {
     const directory = captureRecordingDirectory(this.userData, context.app.id, id);
     let store: MeetingChunkStore | null = null;
     let recoverFailedStart = false;
+    let nativeStartAttempted = false;
     try {
       if (this.bindSession) context.session = await this.bindSession(current);
       await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
@@ -198,6 +213,7 @@ export class MeetingChunkRecording {
         this.validate(context);
       };
       validate();
+      nativeStartAttempted = true;
       const result = await this.router.call(
         context.app,
         "capture.audio@1",
@@ -206,6 +222,17 @@ export class MeetingChunkRecording {
         validate,
       );
       if (result.status !== "ok") throw new Error(result.reason);
+      if (result.captureStartedAtUnixMs !== undefined) {
+        if (
+          !Number.isSafeInteger(result.captureStartedAtUnixMs) ||
+          result.captureStartedAtUnixMs <= 0
+        )
+          throw new Error("Invalid capture helper start time");
+        store.manifest.captureStartedAtUnixMs = result.captureStartedAtUnixMs;
+        validate();
+        await store.save();
+        validate();
+      }
       const active: Active = {
         context,
         store,
@@ -224,8 +251,25 @@ export class MeetingChunkRecording {
       if (this.active) {
         const active = this.active;
         active.running = false;
-        await this.stopNative(active);
+        try {
+          await this.stopNative(active);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
         this.active = null;
+      } else if (store && nativeStartAttempted) {
+        try {
+          await this.terminateCapture(context.app.id);
+          await MeetingChunkStore.waitForLease(directory);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
       }
       if (store) {
         const names = await NodeFSP.readdir(directory);
@@ -319,6 +363,8 @@ export class MeetingChunkRecording {
     body.set("seq", String(chunk.seq));
     body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
     body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
+    if (active.store.manifest.captureStartedAtUnixMs !== undefined)
+      body.set("captureStartedAtUnixMs", String(active.store.manifest.captureStartedAtUnixMs));
     body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
     this.validate(active.context);
     active.abort.signal.throwIfAborted();

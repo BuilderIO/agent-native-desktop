@@ -517,6 +517,19 @@ describe("recorder page lifecycle", () => {
     f.command("stop");
     await f.changed("copy", "hidden", false);
   });
+  it("shows the source's full-monitor preparing overlay while capture prepares", async () => {
+    const countdown = Promise.withResolvers<boolean>();
+    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("countdown");
+    expect(f.requests.some((request) => request.command === "showPreparing")).toBe(true);
+    countdown.resolve(true);
+    await f.requested("recording");
+    expect(f.requests.some((request) => request.command === "hidePreparing")).toBe(true);
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+  });
   it("keeps the source's start label while capture is preparing", async () => {
     const countdown = Promise.withResolvers<boolean>();
     const f = setup({ nativeUi: true, countdown: countdown.promise });

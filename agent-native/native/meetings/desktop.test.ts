@@ -3,13 +3,110 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
 import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
 };
-function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> = {}) {
+
+NodeTest.test(
+  "audio levels belong only to the active note and recording and clear on stop",
+  async () => {
+    let recordingId = "recording-one";
+    const observed: (MeetingAudioLevels | null)[] = [];
+    const f = fixture({
+      testRecordingId: () => recordingId,
+      onAudioLevels: (level) => observed.push(level),
+    });
+    const levels: MeetingAudioLevels = {
+      documentId: "qa-recording",
+      clientRecordingId: recordingId,
+      microphone: 0.5,
+      system: 0.25,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    };
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels({ ...levels, documentId: "other-note" });
+    f.emitAudioLevels({ ...levels, clientRecordingId: "other-recording" });
+    NodeAssert.equal(observed.length, 0);
+    f.emitAudioLevels(levels);
+    NodeAssert.deepEqual(observed, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "other-recording" });
+    NodeAssert.deepEqual(observed, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: recordingId });
+    NodeAssert.equal(observed.at(-1), null);
+    f.emitAudioLevels(levels);
+    f.flowState("stopping");
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppingCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppingCount);
+    await f.desktop.finish();
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppedCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppedCount);
+    recordingId = "recording-two";
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, 1);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "recording-one" });
+    NodeAssert.equal(observed.length, 1);
+    await f.desktop.revoke();
+    NodeAssert.equal(observed.at(-1), null);
+    const revokedCount = observed.length;
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, revokedCount);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a level observer failure cannot prevent recording or its cleanup", async () => {
+  const f = fixture({
+    testRecordingId: () => "recording-one",
+    onAudioLevels: () => {
+      throw new Error("Observer unavailable");
+    },
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.emitAudioLevels({
+    documentId: "qa-recording",
+    clientRecordingId: "recording-one",
+    microphone: 0,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  });
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((call) => call === "start").length, 1);
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+  await f.desktop.revoke();
+  await f.desktop.dispose();
+});
+function fixture(
+  input: Partial<import("./desktop.ts").DesktopMeetingOptions> & {
+    testRecordingId?: () => string;
+    testOrigin?: string;
+  } = {},
+) {
+  const { testRecordingId, testOrigin, ...options } = input;
   let account = "one",
     permitted = true;
+  let audioLevels: ((levels: MeetingAudioLevels) => void) | undefined;
+  let audioLevelsCleared:
+    | ((session: { documentId: string; clientRecordingId: string }) => void)
+    | undefined;
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request: () => Promise<unknown>;
     stop: () => Promise<void>;
@@ -60,12 +157,14 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     executable: "fixture",
     calendarPolling: false,
     stateDir: "",
-    origin: "http://fixture.invalid",
+    origin: testOrigin ?? "http://fixture.invalid",
     session: () => session,
     selectedNoteId: () => null,
     permissionGranted: async () => (permissionHook ? permissionHook() : permitted),
     createDetectionHelper: () => helper,
     createFlow: (options) => {
+      audioLevels = options.onAudioLevels;
+      audioLevelsCleared = options.onAudioLevelsCleared;
       captureSources = options.captureSources;
       flowState = options.onState;
       return {
@@ -75,12 +174,19 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
           await startHook?.(startupCurrent);
           if (!startupCurrent()) throw new Error("Meeting session changed");
           options.onRecordingNote?.(id);
+          if (testRecordingId)
+            options.onRecordingSession?.({ documentId: id, clientRecordingId: testRecordingId() });
           options.onState("recording");
         },
         startNew: async () => {
           calls.push("start");
           await startHook?.();
           options.onRecordingNote?.("qa-recording");
+          if (testRecordingId)
+            options.onRecordingSession?.({
+              documentId: "qa-recording",
+              clientRecordingId: testRecordingId(),
+            });
           options.onState("recording");
         },
         stop: async () => {
@@ -145,6 +251,9 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
   });
   return {
     desktop,
+    emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
+    emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
+      audioLevelsCleared?.(session),
     captureSources: () => captureSources?.(),
     helper,
     setFetchHook: (hook: typeof fetchHook) => {
@@ -176,7 +285,7 @@ function fixture(options: Partial<import("./desktop.ts").DesktopMeetingOptions> 
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
     actions: () => surfaceActions!,
-    flowState: (state: "ready" | "recording") => flowState!(state),
+    flowState: (state: import("./flow.ts").MeetingState) => flowState!(state),
     setStartHook: (hook: typeof startHook) => {
       startHook = hook;
     },
@@ -829,6 +938,187 @@ NodeTest.test(
     const count = f.views.length;
     await f.desktop.refreshLiveNote();
     NodeAssert.equal(f.views.length, count);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "live timing 403 is latched only for its recording and polling still reads the note",
+  async () => {
+    let recordingId = "recording-one";
+    const f = fixture({ testRecordingId: () => recordingId });
+    const timingIds: string[] = [];
+    let timingCalled!: () => void;
+    const firstTiming = new Promise<void>((resolve) => (timingCalled = resolve));
+    f.setFetchHook((url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false, nextOffset: null });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        timingIds.push(parsed.searchParams.get("clientRecordingId") ?? "");
+        timingCalled();
+        return new Response(null, { status: 403 });
+      }
+      return undefined;
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await firstTiming;
+    await tick();
+    await f.desktop.refreshLiveNote();
+    NodeAssert.deepEqual(timingIds, ["recording-one"]);
+    NodeAssert.equal(f.views.at(-1)?.liveNote?.phase, "ready");
+
+    await f.desktop.finish();
+    recordingId = "recording-two";
+    await f.desktop.startRecording();
+    await tick();
+    NodeAssert.deepEqual(timingIds, ["recording-one", "recording-two"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("transient and malformed timing failures preserve transcript and retry", async () => {
+  const f = fixture({ testRecordingId: () => "recording-retry" });
+  let timingCalls = 0;
+  f.setFetchHook((url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("get-meeting-note"))
+      return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+    if (parsed.pathname.endsWith("list-transcript-segments"))
+      return Response.json({
+        segments: [{ documentId: "qa-recording", speaker: "Me", content: "Fresh transcript" }],
+        hasMore: false,
+        nextOffset: null,
+      });
+    if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+      timingCalls++;
+      if (timingCalls === 1) return new Response(null, { status: 503 });
+      if (timingCalls === 2)
+        return Response.json({
+          clientRecordingId: "recording-retry",
+          captureStartedAtUnixMs: 1_700_000_000_000,
+          firstSystemStartMs: 250,
+          firstSystemTranscriptAtUnixMs: 1_700_000_000_251,
+          basis: "native-capture-start-acknowledged",
+        });
+      return Response.json({
+        clientRecordingId: "recording-retry",
+        captureStartedAtUnixMs: 1_700_000_000_000,
+        firstSystemStartMs: null,
+        firstSystemTranscriptAtUnixMs: null,
+        basis: "native-capture-start-acknowledged",
+      });
+    }
+    return undefined;
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await tick();
+  NodeAssert.equal(timingCalls, 1);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.phase, "ready");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.basis, "unknown");
+  await f.desktop.refreshLiveNote();
+  NodeAssert.equal(timingCalls, 2);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.basis, "unknown");
+  await f.desktop.refreshLiveNote();
+  NodeAssert.equal(timingCalls, 3);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.clientRecordingId, "recording-retry");
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "timing failure after transcript read cannot publish across owner replacement",
+  async () => {
+    const f = fixture({ testRecordingId: () => "recording-stale" });
+    let release!: () => void;
+    let timingEntered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const entered = new Promise<void>((resolve) => (timingEntered = resolve));
+    f.setFetchHook(async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({
+          segments: [{ documentId: "qa-recording", speaker: null, content: "Stale transcript" }],
+          hasMore: false,
+          nextOffset: null,
+        });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        timingEntered();
+        await gate;
+        return new Response(null, { status: 503 });
+      }
+      return auth();
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await entered;
+    await f.desktop.revoke();
+    f.switchAccount();
+    await f.desktop.enable();
+    release();
+    await tick();
+    NodeAssert.equal(
+      f.views.some((view) =>
+        view.liveNote?.segments.some((segment) => segment.content === "Stale transcript"),
+      ),
+      false,
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "desktop timing reads preserve the configured app base and recording scope",
+  async () => {
+    const f = fixture({
+      testOrigin: "https://fixture.invalid/notes",
+      testRecordingId: () => "recording-scoped",
+    });
+    const paths: string[] = [];
+    let timingRead!: () => void;
+    const timingCalled = new Promise<void>((resolve) => (timingRead = resolve));
+    f.setFetchHook((url) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false, nextOffset: null });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        NodeAssert.equal(
+          parsed.pathname,
+          "/notes/_agent-native/actions/get-recording-transcript-timing",
+        );
+        NodeAssert.equal(parsed.searchParams.get("documentId"), "qa-recording");
+        NodeAssert.equal(parsed.searchParams.get("clientRecordingId"), "recording-scoped");
+        timingRead();
+        return Response.json({
+          clientRecordingId: "recording-scoped",
+          captureStartedAtUnixMs: 1_700_000_000_000,
+          firstSystemStartMs: null,
+          firstSystemTranscriptAtUnixMs: null,
+          basis: "native-capture-start-acknowledged",
+        });
+      }
+      return undefined;
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await timingCalled;
+    await tick();
+    NodeAssert.ok(paths.includes("/_agent-native/actions/get-meeting-note"));
+    NodeAssert.ok(paths.includes("/_agent-native/actions/list-transcript-segments"));
+    NodeAssert.equal(
+      f.views.at(-1)?.liveNote?.recordingTiming?.clientRecordingId,
+      "recording-scoped",
+    );
     await f.desktop.dispose();
   },
 );

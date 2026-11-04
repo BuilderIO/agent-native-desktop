@@ -1,3 +1,4 @@
+import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
@@ -77,6 +78,13 @@ import {
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import {
+  FIRST_LAUNCH_MARKER_FILE,
+  resolveFirstLaunchProvenance,
+  type FirstLaunchMarkerState,
+} from "../app/FirstLaunchProvenance.ts";
+import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
+import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
@@ -215,7 +223,47 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let calendarEnabled = false;
   let reminders = saved.reminders;
-  let startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+  // Launch-at-login default. The provenance is captured before any write: boot.ts
+  // samples whether the app base dir already existed, and the durable marker here
+  // records the decision. Only a fresh packaged install may enable startup, and the
+  // decision is persisted before the OS call so a failed save cannot re-register.
+  const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
+  const baseDirPreexisting: boolean | "unknown" =
+    baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
+  const firstLaunchMarkerPath = path.join(environment.stateDir, FIRST_LAUNCH_MARKER_FILE);
+  const firstLaunchMarker: FirstLaunchMarkerState = (yield* fs.exists(firstLaunchMarkerPath))
+    ? yield* fs.readFileString(firstLaunchMarkerPath).pipe(
+        Effect.map((raw) =>
+          raw.includes("launchAtLogin") ? ("present" as const) : ("unreadable" as const),
+        ),
+        Effect.orElseSucceed(() => "unreadable" as const),
+      )
+    : "missing";
+  const firstLaunch = resolveFirstLaunchProvenance({
+    marker: firstLaunchMarker,
+    baseDirPreexisting,
+    isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
+  });
+  const startupLogin = resolveStartupLogin({
+    provenance: firstLaunch,
+    isPackaged: Electron.app.isPackaged,
+    read: () => Electron.app.getLoginItemSettings().openAtLogin,
+    persistMarker: (launchAtLogin) =>
+      persistStartupLoginMarker(firstLaunchMarkerPath, environment.appVersion, launchAtLogin),
+    enable: () => Electron.app.setLoginItemSettings({ openAtLogin: true }),
+  });
+  let startAtLogin = startupLogin.enabled;
+  let startupLoginMessage =
+    startupLogin.status.state === "error"
+      ? startupLogin.status.message
+      : startupLogin.status.state === "unknown"
+        ? STARTUP_LOGIN_STATUS_UNAVAILABLE
+        : undefined;
+  const clearStartupLoginError = () => {
+    if (startupLoginMessage !== undefined && error?.message === startupLoginMessage)
+      error = undefined;
+    startupLoginMessage = undefined;
+  };
   let wantsVoice = saved.voice;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
@@ -223,7 +271,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
   let error: NativeStatusError | undefined = saved.unreadable
     ? { source: "other", message: "Native preferences could not be read" }
-    : undefined;
+    : startupLoginMessage !== undefined
+      ? { source: "other", message: startupLoginMessage }
+      : undefined;
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
       const session = background.get(origin);
@@ -417,6 +467,22 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
     renderVoiceDocument,
+    controls: {
+      cursor: () => Electron.screen.getCursorScreenPoint(),
+      action: createVoiceOverlayActionDispatcher({
+        current: () => (!disposed && enabled ? voice : undefined),
+        available: () => voiceLocked,
+        onFailure: () => {
+          void statusOverlay.setVoice("error").catch(() => {});
+          reportVoice(new Error("Voice controls unavailable"));
+        },
+      }),
+      onError: () => {
+        if (disposed || !enabled || !voice) return;
+        void statusOverlay.setVoice("error").catch(() => {});
+        reportVoice(new Error("Voice controls unavailable"));
+      },
+    },
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
@@ -445,7 +511,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     onLockedChange(locked: boolean) {
       voiceLocked = locked;
+      void statusOverlay
+        .setVoiceLocked(locked)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
       draw();
+    },
+    onLevel(level: number) {
+      void statusOverlay
+        .setVoiceLevel(level)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
     },
   };
   // This helper-only flow never enables capture; it serves permission probes.
@@ -514,6 +588,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       enabled = false;
       voiceLocked = false;
       state = "Voice session changed";
+      void statusOverlay.setVoice("disabled").catch(() => {});
       draw();
     },
   });
@@ -1328,6 +1403,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           const next = !startAtLogin;
           Electron.app.setLoginItemSettings({ openAtLogin: next });
           startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+          if (startAtLogin === next) clearStartupLoginError();
           persist();
           draw();
         },
@@ -1687,6 +1763,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     setLaunchAtLogin: (enabled: boolean) => {
       Electron.app.setLoginItemSettings({ openAtLogin: enabled });
       startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+      if (startAtLogin === enabled) clearStartupLoginError();
       persist();
       draw();
     },

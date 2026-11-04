@@ -3,6 +3,7 @@ import { CompletionRoot, type CompletionState } from "./CompletionRoot.tsx";
 import { bridge } from "./controller.ts";
 import { RecordingPill } from "./overlays/record-pill.tsx";
 import { Countdown } from "./overlays/countdown.tsx";
+import { Preparing } from "./overlays/preparing.tsx";
 import {
   RegionGuideEditor,
   RegionGuides,
@@ -10,7 +11,13 @@ import {
 } from "./overlays/region-guides.tsx";
 import { RegionRecordBorder, type BorderRect } from "./overlays/region-record-border.tsx";
 import type { RecordingPlayheadIntent } from "./overlays/recording-playhead.tsx";
-export type RecorderOverlayMode = "controls" | "countdown" | "region" | "guides" | "border";
+export type RecorderOverlayMode =
+  | "controls"
+  | "countdown"
+  | "region"
+  | "guides"
+  | "border"
+  | "preparing";
 type OverlayState = CompletionState & {
   visible: boolean;
   phase: string;
@@ -97,6 +104,7 @@ export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
         onCancel={() => request("completeOverlay", { result: false })}
       />
     );
+  if (mode === "preparing") return <Preparing />;
   if (mode === "guides") return <RegionGuides rects={state.rects} />;
   if (mode === "border") return <RegionRecordBorder rect={state.rect} />;
   if (mode === "controls" && state.doneStage) return <CompletionRoot state={state} />;
