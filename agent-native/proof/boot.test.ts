@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeVM from "node:vm";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import { configureQaCdp } from "./qaCdp.ts";
 
 async function boot(
   argv: string[],
@@ -13,6 +14,7 @@ async function boot(
     mkdirSync?: (path: string) => void;
     env?: Record<string, string>;
     execPath?: string;
+    platform?: string;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -24,17 +26,51 @@ async function boot(
   if (existingHome !== undefined) env.HOME = existingHome;
   Object.assign(env, options?.env);
   let harness = false;
+  let inspectorCloseCount = 0;
+  const switches = new Map<string, string>();
+  for (const argument of argv) {
+    const match = /^--([^=]+)(?:=(.*))?$/.exec(argument);
+    if (match) switches.set(match[1]!, match[2] ?? "");
+  }
+  const commandLine = {
+    appendSwitch(name: string, value = "") {
+      switches.set(name, value);
+    },
+    getSwitchValue(name: string) {
+      return switches.get(name) ?? "";
+    },
+    hasSwitch(name: string) {
+      return switches.has(name);
+    },
+    removeSwitch(name: string) {
+      switches.delete(name);
+    },
+  };
   NodeVM.runInNewContext(code, {
     process: {
       argv,
       env,
+      platform: options?.platform ?? "darwin",
+      versions: { electron: "test" },
       execPath:
         options?.execPath ??
         "/private/test-user/Applications/QA/update-qa-night/Agent-Native.app/Contents/MacOS/Agent-Native",
     },
     require(id: string) {
+      if (id === "electron") return { app: { commandLine } };
+      if (id.includes("qaCdp")) return { configureQaCdp };
+      if (id === "node:inspector")
+        return {
+          close() {
+            inspectorCloseCount++;
+          },
+        };
       if (id === "node:path") return NodePath;
-      if (id === "node:os") return { userInfo: () => ({ homedir: "/private/test-user" }) };
+      if (id === "node:os")
+        return {
+          userInfo: () => ({ homedir: "/private/test-user" }),
+          platform: () => options?.platform ?? "darwin",
+        };
       if (id === "node:fs")
         return {
           mkdirSync: options?.mkdirSync ?? (() => {}),
@@ -43,13 +79,14 @@ async function boot(
       if (id.includes("mainHarness"))
         return {
           installMainHarness: () => {
+            NodeAssert.equal(inspectorCloseCount, 1);
             harness = true;
           },
         };
       return {};
     },
   });
-  return { env, harness };
+  return { env, harness, switches, inspectorCloseCount };
 }
 
 NodeTest.test(
@@ -77,6 +114,122 @@ NodeTest.test("normal shipped launch leaves the real updater enabled by default"
   NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
   NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
   NodeAssert.equal(harness, false);
+});
+
+NodeTest.test("normal launch removes Chromium debug switches supplied on argv", async () => {
+  const { switches, harness } = await boot([
+    "--remote-debugging-port=9222",
+    "--remote-debugging-address=0.0.0.0",
+    "--remote-debugging-pipe",
+    "--remote-allow-origins=*",
+  ]);
+  for (const name of [
+    "remote-debugging-port",
+    "remote-debugging-address",
+    "remote-debugging-pipe",
+    "remote-allow-origins",
+  ])
+    NodeAssert.equal(switches.has(name), false, name);
+  NodeAssert.equal(harness, false);
+});
+
+NodeTest.test("boot closes an inherited Node inspector before installing proof hooks", async () => {
+  const { inspectorCloseCount, harness } = await boot(["--agent-native-verify"]);
+  NodeAssert.equal(inspectorCloseCount, 1);
+  NodeAssert.equal(harness, true);
+});
+
+NodeTest.test(
+  "explicit QA CDP enables a loopback-only Chromium endpoint without proof isolation",
+  async () => {
+    const { env, harness, switches, inspectorCloseCount } = await boot(
+      [
+        "--agent-native-qa-cdp",
+        "--remote-debugging-port=9222",
+        "--remote-debugging-address=0.0.0.0",
+        "--remote-debugging-pipe",
+        "--remote-allow-origins=*",
+      ],
+      undefined,
+      {
+        execPath: "/private/test-user/Applications/QA/Agent-Native.app/Contents/MacOS/Agent-Native",
+      },
+    );
+    NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
+    NodeAssert.equal(switches.get("remote-debugging-port"), "9419");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, undefined);
+    NodeAssert.equal(harness, false);
+    NodeAssert.equal(inspectorCloseCount, 1);
+  },
+);
+
+NodeTest.test(
+  "QA CDP refuses the /Applications install even with a Chromium port argument",
+  async () => {
+    await NodeAssert.rejects(
+      boot(["--agent-native-qa-cdp", "--remote-debugging-port=9222"], undefined, {
+        execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      }),
+      /QA CDP is unavailable for the Applications install/,
+    );
+  },
+);
+
+NodeTest.test("QA CDP refuses an executable symlink that resolves into /Applications", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp"], undefined, {
+      execPath: "/Users/test/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      realpathSync: () => "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+    }),
+    /QA CDP is unavailable for the Applications install/,
+  );
+});
+
+NodeTest.test(
+  "QA CDP refuses a raw /Applications executable path that resolves outside",
+  async () => {
+    await NodeAssert.rejects(
+      boot(["--agent-native-qa-cdp"], undefined, {
+        execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+        realpathSync: () => "/Users/test/Agent-Native.app/Contents/MacOS/Agent-Native",
+      }),
+      /QA CDP is unavailable for the Applications install/,
+    );
+  },
+);
+
+NodeTest.test("QA CDP can also be opted into with the exact environment value", async () => {
+  const { env, harness, switches, inspectorCloseCount } = await boot([], undefined, {
+    env: { AGENT_NATIVE_QA_CDP: "1" },
+  });
+  NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
+  NodeAssert.equal(switches.get("remote-debugging-port"), "9419");
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+  NodeAssert.equal(harness, false);
+  NodeAssert.equal(inspectorCloseCount, 1);
+});
+
+NodeTest.test("an unrelated QA CDP environment value does not enable debugging", async () => {
+  const { switches } = await boot([], undefined, { env: { AGENT_NATIVE_QA_CDP: "true" } });
+  NodeAssert.equal(switches.has("remote-debugging-port"), false);
+  NodeAssert.equal(switches.has("remote-debugging-address"), false);
+});
+
+NodeTest.test("QA CDP rejects unsupported platforms and malformed opt-in flags", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp"], undefined, { platform: "linux" }),
+    /QA CDP is only available on macOS/,
+  );
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp", "--agent-native-proof-profile=qa-test"]),
+    /QA CDP cannot be used with an isolated proof profile/,
+  );
+  for (const argv of [
+    ["--agent-native-qa-cdp", "--agent-native-qa-cdp"],
+    ["--agent-native-qa-cdp=1"],
+  ])
+    await NodeAssert.rejects(boot(argv), /Invalid QA CDP opt-in/);
 });
 
 for (const [label, value, expected] of [

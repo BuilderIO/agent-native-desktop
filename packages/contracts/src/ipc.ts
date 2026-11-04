@@ -1318,6 +1318,7 @@ export interface DesktopBridge {
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
+    newMeetingNote: (title: string) => Promise<void>;
     onOpenApp: (
       listener: (
         appId: "calendar" | "voice" | "meeting-notes" | "clips" | "chat" | "native-settings",
