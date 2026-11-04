@@ -141,7 +141,7 @@ export function createMeetingDesktopHost(options: {
         },
         async recheckPermissions() {
           const statuses = await options.permissions();
-          if (current()) await auxiliary.showPermissions(statuses);
+          if (current()) await auxiliary.showPermissions(statuses, undefined, "status");
         },
         openNotes: () => {
           if (current()) options.openNotes();
@@ -175,7 +175,7 @@ export function createMeetingDesktopHost(options: {
       async showPermissions() {
         const statuses = await options.permissions();
         if (!current()) return;
-        await auxiliary.showPermissions(statuses);
+        await auxiliary.showPermissions(statuses, undefined, "status");
       },
       dispose() {
         clearInterval(monitor);

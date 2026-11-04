@@ -103,7 +103,12 @@ type FixtureActions = Pick<
 };
 
 function fixture(
-  options: { backgroundProof?: boolean; capabilities?: boolean; actions?: FixtureActions } = {},
+  options: {
+    backgroundProof?: boolean;
+    capabilities?: boolean;
+    actions?: FixtureActions;
+    permissionKinds?: readonly PermissionKind[];
+  } = {},
 ) {
   let owner = true;
   let area: Rect = { x: 0, y: 0, width: 1000, height: 800 };
@@ -152,6 +157,7 @@ function fixture(
     },
     workArea: () => area,
     isOwnerCurrent: () => owner,
+    ...(options.permissionKinds ? { permissionKinds: options.permissionKinds } : {}),
     ...(options.backgroundProof ? { backgroundProof: true } : {}),
     actions,
   });
@@ -557,3 +563,43 @@ NodeTest.test("permission guide dismissal releases its host watcher", async () =
     surface.dispose();
   }
 });
+
+NodeTest.test(
+  "explicit all-granted access status remains visible through refresh and closes",
+  async () => {
+    // Production ships only the three device kinds; calendar stays "unknown" and is never shown.
+    const granted = {
+      microphone: "granted",
+      "system-audio": "granted",
+      accessibility: "granted",
+      calendar: "unknown",
+    } as const;
+    let refreshes = 0;
+    const f = fixture({
+      permissionKinds: ["microphone", "system-audio", "accessibility"],
+      actions: {
+        recheckPermissions: async () => {
+          refreshes++;
+          await f.auxiliary.showPermissions(granted, undefined, "status");
+        },
+      },
+    });
+    await f.auxiliary.showPermissions(granted, undefined, "status");
+    NodeAssert.equal(f.windows.length, 1);
+    const window = f.windows[0]!;
+    NodeAssert.match(markup(window), /All requested device permissions are allowed/);
+    NodeAssert.doesNotMatch(markup(window), /Calendar/);
+    NodeAssert.equal(
+      hrefs(window).some((url) => url.includes("/open/")),
+      false,
+    );
+    window.navigate(href(window, "/refresh"));
+    await flush();
+    NodeAssert.equal(refreshes, 1);
+    NodeAssert.equal(window.hidden, 0);
+    window.navigate(href(window, "/dismiss"));
+    await flush();
+    NodeAssert.equal(window.hidden, 1);
+    NodeAssert.deepEqual(f.calls, []);
+  },
+);
