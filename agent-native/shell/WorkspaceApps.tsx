@@ -789,13 +789,24 @@ export function WorkspaceAppSurface({
     };
   }, [key, current?.partition, entry.displayName, entry.url]);
   // Returning means loading the app's own entry again: the provider page is not a
-  // document the app can navigate back through on its own.
+  // document the app can navigate back through on its own. Prefer the webview's own
+  // loadURL, because setting src to the value it already holds need not navigate.
   const backToApp = useCallback(() => {
     const guest = guestRef.current;
     setForeignSignIn((current) => (current?.key === key ? null : current));
     setWarning((current) => (current?.key === key ? null : current));
     setViewError((error) => (error?.key === key ? null : error));
-    if (guest) guest.setAttribute("src", entry.url);
+    if (!guest) return;
+    const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
+    if (typeof loadURL === "function") {
+      try {
+        loadURL.call(guest, entry.url);
+        return;
+      } catch {
+        // Fall through to the src attribute below.
+      }
+    }
+    guest.setAttribute("src", entry.url);
   }, [entry.url, key]);
   const retry = useCallback(() => {
     setViewError(null);

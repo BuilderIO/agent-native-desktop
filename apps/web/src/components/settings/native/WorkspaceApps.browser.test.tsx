@@ -786,6 +786,21 @@ it("names an external sign-in host and offers one way back to the app", async ()
   expect(setAttribute).toHaveBeenCalledWith("src", entry.url);
   expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
   setAttribute.mockRestore();
+
+  // The webview's own loadURL is preferred when it exists: setting src to the value
+  // it already holds does not have to navigate.
+  const loadURL = vi.fn();
+  Object.defineProperty(guest, "loadURL", { configurable: true, value: loadURL });
+  await act(async () => {
+    dispatchNavigation(guest, provider);
+  });
+  await act(async () => {
+    surface
+      .querySelector<HTMLButtonElement>(`button[aria-label="Back to ${entry.displayName}"]`)!
+      .click();
+  });
+  expect(loadURL).toHaveBeenCalledWith(entry.url);
+  expect(surface.querySelector("[data-workspace-app-foreign-signin]")).toBeNull();
 });
 
 it("keeps the app's own navigation free of the external sign-in notice", async () => {
