@@ -381,6 +381,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (hostReady)
             return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
         },
+        stopRecording: () => {
+          if (hostReady) return (lastMenuAction = meeting?.finish() ?? Promise.resolve());
+        },
       },
       onError: () => {
         if (hostReady) report(new Error("Meeting menu action unavailable"));
@@ -1327,8 +1330,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
     );
+    const recording = meetingState === "Meeting recording" || meetingState === "Meeting stopping";
     menuBar.update({
       ...menuState,
+      ...(recording ? { recording: true } : {}),
       ...((menuState.phase === "ready" || menuState.phase === "disconnected") && missing
         ? { detection: "permission" as const }
         : {}),

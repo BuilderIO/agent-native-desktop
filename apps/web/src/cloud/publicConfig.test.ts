@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { hasCloudPublicConfig } from "./publicConfig.ts";
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -74,5 +74,18 @@ describe("hasCloudPublicConfig", () => {
 
       expect(hasCloudPublicConfig()).toBe(true);
     });
+  });
+});
+
+describe("a build with no Clerk key", () => {
+  // Our desktop and Labs builds configure no Clerk application: nobody signs in to the upstream
+  // cloud workspace there, so the cloud sign-in must not be offered at all.
+  it("configures no cloud workspace sign-in", () => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
+    vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "");
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+
+    expect(resolveCloudPublicConfig().clerkPublishableKey).toBeNull();
+    expect(hasCloudPublicConfig()).toBe(false);
   });
 });
