@@ -99,7 +99,11 @@ export interface MeetingAuxiliaryOptions {
 }
 
 export interface MeetingAuxiliary {
-  showPermissions(statuses: PermissionStatuses, focusPermission?: PermissionKind): Promise<void>;
+  showPermissions(
+    statuses: PermissionStatuses,
+    focusPermission?: PermissionKind,
+    display?: "repair" | "status",
+  ): Promise<void>;
   showPresence(state: PresenceState): Promise<void>;
   showPrivacy(state: PrivacyState): Promise<void>;
   showPreview(state: PreviewState): Promise<void>;
@@ -768,7 +772,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         actions.push(`<a class="button" href="${base}/refresh">Check again</a>`);
       }
       const html = page(
-        `<div class="card"><div class="head"><h1 class="title">${escapeHtml("Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml("Select a permission, then open settings.")}</p><ul class="list">${rows}</ul><div class="actions">${actions.join("")}</div></div>`,
+        `<div class="card"><div class="head"><h1 class="title">${escapeHtml("Meeting access")}</h1><span class="icons"><a class="icon" href="${base}/dismiss" aria-label="Close">\u00d7</a></span></div><p class="sub">${escapeHtml(permissionKinds.every((kind) => statuses[kind] === "granted") ? "All requested device permissions are allowed." : "Select a permission, then open settings.")}</p><ul class="list">${rows}</ul><div class="actions">${actions.join("")}</div></div>`,
       );
       return {
         html,
@@ -817,14 +821,14 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
   }
 
   return {
-    showPermissions(statuses, focusPermission) {
+    showPermissions(statuses, focusPermission, display = "repair") {
       permissionsStatuses = { ...statuses };
       const firstOpen = permissionKinds.find((kind) => permissionsStatuses[kind] !== "granted");
       permissionsSelected =
         focusPermission && permissionsStatuses[focusPermission] !== "granted"
           ? focusPermission
           : firstOpen;
-      if (firstOpen === undefined) {
+      if (firstOpen === undefined && display === "repair") {
         hide("permissions");
         return Promise.resolve();
       }
