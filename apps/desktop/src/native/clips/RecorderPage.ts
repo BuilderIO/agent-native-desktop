@@ -95,7 +95,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let pendingMetadata;
   let durationMs = 0;
   let phase = 'idle';
-  const setPhase = (next) => { phase = next; const popover = $('popover'); if (popover) popover.setAttribute('data-recorder-phase', next); };
+  const setPhase = (next) => { phase = next; const popover = $('popover'); if (popover) popover.setAttribute('data-recorder-phase', next); const start = $('start'); if (start) start.setAttribute('data-recorder-phase', next); };
   let discardRequested = false;
   let restartSetup;
   let activeSince = 0;
