@@ -6,10 +6,8 @@ export type CaptureMode = "screen" | "screen-camera" | "camera";
 export function Header({
   mode,
   onModeChange,
-  disabled = false,
 }: {
   mode: CaptureMode;
-  disabled?: boolean;
   onModeChange: (m: CaptureMode) => void;
 }) {
   const modeOrder: CaptureMode[] = ["screen", "screen-camera", "camera"];
@@ -39,7 +37,7 @@ export function Header({
   }
 
   return (
-    <div className="header header-centered" inert={disabled}>
+    <div className="header header-centered">
       <div className="mode-toggle" role="radiogroup" aria-label="Recording mode">
         <Tooltip>
           <TooltipTrigger asChild>

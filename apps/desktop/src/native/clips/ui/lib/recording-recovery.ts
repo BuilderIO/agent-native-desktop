@@ -1,3 +1,5 @@
+import type { RecoveryEntry } from "../../RecoveryStore.ts";
+
 export interface PendingBrowserRecordingUpload {
   kind: "browser";
   recordingId: string;
@@ -40,6 +42,16 @@ export type RecoveryLookupError = {
   kind: PendingDesktopUpload["kind"];
   cause: unknown;
 };
+// Source shouldShowRecordingRecoveryBanner (lib/recording-recovery.ts:65): the popover's
+// recovery entry shows only on the recorder view when the user is signed in or has local files.
+export function shouldShowRecordingRecoveryBanner(
+  view: string,
+  authenticated: boolean,
+  hasLocalFiles = false,
+): boolean {
+  return view === "recorder" && (authenticated || hasLocalFiles);
+}
+
 export function recordingRecoveryKey(upload: PendingDesktopUpload): string {
   return `${upload.kind}:${upload.recordingId}`;
 }
@@ -94,4 +106,30 @@ export function recordingRecoverySeverity(
   )
     return "error";
   return "warning";
+}
+
+// Source serverUrlForPendingUpload (app.tsx 564): the recovery row names the server the recorder
+// currently uploads to (a labs/beta move is reflected), never a fixed origin.
+export function pendingUploadsFromRecovery(
+  entries: readonly RecoveryEntry[],
+  serverUrl: string,
+): PendingNativeUpload[] {
+  return entries
+    .filter((entry) => entry.phase !== "completed")
+    .map((entry) => ({
+      kind: "native",
+      recordingId: entry.id,
+      serverUrl,
+      durationMs: entry.durationMs,
+      bytes: entry.bytes,
+      savedAt: entry.savedAt,
+      hasAudio: false,
+      hasCamera: false,
+      retryCount: 0,
+      corrupt: entry.phase === "capturing",
+      lastError:
+        entry.phase === "refused"
+          ? "Upload stopped. Your recording is saved on this device."
+          : "Upload interrupted",
+    }));
 }

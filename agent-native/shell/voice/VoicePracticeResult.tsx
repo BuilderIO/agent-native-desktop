@@ -3,7 +3,6 @@ import { IconMicrophone, IconSparkles, IconArrowRight } from "@tabler/icons-reac
 /** Measured sample, compared with an explicitly labelled fixed typing benchmark. */
 export function VoicePracticeResult({ wordsPerMinute }: { wordsPerMinute: number | null }) {
   const reference = 50;
-  const maximum = Math.max(reference, wordsPerMinute ?? 0);
   return (
     <div className="voice-result">
       <h1>That’s your voice.</h1>
@@ -13,16 +12,11 @@ export function VoicePracticeResult({ wordsPerMinute }: { wordsPerMinute: number
         <div className="voice-result__bars">
           <div className="voice-result__measure">
             <span>Typing reference</span>
-            <div className="voice-result__bar" style={{ width: `${(reference / maximum) * 100}%` }}>
-              {reference} words/min
-            </div>
+            <div className="voice-result__bar">{reference} words/min</div>
           </div>
           <div className="voice-result__measure">
             <span>Your voice</span>
-            <div
-              className="voice-result__bar voice-result__bar--voice"
-              style={{ width: `${((wordsPerMinute ?? reference) / maximum) * 100}%` }}
-            >
+            <div className="voice-result__bar voice-result__bar--voice">
               {wordsPerMinute === null ? "Sample recorded" : `${wordsPerMinute} words/min`}
             </div>
           </div>

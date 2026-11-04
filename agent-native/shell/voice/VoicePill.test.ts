@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { voicePillWaveBars } from "./VoicePill";
+import { voicePillStyle, voicePillWaveBars } from "./VoicePill";
 
 describe("voice pill waveform", () => {
   it("uses the original status indicator's ten-bar center-bulge profile", () => {
@@ -18,5 +18,29 @@ describe("voice pill waveform", () => {
       );
     }
     expect(voicePillWaveBars[4]!.heightScale).toBeGreaterThan(voicePillWaveBars[0]!.heightScale);
+  });
+
+  it("matches the original bubble's per-state size and colour", () => {
+    // .thoughtBubble in the original StatusIndicator styles.
+    expect(voicePillStyle).toContain("border:1px solid #30302f"); // --neutral-700 = --vast-900
+    expect(voicePillStyle).toContain("border-radius:22.5px");
+    expect(voicePillStyle).toContain("border-color:#ffffff80"); // translucent-white 50%
+    expect(voicePillStyle).toContain("background:#00000080"); // translucent-black 50%
+    expect(voicePillStyle).toContain(".voice-pill--locked{width:102.5px}");
+    expect(voicePillStyle).toContain("gap:4px;width:73px"); // .thoughtBubble > .rowContainer gap
+    expect(voicePillStyle).toContain(".voice-pill--transcribing{width:98px;padding:6px 12px}");
+    expect(voicePillStyle).toContain("border:1.5px solid #ee6a6a"); // --destructive-500
+  });
+
+  it("breathes with the original indicator's wave multipliers", () => {
+    // The original applies scaleY(audio * barHeightScale) and a 1/1.2/1.5/1.1/1.3s wave.
+    expect(voicePillStyle).toContain("@keyframes voice-pill-wave");
+    // scaleY(calc(var(--audio-scale, 1) * var(--bar-height-scale, 1)))
+    expect(voicePillStyle).toContain("var(--audio-scale, 1) * var(--bar-height-scale, 1)");
+    expect(voicePillStyle).toContain("height:18px;padding:8px 4px;box-sizing:border-box");
+    expect(voicePillStyle).toContain("min-height:2px;height:2px");
+    for (const multiplier of ["1.2", "1.5", "1.1", "1.3"]) {
+      expect(voicePillStyle).toContain(`* ${multiplier})`);
+    }
   });
 });

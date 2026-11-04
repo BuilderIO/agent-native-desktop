@@ -112,6 +112,8 @@ export interface MeetingSurfacesOptions {
   notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
+  /** Full display bounds of the active display; the nub anchors to these, not the work area. */
+  displayBounds?(): { x: number; y: number; width: number; height: number };
   cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
@@ -124,7 +126,13 @@ export interface MeetingSurfaces {
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
   }): Promise<void>;
-  showAskToRecord(title: string, phase?: "upcoming" | "started", startsAt?: number): Promise<void>;
+  showAskToRecord(
+    title: string,
+    phase?: "upcoming" | "started",
+    startsAt?: number,
+    body?: string,
+    calendar?: boolean,
+  ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -137,7 +145,9 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner";
 const dimensions: Record<Kind, [number, number]> = {
-  dock: [36, 66],
+  // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
+  // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
+  dock: [42, 70],
   notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
@@ -153,16 +163,23 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticeToken = 0;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
-  let pointerTimer: ReturnType<typeof setInterval> | undefined;
-  function stopPointerWatch() {
-    if (pointerTimer) clearInterval(pointerTimer);
-    pointerTimer = undefined;
+  // One watch per surface: the notice and the recording dock can both be visible, so
+  // they cannot share a single interval.
+  const pointerTimers = new Map<Kind, ReturnType<typeof setInterval>>();
+  function stopPointerWatch(kind?: Kind) {
+    for (const [key, timer] of pointerTimers) {
+      if (kind && key !== kind) continue;
+      clearInterval(timer);
+      pointerTimers.delete(key);
+    }
   }
   function clearNativeNotice() {
     if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
     noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
+    noticeBody = undefined;
+    noticeCalendar = undefined;
     const notice = nativeNotice;
     nativeNotice = undefined;
     notice?.close();
@@ -173,6 +190,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     options.actions.startRecording();
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
+  let noticeBody: string | undefined;
+  let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
   let expanded = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
@@ -203,8 +222,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function hide(kind: Kind) {
     if (kind === "notice") {
       clearNativeNotice();
-      stopPointerWatch();
+      stopPointerWatch("notice");
     }
+    if (kind === "dock") stopPointerWatch("dock");
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
@@ -341,23 +361,38 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const w = getWindow(kind),
           area = options.workArea(),
           [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
+        // The original's collapsed nub sits at 70% of the full display height, not the vertical
+        // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
+        const dock = options.displayBounds?.() ?? area;
         const bounds = {
-          x: Math.max(
-            area.x,
-            area.x + area.width - width - (kind === "dock" || kind === "notice" ? 4 : 0),
-          ),
+          x:
+            kind === "quick"
+              ? area.x + Math.round((area.width - width) / 2)
+              : kind === "corner"
+                ? area.x
+                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
           y:
             kind === "notice"
               ? area.y + 4
               : kind === "corner"
-                ? area.y
-                : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+                ? // The original hot corner is a bottom-left display corner, not top-right
+                  // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
+                  // y=display.y+display.height-Y0`).
+                  area.y + area.height - height
+                : kind === "dock"
+                  ? dock.y + Math.round((dock.height - 37) * 0.7)
+                  : kind === "quick"
+                    ? // The original anchors the quick chat low on the display and centred,
+                      // not the centre of the work area (main:160047-160049:
+                      // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
+                      area.y + area.height - Math.round(area.height * 0.05) - 80
+                    : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
         };
         w.setBounds(bounds);
         if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
-          stopPointerWatch();
+          stopPointerWatch("notice");
           w.setIgnoreMouseEvents?.(true, { forward: true });
         }
         active.set(kind, {
@@ -371,7 +406,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase }))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
           );
         } catch (error) {
           if (
@@ -417,7 +452,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               return;
             }
             if (versions.get(kind) !== version || w.isDestroyed()) {
-              stopPointerWatch();
+              stopPointerWatch("notice");
               return;
             }
             const point = options.cursorPoint!();
@@ -436,8 +471,57 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           };
           if (options.cursorPoint) sample();
           if (options.cursorPoint && !options.backgroundProof) {
-            pointerTimer = setInterval(sample, 50);
-            pointerTimer.unref();
+            const timer = setInterval(sample, 50);
+            timer.unref();
+            pointerTimers.set("notice", timer);
+          }
+        }
+        // The original dock window is larger than the pill (main:57185
+        // `{ width: 42, height: IRe() }`), so the pill's ring and shadow are not clipped.
+        // That window must pass clicks through everywhere the pill is not, like the notice.
+        if (kind === "dock" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch("dock");
+          w.setIgnoreMouseEvents?.(true, { forward: true });
+          const shape = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.recording-pill,.recording-panel');const r=e&&e.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (shape && typeof shape === "object") {
+            const rect = shape as { x: number; y: number; width: number; height: number };
+            let ignored = true;
+            const sample = () => {
+              if (!current()) {
+                revoke();
+                return;
+              }
+              if (versions.get(kind) !== version || w.isDestroyed()) {
+                stopPointerWatch("dock");
+                return;
+              }
+              const point = options.cursorPoint!();
+              const x = point.x - bounds.x,
+                y = point.y - bounds.y;
+              const next = !(
+                x >= rect.x &&
+                x < rect.x + rect.width &&
+                y >= rect.y &&
+                y < rect.y + rect.height
+              );
+              if (next !== ignored) {
+                ignored = next;
+                w.setIgnoreMouseEvents?.(next, { forward: true });
+              }
+            };
+            sample();
+            if (!options.backgroundProof) {
+              const timer = setInterval(sample, 50);
+              timer.unref();
+              pointerTimers.set("dock", timer);
+            }
           }
         }
         if (options.backgroundProof) w.hide();
@@ -501,13 +585,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           : "Meeting Notes",
       pendingFinish
         ? [
-            ["transcript", expanded ? "Collapse" : "Live"],
+            ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
             ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
             ["stop", "Retry finishing"],
           ]
         : state.recording
           ? ([
-              ["transcript", expanded ? "Collapse" : "Live"],
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
               ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
               ["stop", expanded ? "Finish" : "End"],
             ] as [string, string][])
@@ -519,15 +603,17 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started", startsAt) {
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
+      noticeBody = body;
+      noticeCalendar = calendar;
       const token = noticeToken;
       recordingOffer = true;
       await render("notice", title, [
         ["start", "Start recording"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
@@ -545,7 +631,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             noticePhase = "started";
             void render("notice", title, [
               ["start", "Start recording"],
-              ["dismiss", "Dismiss"],
+              ["dismiss", "Dismiss notification"],
             ]).catch(() => {});
           },
           Math.max(0, delay),
@@ -562,7 +648,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       return render("notice", title, [
         ["notes", "Open Notes"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
     },
     showEndPrompt(title) {
@@ -586,10 +672,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (!cornerEnabled) return Promise.resolve();
       const area = options.workArea();
       const inside =
-        point.x >= area.x + area.width - 8 &&
-        point.x < area.x + area.width &&
-        point.y >= area.y &&
-        point.y < area.y + 8;
+        point.x >= area.x &&
+        point.x < area.x + 8 &&
+        point.y >= area.y + area.height - 8 &&
+        point.y < area.y + area.height;
       if (!inside) {
         cornerInside = false;
         hide("corner");

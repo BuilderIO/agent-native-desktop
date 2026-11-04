@@ -12,6 +12,7 @@ type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner
 import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
+import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
@@ -608,6 +609,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       platform: environment.platform,
       anchor: () => menuBar.inspectItems().clips?.bounds,
       serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
+      settings: {
+        services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
+        openSignIn: async () => {
+          throw new Error("Sign-in is unavailable. Try reopening the app.");
+        },
+      },
       preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
       session: () => selectSession(clipsOrigin),
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),

@@ -114,7 +114,7 @@ describe("CRM authentication popup policy", () => {
 
 describe("first-party app sign-in", () => {
   it.each(DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps))(
-    "binds $appId to its own popup origin and native window",
+    "binds $appId to its workspace origin and rejects another origin",
     (app) => {
       const session = {};
       registerAppSession(session, app.origin);
@@ -122,13 +122,10 @@ describe("first-party app sign-in", () => {
       expect(isInitialPopupUrl("https://example.com/_agent-native/oauth/popup", app.origin)).toBe(
         false,
       );
-      const other = DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps).find(
-        (candidate) => candidate.origin !== app.origin,
-      );
-      if (!other) throw new Error("Missing cross-app negative control");
-      expect(isInitialPopupUrl(`${other.origin}/_agent-native/oauth/popup`, app.origin)).toBe(
-        false,
-      );
+      // Every Labs app now shares one authority, so the negative control is a
+      // different origin (a beta host) rather than another app's origin.
+      const other = "https://beta.clips.agent-native.com";
+      expect(isInitialPopupUrl(`${other}/_agent-native/oauth/popup`, app.origin)).toBe(false);
       expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(true);
       expect(allowGoogleNavigation(session, 1, "https://accounts.google.com/", true)).toBe(false);
       expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/", true)).toBe(true);

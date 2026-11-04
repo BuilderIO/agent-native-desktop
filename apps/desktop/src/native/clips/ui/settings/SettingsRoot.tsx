@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import { Settings, type SettingsTab } from "./settings.tsx";
 import { SettingsActionButton } from "./settings-ui.tsx";
+import { updateButtonEmphasis, updateButtonLabel } from "./settings-copy.ts";
 import { RecordingSettings } from "./recording-settings.tsx";
 import { AdvancedSettings, type KeyProvider } from "./advanced-settings.tsx";
 import { DictationSettings } from "./dictation-settings.tsx";
@@ -360,10 +361,11 @@ export function SettingsRoot({
           description: general.update.description,
           control: general.update.action ? (
             <SettingsActionButton
+              emphasis={updateButtonEmphasis(general.update.action)}
               disabled={general.update.busy || pending}
               onClick={() => run({ operation: "update", action: general.update.action! })}
             >
-              {general.update.action === "install" ? "Install" : "Check now"}
+              {updateButtonLabel(general.update.action)}
             </SettingsActionButton>
           ) : null,
           ...(general.update.error ? { error: general.update.error } : {}),

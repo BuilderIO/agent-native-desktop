@@ -229,9 +229,23 @@
   align-items: center;
   min-height: 44px;
   padding: 0 28px;
-  background: #fafaf9;
-  border-bottom: 1px solid #e5e3df;
-  color: #494843;
+  background: #fcfcfb;
+  border-bottom: 1px solid #eeebe3;
+  color: #4d4a42;
+}
+.voice-setup__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #eeebe3;
+}
+.voice-setup__progress span {
+  display: block;
+  height: 100%;
+  background: #a26ec1;
+  transition: width 0.2s ease;
 }
 .voice-setup__brand {
   display: flex;
@@ -246,19 +260,24 @@
   margin: 0 auto;
   list-style: none;
 }
+/* Original progressTrackerText is overline(sm): 12px/20px, uppercase,
+   0.075em, weight 600, $neutral-400 #4d4a42 inactive -> $neutral-800
+   #1a1a1a active (source ...:66831, overline mixin ...:63812). Ours clamped
+   the size to ~8px, so the labels never matched. */
 .voice-setup__steps li {
   display: flex;
   align-items: center;
   gap: clamp(8px, 3.6cqw, 48px);
-  font-size: clamp(8px, 0.9cqw, 12px);
-  font-weight: 650;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.055em;
-  color: #77746c;
+  letter-spacing: 0.075em;
+  color: #4d4a42;
 }
 .voice-setup__steps li[aria-current],
 .voice-setup__steps li[data-complete] {
-  color: #252521;
+  color: #1a1a1a;
 }
 .voice-setup__steps li:last-child svg {
   display: none;
@@ -285,31 +304,40 @@
   margin: auto 0;
   padding: 40px 0;
 }
+/* Original kd onboarding shell (source ...:66743): .header = heading(2xl)
+   (sans 32px/40px weight 600), .subheading = body(lg, regular)
+   (18px/28px weight 400, max-width 520px), .headerGroup gap 16px. */
 .voice-setup h1 {
-  font:
-    500 clamp(38px, 5cqw, 68px)/1.08 Georgia,
-    serif;
-  letter-spacing: -0.035em;
-  margin: 0 0 24px;
+  font-family: inherit;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  margin: 0 0 16px;
   text-wrap: balance;
 }
 .voice-setup__content > p {
-  max-width: 65ch;
+  max-width: 520px;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 400;
   margin: 16px 0;
 }
+/* Original button.container: body(sm, emphasis) 15px/20px weight 550,
+   8px 16px padding, 8px radius; outline #fcfcfb/#eeebe3/#1a1a1a. */
 .voice-setup button {
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 550;
-  border: 1px solid #c7c3b9;
-  border-radius: 6px;
-  padding: 10px 18px;
-  background: #faf9f5;
-  color: #262622;
+  border: 1px solid #eeebe3;
+  border-radius: 8px;
+  padding: 8px 16px;
+  background: #fcfcfb;
+  color: #1a1a1a;
   cursor: pointer;
 }
 .voice-setup button:hover:not(:disabled) {
-  background: #eae7de;
+  background: #eeebe3;
 }
 .voice-setup button:disabled {
   opacity: 0.5;
@@ -434,14 +462,14 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: #282823;
-  border-color: #282823;
-  color: #fff;
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #fcfcfb;
   margin-left: auto;
   min-width: 180px;
 }
 .voice-setup button.voice-setup__primary:hover:not(:disabled) {
-  background: #46463f;
+  background: #30302f;
 }
 .voice-setup--result {
   background: #222321;
@@ -491,62 +519,80 @@
   margin: 0;
 }
 .voice-result h1 {
-  font-size: clamp(54px, 7.4cqw, 100px);
-  margin-bottom: clamp(26px, 4.5cqw, 60px);
+  font-weight: 400;
+  font-size: clamp(54px, 8cqw, 108px);
+  margin-bottom: clamp(42px, 6.2cqw, 84px);
 }
 .voice-result__intro {
   font-size: clamp(20px, 2.4cqw, 32px);
-  font-weight: 500;
+  line-height: 1.25;
+  font-weight: 600;
   margin: 0 0 38px;
 }
+/* Original tokens: comparisonRow 563px 1fr, gap 0 18px; bar 36px radius 4px;
+   the typing benchmark bar is a fixed 175px and the voice bar is 100%. */
 .voice-result__comparison {
   position: relative;
   display: grid;
-  grid-template-columns: 1.08fr 0.92fr;
-  gap: 7%;
+  grid-template-columns: minmax(0, 563px) 1fr;
+  gap: 0 18px;
   align-items: end;
 }
 .voice-result__bars {
   display: grid;
   gap: 28px;
+  align-self: end;
+  margin-top: 40px;
 }
 .voice-result__measure > span {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 7px;
+  letter-spacing: 1.17px;
+  color: #f8f7f3;
+  margin-bottom: 4px;
 }
 .voice-result__bar {
-  min-width: 110px;
-  padding: 8px 10px;
-  border-radius: 3px;
-  background: #e7e5dd;
-  color: #252521;
-  font-size: 13px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 175px;
+  height: 36px;
+  border-radius: 4px;
+  background: #eeebe3;
+  color: #1a1a1a;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 550;
+  padding: 0 10px;
   white-space: nowrap;
 }
 .voice-result__bar--voice {
-  background: #edcff9;
+  width: 100%;
+  background: #f0d7ff;
 }
 .voice-result__speed {
   position: relative;
-  transform: translateY(18px);
+  transform: translateY(40px);
 }
 .voice-result__speed strong {
   display: block;
   white-space: nowrap;
   font:
-    500 clamp(34px, 5.3cqw, 72px)/1.1 Georgia,
+    400 clamp(54px, 8cqw, 108px)/1.1 Georgia,
     serif;
   letter-spacing: -0.035em;
 }
 .voice-result__speed em {
-  color: #edcff9;
+  color: #f0d7ff;
 }
 .voice-result__speed p {
   margin: 18px 0 0;
   font-size: clamp(13px, 1.8cqw, 24px);
+  line-height: clamp(18px, 2.4cqw, 32px);
+  font-weight: 600;
 }
 .voice-result__art {
   position: absolute;
@@ -554,7 +600,7 @@
   bottom: calc(100% + 28px);
   display: flex;
   align-items: center;
-  color: #edcff9;
+  color: #f0d7ff;
   transform: rotate(12deg);
 }
 .voice-result__art > svg:first-child {
@@ -578,10 +624,10 @@
 }
 .voice-setup--result button.voice-setup__primary {
   margin: 0;
-  background: #eeece3;
-  border-color: #eeece3;
-  color: #222321;
-  width: clamp(180px, 22cqw, 300px);
+  background: #eeebe3;
+  border-color: #eeebe3;
+  color: #1a1a1a;
+  width: clamp(220px, 26.3cqw, 355px);
 }
 .voice-setup--result button.voice-setup__primary:hover {
   background: #fff;
@@ -684,7 +730,7 @@
   height: 36px;
   left: 24%;
   top: -32px;
-  color: #edcff9;
+  color: #f0d7ff;
 }
 @media (max-width: 680px) {
   .voice-result__connector {
