@@ -9,6 +9,7 @@ import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   openWorkspaceApp,
+  openWorkspaceAppSettings,
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
   workspaceAppEntries,
@@ -123,6 +124,18 @@ function ChatRouteLayout() {
       window.desktopBridge?.native.onOpenApp((appId) => {
         if (appId === "native-settings") {
           void navigate({ to: "/settings/native" });
+          return;
+        }
+        if (appId === "voice-settings") {
+          // A native Voice setup request must land in the Voice app, whose own settings carry
+          // the guided setup; the global native settings page never mounted them. The shell
+          // arms the request only for a committed selection and surfaces its own failures.
+          const voiceEntry = resolveWorkspaceApps(
+            DESKTOP_WORKSPACES,
+            DESKTOP_ORIGIN_ALLOWLIST,
+          ).entries.find((candidate) => candidate.appId === "voice");
+          if (!voiceEntry) return;
+          void openWorkspaceAppSettings(voiceEntry);
           return;
         }
         const entry = resolveWorkspaceApps(

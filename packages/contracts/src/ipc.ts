@@ -1322,7 +1322,16 @@ export interface DesktopBridge {
     newMeetingNote: (title: string) => Promise<void>;
     onOpenApp: (
       listener: (
-        appId: "calendar" | "voice" | "meeting-notes" | "clips" | "chat" | "native-settings",
+        appId:
+          | "calendar"
+          | "voice"
+          | "meeting-notes"
+          | "clips"
+          | "chat"
+          | "native-settings"
+          // A native Voice setup request opens the Voice app itself so its own settings,
+          // not the global native settings page, can show the guided setup.
+          | "voice-settings",
       ) => void,
     ) => () => void;
   };
