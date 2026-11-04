@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vite-plus/test";
+
+interface StubSpec {
+  attrs?: Record<string, string>;
+  text?: string;
+  hidden?: boolean;
+  value?: string;
+  disabled?: boolean;
+}
+function stubDocument(values: Record<string, StubSpec>) {
+  const make = (id: string) => {
+    const spec = values[id] ?? {};
+    return {
+      value: spec.value ?? "",
+      disabled: spec.disabled ?? false,
+      hidden: spec.hidden ?? true,
+      textContent: spec.text ?? "",
+      options: [] as { value: string; textContent: string }[],
+      getAttribute: (name: string) => spec.attrs?.[name] ?? null,
+      hasAttribute: (name: string) => spec.attrs?.[name] !== undefined,
+    };
+  };
+  (globalThis as unknown as { document: unknown }).document = {
+    getElementById: (id: string) => make(id),
+  };
+}
+
+// The recorder popover reads the engine's published phase (RecorderPage.setPhase) so the React
+// chrome can show the source's start-pending state; #popover is the hidden legacy document and
+// #start is the control, so read from either.
+describe("recorder controller phase", () => {
+  it("reads the engine phase from the popover or the start control", async () => {
+    const { readRecorderState } = await import("./controller.ts");
+    stubDocument({ popover: { attrs: { "data-recorder-phase": "preparing" } } });
+    expect(readRecorderState().phase).toBe("preparing");
+    stubDocument({ start: { attrs: { "data-recorder-phase": "countdown" } } });
+    expect(readRecorderState().phase).toBe("countdown");
+    stubDocument({});
+    expect(readRecorderState().phase).toBe("idle");
+  });
+});
