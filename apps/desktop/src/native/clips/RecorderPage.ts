@@ -10,7 +10,7 @@ html,body{margin:0;background:transparent}body{overflow:hidden}@scope (#popover,
 .pill{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 10px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:30px;min-height:48px;width:max-content;max-width:100vw}.elapsed{font-variant-numeric:tabular-nums;min-width:40px;font-size:13px}.pill button{font-size:12px;white-space:nowrap}.pill .stop{background:var(--brand);color:var(--on-brand)}.pill .discard{color:var(--muted)}.drag{-webkit-app-region:drag}.pill button,.header button{-webkit-app-region:no-drag}.bubble{width:100vw;height:100vh;border-radius:50%;overflow:hidden;background:#171717;border:2px solid var(--border)}.bubble video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.bubble-error{padding:30px 12px;text-align:center;color:#fff;font-size:12px}
 .region{display:flex;flex-direction:column;gap:8px}.region-stage{position:relative;width:100%;border-radius:8px;overflow:hidden;background:#171717;touch-action:none;cursor:crosshair}.region-stage video{display:block;width:100%;height:auto}.region-box{position:absolute;border:2px solid var(--brand);box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}.region-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.region-fields label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.region-fields input{min-width:0;width:100%;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 6px;color:inherit}
 @media(prefers-color-scheme:dark){.error{color:#fca5a5}}
-}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>const enabled = ["#popover", "#controls", "#countdown", "#region", "#guides", "#border", "#bubble", "#settings", "#sign-in"].includes(location.hash.split("?")[0]); document.documentElement.dataset.recorderUi = String(enabled); document.querySelector("link[rel=stylesheet]").disabled = !enabled;</script>` : ""}</head><body>
+}}</style>${assets ? `<link rel="stylesheet" href="${assets.styles}"><script>const enabled = ["#popover", "#controls", "#countdown", "#region", "#guides", "#border", "#preparing", "#bubble", "#settings", "#sign-in"].includes(location.hash.split("?")[0]); document.documentElement.dataset.recorderUi = String(enabled); document.querySelector("link[rel=stylesheet]").disabled = !enabled;</script>` : ""}</head><body>
 ${assets ? '<div id="recorder-root"></div>' : ""}
 <main id="popover" class="popover" hidden>
 <header class="header"><h1>New recording</h1><button id="close" class="close" aria-label="Close recorder">Close</button></header>
@@ -95,7 +95,18 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   let pendingMetadata;
   let durationMs = 0;
   let phase = 'idle';
-  const setPhase = (next) => { phase = next; const popover = $('popover'); if (popover) popover.setAttribute('data-recorder-phase', next); const start = $('start'); if (start) start.setAttribute('data-recorder-phase', next); };
+  const setPhase = (next) => {
+    const previous = phase;
+    phase = next;
+    const popover = $('popover');
+    if (popover) popover.setAttribute('data-recorder-phase', next);
+    const start = $('start');
+    if (start) start.setAttribute('data-recorder-phase', next);
+    // Current Clips app shows the full-monitor "Preparing recording" overlay while a capture starts
+    // (overlays/preparing.tsx + src-tauri clips::show_preparing), then hides it once preparation ends.
+    if (next === 'preparing') void bridge.request('showPreparing').catch(() => {});
+    else if (previous === 'preparing') void bridge.request('hidePreparing').catch(() => {});
+  };
   let discardRequested = false;
   let restartSetup;
   let activeSince = 0;
