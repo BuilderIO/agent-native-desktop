@@ -28,6 +28,7 @@ import {
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
+import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
 import * as FileSystem from "effect/FileSystem";
@@ -1387,7 +1388,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (!current()) throw new Error("Meeting session changed");
     meetingHost?.invalidate();
     meetingHost?.observe();
-    await meeting!.startRecordingNote(id, event);
+    await meeting!.startRecordingNote(id, event, pageCurrent);
   };
   menuSession = createMeetingMenuSession({
     origin: meetingOrigin,
@@ -1431,30 +1432,19 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     startRecordingNote: startMeetingNote,
     onError: () => report(new Error("Meeting calendar unavailable")),
   });
+  const meetingPageRecordingOwner = createMeetingPageRecordingOwner({
+    meetingOrigin,
+    mainWindow,
+    fromId: (id) => Electron.webContents.fromId(id),
+    bindingEpoch: () => bindingEpoch,
+    isLive: () => !disposed,
+    ownsGuest: (url, origin, session) => routes.ownsGuest(url, origin, session),
+    sessionFor: (session, origin) => routes.session(session, origin),
+    selectSession: () => selectSession(meetingOrigin),
+    selectedNote,
+  });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
-    authorize(event, noteId) {
-      const main = mainWindow();
-      const contents = Electron.webContents.fromId(event.sender.id);
-      const frame = event.senderFrame;
-      const epoch = bindingEpoch;
-      const current = () =>
-        !disposed &&
-        epoch === bindingEpoch &&
-        !!main &&
-        !main.isDestroyed() &&
-        !!contents &&
-        !contents.isDestroyed() &&
-        contents.getType() === "webview" &&
-        contents.hostWebContents === main.webContents &&
-        frame != null &&
-        !frame.isDestroyed() &&
-        frame === contents.mainFrame &&
-        routes.ownsGuest(frame.url, meetingOrigin, contents.session) &&
-        routes.session(contents.session, meetingOrigin) === selectSession(meetingOrigin) &&
-        selectedNote() === noteId;
-      if (!current()) throw new Error("Untrusted meeting recording sender");
-      return current;
-    },
+    authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
     finish: async () => {
       if (!meeting) throw new Error("Meeting controls unavailable");

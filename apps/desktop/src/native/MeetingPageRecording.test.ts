@@ -101,4 +101,26 @@ describe("note-page native recording", () => {
     release();
     await expect(first).rejects.toThrow("session changed");
   });
+  it("carries live page ownership through delayed permission acquisition", async () => {
+    const f = fixture();
+    let grant!: () => void;
+    const permission = new Promise<void>((resolve) => {
+      grant = resolve;
+    });
+    const beginHelper = vi.fn();
+    const checks: boolean[] = [];
+    f.start.mockImplementationOnce(async (_id, isCurrent) => {
+      checks.push(isCurrent());
+      await permission;
+      checks.push(isCurrent());
+      if (!isCurrent()) throw new Error("Meeting session changed");
+      beginHelper();
+    });
+    const start = f.request({ command: "start", noteId: "qa-note" }, "owned-main-frame");
+    f.revoke();
+    grant();
+    await expect(start).rejects.toThrow("session changed");
+    expect(checks).toEqual([true, false]);
+    expect(beginHelper).not.toHaveBeenCalled();
+  });
 });
