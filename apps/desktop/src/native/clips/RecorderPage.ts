@@ -51,7 +51,8 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
   const streams = new Set();
   const keep = (stream) => { streams.add(stream); return stream; };
   const stopStream = (stream) => { if (!stream) return; for (const track of stream.getTracks()) { if (track.readyState === 'ended') continue; track.stop(); } streams.delete(stream); };
-  const showError = (error, retry = 'sources') => { const target = mode === 'controls' ? $('controls-error') : mode === 'bubble' ? $('bubble-error') : $('error'); target.setAttribute('data-retry', retry); target.textContent = error instanceof Error ? error.message : String(error); target.hidden = false; };
+  const cleanErrorText = (error) => { const text = error instanceof Error ? error.message : String(error); return text.replace(/^Error invoking remote method\s+'[^']*'\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim() || 'Something went wrong. Please try again.'; };
+  const showError = (error, retry = 'sources') => { const target = mode === 'controls' ? $('controls-error') : mode === 'bubble' ? $('bubble-error') : $('error'); target.setAttribute('data-retry', retry); target.textContent = cleanErrorText(error); target.hidden = false; };
   const clearError = () => { $('error').hidden = true; $('error').textContent = ''; };
   const timeLabel = (ms) => { const seconds = Math.floor(ms / 1000); return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0'); };
   let unsubscribe = () => {};
