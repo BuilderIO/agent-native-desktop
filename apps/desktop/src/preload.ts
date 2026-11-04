@@ -149,11 +149,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
     },
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
-    voiceMicrophones: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_MICROPHONES_CHANNEL),
-    setLaunchAtLogin: (enabled) =>
-      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LOGIN_ITEM_CHANNEL, enabled),
     setVoiceEnabled: (enabled) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_ENABLED_CHANNEL, enabled),
+    setLaunchAtLogin: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, enabled),
+    voiceMicrophones: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_MICROPHONES_CHANNEL),
     updateVoicePreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
     companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),

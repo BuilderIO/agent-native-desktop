@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Main owns recording identifiers; this injectable adapter has no Effect runtime.
 import * as NodeCrypto from "node:crypto";
 
-const origin = "https://beta.clips.agent-native.com";
+const defaultServiceBaseUrl = "https://beta.clips.agent-native.com";
 const chunkBytes = 15 * 256 * 1024;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -69,6 +69,8 @@ interface Pending {
 
 export function createClipUpload(options: {
   signal?: AbortSignal;
+  /** App base URL; actions and links are app-prefixed, the auth session is at its origin root. */
+  serviceBaseUrl?: string;
   session(): UploadSession;
   isCurrent(): boolean;
   expectedIdentity?(): string | undefined;
@@ -77,6 +79,12 @@ export function createClipUpload(options: {
   /** Must atomically replace and durably sync checkpoint before resolving. */
   checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
 }) {
+  // Labs mounts apps at their path with app-prefixed actions/APIs, while the workspace
+  // auth session stays at the origin root (verified against HostedNative/VoiceRuntimeOwner);
+  // beta.clips serves both from its own origin, so the default keeps today's behaviour.
+  const appBase = (options.serviceBaseUrl ?? defaultServiceBaseUrl).replace(/\/+$/, "");
+  const app = (path: string) => `${appBase}/${path.replace(/^\/+/, "")}`;
+  const auth = (path: string) => new URL(path, new URL(appBase).origin).href;
   let pending: Pending | undefined;
   let busy = false;
   let stopped: Error | undefined;
@@ -116,9 +124,9 @@ export function createClipUpload(options: {
     if (!options.isCurrent() || options.session() !== session)
       throw new Error("Recording session changed; the local recording was kept");
   };
-  const readJson = async (session: UploadSession, path: string, init?: RequestInit) => {
+  const readJson = async (session: UploadSession, url: string, init?: RequestInit) => {
     scope(session);
-    const response = await session.fetch(new URL(path, origin).href, {
+    const response = await session.fetch(url, {
       ...init,
       ...(options.signal ? { signal: options.signal } : {}),
       credentials: "include",
@@ -161,7 +169,7 @@ export function createClipUpload(options: {
     return value;
   };
   const identity = async (session: UploadSession) => {
-    const value = await readJson(session, "/_agent-native/auth/session");
+    const value = await readJson(session, auth("/_agent-native/auth/session"));
     if (typeof value.email !== "string" || !value.email.trim())
       throw new Error("Sign into Clips before uploading; the local recording was kept");
     const email = value.email.trim().toLowerCase();
@@ -218,7 +226,7 @@ export function createClipUpload(options: {
     await recheck(state);
     const result = await readJson(
       state.session,
-      `/api/uploads/${encodeURIComponent(state.id)}/status`,
+      app(`api/uploads/${encodeURIComponent(state.id)}/status`),
     );
     await recheck(state);
     if (!record(result.recording))
@@ -372,7 +380,7 @@ export function createClipUpload(options: {
           return {
             status: "completed",
             id: state.id,
-            url: `${origin}/r/${encodeURIComponent(state.id)}`,
+            url: `${appBase}/r/${encodeURIComponent(state.id)}`,
           };
         }
         if (saved.state !== "boundary") {
@@ -459,7 +467,7 @@ export function createClipUpload(options: {
           if (state.phase === "create") {
             // A lost create response must never cause a second recording to be created.
             state.phase = "uncertain";
-            const result = await write(state, "/_agent-native/actions/create-recording", {
+            const result = await write(state, app("_agent-native/actions/create-recording"), {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 id: state.id,
@@ -499,10 +507,14 @@ export function createClipUpload(options: {
               if (input.width) params.set("width", String(input.width));
               if (input.height) params.set("height", String(input.height));
             }
-            return write(state, `/api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`, {
-              headers: { "Content-Type": "application/octet-stream" },
-              body: state.bytes.slice(state.offset, end),
-            });
+            return write(
+              state,
+              app(`api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`),
+              {
+                headers: { "Content-Type": "application/octet-stream" },
+                body: state.bytes.slice(state.offset, end),
+              },
+            );
           };
           while (
             state.offset < state.bytes.byteLength &&
@@ -538,7 +550,7 @@ export function createClipUpload(options: {
         await checkpoint(state, { state: "completed" });
         options.open(state.id);
         pending = undefined;
-        return { id: state.id, url: `${origin}/r/${encodeURIComponent(state.id)}` };
+        return { id: state.id, url: `${appBase}/r/${encodeURIComponent(state.id)}` };
       } finally {
         if (pending?.blocked) fence(pending.key, pending.blocked);
         activeKey = undefined;

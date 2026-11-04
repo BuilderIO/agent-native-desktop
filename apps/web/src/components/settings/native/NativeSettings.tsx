@@ -134,10 +134,6 @@ export function NativeSettings() {
   const voiceMutationPending = useRef(false);
   const voiceReadGeneration = useRef(0);
   const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [voiceMicrophones, setVoiceMicrophones] = useState<readonly { id: string; name: string }[]>(
-    [],
-  );
-  const [voiceLaunchPending, setVoiceLaunchPending] = useState(false);
   const [setupClient] = useState(() =>
     typeof api?.voiceSetup === "function" && typeof api.onVoiceSetupEvent === "function"
       ? createVoiceSetupClient({
@@ -155,6 +151,7 @@ export function NativeSettings() {
   const setupGeneration = useRef(0);
   const setupOpening = useRef(false);
   const autoSetupStarted = useRef(false);
+  const [microphones, setMicrophones] = useState<readonly { id: string; name: string }[]>([]);
   const openVoiceSetup = useStableCallback(async () => {
     if (!setupClient || setupOpening.current) return;
     const generation = ++setupGeneration.current;
@@ -207,6 +204,30 @@ export function NativeSettings() {
     voiceMutationPending.current = false;
     setVoiceTogglePending(false);
   });
+  const refreshMicrophones = useStableCallback(async () => {
+    if (!api?.voiceMicrophones) return;
+    try {
+      const result = await api.voiceMicrophones();
+      if (result.status === "ok") setMicrophones(result.microphones);
+    } catch {
+      setMicrophones([]);
+    }
+  });
+  const setLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
+    if (!api?.setLaunchAtLogin || voiceMutationPending.current) return;
+    voiceMutationPending.current = true;
+    voiceReadGeneration.current++;
+    setVoiceError(null);
+    try {
+      const result = await api.setLaunchAtLogin(enabled);
+      if (result.status === "ok") setVoice(result);
+      else setVoiceError("Could not change launch at login. Try again.");
+    } catch {
+      setVoiceError("Could not change launch at login. Try again.");
+    }
+    voiceReadGeneration.current++;
+    voiceMutationPending.current = false;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
   useEffect(
     () => () => {
@@ -222,28 +243,10 @@ export function NativeSettings() {
       void openVoiceSetup();
     }
   }, [voice, setupClient, openVoiceSetup]);
-  const refreshVoiceMicrophones = useStableCallback(async () => {
-    if (!api?.voiceMicrophones) return;
-    try {
-      const result = await api.voiceMicrophones();
-      if (result.status === "ok") setVoiceMicrophones(result.microphones);
-    } catch {
-      /* keep the last known device list */
-    }
-  });
-  const changeLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
-    if (!api?.setLaunchAtLogin || voiceLaunchPending) return;
-    setVoiceLaunchPending(true);
-    setVoiceError(null);
-    try {
-      const result = await api.setLaunchAtLogin(enabled);
-      if (result.status === "ok") setVoice(result);
-      else setVoiceError("Launch at login is unavailable. Check your workspace sign-in.");
-    } catch {
-      setVoiceError("Could not update launch at login. Try again.");
-    }
-    setVoiceLaunchPending(false);
-  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the helper's microphone list for the settings chooser while Voice is available.
+  useEffect(() => {
+    if (voice?.status === "ok") void refreshMicrophones();
+  }, [voice?.status, refreshMicrophones]);
   const voiceReading = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
   useEffect(() => {
@@ -273,13 +276,12 @@ export function NativeSettings() {
         });
     };
     refreshVoice();
-    void refreshVoiceMicrophones();
     const timer = window.setInterval(refreshVoice, 5000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [api, voiceUpdating, refreshVoiceMicrophones]);
+  }, [api, voiceUpdating]);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
@@ -552,10 +554,10 @@ export function NativeSettings() {
                 })),
               }}
               {...(voice.error ? { localError: voice.error } : {})}
-              microphones={voiceMicrophones}
-              onRefreshMicrophones={() => void refreshVoiceMicrophones()}
+              microphones={microphones}
+              onRefreshMicrophones={() => void refreshMicrophones()}
               launchAtLogin={voice.launchAtLogin ?? false}
-              onLaunchAtLoginChange={(enabled) => void changeLaunchAtLogin(enabled)}
+              onLaunchAtLoginChange={(enabled) => void setLaunchAtLogin(enabled)}
               onChange={(preferences) => {
                 setVoiceUpdating(true);
                 setVoiceError(null);

@@ -1310,9 +1310,9 @@ export interface DesktopBridge {
     abortVoiceSetup: (operationId: string) => Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
-    voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
-    setLaunchAtLogin: (enabled: boolean) => Promise<DesktopVoiceResult>;
     setVoiceEnabled: (enabled: boolean) => Promise<DesktopVoiceResult>;
+    setLaunchAtLogin: (enabled: boolean) => Promise<DesktopVoiceResult>;
+    voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
     listPermissions: () => Promise<NativePermissionList>;

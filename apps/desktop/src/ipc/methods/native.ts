@@ -84,16 +84,15 @@ const VoiceResult = Schema.Union([
     error: Schema.optional(Schema.String),
   }),
 ]);
+const VoiceMicrophone = Schema.Struct({ id: Schema.String, name: Schema.String });
 const VoiceMicrophonesResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("unavailable"),
     unavailableReason: Schema.optional(DesktopVoiceUnavailableReasonSchema),
   }),
-  Schema.Struct({
-    status: Schema.Literal("ok"),
-    microphones: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-  }),
+  Schema.Struct({ status: Schema.Literal("ok"), microphones: Schema.Array(VoiceMicrophone) }),
 ]);
+const decodeVoiceMicrophones = Schema.decodeUnknownSync(Schema.Array(VoiceMicrophone));
 const MenuBarPreferences = Schema.Struct({
   meetings: Schema.Boolean,
   clips: Schema.Boolean,
@@ -178,9 +177,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     ): Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
-    voiceMicrophones?(): Promise<readonly { id: string; name: string }[]>;
-    setLaunchAtLogin?(enabled: boolean): Promise<void>;
     setVoiceEnabled?(enabled: boolean, signal: AbortSignal): Promise<void>;
+    setLaunchAtLogin?(enabled: boolean): void;
+    voiceMicrophones?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
     voiceStatus?(): {
       state: string;
@@ -391,6 +390,44 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL,
+      payload: Schema.Boolean,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceLaunchAtLogin")(function* (enabled, event) {
+        yield* trustedSender(event);
+        if (!native?.setLaunchAtLogin) return { status: "unavailable" as const };
+        yield* Effect.sync(() => native.setLaunchAtLogin!(enabled));
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult());
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_MICROPHONES_CHANNEL,
+      payload: Schema.Undefined,
+      result: VoiceMicrophonesResult,
+      handler: Effect.fn("desktop.ipc.native.voiceMicrophones")(function* (_, event) {
+        yield* trustedSender(event);
+        if (!native?.voiceMicrophones) return { status: "unavailable" as const };
+        const microphones = yield* Effect.tryPromise(async () => {
+          const rows = await native.voiceMicrophones!();
+          return decodeVoiceMicrophones(rows);
+        }).pipe(Effect.orElseSucceed(() => undefined));
+        if (microphones === undefined)
+          return {
+            status: "unavailable" as const,
+            unavailableReason: "runtime-unavailable" as const,
+          };
+        yield* trustedSender(event);
+        return { status: "ok" as const, microphones };
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_VOICE_PREFERENCES_CHANNEL,
       payload: Schema.Undefined,
       result: VoiceResult,
@@ -410,49 +447,6 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.voiceUpdate")(function* (preferences, event) {
         yield* trustedSender(event);
         const result = yield* Effect.promise(() => voiceResult(preferences));
-        yield* trustedSender(event);
-        return result;
-      }),
-    }),
-  );
-  yield* ipc.handle(
-    DesktopIpc.makeIpcMethod({
-      channel: Channels.NATIVE_VOICE_MICROPHONES_CHANNEL,
-      payload: Schema.Undefined,
-      result: VoiceMicrophonesResult,
-      handler: Effect.fn("desktop.ipc.native.voiceMicrophones")(function* (_, event) {
-        yield* trustedSender(event);
-        if (!native?.voiceMicrophones) return { status: "unavailable" as const };
-        const result = yield* Effect.promise(async () => {
-          try {
-            const rows = await native.voiceMicrophones!();
-            return {
-              status: "ok" as const,
-              microphones: rows.map((row) => ({ id: row.id, name: row.name })),
-            };
-          } catch (error) {
-            return {
-              status: "unavailable" as const,
-              unavailableReason: classifyVoiceUnavailableReason(error),
-            };
-          }
-        });
-        yield* trustedSender(event);
-        return result;
-      }),
-    }),
-  );
-  yield* ipc.handle(
-    DesktopIpc.makeIpcMethod({
-      channel: Channels.NATIVE_VOICE_LOGIN_ITEM_CHANNEL,
-      payload: Schema.Boolean,
-      result: VoiceResult,
-      handler: Effect.fn("desktop.ipc.native.voiceLoginItem")(function* (enabled, event) {
-        yield* trustedSender(event);
-        if (!native?.setLaunchAtLogin) return { status: "unavailable" as const };
-        yield* Effect.tryPromise(() => native.setLaunchAtLogin!(enabled));
-        yield* trustedSender(event);
-        const result = yield* Effect.promise(() => voiceResult());
         yield* trustedSender(event);
         return result;
       }),
