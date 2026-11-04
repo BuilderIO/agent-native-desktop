@@ -302,7 +302,11 @@ export function DraftHeroHeadline({
           }
         >
           <DraftProjectName
-            value={isScratchDraft ? "No project" : (activeProjectDisplayName ?? "Choose a project")}
+            value={
+              isScratchDraft
+                ? "Work in a project"
+                : (activeProjectDisplayName ?? "Choose a project")
+            }
             singleLine
           />
         </TooltipTrigger>
@@ -421,7 +425,7 @@ export function DraftHeroHeadline({
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
           {isScratchDraft ? (
-            <>What should we work on?</>
+            <>What can I help with?</>
           ) : canChooseProject ? (
             <>{projectSelector} to start</>
           ) : (
