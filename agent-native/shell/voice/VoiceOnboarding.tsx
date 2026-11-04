@@ -16,8 +16,8 @@ const shortcutLabels: Record<VoiceSetupShortcut, string> = {
 };
 const headings = {
   welcome: "Speak your next sentence.",
-  microphone: "Let your voice in.",
-  accessibility: "Write where you work.",
+  microphone: "Allow Voice to use your microphone",
+  accessibility: "Allow Voice to insert spoken words",
   shortcut: "Make it a habit.",
   practice: "Try your first dictation.",
   complete: "Your voice is ready.",
@@ -26,9 +26,11 @@ export function VoiceOnboarding({
   controller,
   onClose,
   personalization,
+  appBundlePath,
 }: {
   controller: VoiceOnboardingController;
   onClose(): void;
+  appBundlePath?: string;
   /** Host-supplied VoiceSettings with actual preference reads and writes. */
   personalization?: ReactNode;
 }) {
@@ -65,19 +67,26 @@ export function VoiceOnboarding({
         : state.step === "shortcut"
           ? 2
           : 3;
+  const successMessages: Record<VoiceSetupPermission, string> = {
+    microphone: "Voice can now use your microphone",
+    accessibility: "Voice can now paste text anywhere",
+    inputMonitoring: "Voice can now detect your shortcut",
+  };
   const permission = (key: VoiceSetupPermission, label: string, explanation: string) => (
     <div className="voice-setup__permission">
       <div>
         <strong>{label}</strong>
         <p>{explanation}</p>
-        <span role="status">
+        <span role="status" aria-live="polite">
           {state.permissions[key] === "granted"
-            ? "Allowed"
-            : state.permissions[key] === "unknown"
-              ? "Not checked or not yet allowed"
-              : state.permissions[key] === "unavailable"
-                ? "Unavailable on this device"
-                : "Not allowed"}
+            ? successMessages[key]
+            : state.permissionWaiting === key
+              ? "Waiting for you in System Settings. Enable access, then return here."
+              : state.permissions[key] === "unknown"
+                ? "Checking permission status…"
+                : state.permissions[key] === "unavailable"
+                  ? "Unavailable on this device"
+                  : "Not allowed. Select Allow to enable access in System Settings."}
         </span>
       </div>
       {state.permissions[key] === "granted" ? (
@@ -175,11 +184,11 @@ export function VoiceOnboarding({
           )}
           {state.step === "microphone" && (
             <>
-              <p>Dictation needs microphone access to hear you while you hold the shortcut.</p>
+              <p>Voice will only access the mic when you are actively using it</p>
               {permission(
                 "microphone",
                 "Microphone",
-                "Allow this app in macOS System Settings → Privacy & Security → Microphone.",
+                "Voice will play a sound and show an animation when the mic is active",
               )}
               <p className="voice-setup__fine">
                 Return here after allowing access. We check the actual permission automatically.
@@ -188,13 +197,11 @@ export function VoiceOnboarding({
           )}
           {state.step === "accessibility" && (
             <>
-              <p>
-                Allow text insertion and your global shortcut so dictation works beyond this window.
-              </p>
+              <p>This lets Voice put your spoken words in the right textbox</p>
               {permission(
                 "accessibility",
                 "Accessibility",
-                "Lets the desktop helper insert your words into the focused text field.",
+                "Voice uses this to gather context based on the application you're using, and to access your clipboard temporarily to paste text.",
               )}
               {permission(
                 "inputMonitoring",
@@ -206,6 +213,12 @@ export function VoiceOnboarding({
                 is not needed for dictation.
               </p>
             </>
+          )}
+          {["microphone", "accessibility"].includes(state.step) && appBundlePath && (
+            <p className="voice-setup__bundle">
+              Enable access for this app: <code>{appBundlePath}</code>. Enable its helper too if
+              macOS lists both. A grant for another installed copy may not apply here.
+            </p>
           )}
           {state.step === "shortcut" && (
             <>
@@ -346,12 +359,12 @@ export function VoiceOnboarding({
           {["microphone", "accessibility"].includes(state.step) && (
             <button
               type="button"
-              disabled={state.busy}
+              disabled={state.busy || state.checkingPermissions}
               onClick={() => {
-                void controller.refreshPermissions();
+                void controller.recheckPermissions();
               }}
             >
-              Check again
+              {state.checkingPermissions ? "Checking permissions…" : "Check again"}
             </button>
           )}
           <button

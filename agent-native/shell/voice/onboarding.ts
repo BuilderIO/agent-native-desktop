@@ -55,6 +55,8 @@ export type VoiceSetupSnapshot = {
   transcript: string;
   speakingWordsPerMinute: number | null;
   busy: boolean;
+  permissionWaiting: VoiceSetupPermission | null;
+  checkingPermissions: boolean;
   preparing: boolean;
   modelProgress: Extract<VoiceSetupEvent, { type: "modelProgress" }> | null;
   error: string | null;
@@ -74,6 +76,8 @@ export class VoiceOnboardingController {
     transcript: "",
     speakingWordsPerMinute: null,
     busy: false,
+    permissionWaiting: null,
+    checkingPermissions: false,
     preparing: false,
     modelProgress: null,
     error: null,
@@ -85,6 +89,7 @@ export class VoiceOnboardingController {
   private starting: Promise<void> | undefined;
   private pressSeen = false;
   private refreshing = false;
+  private permissionReadGeneration = 0;
   private connected = false;
   private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly host: VoiceSetupHost;
@@ -178,9 +183,16 @@ export class VoiceOnboardingController {
     await this.bounded((signal) => this.host.saveProgress({ version: 1, step, shortcut }, signal));
   }
   private async check() {
+    const generation = ++this.permissionReadGeneration;
     const permissions = await this.bounded((signal) => this.host.checkPermissions(signal));
     this.lifetime.signal.throwIfAborted();
-    this.update({ permissions });
+    if (generation !== this.permissionReadGeneration) return;
+    this.update({
+      permissions,
+      ...(this.state.permissionWaiting && permissions[this.state.permissionWaiting] === "granted"
+        ? { permissionWaiting: null }
+        : {}),
+    });
     if (!granted(permissions) && ["shortcut", "practice", "complete"].includes(this.state.step)) {
       this.cancel();
       this.update({
@@ -219,10 +231,25 @@ export class VoiceOnboardingController {
       this.refreshing = false;
     }
   };
+  recheckPermissions = () =>
+    this.run(async () => {
+      this.update({ checkingPermissions: true });
+      try {
+        await this.check();
+      } finally {
+        if (!this.lifetime.signal.aborted) this.update({ checkingPermissions: false });
+      }
+    });
   requestPermission = (permission: VoiceSetupPermission) =>
     this.run(async () => {
-      await this.bounded((signal) => this.host.requestPermission(permission, signal));
-      await this.check();
+      this.update({ permissionWaiting: permission });
+      try {
+        await this.bounded((signal) => this.host.requestPermission(permission, signal));
+        await this.check();
+      } catch (error) {
+        this.update({ permissionWaiting: null });
+        throw error;
+      }
     });
   next = () =>
     this.run(async () => {

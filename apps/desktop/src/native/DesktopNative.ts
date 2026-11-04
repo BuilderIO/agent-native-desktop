@@ -593,7 +593,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           for (const listener of voiceSetupEvents) listener(event);
         });
         voiceSetupRequired = result.completion === null;
-        return { status: "ok", completion: result.completion, progress: result.progress };
+        const appBundlePath = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(
+          Electron.app.getPath("exe"),
+        )?.[1];
+        return {
+          status: "ok",
+          completion: result.completion,
+          progress: result.progress,
+          ...(appBundlePath ? { appBundlePath } : {}),
+        };
       }
       const host = voiceSetupHost;
       if (!host) throw new Error("Open voice setup first");

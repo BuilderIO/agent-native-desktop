@@ -551,3 +551,70 @@ describe("voice first run", () => {
     f.controller.disconnect();
   });
 });
+
+describe("permission handoff feedback", () => {
+  it("keeps a waiting state until polling sees the grant", async () => {
+    const f = fixture();
+    f.host.checkPermissions = vi.fn(async () => ({
+      microphone: "granted",
+      accessibility: "denied",
+      inputMonitoring: "denied",
+    }));
+    await f.controller.requestPermission("accessibility");
+    expect(f.controller.getSnapshot().permissionWaiting).toBe("accessibility");
+    f.host.checkPermissions = vi.fn(async () => ({
+      microphone: "granted",
+      accessibility: "granted",
+      inputMonitoring: "denied",
+    }));
+    await f.controller.refreshPermissions();
+    expect(f.controller.getSnapshot().permissionWaiting).toBeNull();
+    f.controller.disconnect();
+  });
+  it("shows an explicit recheck in flight and surfaces a failed handoff", async () => {
+    const f = fixture();
+    let resolve!: (value: VoiceSetupPermissions) => void;
+    f.host.checkPermissions = vi.fn(
+      () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    );
+    const pending = f.controller.recheckPermissions();
+    expect(f.controller.getSnapshot().checkingPermissions).toBe(true);
+    resolve({ microphone: "granted", accessibility: "granted", inputMonitoring: "granted" });
+    await pending;
+    expect(f.controller.getSnapshot().checkingPermissions).toBe(false);
+    f.host.requestPermission = vi.fn(async () => {
+      throw new Error("Could not open Accessibility settings");
+    });
+    await f.controller.requestPermission("accessibility");
+    expect(f.controller.getSnapshot().permissionWaiting).toBeNull();
+    expect(f.controller.getSnapshot().error).toContain("Could not open Accessibility settings");
+    f.controller.disconnect();
+  });
+});
+
+it("does not overwrite a newly granted permission with an older automatic read", async () => {
+  const f = fixture();
+  let resolveOld!: (value: VoiceSetupPermissions) => void;
+  f.host.checkPermissions = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    )
+    .mockResolvedValue({
+      microphone: "granted",
+      accessibility: "granted",
+      inputMonitoring: "granted",
+    });
+  const oldRead = f.controller.refreshPermissions();
+  await f.controller.requestPermission("accessibility");
+  resolveOld({ microphone: "granted", accessibility: "denied", inputMonitoring: "denied" });
+  await oldRead;
+  expect(f.controller.getSnapshot().permissions.accessibility).toBe("granted");
+  f.controller.disconnect();
+});

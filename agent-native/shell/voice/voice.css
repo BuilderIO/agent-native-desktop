@@ -442,7 +442,7 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 10;
-  max-width: calc(100vw - 32px);
+  max-width: 100%;
 }
 .voice-setup__success {
   display: flex;
@@ -736,4 +736,58 @@
   .voice-result__connector {
     display: none;
   }
+}
+
+/* Guided setup has its own light surface, independent of desktop Settings. */
+[data-voice-setup-dialog] {
+  width: 100%;
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  border: 1px solid #e2dfd5;
+  border-radius: 16px;
+  background: #f7f6f2;
+  color: #262622;
+  color-scheme: light;
+  box-shadow: 0 24px 72px #0003;
+}
+[data-voice-setup-dialog] .voice-setup {
+  min-height: min(720px, calc(100dvh - 50px));
+}
+[data-voice-setup-dialog] .voice-setup--result {
+  background: #f7f6f2;
+  color: #262622;
+}
+[data-voice-setup-dialog] .voice-setup--result .voice-setup__main::before,
+[data-voice-setup-dialog] .voice-setup--result .voice-setup__main::after {
+  display: none;
+}
+[data-voice-setup-dialog] .voice-setup--result .voice-setup__top,
+[data-voice-setup-dialog] .voice-setup--result .voice-setup__top button,
+[data-voice-setup-dialog] .voice-result__measure > span {
+  color: #655f54;
+}
+@media (max-width: 640px) {
+  [data-voice-setup-dialog] {
+    width: 100%;
+    max-height: calc(100dvh - 32px);
+  }
+  [data-voice-setup-dialog] .voice-setup__permission {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+}
+
+.voice-setup__bundle {
+  overflow-wrap: anywhere;
+  font-size: 13px !important;
+  line-height: 20px !important;
+  color: #655f54;
+}
+[data-voice-setup-dialog] .voice-result__speed {
+  color: #693b83;
+}
+[data-voice-setup-dialog] .voice-result__disclosure {
+  color: #655f54;
 }
