@@ -311,19 +311,22 @@
   max-width: 65ch;
   margin: 16px 0;
 }
+/* Original button.container: body(sm, emphasis) 15px/20px weight 550,
+   8px 16px padding, 8px radius; outline #fcfcfb/#eeebe3/#1a1a1a. */
 .voice-setup button {
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 550;
-  border: 1px solid #c7c3b9;
-  border-radius: 6px;
-  padding: 10px 18px;
-  background: #faf9f5;
-  color: #262622;
+  border: 1px solid #eeebe3;
+  border-radius: 8px;
+  padding: 8px 16px;
+  background: #fcfcfb;
+  color: #1a1a1a;
   cursor: pointer;
 }
 .voice-setup button:hover:not(:disabled) {
-  background: #eae7de;
+  background: #eeebe3;
 }
 .voice-setup button:disabled {
   opacity: 0.5;
@@ -448,14 +451,14 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: #282823;
-  border-color: #282823;
-  color: #fff;
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #fcfcfb;
   margin-left: auto;
   min-width: 180px;
 }
 .voice-setup button.voice-setup__primary:hover:not(:disabled) {
-  background: #46463f;
+  background: #30302f;
 }
 .voice-setup--result {
   background: #222321;

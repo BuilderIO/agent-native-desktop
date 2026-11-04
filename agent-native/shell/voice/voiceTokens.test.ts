@@ -31,4 +31,15 @@ describe("voice result accent tokens", () => {
     expect(voiceCss).toContain(".voice-setup__progress {");
     expect(voiceCss).toContain("background: #a26ec1;");
   });
+
+  it("uses the original onboarding button tokens", () => {
+    // Original button.container: body(sm, emphasis) 15px/20px weight 550,
+    // 8px 16px padding, 8px radius; primary vast-950 #1a1a1a on sand-50
+    // #fcfcfb; outline sand-50 with the neutral-200 #eeebe3 hairline.
+    expect(voiceCss).toContain("font-size: 15px;");
+    expect(voiceCss).toContain("padding: 8px 16px;");
+    expect(voiceCss).not.toContain("background: #282823;");
+    expect(voiceCss).toContain("background: #1a1a1a;");
+    expect(voiceCss).toContain("color: #fcfcfb;");
+  });
 });
