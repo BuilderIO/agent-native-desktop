@@ -1480,3 +1480,84 @@ NodeTest.test("consent animation stops on recording transition and owner revocat
     f.surfaces.dispose();
   }
 });
+
+NodeTest.test(
+  "consent updates the current offer document without another navigation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    const f = fixture(false, undefined, undefined, undefined, true);
+    await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+    const w = f.windows[0]!;
+    const initialHtml = decodeURIComponent(w.loads.at(-1)!);
+    NodeAssert.match(initialHtml, /class="offer-consent"[^>]*inert=""[^>]*aria-hidden="true"/);
+    const initialVersion = /data-meter-version="([^"]+)"/.exec(initialHtml)![1]!;
+    const details = { inert: false, setAttribute() {} };
+    const consent = { inert: true, setAttribute() {} };
+    const classes = new Set<string>();
+    const doc = {
+      body: { dataset: { meterVersion: initialVersion } },
+      querySelector: (selector: string) =>
+        selector === ".offer-card"
+          ? { classList: { add: (value: string) => classes.add(value) } }
+          : selector === ".offer-details"
+            ? details
+            : consent,
+    };
+    const execute = w.webContents.executeJavaScript;
+    let transition = "";
+    w.webContents.executeJavaScript = async (script: string) => {
+      if (!script.includes("const consentCard =")) return execute(script);
+      transition = script;
+      return NodeVM.runInNewContext(script, { document: doc });
+    };
+    const start = w.action("start");
+    w.navigate(start);
+    w.navigate(start);
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+    NodeAssert.equal(w.loads.length, 1);
+    NodeAssert.ok(classes.has("consenting"));
+    NodeAssert.equal(details.inert, true);
+    NodeAssert.equal(consent.inert, false);
+    NodeAssert.notEqual(doc.body.dataset.meterVersion, initialVersion);
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    classes.clear();
+    NodeAssert.equal(NodeVM.runInNewContext(transition, { document: doc }), false);
+    NodeAssert.equal(classes.size, 0);
+    doc.body.dataset.meterVersion = "dock:999";
+    NodeAssert.equal(NodeVM.runInNewContext(transition, { document: doc }), false);
+    NodeAssert.equal(classes.size, 0);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("late consent mutation completion cannot revive a revoked widget", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("Event", "started", undefined, undefined, false);
+  const w = f.windows[0]!;
+  const execute = w.webContents.executeJavaScript;
+  let release!: (value: boolean) => void;
+  const gate = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  let entered = false;
+  w.webContents.executeJavaScript = async (script: string) => {
+    if (!script.includes("const consentCard =")) return execute(script);
+    entered = true;
+    return gate;
+  };
+  w.navigate(w.action("start"));
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  NodeAssert.equal(entered, true);
+  f.revokeOwner();
+  release(true);
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  t.mock.timers.tick(1000);
+  NodeAssert.equal(w.loads.length, 1);
+  NodeAssert.equal(w.destroyed, true);
+  NodeAssert.equal(
+    w.scripts.some((script) => script.includes("data-consent-bar")),
+    false,
+  );
+  f.surfaces.dispose();
+});

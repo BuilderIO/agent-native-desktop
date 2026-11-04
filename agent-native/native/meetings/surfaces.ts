@@ -536,7 +536,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return Promise.resolve();
     }
     if (kind === "offer") stopConsentAnimation();
-    const version = (versions.get(kind) ?? 0) + 1;
+    const previousVersion = versions.get(kind);
+    const version = (previousVersion ?? 0) + 1;
     versions.set(kind, version);
     const epoch = generation;
     const task = (pending.get(kind) ?? Promise.resolve())
@@ -589,9 +590,44 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           }
         }
         try {
-          await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
-          );
+          let updatedConsent = false;
+          if (
+            kind === "offer" &&
+            offerConsent &&
+            previousVersion !== undefined &&
+            w.webContents.executeJavaScript
+          ) {
+            const script = `(() => {
+              if (document.body.dataset.meterVersion !== ${JSON.stringify(`offer:${previousVersion}`)}) return false;
+              const consentCard = document.querySelector('.offer-card');
+              const details = document.querySelector('.offer-details');
+              const consent = document.querySelector('.offer-consent');
+              if (!consentCard || !details || !consent) return false;
+              details.inert = true;
+              details.setAttribute('aria-hidden', 'true');
+              consent.inert = false;
+              consent.setAttribute('aria-hidden', 'false');
+              document.body.dataset.meterVersion = ${JSON.stringify(`offer:${version}`)};
+              consentCard.classList.add('consenting');
+              return true;
+            })()`;
+            updatedConsent = (await w.webContents.executeJavaScript(script)) === true;
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (
+              epoch !== generation ||
+              versions.get(kind) !== version ||
+              windowRoles.get(w) !== kind ||
+              w.isDestroyed()
+            )
+              return;
+          }
+          if (!updatedConsent)
+            await w.loadURL(
+              `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
+            );
         } catch (error) {
           if (
             !current() ||

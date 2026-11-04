@@ -130,7 +130,11 @@ function MeetingOffer(props: Props & { prefix: string }) {
     ),
     h(
       "div",
-      { className: "offer-details" },
+      {
+        className: "offer-details",
+        inert: props.offerConsent,
+        "aria-hidden": !!props.offerConsent,
+      },
       h("p", { className: "offer-title", title: title || undefined }, title || "Take notes"),
       h(
         "div",
@@ -147,24 +151,27 @@ function MeetingOffer(props: Props & { prefix: string }) {
           : h("span", { className: "offer-dismiss" }, "Not now"),
       ),
     ),
-    props.offerConsent
-      ? h(
-          "div",
-          { className: "offer-consent", role: "status" },
+    h(
+      "div",
+      {
+        className: "offer-consent",
+        role: "status",
+        inert: !props.offerConsent,
+        "aria-hidden": !props.offerConsent,
+      },
+      h(
+        "span",
+        { className: "consent-bars", "aria-hidden": true },
+        ...[0, 1].map((half) =>
           h(
             "span",
-            { className: "consent-bars", "aria-hidden": true },
-            ...[0, 1].map((half) =>
-              h(
-                "span",
-                { className: "consent-half", key: half },
-                ...[0, 1, 2].map((bar) => h("i", { "data-consent-bar": "", key: bar })),
-              ),
-            ),
+            { className: "consent-half", key: half },
+            ...[0, 1, 2].map((bar) => h("i", { "data-consent-bar": "", key: bar })),
           ),
-          h("p", null, "Always get consent when transcribing others"),
-        )
-      : null,
+        ),
+      ),
+      h("p", null, "Always get consent when transcribing others"),
+    ),
   );
 }
 function MeetingNotice(props: Props & { prefix: string }) {
