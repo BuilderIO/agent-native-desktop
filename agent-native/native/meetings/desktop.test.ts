@@ -426,6 +426,16 @@ NodeTest.test("disconnect preserves recording and permits detection retry", asyn
   await f.desktop.dispose();
 });
 
+// oracle-change 11/4 05:30: quit previously revoked the flow, which discards the
+// recording spool; a spool whose chunks never uploaded must survive for recovery.
+NodeTest.test("dispose keeps the recording spool instead of discarding it", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await f.desktop.dispose();
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+});
+
 NodeTest.test("browser and native signals on same platform do not end each other", async () => {
   const f = fixture();
   await f.desktop.enable();

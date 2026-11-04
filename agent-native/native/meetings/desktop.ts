@@ -226,7 +226,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (!current(run) || identity !== run.identity) throw new MeetingIdentityRevokedError();
       return run;
     } catch (error) {
-      if (owner === run && error instanceof MeetingIdentityRevokedError) await revoke();
+      if (!disposed && owner === run && error instanceof MeetingIdentityRevokedError)
+        await revoke();
       throw error;
     }
   };
@@ -398,7 +399,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onClear(reason) {
       pendingNotice = undefined;
       surfaces?.hideNotice();
-      if (reason === "revoked" && !pausingDetection && owner && !detection.owner())
+      if (reason === "revoked" && !pausingDetection && !disposed && owner && !detection.owner())
         void revoke().catch(report);
     },
   });
@@ -856,13 +857,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     async dispose() {
       if (disposed) return;
-      // Stop/finalize while the flow still has its authenticated owner. Revocation
-      // deliberately discards, and is reserved for a real account boundary.
+      // Tear down windows and detection WITHOUT revoking: revocation discards the
+      // recording spool and is for an account boundary only. Quit must leave an
+      // unuploaded spool for recovery (oracle-change 11/4 05:30: native-qa saw it
+      // deleted on quit).
       disposed = true;
       try {
         await flow.dispose();
       } finally {
-        await revoke();
+        surfaces?.revoke();
+        surfaces = undefined;
         await detection.dispose();
       }
     },
