@@ -41,6 +41,13 @@ describe("voice result accent tokens", () => {
     expect(voiceCss).toContain("max-width: 520px;");
   });
 
+  it("uses the original progress tracker overline tokens", () => {
+    // Original .progressTrackerText is overline(sm): 12px/20px, uppercase,
+    // 0.075em, weight 600; $neutral-400 #4d4a42 / $neutral-800 #1a1a1a.
+    expect(voiceCss).toContain("letter-spacing: 0.075em;");
+    expect(voiceCss).not.toContain("letter-spacing: 0.055em;");
+  });
+
   it("uses the original onboarding button tokens", () => {
     // Original button.container: body(sm, emphasis) 15px/20px weight 550,
     // 8px 16px padding, 8px radius; primary vast-950 #1a1a1a on sand-50
