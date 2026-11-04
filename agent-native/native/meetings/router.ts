@@ -23,7 +23,7 @@ export function createMeetingCaptureRouter(
         )
           throw new Error("Invalid recording ID");
         const appDir = NodeCrypto.createHash("sha256").update(app.id).digest("hex");
-        await host.request(
+        const response: unknown = await host.request(
           "capture.audio.start",
           {
             outputDir: NodePath.join(userData, "capture-recordings", appDir, id),
@@ -32,6 +32,19 @@ export function createMeetingCaptureRouter(
           },
           revalidate,
         );
+        if (!response || typeof response !== "object" || Array.isArray(response))
+          throw new Error("Invalid capture helper start response");
+        const startedAt = (response as Record<string, unknown>).captureStartedAtUnixMs;
+        if (
+          startedAt !== undefined &&
+          (!Number.isSafeInteger(startedAt) || (startedAt as number) <= 0)
+        )
+          throw new Error("Invalid capture helper start time");
+        revalidate();
+        return {
+          status: "ok",
+          ...(startedAt === undefined ? {} : { captureStartedAtUnixMs: startedAt as number }),
+        };
       } else if (method === "stop") {
         await host.request("capture.audio.stop", {}, revalidate);
       } else throw new Error("Unsupported capture method");

@@ -27,6 +27,11 @@ export function createMeetingFlow(options: {
   onState(state: MeetingState, message?: string): void;
   onNoteCreated?: (noteId: string) => void;
   onRecordingNote?: (noteId: string) => void;
+  onRecordingSession?: (session: {
+    documentId: string;
+    clientRecordingId: string;
+    captureStartedAtUnixMs?: number;
+  }) => void;
   onRecoveryNeeded?: () => void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
@@ -236,7 +241,21 @@ export function createMeetingFlow(options: {
         await validate(run);
         assertStartupCurrent();
         options.onRecordingNote?.(selected);
+        synchronousCheck(run);
+        const currentRecording = run.recording.currentRecording?.() ?? null;
+        synchronousCheck(run);
+        if (currentRecording) {
+          options.onRecordingSession?.({
+            documentId: selected,
+            clientRecordingId: currentRecording.clientRecordingId,
+            ...(currentRecording.captureStartedAtUnixMs === undefined
+              ? {}
+              : { captureStartedAtUnixMs: currentRecording.captureStartedAtUnixMs }),
+          });
+          synchronousCheck(run);
+        }
         options.onState("recording");
+        synchronousCheck(run);
         run.poll = setInterval(() => {
           void validate(run).catch((error) => {
             if (owner !== run || run.abort.signal.aborted) return;
