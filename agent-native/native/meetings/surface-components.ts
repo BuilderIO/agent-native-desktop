@@ -146,10 +146,10 @@ function RecordingPill(props: Props & { prefix: string }) {
             h(IconNotes, { size: 16, stroke: 1.5 }),
           )
         : null,
-      toggle
+      openNote
         ? h(
             ActionLink,
-            { action: toggle, prefix: props.prefix, className: "pill-transcript" },
+            { action: openNote, prefix: props.prefix, className: "pill-transcript" },
             h("span", { className: "recording-bars", "aria-hidden": true }, h("i"), h("i"), h("i")),
           )
         : null,

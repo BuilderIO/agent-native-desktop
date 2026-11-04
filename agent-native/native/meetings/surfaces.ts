@@ -659,10 +659,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ["notes", "Open note"],
               ["stop", "Retry finishing"],
             ]
-          : [
-              ["notes", "Open note"],
-              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-            ],
+          : [["notes", "Open note"]],
       );
       if (expanded) {
         await renderTranscript(state);

@@ -29,9 +29,11 @@ function fixture(
     gate?: Promise<void>;
     onLoad?: () => void;
     webContents = {
-      executeJavaScript: async () => {
+      executeJavaScript: async (script: string) => {
         await this.measurementGate;
-        return { x: 12, y: 12, width: 380, height: 66 };
+        return script.includes(".recording-pill")
+          ? { x: 4, y: 4, width: 34, height: 62 }
+          : { x: 12, y: 12, width: 380, height: 66 };
       },
       on: (_: "will-navigate", listener: NonNullable<FakeWindow["listener"]>) => {
         this.listener = listener;
@@ -92,9 +94,10 @@ function fixture(
       NodeAssert.equal(prevented, true);
     }
   }
+  let hoverPoint: { x: number; y: number } | undefined;
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
-    ...(cursorPoint ? { cursorPoint } : {}),
+    cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 },
     ...(widgetDisplay ? { widgetDisplay } : {}),
     ...(notifications ? { notifications } : {}),
     createWindow(options) {
@@ -137,6 +140,16 @@ function fixture(
   });
   return {
     surfaces,
+    // Exercise the real pointer path; normal pill clicks open the note.
+    hover: async (state: Parameters<typeof surfaces.update>[0]) => {
+      const bounds = windows[0]!.bounds!;
+      hoverPoint = { x: bounds.x + 13, y: bounds.y + 13 };
+      try {
+        await surfaces.update(state);
+      } finally {
+        hoverPoint = undefined;
+      }
+    },
     calls,
     windows,
     optionsSeen,
@@ -188,7 +201,7 @@ NodeTest.test("transcript is a separate panel and idle clears every call surface
   await f.surfaces.update(state);
   const pill = f.windows[0]!;
   const pillBounds = pill.bounds;
-  pill.navigate(pill.action("transcript"));
+  await f.hover(state);
   await f.surfaces.update(state);
   NodeAssert.equal(f.windows.length, 2);
   NodeAssert.deepEqual(pill.bounds, pillBounds);
@@ -452,14 +465,14 @@ NodeTest.test(
     };
     await f.surfaces.update(state);
     const dock = f.windows[0]!;
-    dock.navigate(dock.action("transcript"));
+    await f.hover(state);
     await f.surfaces.update(state);
     // Transcript content now lives in its own native panel; keep all content assertions.
     const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
     NodeAssert.match(html, /QA test call/);
     NodeAssert.match(html, /&lt;script&gt;private&lt;\/script&gt;/);
     NodeAssert.match(html, /Live transcript/);
-    // The collapsed capsule now exposes note/transcript controls; stale navigation stays revoked.
+    // Both capsule rows open the note; stale navigation stays revoked.
     const old = dock.action("notes");
     await f.surfaces.update({ upcoming: [], recording: false });
     dock.navigate(old);
@@ -512,8 +525,7 @@ NodeTest.test(
 NodeTest.test("empty live transcript uses the source hint", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
-  const w = f.windows[0]!;
-  w.navigate(w.action("transcript"));
+  await f.hover({ upcoming: [], recording: true });
   await f.surfaces.update({ upcoming: [], recording: true });
   const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
   // The source transcript panel's empty hint is `Transcript will appear here`
@@ -625,7 +637,7 @@ NodeTest.test(
     const state = { upcoming: [], recording: true };
     await f.surfaces.update(state);
     const w = f.windows[0]!;
-    w.navigate(w.action("transcript"));
+    await f.hover(state);
     await f.surfaces.update(state);
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
     // Recovery content and Open note remain on the separate transcript panel.
@@ -767,10 +779,9 @@ NodeTest.test(
     const f = fixture(false, undefined, () => point);
     const state = { upcoming: [], recording: true };
     await f.surfaces.update(state);
-    const pill = f.windows[0]!;
     await f.surfaces.update(state);
     const panel = f.windows[1]!;
-    pill.navigate(pill.action("transcript"));
+    panel.navigate(panel.action("transcript"));
     await f.surfaces.update(state);
     const shown = panel.shown;
     t.mock.timers.tick(250);
@@ -810,7 +821,7 @@ NodeTest.test(
     await f.surfaces.update(state);
     const pill = f.windows[0]!;
     NodeAssert.deepEqual(pill.bounds, { x: 2158, y: 674, width: 42, height: 70 });
-    pill.navigate(pill.action("transcript"));
+    await f.hover(state);
     await f.surfaces.update(state);
     NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1862, y: 474, width: 300, height: 350 });
     f.surfaces.dispose();
@@ -825,10 +836,25 @@ NodeTest.test(
     const pill = f.windows[0]!;
     const html = decodeURIComponent(pill.loads.at(-1)!);
     NodeAssert.doesNotMatch(html, /href="[^"]+\/stop"/);
+    NodeAssert.doesNotMatch(html, /href="[^"]+\/transcript"/);
     NodeAssert.ok(pill.action("notes"));
-    NodeAssert.ok(pill.action("transcript"));
+    await f.hover({ upcoming: [], recording: true });
+    NodeAssert.ok(f.windows[1]!.action("transcript"));
     f.menu().find((entry) => entry.label === "Stop recording")!.click!();
     NodeAssert.deepEqual(f.calls, ["stop"]);
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("both recording capsule rows open the note without toggling transcript", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const pill = f.windows[0]!;
+  const html = decodeURIComponent(pill.loads.at(-1)!);
+  const rows = [...html.matchAll(/href="([^"]+\/notes)"/g)].map((match) => match[1]!);
+  NodeAssert.equal(rows.length, 2);
+  for (const action of rows) pill.navigate(action);
+  NodeAssert.deepEqual(f.calls, ["notes", "notes"]);
+  NodeAssert.equal(f.windows.length, 1);
+  f.surfaces.dispose();
+});
