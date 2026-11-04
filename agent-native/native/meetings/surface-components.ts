@@ -97,7 +97,10 @@ function MeetingNotice(props: Props & { prefix: string }) {
         : "Finish";
   // The original's primary is a two-line action: the verb and "& open Granola"
   // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
-  const sublabel = primaryAction[0] === "stop" ? null : "& open note";
+  // The original hides the second line for a mic-app (impromptu) notice:
+  // `M && !e?.isTriggeredFromMicApps` (notification chunk 1183).
+  const sublabel =
+    primaryAction[0] === "stop" || props.noticeCalendar === false ? null : "& open note";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
