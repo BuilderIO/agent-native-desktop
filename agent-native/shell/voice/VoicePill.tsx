@@ -19,17 +19,19 @@ const labels: Record<VoicePillPhase, string> = {
   inserting: "Inserting text",
   error: "Dictation failed. Hold your shortcut to retry",
 };
-const weights = [
-  { id: "left-edge", weight: 0.25 },
-  { id: "left-low", weight: 0.45 },
-  { id: "left-mid", weight: 0.7 },
-  { id: "left-high", weight: 0.9 },
-  { id: "center", weight: 1 },
-  { id: "right-high", weight: 0.85 },
-  { id: "right-mid", weight: 0.6 },
-  { id: "right-low", weight: 0.4 },
-  { id: "right-edge", weight: 0.25 },
-];
+/**
+ * Waveform bars and their center-bulge profile, taken from the original status
+ * indicator: ten bars (`Array(10)`), `heightScale = max(0, 1 - |4.5-i|^2/48)` and
+ * a stagger of `0.1s` out from the centre pair.
+ */
+export const voicePillWaveBars = Array.from({ length: 10 }, (_, index) => {
+  const distance = Math.abs(4.5 - index);
+  return {
+    id: `bar-${index}`,
+    heightScale: Math.max(0, 1 - (distance * distance) / 48),
+    delaySeconds: index < 5 ? 0.1 * index : 0.1 * (index - 10),
+  };
+});
 export const voicePillStyle = `
 html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,BlinkMacSystemFont,sans-serif}
 .voice-pill-stage{position:relative;display:flex;align-items:flex-end;justify-content:center;width:100%;height:100%;min-height:300px;box-sizing:border-box;padding-bottom:6px}
@@ -38,7 +40,7 @@ html,body{margin:0;background:transparent;color:#fff;font:12px -apple-system,Bli
 .voice-pill--locked{width:102px}.voice-pill--error{width:91px;border:1.5px solid #e66d64;color:#ffaca5}
 .voice-pill svg{width:16px;height:16px;flex:none}.voice-pill__spin{animation:voice-pill-spin 1s linear infinite}
 .voice-pill__wave{display:flex;gap:2px;height:20px;align-items:center;--voice-level:0}
-.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(calc(.11 + var(--voice-level) * var(--bar-weight) * .89));border-radius:1px;background:#fff;transition:transform 60ms linear}
+.voice-pill__wave i{display:block;width:2px;height:18px;transform:scaleY(calc((.11 + var(--voice-level) * .89) * var(--bar-height-scale, 1)));border-radius:.5px;background:#fff;transition:transform 60ms linear}
 .voice-pill__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .voice-pill__error{position:absolute;bottom:48px;max-width:290px;padding:12px 16px;border:1px solid #414141;border-radius:12px;background:#202020;text-align:center;color:#fff;line-height:1.5}
 .voice-pill__error strong{display:block;margin-bottom:4px;font-weight:550}.voice-pill__error span{color:#d2d2d2}
@@ -75,8 +77,16 @@ export function VoicePill({ phase, level = 0, locked = false }: VoicePillProps) 
                 aria-hidden="true"
                 style={{ "--voice-level": measured } as CSSProperties}
               >
-                {weights.map(({ id, weight }) => (
-                  <i key={id} style={{ "--bar-weight": weight } as CSSProperties} />
+                {voicePillWaveBars.map(({ id, heightScale, delaySeconds }) => (
+                  <i
+                    key={id}
+                    style={
+                      {
+                        "--bar-height-scale": heightScale,
+                        animationDelay: `${delaySeconds}s`,
+                      } as CSSProperties
+                    }
+                  />
                 ))}
               </div>
               <progress
