@@ -317,3 +317,14 @@ removes the quick-stop path and a tested expectation; recorded, not changed blin
 Landed for source parity and no longer gaps: the quick chat (dark 56px pill, centred x, low
 anchor `workArea.bottom - round(height*0.05) - 80`) and the hot corner (bottom-left 260x260
 window, 220x220 surface panel with a 64px mark over a `bg-fill-primary` pill).
+
+### Calendar notice body and rail colour update (11/4 01:30)
+
+The 21:14 note above is now stale in two ways. (1) The calendar notice body is no longer the
+phase: it is the locale time range `timeOnly(start) - timeOnly(end)` (PR #79, notification chunk
+main:157803/162782; `timeOnly` = `toLocaleTimeString(locale,{hour:"numeric",minute:"2-digit"})`,
+main:3491-3549). (2) The rail colour is the event calendar's `backgroundColor`, falling back to
+`#9fe1e7` when the calendar is unknown — `X$(e)` = `(lb().calendars ?? []).find(t =>
+t.id === e.calendarId)?.backgroundColor ?? "#9fe1e7"` (main:121237-121242). Our feed does not
+carry the calendar `backgroundColor`, so the rail now uses the source fallback `#9fe1e7`
+(`--event`) instead of the brand accent; the real per-calendar colour still needs a feed addition.
