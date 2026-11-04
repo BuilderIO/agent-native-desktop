@@ -1,6 +1,11 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
-import { createStatusOverlay, type StatusWindow, type StatusWindowOptions } from "./status.ts";
+import {
+  createStatusOverlay,
+  createVoiceStatusOverlay,
+  type StatusWindow,
+  type StatusWindowOptions,
+} from "./status.ts";
 
 class FakeWindow implements StatusWindow {
   calls: string[] = [];
@@ -232,4 +237,88 @@ NodeTest.test("all-Space visibility is mac-only, always-on-top level is not", as
     false,
   );
   await overlay.dispose();
+});
+
+NodeTest.test("voice owns its window independently of meeting recording", async () => {
+  const voiceWindow = new FakeWindow();
+  const meetingWindow = new FakeWindow();
+  const voice = createVoiceStatusOverlay({ createWindow: () => voiceWindow });
+  const meeting = createStatusOverlay({ createWindow: () => meetingWindow });
+  NodeAssert.equal("setMeeting" in voice, false);
+  await voice.setVoice("recording");
+  const voiceLoads = voiceWindow.urls.length;
+  await meeting.setMeeting("recording");
+  NodeAssert.equal(voiceWindow.urls.length, voiceLoads);
+  NodeAssert.match(decodeURIComponent(voiceWindow.urls.at(-1)!), /Recording voice/);
+  await voice.setVoice("disabled");
+  NodeAssert.equal(voiceWindow.calls.at(-1), "hide");
+  NodeAssert.equal(meetingWindow.calls.at(-1), "showInactive");
+  await meeting.setMeeting("stopping");
+  NodeAssert.equal(voiceWindow.calls.at(-1), "hide");
+  NodeAssert.equal(voiceWindow.urls.length, voiceLoads);
+  await voice.dispose();
+  NodeAssert.equal(meetingWindow.destroyed, false);
+  await meeting.dispose();
+});
+
+NodeTest.test("the dictation window arms only the loaded hands-free document", async () => {
+  const fake = new FakeWindow();
+  type Navigation = { preventDefault(): void; url?: string; isMainFrame?: boolean };
+  let navigate: ((event: Navigation, url?: string) => void | Promise<void>) | undefined;
+  let urls: { cancel: string; finish: string } | undefined;
+  const actions: string[] = [];
+  const target = Object.assign(fake, {
+    getBounds: () => ({ x: 0, y: 0, width: 440, height: 300 }),
+    webContents: {
+      async executeJavaScript() {
+        return [
+          { x: 10, y: 10, width: 18, height: 18 },
+          { x: 40, y: 10, width: 18, height: 18 },
+        ];
+      },
+      on(_event: "will-navigate", callback: NonNullable<typeof navigate>) {
+        navigate = callback;
+      },
+      removeListener() {
+        navigate = undefined;
+      },
+      setWindowOpenHandler() {},
+    },
+  });
+  const overlay = createVoiceStatusOverlay({
+    createWindow: () => target,
+    renderVoiceDocument(state) {
+      urls = state.actionUrls;
+      return "<html></html>";
+    },
+    controls: {
+      cursor: () => ({ x: 15, y: 15 }),
+      action: async (action) => {
+        actions.push(action);
+      },
+      onError: () => NodeAssert.fail("Unexpected control failure"),
+      schedule: () => () => {},
+    },
+  });
+  await overlay.setVoice("recording");
+  NodeAssert.equal(urls, undefined);
+  await overlay.setVoiceLocked(true);
+  NodeAssert.ok(urls);
+  const current = { ...urls };
+  let prevented = false;
+  await navigate?.({
+    url: current.finish,
+    isMainFrame: true,
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  NodeAssert.equal(prevented, true);
+  NodeAssert.deepEqual(actions, ["finish"]);
+  await overlay.setVoice("transcribing");
+  await navigate?.({ url: current.cancel, isMainFrame: true, preventDefault() {} });
+  NodeAssert.deepEqual(actions, ["finish"]);
+  NodeAssert.equal(fake.calls.includes("focusable:true"), false);
+  await overlay.dispose();
+  NodeAssert.equal(navigate, undefined);
 });

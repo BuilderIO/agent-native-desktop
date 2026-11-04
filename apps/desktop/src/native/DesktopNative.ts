@@ -1,3 +1,4 @@
+import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
@@ -63,7 +64,7 @@ import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
 import { voiceStatusError, type NativeStatusError } from "./NativeStatusError.ts";
 import {
   centeredOverlayX,
-  createStatusOverlay,
+  createVoiceStatusOverlay,
   overlayWorkArea,
 } from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
@@ -413,10 +414,26 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // The status overlay renders the source-derived dictation pill in main via a
   // static React render (no renderer scripts, CSP locked to inline styles).
   const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
-  const statusOverlay = createStatusOverlay({
+  const statusOverlay = createVoiceStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
     renderVoiceDocument,
+    controls: {
+      cursor: () => Electron.screen.getCursorScreenPoint(),
+      action: createVoiceOverlayActionDispatcher({
+        current: () => (!disposed && enabled ? voice : undefined),
+        available: () => voiceLocked,
+        onFailure: () => {
+          void statusOverlay.setVoice("error").catch(() => {});
+          reportVoice(new Error("Voice controls unavailable"));
+        },
+      }),
+      onError: () => {
+        if (disposed || !enabled || !voice) return;
+        void statusOverlay.setVoice("error").catch(() => {});
+        reportVoice(new Error("Voice controls unavailable"));
+      },
+    },
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
@@ -445,7 +462,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     onLockedChange(locked: boolean) {
       voiceLocked = locked;
+      void statusOverlay
+        .setVoiceLocked(locked)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
       draw();
+    },
+    onLevel(level: number) {
+      void statusOverlay
+        .setVoiceLevel(level)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
     },
   };
   // This helper-only flow never enables capture; it serves permission probes.
@@ -514,6 +539,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       enabled = false;
       voiceLocked = false;
       state = "Voice session changed";
+      void statusOverlay.setVoice("disabled").catch(() => {});
       draw();
     },
   });
@@ -593,7 +619,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           for (const listener of voiceSetupEvents) listener(event);
         });
         voiceSetupRequired = result.completion === null;
-        return { status: "ok", completion: result.completion, progress: result.progress };
+        const appBundlePath = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(
+          Electron.app.getPath("exe"),
+        )?.[1];
+        return {
+          status: "ok",
+          completion: result.completion,
+          progress: result.progress,
+          ...(appBundlePath ? { appBundlePath } : {}),
+        };
       }
       const host = voiceSetupHost;
       if (!host) throw new Error("Open voice setup first");
@@ -762,9 +796,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
       void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
-      void statusOverlay
-        .setMeeting(value)
-        .catch(() => report(new Error("Native status display unavailable")));
       draw();
     },
     onRevoked() {
