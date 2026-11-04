@@ -15,6 +15,13 @@ import { ShortcutRecorder } from "./shortcut-recorder.tsx";
 
 export type TranscriptionMode = "native" | "whisper" | "builder" | "byok";
 export type KeyProvider = "gemini" | "groq";
+/** Source labelForByokProvider (app.tsx 6719) and its key-saved copy (`${label} key saved`, 7652). */
+export function byokProviderLabel(provider: KeyProvider): string {
+  return provider === "gemini" ? "Google Gemini" : "Groq";
+}
+export function byokKeySavedMessage(provider: KeyProvider): string {
+  return `${byokProviderLabel(provider)} key saved`;
+}
 export interface ModelStatus {
   state: string;
   downloadedMb: number;
@@ -153,18 +160,18 @@ export function AdvancedSettings(p: AdvancedSettingsProps) {
     try {
       await p.onSaveKey(p.keyProvider, key.trim());
       setKey("");
-      setKeyMessage({ kind: "ok", text: "Key saved." });
+      setKeyMessage({ kind: "ok", text: byokKeySavedMessage(p.keyProvider) });
     } catch (err) {
       setKeyMessage({
         kind: "error",
-        text: err instanceof Error ? err.message : "Could not save key.",
+        text: err instanceof Error ? err.message : "Couldn’t save the key. Try again.",
       });
     } finally {
       setKeySaving(false);
     }
   }
   const host = p.serverUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-  const providerName = p.keyProvider === "gemini" ? "Google Gemini" : "Groq";
+  const providerName = byokProviderLabel(p.keyProvider);
   return (
     <div className="mx-auto grid w-full max-w-[620px] gap-7 pb-4">
       <SettingsGroup label="Connection">

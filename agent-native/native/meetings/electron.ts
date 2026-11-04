@@ -33,7 +33,7 @@ export type MeetingElectronHost = {
   Menu: { buildFromTemplate(entries: MenuEntry[]): unknown };
   screen: {
     getCursorScreenPoint(): Point;
-    getDisplayNearestPoint(point: Point): { workArea: Rectangle };
+    getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
 };
 /** Install from the desktop lifecycle after app ready. All account and app navigation
@@ -162,6 +162,8 @@ export function bootMeetingDesktopElectron(
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
+        displayBounds: () =>
+          electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).bounds,
         ...(options.backgroundProof === undefined
           ? {}
           : { backgroundProof: options.backgroundProof }),

@@ -79,23 +79,33 @@ function MeetingNotice(props: Props & { prefix: string }) {
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
+  const primaryAction = props.links[0]!;
+  const label =
+    primaryAction[0] === "start"
+      ? "Take notes"
+      : primaryAction[0] === "notes"
+        ? "Open note"
+        : "Finish";
+  // The original's primary is a two-line action: the verb and "& open Granola"
+  // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
+  const sublabel = primaryAction[0] === "stop" ? null : "& open note";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
-    h(
-      "span",
-      { className: "app-mark", "aria-hidden": true },
-      h(IconNotes, { size: 22, stroke: 1.7 }),
-    ),
+    // The original's notice card leads with a thin calendar-colour rail, not a logo tile
+    // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
+    h("span", { className: "notice-mark", "aria-hidden": true }),
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, phase)),
     h(
       ActionLink,
-      { action: props.links[0]!, prefix: props.prefix, className: "primary" },
-      props.links[0]![0] === "start"
-        ? "Take notes"
-        : props.links[0]![0] === "notes"
-          ? "Open note"
-          : "Finish",
+      { action: primaryAction, prefix: props.prefix, className: "primary" },
+      h(IconNotes, { size: 20, stroke: 1.7 }),
+      h(
+        "span",
+        { className: "primary-copy" },
+        h("span", null, label),
+        sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
+      ),
     ),
     h(
       ActionLink,

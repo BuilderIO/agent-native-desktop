@@ -112,6 +112,8 @@ export interface MeetingSurfacesOptions {
   notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
+  /** Full display bounds of the active display; the nub anchors to these, not the work area. */
+  displayBounds?(): { x: number; y: number; width: number; height: number };
   cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
@@ -341,6 +343,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const w = getWindow(kind),
           area = options.workArea(),
           [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
+        // The original's collapsed nub sits at 70% of the full display height, not the vertical
+        // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
+        const dock = options.displayBounds?.() ?? area;
         const bounds = {
           x: Math.max(
             area.x,
@@ -351,7 +356,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ? area.y + 4
               : kind === "corner"
                 ? area.y
-                : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+                : kind === "dock"
+                  ? dock.y + Math.round((dock.height - 37) * 0.7)
+                  : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
         };
@@ -527,7 +534,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       recordingOffer = true;
       await render("notice", title, [
         ["start", "Start recording"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
@@ -545,7 +552,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             noticePhase = "started";
             void render("notice", title, [
               ["start", "Start recording"],
-              ["dismiss", "Dismiss"],
+              ["dismiss", "Dismiss notification"],
             ]).catch(() => {});
           },
           Math.max(0, delay),
@@ -562,7 +569,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       return render("notice", title, [
         ["notes", "Open Notes"],
-        ["dismiss", "Dismiss"],
+        ["dismiss", "Dismiss notification"],
       ]);
     },
     showEndPrompt(title) {
