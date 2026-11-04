@@ -133,3 +133,74 @@ pass with zero skips. The packaged fixture uploads six synthetic microphone/syst
 chunks, retries finalization once and confirms helper/window teardown. No helper
 implementation or expectation was weakened.
 The camera system extension remains unstarted.
+
+## t3-meetings source evidence 11/3 18:37 (ownerRound overlays-r5)
+
+Recent source slices, all in team-dmg (PR10 `1f3cfe492`, PR36 `f96406e48`, PR38 `d5893faa5`):
+
+- **No OS calendar framework**: `helper/src/eventkit.rs`, the `NSCalendars*` Info.plist keys and the build flag are removed; upcoming meetings, the menu countdown and detection read the authenticated workspace `list-meeting-calendar-events` connection. Tests: "meeting capture ships no local calendar framework or permission declaration", "connected calendars never expose or request an OS calendar permission".
+- **Permission prompt, never silent**: a not-determined microphone asks macOS once (`askForMediaAccess`), an unknown system-audio state goes through the screen-capture request, a denial shows the guide. Tests in `MeetingCaptureAccess.test.ts` and `BrowserSession.test.ts`.
+- **Meeting access renders**: `MeetingDesktopHost.showPermissions()` calls `auxiliary.showPermissions(statuses, undefined, setup, "status")`, which bypasses the repair-only hide branch. The menu-session background session resolves at startup (`resolveMissingBackground`), so the panel opens without a note being open.
+- **Meeting settings mount**: `settings` is supplied via `meetingSettingsAdapter` (guarded read/update + `openCalendars`); the application-menu "Meeting settings" item calls `meetingHost.showSettings()`; a helper-down case falls back to opening the settings view. Tests in `desktop.test.ts` and `MeetingDesktopHost.test.ts`.
+- **Audio-source preference**: `captureAccess.prepare`/`fix` now receive the controller's `{ systemAudio }`, resolved at demand time through `prepareCaptureWith`; "Microphone only" no longer requires Screen Recording.
+- **In-page record root cause**: the web Transcript panel's "Start recording" is a browser `MediaRecorder` (`getUserMedia` + `getDisplayMedia`), not this native helper; it is fixed by the app-main-frame media grant in `BrowserSession.ts` (`appOriginForProfile` for meeting-notes is `LABS_ORIGIN` on the shared `labs-session` partition).
+
+Still open, none owned by a source change here: (1) the optional `setup` adapter's notification half needs an OS authorization probe Electron 44 does not expose; (2) matched real running-app originals for the notice/nub/menu (and desktop onboarding/settings) — desktop-meetings 0/41; (3) installed hardware proof of all six rows (native-qa). No screen has a style-score and none is claimed.
+
+## Source constants for the desktop surfaces (11/3 20:05, source-first)
+
+Read from the original's de-minified main process
+`~/Projects/re/granola/src-current/pretty/dist-electron/main/index.js`. These are the exact
+values the surfaces must use; kept here with line numbers, never in commits.
+
+Nub / right-edge dock and panel (`ZD`, main:56170-56180):
+
+- `pill: { width: 36, height: 66 }`, `panel: { width: 326, height: 480, minHeight: 221 }`
+- `edgeGap: 4`, `verticalGap: 8`, `meetingRow: 30`
+- hover canvas `width: 476, height: 664, anchorY: 332`; draft `420 x maxHeight 520, chipHeight 40, chipGap 6`
+- default anchor Y = primary workArea.y + round(height * 0.42) + pill.height/2 (main:57213, `DRe=0.42` main:57028)
+- Our surfaces.ts uses `dock [36,66]`, expanded `[326,480]`, and a 4px edge gap — matches.
+
+Meeting-start notification window (main:157471-157474):
+
+- window `404 x 104`; x = `workArea.x + workArea.width - 408` (main:157388-157391 `Opt`); y = `workArea.y + 4` for the first card (`kpt` main:157392 with `$ft=16` main:157114, `tpt=12` main:157116, `npt=12` main:157117)
+- default content height `a8 = 80` (main:157112), so 80 + 24 = 104; our notice uses `ceil(cardHeight)+24` and x = right-408, y = top+4 — matches.
+
+Active-listening notice (main:53389-53401 `bT`, `lT=400` main:53375, `uT=0` main:53377) is a separate 400-wide surface; not the meeting-start notice.
+
+Remaining fidelity is inside these correctly-sized windows (iconography, colour, internal layout, states), which the real-app gate must confirm; no screen is claimed.
+
+### Nub position: source uses a 70% anchor, ours is centred (candidate divergence)
+
+Original collapsed-nub position, main:56566-56573 (`vO`):
+`x = display.bounds.x + display.size.width - Tk().width` and
+`y = display.bounds.y + Math.round((display.size.height - 37) * 0.7)` (`YLe=37`, `XLe=0.7`).
+For a 1440x900 display that is y ~= 604 (pill top), i.e. about 67% down the screen, anchored
+to the full display bounds. `Tk()` main:57185 returns the collapsed window as `{width: 42,
+height: IRe()}` (main:57180 `IRe` = 130 on darwin, or 70, +30 when `ak()`), so the window is
+42 wide, slightly wider than the 36px pill it centres.
+Our surfaces.ts puts the dock at `y = workArea.y + round((workArea.height - height)/2)` — the
+vertical middle, ~417 at 900 tall — and at `x = workArea.right - 36 - 4`. So the x is within
+2px of the source but the y is a real divergence (~187px higher).
+Why it is not changed this turn: the source anchors to the full display bounds, and our
+surface options expose only `workArea()` (menu bar excluded), so an exact port needs a
+display-bounds accessor; and the hard gate requires the real running-app original to confirm
+a position before any screen is called done. Recorded as the top position item for the round
+that has the capture. File:line above; not inferred from a screenshot.
+
+### Notification copy/actions from the source (11/3 20:10)
+
+The notification renderer is `dist-app/assets/notification--YlSz5cz.js` (the surface the
+404x104 window loads). Its literal UI copy, extracted from the chunk:
+`Take notes`, `Allow and start notes`, `Join Meeting`, `Dismiss notification`,
+`More notification actions`, `Turn off notifications for ` + app name, `Change Notification
+Settings`, `Open Accessibility settings`, `Open Granola`, `Previous meeting`, `Last time`,
+`Room available`, `Continue without Granola`, `Google Meet`, `Auto-starting...`.
+Ours (`surface-components.ts` notice) has the title, a phase line and `Take notes` /
+`Open note` / `Finish`, with a dismiss X — so `Take notes` matches, but the source's
+`Join Meeting` action and the `More notification actions` overflow are missing, and the
+dismiss is a bare X rather than `Dismiss notification`.
+Not changed this turn: the notice's action set is state-dependent (calendar vs detected
+call) and the overflow needs a source read of the notification's action model, plus the
+real-app capture to accept any of it. Recorded with the chunk name for the round that has
+the capture.
