@@ -55,6 +55,17 @@ export function resolveNewThreadModelSelectionOverride(input: {
   );
 }
 
+/**
+ * A project's "automatic" (null) model override must not hide the environment default, or a
+ * new chat falls back to the last-used model instead of the default chosen in Settings (QA #45).
+ */
+export function resolveConfiguredDefaultModelSelection(
+  projectResolved: ModelSelection | null,
+  environmentDefault: ModelSelection | null,
+): ModelSelection | null {
+  return projectResolved ?? environmentDefault;
+}
+
 export function hasExplicitComposerModelSelection(
   draft: ComposerModelSelectionState | null | undefined,
 ): boolean {

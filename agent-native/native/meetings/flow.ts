@@ -31,6 +31,12 @@ export function createMeetingFlow(options: {
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const origin = new URL(options.origin).origin;
+  // The app's own routes live under its base path (e.g. /meeting-notes-2); keep it
+  // with a trailing slash so relative API paths resolve inside the app.
+  const appBaseUrl = (() => {
+    const base = new URL(options.origin);
+    return base.pathname.endsWith("/") ? base.href : `${base.href}/`;
+  })();
   const app = { id: "meeting-notes-2" };
   let owner: Owner | undefined;
   let disposed = false;
@@ -191,7 +197,7 @@ export function createMeetingFlow(options: {
         options.createHost?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
       const run = { session, identity, host, abort: new AbortController() } as Owner;
-      const context = { app, scope: identity, baseUrl: origin };
+      const context = { app, scope: identity, baseUrl: origin, appBaseUrl };
       const bound: BoundCaptureSession = {
         get valid() {
           return (

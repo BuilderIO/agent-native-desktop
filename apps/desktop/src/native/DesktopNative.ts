@@ -1,3 +1,5 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
 import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
@@ -379,6 +381,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           if (hostReady)
             return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
         },
+        stopRecording: () => {
+          if (hostReady) return (lastMenuAction = meeting?.finish() ?? Promise.resolve());
+        },
+        retryFinish: () => {
+          if (hostReady) return (lastMenuAction = meeting?.finish() ?? Promise.resolve());
+        },
       },
       onError: () => {
         if (hostReady) report(new Error("Meeting menu action unavailable"));
@@ -402,9 +410,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     draw();
   };
   let overlayWindow: Electron.BrowserWindow | undefined;
+  // The status overlay renders the source-derived dictation pill in main via a
+  // static React render (no renderer scripts, CSP locked to inline styles).
+  const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
+    renderVoiceDocument,
     createWindow(options) {
       // Original positions the indicator on the display under the cursor, not
       // the primary display (main/index.js:220910-220934).
@@ -1321,8 +1333,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
     );
+    const recordingState = meeting?.recordingState() ?? {
+      recording: false,
+      pendingFinish: false,
+    };
     menuBar.update({
       ...menuState,
+      ...(recordingState.recording ? { recording: true } : {}),
+      ...(recordingState.pendingFinish ? { pendingFinish: true } : {}),
       ...((menuState.phase === "ready" || menuState.phase === "disconnected") && missing
         ? { detection: "permission" as const }
         : {}),

@@ -31,6 +31,7 @@ import {
 } from "../state/entities";
 import {
   hasExplicitComposerModelSelection,
+  resolveConfiguredDefaultModelSelection,
   resolveNewDraftStartFromOrigin,
   resolveNewThreadModelSelectionOverride,
 } from "../lib/chatThreadActions";
@@ -146,7 +147,10 @@ export function createNewThreadHandler(router: AnyRouter) {
       project?.id ?? null,
       project,
     );
-    const configuredDefaultModelSelection = projectSettings.settings.defaultModelSelection ?? null;
+    const configuredDefaultModelSelection = resolveConfiguredDefaultModelSelection(
+      projectSettings.settings.defaultModelSelection ?? null,
+      targetServerSettings.defaultModelSelection ?? null,
+    );
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??

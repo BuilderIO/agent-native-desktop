@@ -16,6 +16,10 @@ export type MeetingMenuState = {
   events: readonly MenuBarEvent[];
   partial?: boolean;
   detection?: "active" | "permission" | "unavailable";
+  /** True while a note is recording, so the tray can offer Stop. */
+  recording?: boolean;
+  /** True when a finish failed, so the tray offers a retry instead of Stop. */
+  pendingFinish?: boolean;
 };
 export type MenuBarEntry = {
   id?: string;
@@ -165,7 +169,7 @@ export function meetingMenuModel(
     groups.push({ label: "Tomorrow", events: tomorrowEvents.map(row) });
   const status = {
     loading: "Loading meetings…",
-    "signed-out": "Sign in to Meeting Notes",
+    "signed-out": "Login",
     disconnected: "Connect your calendar",
     unavailable: "Meetings unavailable — Retry",
     ready: events.length ? undefined : "No upcoming meetings",
@@ -202,6 +206,8 @@ export function bootMeetingMenuBar(options: {
     retry?(): void | Promise<void>;
     fixPermissions?(): void | Promise<void>;
     openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
+    stopRecording?(): void | Promise<void>;
+    retryFinish?(): void | Promise<void>;
   };
   onError(error: Error): void;
   schedule?: boolean;
@@ -297,8 +303,20 @@ export function bootMeetingMenuBar(options: {
             : (options.actions.retry ?? options.actions.settings),
         ),
       });
+    entries.push({ type: "separator" });
+    if (state.pendingFinish && options.actions.retryFinish)
+      entries.push({
+        id: "meeting-retry-finish",
+        label: "Retry finishing",
+        click: run(options.actions.retryFinish),
+      });
+    else if (state.recording && options.actions.stopRecording)
+      entries.push({
+        id: "meeting-stop",
+        label: "Stop recording",
+        click: run(options.actions.stopRecording),
+      });
     entries.push(
-      { type: "separator" },
       { id: "meeting-open", label: "Open Agent-Native", click: run(options.actions.open) },
       {
         id: "meeting-new",
