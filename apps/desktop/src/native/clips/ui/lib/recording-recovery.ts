@@ -42,6 +42,16 @@ export type RecoveryLookupError = {
   kind: PendingDesktopUpload["kind"];
   cause: unknown;
 };
+// Source shouldShowRecordingRecoveryBanner (lib/recording-recovery.ts:65): the popover's
+// recovery entry shows only on the recorder view when the user is signed in or has local files.
+export function shouldShowRecordingRecoveryBanner(
+  view: string,
+  authenticated: boolean,
+  hasLocalFiles = false,
+): boolean {
+  return view === "recorder" && (authenticated || hasLocalFiles);
+}
+
 export function recordingRecoveryKey(upload: PendingDesktopUpload): string {
   return `${upload.kind}:${upload.recordingId}`;
 }
