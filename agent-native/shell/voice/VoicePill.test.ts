@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { voicePillWaveBars } from "./VoicePill";
+import { voicePillStyle, voicePillWaveBars } from "./VoicePill";
 
 describe("voice pill waveform", () => {
   it("uses the original status indicator's ten-bar center-bulge profile", () => {
@@ -18,5 +18,14 @@ describe("voice pill waveform", () => {
       );
     }
     expect(voicePillWaveBars[4]!.heightScale).toBeGreaterThan(voicePillWaveBars[0]!.heightScale);
+  });
+
+  it("breathes with the original indicator's wave multipliers", () => {
+    // The original applies scaleY(audio * barHeightScale) and a 1/1.2/1.5/1.1/1.3s wave.
+    expect(voicePillStyle).toContain("@keyframes voice-pill-wave");
+    expect(voicePillStyle).toContain("var(--voice-bar-scale)");
+    for (const multiplier of ["1.2", "1.5", "1.1", "1.3"]) {
+      expect(voicePillStyle).toContain(`* ${multiplier})`);
+    }
   });
 });
