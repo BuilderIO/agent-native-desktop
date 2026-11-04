@@ -347,6 +347,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
+      ...(kind === "notice" && options.platform === "darwin" ? { acceptFirstMouse: true } : {}),
       width,
       height,
       show: false,

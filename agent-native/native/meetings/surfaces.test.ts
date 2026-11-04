@@ -613,6 +613,24 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+NodeTest.test("inactive notices accept the first click for start and dismissal", async () => {
+  for (const action of ["start", "dismiss"]) {
+    const f = fixture(false, undefined, () => ({ x: 700, y: 40 }));
+    await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+    const notice = f.windows[0]!;
+    NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+    NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+    NodeAssert.equal(notice.shown, 1);
+    // No pointer movement or timer tick is needed when the card appears beneath it.
+    NodeAssert.deepEqual(notice.mouseIgnored, [true, false]);
+    const url = notice.action(action);
+    notice.navigate(url);
+    notice.navigate(url);
+    NodeAssert.equal(notice.hidden, 1);
+    NodeAssert.deepEqual(f.calls, action === "start" ? ["start"] : []);
+    f.surfaces.dispose();
+  }
+});
 NodeTest.test("recording dock passes clicks through outside the pill", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let point = { x: 960, y: 624 };
