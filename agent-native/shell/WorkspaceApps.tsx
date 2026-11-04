@@ -373,11 +373,20 @@ async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Pr
   }
 }
 
-/** True when this call committed the selection; false when something superseded it. */
+/**
+ * Opaque proof that one open committed, carrying the selection generation it committed at. The
+ * generation is the open's own origin, never a later read, so intent can never be relabelled.
+ */
+export interface WorkspaceAppSelectionReceipt {
+  readonly appId: string;
+  readonly generation: number;
+}
+
+/** The receipt when this call committed the selection, null when something superseded it. */
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode: WorkspaceAppMode = "fullPage",
-): Promise<boolean> {
+): Promise<WorkspaceAppSelectionReceipt | null> {
   pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
@@ -388,14 +397,14 @@ export async function openWorkspaceApp(
     const key = shellAppKey(validated);
     const pending = retiringApps.get(key);
     if (pending) await pending;
-    if (request !== selectionRequest) return false;
+    if (request !== selectionRequest) return null;
     const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
     if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
       if (!(await retireApp(previous)) || request !== selectionRequest) {
         setCacheError(
           "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
         );
-        return false;
+        return null;
       }
     }
     if (cachedApps.some((app) => shellAppKey(app.entry) === key)) {
@@ -403,11 +412,11 @@ export async function openWorkspaceApp(
       cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
       setSelected(validated);
       notify();
-      return true;
+      return { appId: validated.appId, generation: request };
     }
     const protectedKeys = new Set([key]);
     if (selected) protectedKeys.add(shellAppKey(selected));
-    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return false;
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return null;
     cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock).map((app) =>
       shellAppKey(app.entry) === key && cacheEnvironment !== null
         ? { ...app, environmentId: cacheEnvironment }
@@ -415,15 +424,15 @@ export async function openWorkspaceApp(
     );
     setSelected(validated);
     notify();
-    return true;
+    return { appId: validated.appId, generation: request };
   }
   const request = nextSelectionRequest();
   if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
-    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return false;
+    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
   }
   setWorkspaceAppMode(mode);
   setSelected(validated);
-  return true;
+  return { appId: validated.appId, generation: request };
 }
 
 /** Opens an app and its own settings for a native request (first-run Voice setup). The
