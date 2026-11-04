@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   IconNotes,
   IconX,
-  IconChevronLeft,
   IconChevronRight,
   IconPlayerStop,
   IconRotateClockwise,
@@ -13,7 +12,7 @@ import {
 import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
-export type SurfaceKind = "dock" | "notice" | "quick" | "corner";
+export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript";
 type Action = [string, string];
 type Props = {
   kind: SurfaceKind;
@@ -135,7 +134,7 @@ function RecordingPill(props: Props & { prefix: string }) {
     : props.recording
       ? "Recording"
       : "Meeting Notes";
-  if (!props.expanded)
+  if (props.kind === "dock")
     return h(
       "nav",
       { className: "recording-pill", "aria-label": status },
@@ -143,7 +142,7 @@ function RecordingPill(props: Props & { prefix: string }) {
         ? h(
             ActionLink,
             { action: toggle, prefix: props.prefix, className: "pill-open" },
-            h(IconChevronLeft, { size: 14 }),
+            h(IconNotes, { size: 16, stroke: 1.5 }),
             props.pendingFinish
               ? h(IconRotateClockwise, { size: 13 })
               : h("span", { className: "recording-dot", "aria-hidden": true }),
@@ -170,7 +169,7 @@ function RecordingPill(props: Props & { prefix: string }) {
     );
   return h(
     "section",
-    { className: "recording-panel", "aria-label": status },
+    { className: "recording-panel", "aria-label": "Live transcript" },
     h(
       "header",
       null,
@@ -186,7 +185,6 @@ function RecordingPill(props: Props & { prefix: string }) {
           )
         : null,
     ),
-    h("p", { className: "transcript-label" }, "Live transcript"),
     h(Transcript, { note: props.liveNote, pendingFinish: props.pendingFinish }),
     h(
       "footer",
@@ -242,7 +240,7 @@ export function renderMeetingSurface(props: Props): string {
   const component =
     props.kind === "notice"
       ? h(MeetingNotice, full)
-      : props.kind === "dock"
+      : props.kind === "dock" || props.kind === "transcript"
         ? h(RecordingPill, full)
         : props.kind === "quick"
           ? h(QuickChat, full)

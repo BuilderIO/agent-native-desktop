@@ -180,6 +180,61 @@ NodeTest.test("shows no floating meeting widget while idle", async () => {
   NodeAssert.equal(f.windows.length, 0);
 });
 
+NodeTest.test("transcript is a separate panel and idle clears every call surface", async () => {
+  const f = fixture();
+  const state = { upcoming: [], recording: true };
+  await f.surfaces.update(state);
+  const pill = f.windows[0]!;
+  const pillBounds = pill.bounds;
+  pill.navigate(pill.action("transcript"));
+  await f.surfaces.update(state);
+  NodeAssert.equal(f.windows.length, 2);
+  NodeAssert.deepEqual(pill.bounds, pillBounds);
+  const panel = f.windows[1]!;
+  NodeAssert.equal(panel.bounds?.width, 300);
+  NodeAssert.equal(panel.bounds?.height, 350);
+  NodeAssert.equal(f.optionsSeen[1]!.focusable, true);
+  const old = panel.action("notes");
+  await f.surfaces.showEndPrompt("Call ended");
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.ok(f.windows.every((window) => window.hidden > 0));
+  panel.navigate(old);
+  NodeAssert.deepEqual(f.calls, []);
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "hover keeps the pill stable while the transcript is entered, then closes on leave",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let point = { x: 960, y: 624 };
+    const f = fixture(false, undefined, () => point);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    point = { x: 978, y: 624 };
+    t.mock.timers.tick(50);
+    // Drain the owned render queue without changing the recording or its controls.
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const panel = f.windows[1]!;
+    NodeAssert.deepEqual(panel.bounds, { x: 662, y: 404, width: 300, height: 350 });
+    NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
+    const hidden = panel.hidden;
+    point = { x: 800, y: 500 };
+    t.mock.timers.tick(200);
+    NodeAssert.equal(panel.hidden, hidden);
+    point = { x: 100, y: 100 };
+    t.mock.timers.tick(50);
+    t.mock.timers.tick(100);
+    NodeAssert.ok(panel.hidden > hidden);
+    await f.surfaces.update({ upcoming: [], recording: false });
+    const shown = panel.shown;
+    point = { x: 978, y: 624 };
+    t.mock.timers.tick(500);
+    NodeAssert.equal(panel.shown, shown);
+    f.surfaces.dispose();
+  },
+);
+
 NodeTest.test("stale owner invalidates saved callbacks and destroys surfaces once", async () => {
   const f = fixture();
   // The dock only exists while recording now, so start one to have a surface to revoke.
@@ -397,7 +452,8 @@ NodeTest.test(
     const dock = f.windows[0]!;
     dock.navigate(dock.action("transcript"));
     await f.surfaces.update(state);
-    const html = decodeURIComponent(dock.loads.at(-1)!);
+    // Transcript content now lives in its own native panel; keep all content assertions.
+    const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
     NodeAssert.match(html, /QA test call/);
     NodeAssert.match(html, /&lt;script&gt;private&lt;\/script&gt;/);
     NodeAssert.match(html, /Live transcript/);
@@ -456,7 +512,7 @@ NodeTest.test("empty live transcript uses the source hint", async () => {
   const w = f.windows[0]!;
   w.navigate(w.action("transcript"));
   await f.surfaces.update({ upcoming: [], recording: true });
-  const html = decodeURIComponent(w.loads.at(-1)!);
+  const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
   // The source transcript panel's empty hint is `Transcript will appear here`
   // (nub renderer ~62730).
   NodeAssert.match(html, /Transcript will appear here/);
@@ -569,16 +625,18 @@ NodeTest.test(
     w.navigate(w.action("transcript"));
     await f.surfaces.update(state);
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
-    let html = decodeURIComponent(w.loads.at(-1)!);
+    // Recovery content and Open note remain on the separate transcript panel.
+    const panel = f.windows[1]!;
+    let html = decodeURIComponent(panel.loads.at(-1)!);
     NodeAssert.match(html, /Recording stopped/);
     NodeAssert.doesNotMatch(html, /Listening\. Transcript/);
-    NodeAssert.ok(w.action("notes"));
+    NodeAssert.ok(panel.action("notes"));
     w.navigate(w.action("transcript"));
     await f.surfaces.update({ upcoming: [], recording: false, pendingFinish: true });
     html = decodeURIComponent(w.loads.at(-1)!);
     NodeAssert.equal([...html.matchAll(/href="[^"]+\/stop"/g)].length, 1);
     await f.surfaces.showAskToRecord("QA test another call");
-    NodeAssert.equal(f.windows.length, 1);
+    NodeAssert.equal(f.windows.length, 2);
     f.surfaces.dispose();
   },
 );
@@ -667,6 +725,59 @@ NodeTest.test(
     t.mock.timers.tick(0);
     for (let i = 0; i < 16; i++) await Promise.resolve();
     NodeAssert.match(decodeURIComponent(w.loads.at(-1)!), /Meeting detected/);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "detected-call offer expires and cannot start recording after its timeout",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.surfaces.showAskToRecord("Call detected", "started", undefined, "Call app", false);
+    const notice = f.windows[0]!;
+    const start = notice.action("start");
+    t.mock.timers.tick(120_000);
+    NodeAssert.equal(notice.hidden, 1);
+    notice.navigate(start);
+    NodeAssert.deepEqual(f.calls, []);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("an invalid calendar timestamp does not expire the offer immediately", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  await f.surfaces.showAskToRecord("Meeting", "started", NaN, undefined, true);
+  const notice = f.windows[0]!;
+  t.mock.timers.tick(1);
+  NodeAssert.equal(notice.hidden, 0);
+  t.mock.timers.tick(239_999);
+  NodeAssert.equal(notice.hidden, 1);
+  f.surfaces.dispose();
+});
+NodeTest.test(
+  "explicit collapse is not reversed by the pointer remaining over the pill",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    let point = { x: 978, y: 624 };
+    const f = fixture(false, undefined, () => point);
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    const pill = f.windows[0]!;
+    await f.surfaces.update(state);
+    const panel = f.windows[1]!;
+    pill.navigate(pill.action("transcript"));
+    await f.surfaces.update(state);
+    const shown = panel.shown;
+    t.mock.timers.tick(250);
+    NodeAssert.equal(panel.shown, shown);
+    point = { x: 100, y: 100 };
+    t.mock.timers.tick(50);
+    point = { x: 978, y: 624 };
+    t.mock.timers.tick(50);
+    await f.surfaces.update(state);
+    NodeAssert.ok(panel.shown > shown);
     f.surfaces.dispose();
   },
 );

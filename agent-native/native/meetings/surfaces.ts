@@ -144,11 +144,12 @@ export interface MeetingSurfaces {
   revoke(): void;
   dispose(): void;
 }
-type Kind = "dock" | "notice" | "quick" | "corner";
+type Kind = "dock" | "notice" | "quick" | "corner" | "transcript";
 const dimensions: Record<Kind, [number, number]> = {
   // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
   // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
   dock: [42, 70],
+  transcript: [300, 350],
   notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
@@ -163,10 +164,17 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let nativeNotice: { close(): void } | undefined;
   let noticeToken = 0;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
   // One watch per surface: the notice and the recording dock can both be visible, so
   // they cannot share a single interval.
   const pointerTimers = new Map<Kind, ReturnType<typeof setInterval>>();
+  let hoverClose: ReturnType<typeof setTimeout> | undefined;
+  const surfaceBounds = new Map<Kind, { x: number; y: number; width: number; height: number }>();
+  const clearHoverClose = () => {
+    if (hoverClose) clearTimeout(hoverClose);
+    hoverClose = undefined;
+  };
   function stopPointerWatch(kind?: Kind) {
     for (const [key, timer] of pointerTimers) {
       if (kind && key !== kind) continue;
@@ -175,6 +183,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    if (noticeExpiry) clearTimeout(noticeExpiry);
+    noticeExpiry = undefined;
     if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
     noticePhaseTimer = undefined;
     noticeToken++;
@@ -195,6 +205,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
   let expanded = false;
+  let hoverSuppressed = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
   let quickActive = false,
     quickPending = false;
@@ -217,6 +228,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     dismiss: () => hide("notice"),
     transcript: () => {
       expanded = !expanded;
+      hoverSuppressed = !expanded;
       if (lastState) void update(lastState).catch(() => {});
     },
   };
@@ -225,7 +237,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       stopPointerWatch("notice");
     }
-    if (kind === "dock") stopPointerWatch("dock");
+    if (kind === "dock") {
+      clearHoverClose();
+      stopPointerWatch("dock");
+      hide("transcript");
+    }
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
@@ -243,7 +259,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       show: false,
       frame: false,
       transparent: true,
-      focusable: kind === "quick" && !!options.actions.submitQuickChat,
+      focusable: kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
@@ -257,7 +273,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       },
     });
     configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
-    w.setFocusable(kind === "quick" && !!options.actions.submitQuickChat);
+    w.setFocusable(
+      kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
+    );
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     w.webContents.on("will-navigate", (event, url) => {
       event.preventDefault();
@@ -361,37 +379,46 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (epoch !== generation || versions.get(kind) !== version) return;
         const w = getWindow(kind),
           area = options.workArea(),
-          [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
+          [width, height] = dimensions[kind];
         // The original's collapsed nub sits at 70% of the full display height, not the vertical
         // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
         const dock = options.displayBounds?.() ?? area;
+        const pillX = Math.max(area.x, area.x + area.width - dimensions.dock[0]);
+        const pillY = dock.y + Math.round((dock.height - 37) * 0.7);
         const bounds = {
           x:
-            kind === "quick"
-              ? area.x + Math.round((area.width - width) / 2)
-              : kind === "corner"
-                ? area.x
-                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
+            kind === "transcript"
+              ? pillX - width >= area.x + 8
+                ? pillX - width + 4
+                : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
+              : kind === "quick"
+                ? area.x + Math.round((area.width - width) / 2)
+                : kind === "corner"
+                  ? area.x
+                  : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
           y:
-            kind === "notice"
-              ? area.y + 4
-              : kind === "corner"
-                ? // The original hot corner is a bottom-left display corner, not top-right
-                  // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
-                  // y=display.y+display.height-Y0`).
-                  area.y + area.height - height
-                : kind === "dock"
-                  ? dock.y + Math.round((dock.height - 37) * 0.7)
-                  : kind === "quick"
-                    ? // The original anchors the quick chat low on the display and centred,
-                      // not the centre of the work area (main:160047-160049:
-                      // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
-                      area.y + area.height - Math.round(area.height * 0.05) - 80
-                    : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+            kind === "transcript"
+              ? Math.max(area.y, Math.min(pillY - 200, area.y + area.height - height))
+              : kind === "notice"
+                ? area.y + 4
+                : kind === "corner"
+                  ? // The original hot corner is a bottom-left display corner, not top-right
+                    // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
+                    // y=display.y+display.height-Y0`).
+                    area.y + area.height - height
+                  : kind === "dock"
+                    ? pillY
+                    : kind === "quick"
+                      ? // The original anchors the quick chat low on the display and centred,
+                        // not the centre of the work area (main:160047-160049:
+                        // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
+                        area.y + area.height - Math.round(area.height * 0.05) - 80
+                      : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
         };
         w.setBounds(bounds);
+        surfaceBounds.set(kind, bounds);
         if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("notice");
           w.setIgnoreMouseEvents?.(true, { forward: true });
@@ -407,7 +434,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
           );
         } catch (error) {
           if (
@@ -516,6 +543,34 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 ignored = next;
                 w.setIgnoreMouseEvents?.(next, { forward: true });
               }
+              const panel = expanded ? surfaceBounds.get("transcript") : undefined;
+              const overPanel =
+                panel &&
+                point.x >= panel.x &&
+                point.x < panel.x + panel.width &&
+                point.y >= panel.y &&
+                point.y < panel.y + panel.height;
+              if (next && !overPanel) hoverSuppressed = false;
+              if (!next || overPanel) {
+                clearHoverClose();
+                if (
+                  !expanded &&
+                  !hoverSuppressed &&
+                  lastState &&
+                  (lastState.recording || lastState.pendingFinish)
+                ) {
+                  expanded = true;
+                  void renderTranscript(lastState).catch(() => {});
+                }
+              } else if (expanded && !hoverClose) {
+                hoverClose = setTimeout(() => {
+                  hoverClose = undefined;
+                  if (!current() || !lastState) return;
+                  expanded = false;
+                  hide("transcript");
+                }, 100);
+                hoverClose.unref();
+              }
             };
             sample();
             if (!options.backgroundProof) {
@@ -533,6 +588,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    clearHoverClose();
     disposed = true;
     stopPointerWatch();
     clearNativeNotice();
@@ -548,7 +604,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
     if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
-    if (!state.recording && !state.pendingFinish) expanded = false;
+    if (!state.recording && !state.pendingFinish) {
+      expanded = false;
+      hoverSuppressed = false;
+      if (noticePhase === "ended") hide("notice");
+    }
     if (!current()) {
       revoke();
       return;
@@ -598,7 +658,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ["stop", expanded ? "Finish" : "End"],
             ],
       );
+      if (expanded) {
+        await renderTranscript(state);
+      } else hide("transcript");
     }
+  }
+  function renderTranscript(state: Parameters<MeetingSurfaces["update"]>[0]) {
+    return render("transcript", state.liveNote?.title || "Live transcript", [
+      ["notes", "Open note"],
+      ["transcript", "Collapse live transcript"],
+    ]);
   }
   return {
     update,
@@ -614,6 +683,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         ["start", "Start recording"],
         ["dismiss", "Dismiss notification"],
       ]);
+      if (current() && token === noticeToken && recordingOffer) {
+        const lifetime =
+          calendar === false
+            ? 120_000
+            : Math.min(
+                240_000,
+                startsAt === undefined || !Number.isFinite(startsAt)
+                  ? 240_000
+                  : Math.max(0, startsAt + 240_000 - Date.now()),
+              );
+        noticeExpiry = setTimeout(() => {
+          if (current() && token === noticeToken) hide("notice");
+        }, lifetime);
+        noticeExpiry.unref();
+      }
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
         current() &&

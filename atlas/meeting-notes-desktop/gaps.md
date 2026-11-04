@@ -1,6 +1,6 @@
 # Daily-use gaps
 
-ownerRound: overlays-r5. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: widget-unit-r1. Work from the top. A built adapter without packaged wiring remains partial.
 
 | Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound  |
 | ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -461,3 +461,9 @@ The nub renderer also mounts an idle check-in panel whose window `title` is
 `Are you still there?` (`type: panel`, `showInactive`, `focusable: true`, dynamic body).
 Our lane has no recording-idle check-in; adding it needs an idle timer plus a response
 path, so it is recorded rather than guessed.
+
+## Widget unit, source-derived candidate
+
+The transcript belongs in a separate 300 by 350 dark native panel beside the persistent recording pill. It is not the larger assistant conversation panel. The current correction preserves pill geometry, follows hover across the two windows, closes on pointer leave, expires recording offers and withdraws call-end notices when recording finishes. Native visual confirmation and numeric style measurement remain pending.
+
+Remaining unit gaps: the detected-call mini-card and its settling animation; note-row click opening the note; transcript search and captions; source-defined conditional meeting-end handling instead of a generic calendar-end confirmation; dynamic audio-level presentation; saved edge/anchor and display movement. Inactivity warning timers have no established fixed defaults and must not be guessed. Source test passes do not close these gaps or establish installed behavior.
