@@ -842,6 +842,37 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "recording session metadata callback is optional when the capture exposes no active session",
+  async (t) => {
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const events: string[] = [];
+    const session = {
+      async fetch(url: string) {
+        if (url.includes("get-meeting-note"))
+          return Response.json({ note: { id: "bound-note", title: "QA test" } });
+        return identity();
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "unused",
+      stateDir: "unused",
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      createHost: () => ({ stop: async () => {} }) as CaptureHelperHost,
+      onRecordingNote: (id) => events.push(`note:${id}`),
+      onRecordingSession: () => events.push("session"),
+      onState: (state) => events.push(state),
+    });
+    await flow.startForNote("bound-note");
+    NodeAssert.deepEqual(events, ["starting", "note:bound-note", "recording"]);
+    await flow.dispose();
+  },
+);
+
 NodeTest.test("recording upload keeps the app base path instead of the server root", () => {
   // The app's own route is mounted under its base path; a leading-slash request
   // resolves to the server root and 404s (native-qa 11/4 05:15).

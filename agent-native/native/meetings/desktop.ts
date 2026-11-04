@@ -4,7 +4,12 @@ import {
   parseMeetingPreferences,
   type MeetingPreferences,
 } from "./preferences.ts";
-import { readLiveMeetingNote, type LiveMeetingNote } from "./live-note.ts";
+import {
+  readLiveMeetingNote,
+  RecordingTimingAccessDeniedError,
+  RecordingTimingUnavailableError,
+  type LiveMeetingNote,
+} from "./live-note.ts";
 import { readMeetingCalendar } from "./calendar-source.ts";
 import type { VoiceSession } from "../dictation/flow.ts";
 import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
@@ -126,6 +131,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let recording = false;
   let pendingFinish = false;
   let recordingNote: string | undefined;
+  let recordingId: string | undefined;
+  let timingDeniedRecordingId: string | undefined;
   let liveNote: LiveMeetingNote | undefined;
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -138,6 +145,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     liveWork = undefined;
     liveNote = undefined;
     recordingNote = undefined;
+    recordingId = undefined;
+    timingDeniedRecordingId = undefined;
     liveOffset = 0;
   };
   let captureStarting = false;
@@ -250,23 +259,32 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     liveTimer = undefined;
     const run = flowOwner,
       noteId = recordingNote,
+      clientRecordingId = recordingId,
       version = recordingEpoch;
     const abort = new AbortController();
     liveAbort = abort;
+    let transcriptCandidate: (LiveMeetingNote & { offset: number }) | undefined;
     const valid = () =>
       current(run) &&
       recording &&
       recordingNote === noteId &&
+      recordingId === clientRecordingId &&
       version === recordingEpoch &&
       !abort.signal.aborted;
     try {
       await authorize(run);
       if (!valid()) return;
       const next = await readLiveMeetingNote({
-        origin,
+        origin: options.origin,
         noteId,
         session: run.session,
         offset: liveOffset,
+        ...(clientRecordingId && timingDeniedRecordingId !== clientRecordingId
+          ? { recordingId: clientRecordingId }
+          : {}),
+        onTranscriptReady: (candidate) => {
+          transcriptCandidate = candidate;
+        },
         signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
       });
       await authorize(run);
@@ -275,14 +293,43 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       liveNote = next;
       liveOffset = next.offset;
       if (changed) await draw();
-    } catch {
+    } catch (error) {
       if (valid()) {
-        liveNote = {
-          title: liveNote?.title ?? "Meeting Notes",
-          segments: [],
-          phase: "unavailable",
-        };
-        await draw();
+        if (
+          error instanceof RecordingTimingUnavailableError &&
+          transcriptCandidate &&
+          clientRecordingId
+        ) {
+          try {
+            await authorize(run);
+          } catch {
+            return;
+          }
+          if (!valid() || recordingId !== clientRecordingId || recordingNote !== noteId) return;
+          if (error instanceof RecordingTimingAccessDeniedError)
+            timingDeniedRecordingId = clientRecordingId;
+          const next = {
+            ...transcriptCandidate,
+            recordingTiming: {
+              clientRecordingId,
+              captureStartedAtUnixMs: null,
+              firstSystemStartMs: null,
+              firstSystemTranscriptAtUnixMs: null,
+              basis: "unknown" as const,
+            },
+          };
+          const changed = JSON.stringify(liveNote) !== JSON.stringify(next);
+          liveNote = next;
+          liveOffset = next.offset;
+          if (changed) await draw();
+        } else {
+          liveNote = {
+            title: liveNote?.title ?? "Meeting Notes",
+            segments: [],
+            phase: "unavailable",
+          };
+          await draw();
+        }
       }
     } finally {
       if (liveAbort === abort) liveAbort = undefined;
@@ -304,6 +351,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       liveNote = { title: "Meeting Notes", segments: [], phase: "loading" };
       options.onRecordingNote?.(id);
     },
+    onRecordingSession(session) {
+      if (
+        !flowOwner ||
+        !current(flowOwner) ||
+        session.documentId !== recordingNote ||
+        !session.clientRecordingId
+      )
+        return;
+      if (timingDeniedRecordingId !== session.clientRecordingId)
+        timingDeniedRecordingId = undefined;
+      recordingId = session.clientRecordingId;
+    },
     onRecoveryNeeded() {
       if (flowOwner && current(flowOwner)) {
         pendingFinish = true;
@@ -324,6 +383,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         liveTimer = undefined;
         liveAbort?.abort();
         liveAbort = undefined;
+        recordingId = undefined;
       }
       if (state === "ready" || state === "disabled" || state === "error") {
         clearLive();
