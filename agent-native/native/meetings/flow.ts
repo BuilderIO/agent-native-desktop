@@ -1,3 +1,4 @@
+import { meetingAppEndpoint } from "./app-endpoint.ts";
 import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
 import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
@@ -30,7 +31,8 @@ export function createMeetingFlow(options: {
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
-  const origin = new URL(options.origin).origin;
+  const appBase = new URL(options.origin).href.replace(/\/$/, "");
+  const origin = new URL(appBase).origin;
   const app = { id: "meeting-notes-2" };
   let owner: Owner | undefined;
   let disposed = false;
@@ -120,7 +122,7 @@ export function createMeetingFlow(options: {
       )
         throw new Error("Meeting session changed");
       if (verified) {
-        const url = new URL("/_agent-native/actions/get-meeting-note", origin);
+        const url = meetingAppEndpoint(appBase, "/_agent-native/actions/get-meeting-note");
         url.searchParams.set("id", selected!);
         const response = await session.fetch(url.href, {
           credentials: "include",
@@ -147,7 +149,7 @@ export function createMeetingFlow(options: {
       }
       if (createNew) {
         const response = await session.fetch(
-          new URL("/_agent-native/actions/create-meeting-note", origin).href,
+          meetingAppEndpoint(appBase, "/_agent-native/actions/create-meeting-note").href,
           {
             method: "POST",
             credentials: "include",
@@ -191,7 +193,7 @@ export function createMeetingFlow(options: {
         options.createHost?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
       const run = { session, identity, host, abort: new AbortController() } as Owner;
-      const context = { app, scope: identity, baseUrl: origin };
+      const context = { app, scope: identity, baseUrl: appBase };
       const bound: BoundCaptureSession = {
         get valid() {
           return (

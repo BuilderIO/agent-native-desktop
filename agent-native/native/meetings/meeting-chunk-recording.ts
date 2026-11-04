@@ -1,3 +1,4 @@
+import { meetingAppEndpoint, meetingJournalMatchesApp } from "./app-endpoint.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -310,7 +311,7 @@ export class MeetingChunkRecording {
     this.validate(active.context);
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
-      new URL("/api/meeting-recording", active.context.baseUrl).toString(),
+      meetingAppEndpoint(active.context.baseUrl, "/api/meeting-recording").toString(),
       {
         method: "POST",
         credentials: "include",
@@ -370,7 +371,10 @@ export class MeetingChunkRecording {
     const chunkCounts = active.store.counts(active.store.manifest.interrupted === true);
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
-      new URL("/_agent-native/actions/finish-meeting-recording", active.context.baseUrl).toString(),
+      meetingAppEndpoint(
+        active.context.baseUrl,
+        "/_agent-native/actions/finish-meeting-recording",
+      ).toString(),
       {
         method: "POST",
         credentials: "include",
@@ -611,7 +615,7 @@ export class MeetingChunkRecording {
       if (store.manifest.appId !== context.app.id)
         throw new Error("Invalid meeting recording owner");
       if (store.manifest.scope !== context.scope) continue;
-      if (store.manifest.baseUrl !== context.baseUrl)
+      if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
         throw new Error("Meeting recording server changed");
       const owned: Owned = { ...context };
       if (this.bindSession) owned.session = await this.bindSession(context);

@@ -16,6 +16,7 @@ export type MeetingMenuState = {
   events: readonly MenuBarEvent[];
   partial?: boolean;
   detection?: "active" | "permission" | "unavailable";
+  capture?: "starting" | "recording" | "stopping" | "error";
 };
 export type MenuBarEntry = {
   id?: string;
@@ -201,6 +202,7 @@ export function bootMeetingMenuBar(options: {
     login?(): void;
     retry?(): void | Promise<void>;
     fixPermissions?(): void | Promise<void>;
+    stopRecording?(): void | Promise<void>;
     openMeeting(event: MenuBarEvent, join: boolean): void | Promise<void>;
   };
   onError(error: Error): void;
@@ -306,6 +308,28 @@ export function bootMeetingMenuBar(options: {
         enabled: state.phase !== "signed-out" && state.phase !== "loading",
         click: run(options.actions.newNote),
       },
+      ...(state.capture
+        ? [
+            {
+              id: "meeting-stop-recording",
+              label:
+                state.capture === "starting"
+                  ? "Starting recording…"
+                  : state.capture === "stopping"
+                    ? "Finishing recording…"
+                    : state.capture === "error"
+                      ? "Retry finishing"
+                      : "Stop recording",
+              enabled:
+                (state.capture === "recording" || state.capture === "error") &&
+                !!options.actions.stopRecording,
+              ...((state.capture === "recording" || state.capture === "error") &&
+              options.actions.stopRecording
+                ? { click: run(options.actions.stopRecording) }
+                : {}),
+            },
+          ]
+        : []),
       { id: "meeting-settings", label: "Settings", click: run(options.actions.settings) },
     );
     if (voice.length)
