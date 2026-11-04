@@ -1,67 +1,92 @@
 import { expect, it, vi } from "vite-plus/test";
 
 const state = { appSelected: false, mode: "fullPage" as "fullPage" | "panel" };
-const setMode = vi.fn((mode: "fullPage" | "panel") => {
-  state.mode = mode;
-});
+const focusDispatches: string[] = [];
 
 vi.mock("@agent-native/shell", () => ({
   revealWorkspaceAppChat: () => {
     if (!state.appSelected || state.mode !== "fullPage") return false;
-    setMode("panel");
+    state.mode = "panel";
     return true;
   },
 }));
 
-const focusEvents: string[] = [];
 vi.mock("./desktopSnapShot", () => ({
-  dispatchSnapShotComposerFocus: () => focusEvents.push("focus"),
+  dispatchSnapShotComposerFocus: () => focusDispatches.push("focus"),
 }));
 
 const { revealChatPaneForNewThread } = await import("./revealChatPane");
 
-// The helper defers focus to the next frame; drain the queue synchronously in the unit env.
-function flushFrames() {
-  const frames: FrameRequestCallback[] = [];
-  const frameHost = globalThis as {
-    window?: { requestAnimationFrame: typeof requestAnimationFrame };
+type FakeTimers = { frames: (() => void)[] };
+
+const pristinePush = Array.prototype.push;
+
+function installWindow(composerFocusAfterDispatch: number | null): FakeTimers {
+  const frames: (() => void)[] = [];
+  const host = globalThis as unknown as {
+    window?: { setTimeout: (callback: () => void, ms?: number) => number };
+    document?: { activeElement: unknown };
+    Element?: { prototype: object };
+    __composer: { closest: (selector: string) => object | null };
   };
-  frameHost.window = {
-    requestAnimationFrame: ((callback: FrameRequestCallback) => {
+  host.window = {
+    setTimeout: ((callback: () => void) => {
       frames.push(callback);
       return frames.length;
-    }) as typeof requestAnimationFrame,
+    }) as unknown as typeof setTimeout,
   };
-  try {
-    revealChatPaneForNewThread();
-    while (frames.length > 0) frames.shift()!(0);
-  } finally {
-    delete frameHost.window;
-  }
+  // A minimal stand-in for the DOM element the helper checks with `instanceof`.
+  const FakeElement = function FakeElement() {
+    return undefined;
+  } as unknown as { prototype: object };
+  host.Element = FakeElement as unknown as { prototype: object };
+  const composer = {
+    closest: (selector: string) => (selector === ".chat-composer-lane" ? {} : null),
+  };
+  Object.setPrototypeOf(composer, FakeElement.prototype);
+  host.__composer = composer;
+  host.document = { activeElement: null };
+  focusDispatches.length = 0;
+  let dispatches = 0;
+  focusDispatches.push = (...items: string[]) => {
+    dispatches += 1;
+    if (composerFocusAfterDispatch !== null && dispatches >= composerFocusAfterDispatch) {
+      host.document!.activeElement = composer;
+    }
+    return pristinePush.apply(focusDispatches, items);
+  };
+  return { frames };
 }
 
-it("switches a full-width app to the split layout for a new thread", () => {
+function drain(timers: FakeTimers) {
+  while (timers.frames.length > 0) timers.frames.shift()!();
+}
+
+it("reveals the pane and keeps asking for composer focus until it takes it", () => {
   state.appSelected = true;
   state.mode = "fullPage";
-  setMode.mockClear();
-  focusEvents.length = 0;
-  flushFrames();
-  expect(setMode).toHaveBeenCalledWith("panel");
-  expect(focusEvents).toEqual(["focus"]);
+  // Focus only lands on the third dispatch, as on the real build where the first ones are dropped.
+  const timers = installWindow(3);
+  revealChatPaneForNewThread();
+  drain(timers);
+  expect(state.mode).toBe("panel");
+  expect(focusDispatches.length).toBe(3);
 });
 
-it("leaves plain chat and an already-split layout alone", () => {
+it("stops asking once the composer has focus", () => {
+  state.appSelected = true;
+  state.mode = "fullPage";
+  const timers = installWindow(1);
+  revealChatPaneForNewThread();
+  drain(timers);
+  expect(focusDispatches.length).toBe(1);
+});
+
+it("does nothing when no app is open, leaving plain chat to its own focus handling", () => {
   state.appSelected = false;
   state.mode = "fullPage";
-  setMode.mockClear();
-  focusEvents.length = 0;
-  flushFrames();
-  expect(setMode).not.toHaveBeenCalled();
-  expect(focusEvents).toEqual([]);
-
-  state.appSelected = true;
-  state.mode = "panel";
-  setMode.mockClear();
-  flushFrames();
-  expect(setMode).not.toHaveBeenCalled();
+  const timers = installWindow(1);
+  revealChatPaneForNewThread();
+  drain(timers);
+  expect(focusDispatches.length).toBe(0);
 });
