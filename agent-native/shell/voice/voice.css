@@ -229,9 +229,23 @@
   align-items: center;
   min-height: 44px;
   padding: 0 28px;
-  background: #fafaf9;
-  border-bottom: 1px solid #e5e3df;
-  color: #494843;
+  background: #fcfcfb;
+  border-bottom: 1px solid #eeebe3;
+  color: #4d4a42;
+}
+.voice-setup__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #eeebe3;
+}
+.voice-setup__progress span {
+  display: block;
+  height: 100%;
+  background: #a26ec1;
+  transition: width 0.2s ease;
 }
 .voice-setup__brand {
   display: flex;
@@ -254,11 +268,11 @@
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.055em;
-  color: #77746c;
+  color: #4d4a42;
 }
 .voice-setup__steps li[aria-current],
 .voice-setup__steps li[data-complete] {
-  color: #252521;
+  color: #1a1a1a;
 }
 .voice-setup__steps li:last-child svg {
   display: none;
