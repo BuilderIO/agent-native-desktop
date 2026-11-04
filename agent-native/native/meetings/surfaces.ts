@@ -508,13 +508,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           : "Meeting Notes",
       pendingFinish
         ? [
-            ["transcript", expanded ? "Collapse" : "Live"],
+            ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
             ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
             ["stop", "Retry finishing"],
           ]
         : state.recording
           ? ([
-              ["transcript", expanded ? "Collapse" : "Live"],
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
               ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
               ["stop", expanded ? "Finish" : "End"],
             ] as [string, string][])
