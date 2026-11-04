@@ -16,7 +16,10 @@ import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { isTriagePrompt } from "~/hooks/useStartTriage";
 import { useClientSettings } from "~/hooks/useSettings";
-import { hasExplicitComposerModelSelection } from "~/lib/chatThreadActions";
+import {
+  hasExplicitComposerModelSelection,
+  resolveConfiguredDefaultModelSelection,
+} from "~/lib/chatThreadActions";
 import {
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
@@ -216,8 +219,11 @@ export function DraftHeroHeadline({
       )?.serverConfig;
       const environmentSettings = environmentConfig?.settings;
       const defaultSelection = environmentSettings
-        ? resolveProjectSettings(environmentSettings, project.id, project).settings
-            .defaultModelSelection
+        ? resolveConfiguredDefaultModelSelection(
+            resolveProjectSettings(environmentSettings, project.id, project).settings
+              .defaultModelSelection ?? null,
+            environmentSettings.defaultModelSelection ?? null,
+          )
         : project.defaultModelSelection;
       const fallbackResolution = resolveNewThreadModelSelection({
         defaultSelection:

@@ -66,7 +66,7 @@ function escapeHtml(text: string): string {
   );
 }
 function documentFor(label: string, listening = false): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:0;left:0;right:0;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,sans-serif}.status{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:360px;max-width:100%;box-sizing:border-box;height:42px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #555;border-radius:12px;background:#222;box-shadow:0 4px 12px #0003}.dot{width:8px;height:8px;border-radius:50%;background:#f36a67;flex:none}progress{width:48px;height:8px;accent-color:#f36a67} .status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style></head><body><div class="status" role="status"><span class="dot" aria-hidden="true"></span><span>${escapeHtml(label)}</span>${listening ? '<progress aria-label="Microphone level" max="1" value="0"></progress>' : ""}</div></body></html>`;
 }
 
 export {
@@ -184,8 +184,10 @@ export function createStatusOverlay(options: {
       )
         return;
       const level = Math.max(0, Math.min(1, value));
+      // The pill scales its bars with --audio-scale (VoicePill.tsx), so the live
+      // level must write that variable, not a separate --voice-level.
       await target.webContents?.executeJavaScript(
-        `document.querySelector('progress')?.setAttribute('value', '${level}');document.querySelector('.voice-pill__wave')?.style.setProperty('--voice-level', '${level}')`,
+        `document.querySelector('progress')?.setAttribute('value', '${level}');document.querySelector('.voice-pill__wave')?.style.setProperty('--audio-scale', '${Math.max(1, 5 * level)}')`,
       );
     },
     setMeeting(state: MeetingStatus) {
