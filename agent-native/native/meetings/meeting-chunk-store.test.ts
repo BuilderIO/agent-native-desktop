@@ -54,6 +54,7 @@ NodeTest.test(
         finalized: true,
         systemAudio: false,
         firstChunkDurationMs: 10000,
+        captureStartedAtUnixMs: 1_800_000_000_123,
         chunks: [
           { track: "microphone", seq: 0, samples: 160000, uploaded: true },
           { track: "microphone", seq: 1, samples: 960000, uploaded: true },
@@ -63,6 +64,7 @@ NodeTest.test(
       const store = new MeetingChunkStore(directory, manifest);
       await store.save();
       const loaded = await MeetingChunkStore.load(directory);
+      NodeAssert.equal(loaded.manifest.captureStartedAtUnixMs, 1_800_000_000_123);
       NodeAssert.deepEqual(loaded.counts(), { microphone: 3, system: 0 });
       NodeAssert.deepEqual(
         loaded.manifest.chunks.map((chunk) => loaded.startOffsetMs(chunk)),
@@ -82,6 +84,16 @@ NodeTest.test(
         await NodeFSP.writeFile(
           NodePath.join(directory, "manifest.json"),
           JSON.stringify({ ...manifest, firstChunkDurationMs: invalid }),
+        );
+        await NodeAssert.rejects(
+          MeetingChunkStore.load(directory),
+          /Invalid meeting recording manifest/,
+        );
+      }
+      for (const invalid of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "1800000000123"]) {
+        await NodeFSP.writeFile(
+          NodePath.join(directory, "manifest.json"),
+          JSON.stringify({ ...manifest, captureStartedAtUnixMs: invalid }),
         );
         await NodeAssert.rejects(
           MeetingChunkStore.load(directory),
