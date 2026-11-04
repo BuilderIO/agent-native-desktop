@@ -151,6 +151,7 @@ export function NativeSettings() {
   const setupGeneration = useRef(0);
   const setupOpening = useRef(false);
   const autoSetupStarted = useRef(false);
+  const [microphones, setMicrophones] = useState<readonly { id: string; name: string }[]>([]);
   const openVoiceSetup = useStableCallback(async () => {
     if (!setupClient || setupOpening.current) return;
     const generation = ++setupGeneration.current;
@@ -203,6 +204,30 @@ export function NativeSettings() {
     voiceMutationPending.current = false;
     setVoiceTogglePending(false);
   });
+  const refreshMicrophones = useStableCallback(async () => {
+    if (!api?.voiceMicrophones) return;
+    try {
+      const result = await api.voiceMicrophones();
+      if (result.status === "ok") setMicrophones(result.microphones);
+    } catch {
+      setMicrophones([]);
+    }
+  });
+  const setLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
+    if (!api?.setLaunchAtLogin || voiceMutationPending.current) return;
+    voiceMutationPending.current = true;
+    voiceReadGeneration.current++;
+    setVoiceError(null);
+    try {
+      const result = await api.setLaunchAtLogin(enabled);
+      if (result.status === "ok") setVoice(result);
+      else setVoiceError("Could not change launch at login. Try again.");
+    } catch {
+      setVoiceError("Could not change launch at login. Try again.");
+    }
+    voiceReadGeneration.current++;
+    voiceMutationPending.current = false;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
   useEffect(
     () => () => {
@@ -218,6 +243,10 @@ export function NativeSettings() {
       void openVoiceSetup();
     }
   }, [voice, setupClient, openVoiceSetup]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads the helper's microphone list for the settings chooser while Voice is available.
+  useEffect(() => {
+    if (voice?.status === "ok") void refreshMicrophones();
+  }, [voice?.status, refreshMicrophones]);
   const voiceReading = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
   useEffect(() => {
@@ -525,6 +554,10 @@ export function NativeSettings() {
                 })),
               }}
               {...(voice.error ? { localError: voice.error } : {})}
+              microphones={microphones}
+              onRefreshMicrophones={() => void refreshMicrophones()}
+              launchAtLogin={voice.launchAtLogin ?? false}
+              onLaunchAtLoginChange={(enabled) => void setLaunchAtLogin(enabled)}
               onChange={(preferences) => {
                 setVoiceUpdating(true);
                 setVoiceError(null);
