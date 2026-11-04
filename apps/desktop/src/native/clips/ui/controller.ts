@@ -25,6 +25,7 @@ function read() {
     sourceId: element<HTMLSelectElement>("source").value,
     capture: element<HTMLSelectElement>("mode").value,
     disabled: element<HTMLButtonElement>("start").disabled,
+    phase: element("popover").getAttribute("data-recorder-phase") || "idle",
     label: element("start-label").textContent || "Start recording",
     confirm: element("mic-off").hasAttribute("open"),
     retry: element("error").getAttribute("data-retry") || "sources",

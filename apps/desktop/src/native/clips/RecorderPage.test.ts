@@ -74,8 +74,16 @@ class Element {
     this.#text = value;
     this.listeners.forEach((listener) => listener());
   }
-  setAttribute() {}
-  removeAttribute() {}
+  readonly attributes = new Map<string, string>();
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
   append() {}
   replaceChildren() {}
   click() {
@@ -492,6 +500,20 @@ describe("recorder page lifecycle", () => {
     f.confirmStart();
     await f.requested("recording");
     expect(f.recorder()!.createdCommands).toContain("countdown");
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+  });
+  it("publishes the engine phase for the recorder chrome", async () => {
+    const countdown = Promise.withResolvers<boolean>();
+    const f = setup({ nativeUi: true, countdown: countdown.promise });
+    await f.changed("source", "value", "screen:qa");
+    expect(f.node("popover").getAttribute("data-recorder-phase")).toBeNull();
+    f.confirmStart();
+    await f.requested("countdown");
+    expect(f.node("popover").getAttribute("data-recorder-phase")).toBe("countdown");
+    countdown.resolve(true);
+    await f.requested("recording");
+    expect(f.node("popover").getAttribute("data-recorder-phase")).toBe("recording");
     f.command("stop");
     await f.changed("copy", "hidden", false);
   });
