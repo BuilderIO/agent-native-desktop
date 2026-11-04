@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,6 +9,7 @@ import * as NodeTest from "node:test";
 import { createMeetingFlow } from "./flow.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkStore } from "./meeting-chunk-store.ts";
+import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
 
 // Opt in with a helper built using `cargo build --features fake-capture`.
 const executable = process.env.MEETING_FAKE_HELPER;
@@ -104,6 +106,100 @@ NodeTest.test("stale note-page startup stops the helper without publishing the n
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+NodeTest.test(
+  "flow accepts paired levels after start ack and forwards current disconnect clears",
+  async (t) => {
+    const recordingId = "00000000-0000-4000-8000-000000000099";
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request(): Promise<unknown>;
+      stop(): Promise<void>;
+      terminateSession(): Promise<void>;
+    };
+    helper.request = async () => ({ status: "ok" });
+    helper.stop = async () => {};
+    helper.terminateSession = async () => {};
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
+      helper.emit("capture.audio.levels", {
+        recordingId,
+        microphone: 0.4,
+        system: 0.2,
+        systemEnabled: true,
+        microphoneMuted: null,
+        systemMuted: null,
+      });
+    });
+    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+      clientRecordingId: recordingId,
+    }));
+    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const session = {
+      async fetch(url: string) {
+        if (new URL(url).pathname === "/_agent-native/auth/session")
+          return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+        throw new Error(`Unexpected request ${new URL(url).pathname}`);
+      },
+    };
+    const levels: unknown[] = [];
+    const clears: unknown[] = [];
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: "fixture",
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      createHost: () => helper as unknown as CaptureHelperHost,
+      onState() {},
+      onAudioLevels: (sample) => levels.push(sample),
+      onAudioLevelsCleared: (recording) => clears.push(recording),
+    });
+    await flow.start("note-1");
+    NodeAssert.equal(levels.length, 0, "pre-ack event is dropped");
+    helper.emit("capture.audio.levels", {
+      recordingId: "00000000-0000-4000-8000-000000000098",
+      microphone: 0.8,
+      system: 0.8,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    helper.emit("capture.audio.levels", {
+      recordingId,
+      microphone: 0.3,
+      system: 0,
+      systemEnabled: false,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    NodeAssert.deepEqual(levels, [
+      {
+        documentId: "note-1",
+        clientRecordingId: recordingId,
+        microphone: 1,
+        system: 0,
+        systemEnabled: false,
+        microphoneMuted: null,
+        systemMuted: null,
+      },
+    ]);
+    helper.emit("disconnected");
+    NodeAssert.deepEqual(clears, [{ documentId: "note-1", clientRecordingId: recordingId }]);
+    await flow.stop();
+    helper.emit("capture.audio.levels", {
+      recordingId,
+      microphone: 0.9,
+      system: 0.9,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+    NodeAssert.equal(levels.length, 1, "stopped flow does not publish levels");
+    NodeAssert.equal(helper.listenerCount("capture.audio.levels"), 0);
+    await flow.dispose();
+  },
+);
 
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {
