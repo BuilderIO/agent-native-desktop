@@ -10,6 +10,7 @@ import {
   useWorkspaceApp,
   openWorkspaceApp,
   openWorkspaceAppSettings,
+  workspaceAppSettingsRequestFor,
   closeWorkspaceApp as closeSelectedWorkspaceApp,
   forgetWorkspaceAppGuest,
   selectedWorkspaceAppKey,
@@ -1459,6 +1460,17 @@ it("expires a settings request when another app is opened first", async () => {
     { router: false },
   );
   expect(screen.container.querySelector("[data-workspace-app-settings]")).toBeNull();
+});
+
+it("refuses to relabel a superseded open with a newer selection generation", () => {
+  // The receipt carries the generation its own open committed at. The pre-fix arming read the
+  // module's current generation instead, so an open that a later selection had superseded could
+  // be relabelled as fresh; this pins the rule the arming now follows.
+  expect(workspaceAppSettingsRequestFor({ appId: "voice", generation: 1 }, 3)).toBeNull();
+  expect(workspaceAppSettingsRequestFor({ appId: "voice", generation: 3 }, 3)).toEqual({
+    appId: "voice",
+    generation: 3,
+  });
 });
 
 it("reports a settings request that cannot open its app instead of dropping it", async () => {
