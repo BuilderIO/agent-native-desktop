@@ -660,9 +660,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ["stop", "Retry finishing"],
             ]
           : [
-              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
               ["notes", "Open note"],
-              ["stop", expanded ? "Finish" : "End"],
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
             ],
       );
       if (expanded) {

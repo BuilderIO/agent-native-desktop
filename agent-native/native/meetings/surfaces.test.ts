@@ -459,7 +459,8 @@ NodeTest.test(
     NodeAssert.match(html, /QA test call/);
     NodeAssert.match(html, /&lt;script&gt;private&lt;\/script&gt;/);
     NodeAssert.match(html, /Live transcript/);
-    const old = dock.action("stop");
+    // The collapsed capsule now exposes note/transcript controls; stale navigation stays revoked.
+    const old = dock.action("notes");
     await f.surfaces.update({ upcoming: [], recording: false });
     dock.navigate(old);
     NodeAssert.deepEqual(f.calls, []);
@@ -812,6 +813,22 @@ NodeTest.test(
     pill.navigate(pill.action("transcript"));
     await f.surfaces.update(state);
     NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1862, y: 474, width: 300, height: 350 });
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "recording capsule leaves Stop in the tray while its note and transcript controls remain",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    const html = decodeURIComponent(pill.loads.at(-1)!);
+    NodeAssert.doesNotMatch(html, /href="[^"]+\/stop"/);
+    NodeAssert.ok(pill.action("notes"));
+    NodeAssert.ok(pill.action("transcript"));
+    f.menu().find((entry) => entry.label === "Stop recording")!.click!();
+    NodeAssert.deepEqual(f.calls, ["stop"]);
     f.surfaces.dispose();
   },
 );

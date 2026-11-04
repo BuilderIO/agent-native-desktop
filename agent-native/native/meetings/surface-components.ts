@@ -135,10 +135,29 @@ function RecordingPill(props: Props & { prefix: string }) {
     : props.recording
       ? "Recording"
       : "Meeting Notes";
-  if (props.kind === "dock")
+  if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
       { className: "recording-pill", "aria-label": status },
+      openNote
+        ? h(
+            ActionLink,
+            { action: openNote, prefix: props.prefix, className: "pill-note" },
+            h(IconNotes, { size: 16, stroke: 1.5 }),
+          )
+        : null,
+      toggle
+        ? h(
+            ActionLink,
+            { action: toggle, prefix: props.prefix, className: "pill-transcript" },
+            h("span", { className: "recording-bars", "aria-hidden": true }, h("i"), h("i"), h("i")),
+          )
+        : null,
+    );
+  if (props.kind === "dock")
+    return h(
+      "nav",
+      { className: "recording-pill recovery", "aria-label": status },
       toggle
         ? h(
             "div",

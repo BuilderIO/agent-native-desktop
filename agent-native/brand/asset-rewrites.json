@@ -37,6 +37,11 @@
       "item": "meeting-notice-and-recording-pill",
       "source": "Tabler Icons 3.50.0 (MIT), notes, x, chevron-left, chevron-right, player-stop, rotate-clockwise, message-circle",
       "render": "Local React components with open system typography. Recording indicator uses authored CSS geometry. No reference artwork used."
+    },
+    {
+      "item": "meeting-recording-status-bars",
+      "source": "Own CSS geometry",
+      "render": "Authored three-bar status artwork in the recording capsule. Static recording state, not a simulated audio-level meter. No reference artwork used."
     }
   ]
 }
