@@ -178,7 +178,9 @@ export class DesktopSnapShot extends Context.Service<
   {
     readonly initialize: Effect.Effect<void>;
     readonly configure: (settings: ClientSettings) => Effect.Effect<void>;
-    readonly requestPermissions: (includeAccessibility: boolean) => Effect.Effect<void>;
+    readonly requestPermissions: (
+      includeAccessibility: boolean,
+    ) => Effect.Effect<void, MacPermissions.MacPermissionHelperError>;
     readonly state: Effect.Effect<DesktopSnapShotState>;
     readonly setup: (
       action: DesktopSnapShotSetupAction,
@@ -1456,10 +1458,11 @@ export const make = Effect.gen(function* () {
           );
         }
       } else yield* Effect.promise(requestMacScreenCapturePermission);
-      yield* permissions.showHelper(
-        action === "allow-accessibility" ? "accessibility" : "screen-recording",
-        owner,
-      );
+      yield* permissions
+        .showHelper(action === "allow-accessibility" ? "accessibility" : "screen-recording", owner)
+        .pipe(
+          Effect.mapError(() => new DesktopSnapShotSetupError({ action, reason: "setup-failed" })),
+        );
     } else if (action !== "retry-shortcut") {
       if (!hasGnomeSetup())
         return yield* new DesktopSnapShotSetupError({

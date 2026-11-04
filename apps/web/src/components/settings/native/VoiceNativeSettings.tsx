@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import type { DesktopVoiceResult } from "@t3tools/contracts";
 import { DesktopVoiceSetupEventSchema } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "../../ui/dialog";
 import { SettingsRow } from "../settingsLayout";
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import {
@@ -41,6 +42,7 @@ export function VoiceNativeSettings() {
       : null,
   );
   const [setupController, setSetupController] = useState<VoiceOnboardingController | null>(null);
+  const [setupAppBundlePath, setSetupAppBundlePath] = useState<string | undefined>();
   const [setupPending, setSetupPending] = useState(false);
   const setupGeneration = useRef(0);
   const setupOpening = useRef(false);
@@ -54,10 +56,12 @@ export function VoiceNativeSettings() {
     setVoiceError(null);
     try {
       const result = await setupClient.open();
-      if (generation === setupGeneration.current)
+      if (generation === setupGeneration.current) {
+        setSetupAppBundlePath(result.appBundlePath);
         setSetupController(
           new VoiceOnboardingController(setupClient.host, undefined, result.progress),
         );
+      }
     } catch (failure) {
       if (generation === setupGeneration.current)
         setVoiceError(failure instanceof Error ? failure.message : "Voice setup could not open.");
@@ -68,10 +72,12 @@ export function VoiceNativeSettings() {
     }
   });
   const closeVoiceSetup = () => {
+    setupController?.disconnect();
     setupGeneration.current++;
     setupOpening.current = false;
     setSetupPending(false);
     setSetupController(null);
+    setSetupAppBundlePath(undefined);
     void setupClient
       ?.close()
       .catch(() => setVoiceError("Voice setup cleanup could not be confirmed."));
@@ -214,9 +220,30 @@ export function VoiceNativeSettings() {
           {setupPending ? "Opening voice setup…" : "Run guided voice setup"}
         </Button>
       )}
-      {setupController && (
-        <VoiceOnboarding controller={setupController} onClose={closeVoiceSetup} />
-      )}
+      <Dialog
+        open={setupController !== null}
+        onOpenChange={(open) => {
+          if (!open) closeVoiceSetup();
+        }}
+      >
+        <DialogPopup
+          className="max-w-[1040px] overflow-auto"
+          style={{ colorScheme: "light" }}
+          showCloseButton={false}
+          bottomStickOnMobile={false}
+        >
+          <div data-voice-setup-dialog>
+            <DialogTitle className="sr-only">Voice setup</DialogTitle>
+            {setupController && (
+              <VoiceOnboarding
+                controller={setupController}
+                onClose={closeVoiceSetup}
+                {...(setupAppBundlePath ? { appBundlePath: setupAppBundlePath } : {})}
+              />
+            )}
+          </div>
+        </DialogPopup>
+      </Dialog>
 
       {voice?.status === "ok" ? (
         <fieldset disabled={voiceUpdating || setupPending || setupController !== null}>

@@ -63,7 +63,7 @@ import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
 import { voiceStatusError, type NativeStatusError } from "./NativeStatusError.ts";
 import {
   centeredOverlayX,
-  createStatusOverlay,
+  createVoiceStatusOverlay,
   overlayWorkArea,
 } from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
@@ -413,7 +413,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // The status overlay renders the source-derived dictation pill in main via a
   // static React render (no renderer scripts, CSP locked to inline styles).
   const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
-  const statusOverlay = createStatusOverlay({
+  const statusOverlay = createVoiceStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
     platform: environment.platform,
     renderVoiceDocument,
@@ -593,7 +593,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           for (const listener of voiceSetupEvents) listener(event);
         });
         voiceSetupRequired = result.completion === null;
-        return { status: "ok", completion: result.completion, progress: result.progress };
+        const appBundlePath = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(
+          Electron.app.getPath("exe"),
+        )?.[1];
+        return {
+          status: "ok",
+          completion: result.completion,
+          progress: result.progress,
+          ...(appBundlePath ? { appBundlePath } : {}),
+        };
       }
       const host = voiceSetupHost;
       if (!host) throw new Error("Open voice setup first");
@@ -762,9 +770,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
       void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
-      void statusOverlay
-        .setMeeting(value)
-        .catch(() => report(new Error("Native status display unavailable")));
       draw();
     },
     onRevoked() {
