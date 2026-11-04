@@ -84,6 +84,7 @@ export class VoiceOnboardingController {
   private attempt: string | undefined;
   private starting: Promise<void> | undefined;
   private pressSeen = false;
+  private refreshing = false;
   private connected = false;
   private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly host: VoiceSetupHost;
@@ -190,27 +191,34 @@ export class VoiceOnboardingController {
       });
     }
   }
-  refreshPermissions = () =>
-    this.run(async () => {
-      try {
-        await this.check();
-      } catch (error) {
-        if (!this.lifetime.signal.aborted) {
-          this.cancel();
-          this.update({
-            permissions: {
-              microphone: "unknown",
-              accessibility: "unknown",
-              inputMonitoring: "unknown",
-            },
-            shortcutTested: false,
-            transcript: "",
-            speakingWordsPerMinute: null,
-          });
-        }
-        throw error;
+  // Automatic permission reads (mount, window focus and the two-second poll) must never lock the
+  // first screen: `busy` drives the primary button, so routing them through `run` showed a
+  // disabled "Checking…" until a slow native probe returned. User actions still take `run`, and a
+  // concurrent read is coalesced rather than stacking.
+  refreshPermissions = async () => {
+    if (!this.connected || this.state.busy || this.refreshing) return;
+    this.refreshing = true;
+    try {
+      await this.check();
+    } catch (error) {
+      if (!this.lifetime.signal.aborted) {
+        this.cancel();
+        this.update({
+          permissions: {
+            microphone: "unknown",
+            accessibility: "unknown",
+            inputMonitoring: "unknown",
+          },
+          shortcutTested: false,
+          transcript: "",
+          speakingWordsPerMinute: null,
+          error: error instanceof Error ? error.message : "Voice setup failed. Try again.",
+        });
       }
-    }, false);
+    } finally {
+      this.refreshing = false;
+    }
+  };
   requestPermission = (permission: VoiceSetupPermission) =>
     this.run(async () => {
       await this.bounded((signal) => this.host.requestPermission(permission, signal));
