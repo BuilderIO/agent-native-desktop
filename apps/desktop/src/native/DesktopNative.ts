@@ -58,7 +58,11 @@ import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
 import { readMeetingCapturePermissions } from "./MeetingPermissionStatus.ts";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
-import { createStatusOverlay } from "@agent-native/native/overlay";
+import {
+  centeredOverlayX,
+  createStatusOverlay,
+  overlayWorkArea,
+} from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import {
   bootMeetingDesktopElectron,
@@ -387,11 +391,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let overlayWindow: Electron.BrowserWindow | undefined;
   const statusOverlay = createStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
+    platform: environment.platform,
     createWindow(options) {
-      const area = Electron.screen.getPrimaryDisplay().workArea;
+      // Original positions the indicator on the display under the cursor, not
+      // the primary display (main/index.js:220910-220934).
+      const area = overlayWorkArea(Electron.screen);
       overlayWindow = new nativeElectron.BrowserWindow({
         ...options,
-        x: Math.round(area.x + (area.width - options.width) / 2),
+        x: centeredOverlayX(area, options.width),
         y: area.y + area.height - options.height - 24,
       });
       return overlayWindow;

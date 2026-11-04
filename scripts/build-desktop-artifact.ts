@@ -45,6 +45,11 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
+import {
+  BUILDER_RUNTIME_EXTRA_RESOURCE,
+  BUILDER_RUNTIME_PROD_RESOURCE_PATH,
+  stageBuilderRuntime,
+} from "./lib/builder-runtime.ts";
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -996,6 +1001,9 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
+  // The bundled agent runtime ships as its own external resource; it never belongs in app.asar.
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}`,
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}/**/*`,
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
@@ -2804,6 +2812,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? [
             { from: "apps/desktop/prod-resources/native", to: "native" },
             { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
+            BUILDER_RUNTIME_EXTRA_RESOURCE,
           ]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
@@ -3822,6 +3831,22 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ),
       { label: "build native helpers", verbose: options.verbose },
     );
+  }
+  if (options.platform === "mac") {
+    yield* Effect.tryPromise({
+      try: () =>
+        stageBuilderRuntime({
+          destination: path.join(stageResourcesDir, BUILDER_RUNTIME_EXTRA_RESOURCE.to),
+          verbose: options.verbose,
+        }),
+      catch: (cause) =>
+        new BuildCommandFailedError({
+          command: "stage the bundled Builder.io runtime",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: cause instanceof Error ? cause.message : String(cause),
+        }),
+    });
   }
   if (options.companionBundle)
     yield* Effect.tryPromise({

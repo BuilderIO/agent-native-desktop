@@ -454,6 +454,22 @@ NodeTest.test("live transcript refresh preserves the meeting-end decision", asyn
   f.surfaces.dispose();
 });
 
+NodeTest.test("notice primary shares the source action button size", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test primary");
+  const html = decodeURIComponent(f.windows[0]!.loads[0]!);
+  const start = html.indexOf('class="primary"');
+  NodeAssert.ok(start >= 0, "notice primary is present");
+  const primary = html.slice(start, html.indexOf("</a>", start));
+  // The source primary is a 24px app mark beside the two-line label
+  // (notification chunk ~1170: `img size-6 rounded-md` / VCAM icon `size: 24`).
+  NodeAssert.match(primary, /width="24"/);
+  NodeAssert.doesNotMatch(primary, /width="20"/);
+  NodeAssert.match(primary, /&amp; open note/);
+  NodeAssert.match(primary, /Take notes/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("notice anchors below menu bar and recording pill stays at right edge", async () => {
   const f = fixture();
   await f.surfaces.showAskToRecord("QA test geometry");

@@ -595,9 +595,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
               ["stop", expanded ? "Finish" : "End"],
             ] as [string, string][])
-          : [
+          : // Idle: a deliberate notes pair. The dock is the Meeting Notes surface, so it
+            // offers a new note and the existing notes rather than an ambiguous chat bubble.
+            // Quick Chat stays reachable from its own shortcut and the menu bar.
+            [
               ["new", "New Note"],
-              ["quick", "Quick Chat"],
+              ["notes", "Open Notes"],
             ],
     );
   }

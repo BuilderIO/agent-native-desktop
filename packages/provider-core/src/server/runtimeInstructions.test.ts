@@ -3,6 +3,16 @@ import { assert, describe, it } from "@effect/vitest";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it("presents a general assistant that codes when asked, not a coding-only agent", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Codex" });
+
+    assert.include(instructions, "general-purpose assistant that can also write and change code");
+    assert.include(instructions, "do not offer to build an app or write code unless asked");
+    assert.include(instructions, "scratch space");
+    // Codex truncates each context entry past 4,000 bytes.
+    assert.isBelow(new TextEncoder().encode(instructions).length, 4_000);
+  });
+
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {
     const instructions = buildRuntimeInstructions({ harness: "Codex" });
 

@@ -96,7 +96,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
-  // The original's primary is a two-line action: the verb and "& open Granola"
+  // The original's primary is a two-line action: the verb and "& open <app>"
   // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
   // The original hides the second line for a mic-app (impromptu) notice:
   // `M && !e?.isTriggeredFromMicApps` (notification chunk 1183).
@@ -112,7 +112,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h(
       ActionLink,
       { action: primaryAction, prefix: props.prefix, className: "primary" },
-      h(IconNotes, { size: 20, stroke: 1.7 }),
+      h(IconNotes, { size: 24, stroke: 1.7 }),
       h(
         "span",
         { className: "primary-copy" },
@@ -157,7 +157,13 @@ function RecordingPill(props: Props & { prefix: string }) {
         ActionLink,
         { action: finish ?? props.links[1]!, prefix: props.prefix, className: "pill-action" },
         h(
-          finish ? (props.pendingFinish ? IconRotateClockwise : IconPlayerStop) : IconMessageCircle,
+          finish
+            ? props.pendingFinish
+              ? IconRotateClockwise
+              : IconPlayerStop
+            : (finish ?? props.links[1]!)[0] === "notes"
+              ? IconNotes
+              : IconMessageCircle,
           { size: 13 },
         ),
       ),
