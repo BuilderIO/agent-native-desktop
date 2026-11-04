@@ -31,6 +31,10 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import {
+  consumeDisplayCaptureIntent,
+  registerDisplayCaptureSession,
+} from "../native/DisplayCaptureIntent.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:t3code-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
@@ -445,6 +449,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
+            registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
               const navigation =
@@ -689,8 +694,40 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   navigation.dispose();
                   settle(streams);
                 };
+                const intent = frame === null ? undefined : consumeDisplayCaptureIntent(frame);
+                if (intent?.surface === "monitor") {
+                  if (intent.expired) {
+                    settleStreams({});
+                    return;
+                  }
+                  void desktopCapturer
+                    .getSources({ types: ["screen"] })
+                    .then((sources) => {
+                      if (!stillLive()) {
+                        settleStreams({});
+                        return;
+                      }
+                      const source = sources.find(
+                        (candidate) => candidate.display_id === intent.displayId,
+                      );
+                      if (!source) {
+                        settleStreams({});
+                        return;
+                      }
+                      settleStreams({
+                        video: source,
+                        ...(request.audioRequested && supportsSystemAudio
+                          ? { audio: "loopback" }
+                          : {}),
+                      });
+                    })
+                    .catch(() => settleStreams({}));
+                  return;
+                }
                 void desktopCapturer
-                  .getSources({ types: ["screen", "window"] })
+                  .getSources({
+                    types: intent?.surface === "window" ? ["window"] : ["screen", "window"],
+                  })
                   .then((sources) => {
                     // Enumerating sources is async too; recheck before deciding anything.
                     if (!stillLive()) {

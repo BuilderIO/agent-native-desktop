@@ -40,6 +40,7 @@ import {
 } from "../ipc/channels.ts";
 import { PASSKEY_BRIDGE_ARGUMENT } from "../preview/GuestProtocol.ts";
 import { isMeetingRecordingAppUrl } from "../native/MeetingPageRecording.ts";
+import { isClipsAppUrl } from "../native/DisplayCaptureIntent.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -530,7 +531,12 @@ export const make = Effect.gen(function* () {
       webPreferences.contextIsolation = appPartition;
       if (appPartition) {
         delete webPreferences.preload;
-        if (
+        if (typeof params.src === "string" && isClipsAppUrl(params.src)) {
+          webPreferences.preload = environment.preloadPath.replace(
+            /preload\.cjs$/,
+            "display-capture-preload.cjs",
+          );
+        } else if (
           environment.platform === "darwin" &&
           typeof params.src === "string" &&
           isMeetingRecordingAppUrl(params.src)

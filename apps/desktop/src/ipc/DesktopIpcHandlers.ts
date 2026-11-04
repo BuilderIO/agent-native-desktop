@@ -1,4 +1,5 @@
 import { installDesktopNative } from "../native/DesktopNative.ts";
+import { prepareDisplayCaptureIntentMethod } from "./methods/displayCaptureIntent.ts";
 import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
 import { installAppShortcuts } from "../shortcuts/DesktopAppShortcuts.ts";
 import { installNativeIpc } from "./methods/native.ts";
@@ -85,6 +86,7 @@ import {
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  yield* ipc.handle(prepareDisplayCaptureIntentMethod);
   yield* installNotificationBadge();
   const agentNative = yield* installAgentNativeRuntime();
   let activateRecorder: (() => Promise<void>) | undefined;
