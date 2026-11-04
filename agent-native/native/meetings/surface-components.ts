@@ -123,7 +123,7 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h(
       ActionLink,
       { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
-      h(IconX, { size: 12 }),
+      h(IconX, { size: 14 }),
     ),
   );
 }
