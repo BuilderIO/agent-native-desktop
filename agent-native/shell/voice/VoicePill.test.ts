@@ -20,6 +20,17 @@ describe("voice pill waveform", () => {
     expect(voicePillWaveBars[4]!.heightScale).toBeGreaterThan(voicePillWaveBars[0]!.heightScale);
   });
 
+  it("matches the original bubble's per-state size and colour", () => {
+    // .thoughtBubble in the original StatusIndicator styles.
+    expect(voicePillStyle).toContain("border:1px solid #30302f"); // --neutral-700 = --vast-900
+    expect(voicePillStyle).toContain("border-radius:22.5px");
+    expect(voicePillStyle).toContain("border-color:#ffffff80"); // translucent-white 50%
+    expect(voicePillStyle).toContain("background:#00000080"); // translucent-black 50%
+    expect(voicePillStyle).toContain(".voice-pill--locked{width:102.5px}");
+    expect(voicePillStyle).toContain(".voice-pill--transcribing{width:98px}");
+    expect(voicePillStyle).toContain("border:1.5px solid #ee6a6a"); // --destructive-500
+  });
+
   it("breathes with the original indicator's wave multipliers", () => {
     // The original applies scaleY(audio * barHeightScale) and a 1/1.2/1.5/1.1/1.3s wave.
     expect(voicePillStyle).toContain("@keyframes voice-pill-wave");
