@@ -163,6 +163,40 @@ describe("workspace selection close protection", () => {
   });
 });
 
+describe("sticky chat-beside-app layout", () => {
+  it("keeps the chat open when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+    // An app shortcut opens with no explicit mode: the sticky layout must win.
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("keeps the chat closed when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+
+  it("persists the choice so a restart keeps it", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    // Re-import the module with the same storage, exactly like a relaunch.
+    vi.resetModules();
+    const relaunched = await import("./WorkspaceApps");
+    expect(relaunched.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("still honors an explicit mode from the layout control", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+});
+
 describe("workspace app per-guest cache", () => {
   const perGuestNative = (overrides: Record<string, unknown> = {}) => ({
     closeWorkspaceApps: vi.fn(async () => true),

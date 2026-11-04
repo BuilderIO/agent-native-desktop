@@ -158,6 +158,11 @@ function ChatRouteLayout() {
       {/* One host keeps every opened guest mounted; only visibility toggles. */}
       <WorkspaceAppLayout>
         <div
+          // The chat pane beside an app keys its composer gaps to its own width (index.css), so
+          // a narrow side pane never inherits the wide-window padding.
+          data-app-split-chat={
+            visibleWorkspaceApp && !modalOpen && appMode === "panel" ? "true" : undefined
+          }
           className={
             visibleWorkspaceApp && !modalOpen
               ? appMode === "panel"
