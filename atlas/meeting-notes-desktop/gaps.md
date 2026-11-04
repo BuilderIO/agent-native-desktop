@@ -272,3 +272,20 @@ Restructuring our pill to a single button would move the stop into the panel onl
 flow change against checklist row 3 ("live transcript, Open note, Finish, Collapse"), so it is
 recorded rather than changed blind. Our pill and expanded panel geometry (36x66 / 326x480) match
 the source's `ZD` constants.
+
+### Remaining pill/dock items read but not changed (11/3 23:15)
+
+- **Pill internals.** The source collapsed pill is one ghost button (`aria-label "Open Granola"`)
+  whose children are spans on `cn = grid h-7.5 w-8 place-items-center` (30x32), inside a `p-0`
+  box (`Yt`, nub renderer 533-556); it shows an icon, a status label and a capture dot. Ours is
+  two 26px control links inside a `padding:4px` box. Restructuring to the source's single button
+  moves the stop into the panel only (flow change vs checklist row 3), so it is recorded.
+- **Dock window size.** The source's collapsed window is `Tk()` = `{ width: 42, height: IRe() }`
+  (main:57185), and the 36x66 pill is centred in it; our window is exactly 36x66, so the pill's
+  0.75px ring and `0 2px 4px -1px` shadow are clipped at the window edge. Enlarging the window to
+  42x70 would need the source's hover-shape mouse tracking (main:56560-56565 sets
+  `setIgnoreMouseEvents(!hover)`), because our dock does not set ignore-mouse at all — so the
+  transparent padding would otherwise capture clicks. Recorded with that dependency.
+- **Expanded panel.** The source nub's expanded chrome is its assistant panel (`Zt`/`Qt`, bg
+  `oats-green-200` dark `rgba(38,38,38,.95)`, `p-1`, outline and two-part shadow), which is a
+  different surface from our transcript rail; not mirrored.
