@@ -23,13 +23,17 @@ const calendar = {
   profileId: "labs-calendar-2",
   mcpUrl: "https://labs.agent-native.com/calendar-2/mcp",
 };
-const invocation = (capabilities: ReadonlyArray<McpInvocationContext.McpCapability>) => ({
+const invocation = (
+  capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  originApp?: string,
+) => ({
   environmentId,
   requestNamespace: "provider-session-apps-open-test",
   thread: {
     threadId,
     providerSessionId: "provider-session-apps-open-test",
     providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(originApp === undefined ? {} : { originApp }),
   },
   client: undefined,
   capabilities: new Set(capabilities),
@@ -303,6 +307,52 @@ describe("app tool discovery", () => {
               : { tools: [{ name: "list-events", description: "List events" }] },
           }),
       },
+    ),
+  );
+});
+
+describe("app tools in a thread that belongs to an app", () => {
+  // t3-shell's B piece: the MCP session carries `thread.originApp`, so a Mail thread's agent
+  // reaches Mail without naming it, and a thread that belongs to no app is told to name one
+  // instead of having an app guessed for it.
+  it.effect("opens the thread's own app when the call names none", () =>
+    run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", {});
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("opened");
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]?.input).toMatchObject({ profileId: calendar.profileId });
+        }),
+      [],
+      invocation([], "calendar"),
+    ),
+  );
+
+  it.effect("asks which app a thread that belongs to none means", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", {});
+        expect(result.isError).toBe(true);
+        expect(text(result)).toContain("Say which app you mean");
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect("a named app still wins over the thread's own", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("opened");
+        }),
+      [],
+      invocation([], "mail"),
     ),
   );
 });
