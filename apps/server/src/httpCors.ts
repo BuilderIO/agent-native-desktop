@@ -21,3 +21,23 @@ export const DESKTOP_RENDERER_ORIGINS = [
   "t3code://app",
   "t3code-dev://app",
 ] as const;
+
+/** Which origins may call the browser/protocol API, and whether credentials are allowed. The desktop
+ * renderer is always cross-origin (it runs on an app scheme) and its session is a cookie, so packaged
+ * builds need an explicit allowlist with credentials; a wildcard makes the browser reject the response
+ * and the app then renders "Environment disconnected". */
+export function resolveBrowserApiCorsOptions(input: {
+  readonly devOrigin: string | undefined;
+  readonly devAllowedOrigins: ReadonlyArray<string>;
+}): { readonly allowedOrigins: ReadonlyArray<string>; readonly credentials: true } {
+  return {
+    allowedOrigins: [
+      ...new Set([
+        ...(input.devOrigin ? [input.devOrigin] : []),
+        ...DESKTOP_RENDERER_ORIGINS,
+        ...input.devAllowedOrigins,
+      ]),
+    ],
+    credentials: true,
+  };
+}

@@ -52,7 +52,7 @@ import { WEBHOOK_ROUTE_PREFIX } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
-  DESKTOP_RENDERER_ORIGINS,
+  resolveBrowserApiCorsOptions,
 } from "./httpCors.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
@@ -261,16 +261,8 @@ export const layerBrowserApiCors = Layer.unwrap(
     // is cookie-based, so it needs an explicit origin allowlist with credentials in packaged builds
     // too. A wildcard allowlist makes the browser reject the credentialed response, which left the
     // packaged app permanently "Environment disconnected".
-    const allowedOrigins = [
-      ...new Set([
-        ...(devOrigin ? [devOrigin] : []),
-        ...DESKTOP_RENDERER_ORIGINS,
-        ...config.devAllowedOrigins,
-      ]),
-    ];
     return HttpRouter.cors({
-      allowedOrigins,
-      credentials: true,
+      ...resolveBrowserApiCorsOptions({ devOrigin, devAllowedOrigins: config.devAllowedOrigins }),
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
