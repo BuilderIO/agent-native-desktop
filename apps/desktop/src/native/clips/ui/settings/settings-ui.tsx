@@ -30,7 +30,7 @@ export function SettingsRow({
   stacked = false,
 }: {
   label: string;
-  description?: string;
+  description?: string | undefined;
   control?: ReactNode;
   children?: ReactNode;
   stacked?: boolean;
