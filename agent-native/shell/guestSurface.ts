@@ -36,7 +36,8 @@ export function guestSurfaceTone(color: string | null): "dark" | "light" | null 
   const normalized = parseGuestSurfaceColor(color);
   if (normalized === null) return null;
   const match = OPAQUE_RGB.exec(normalized);
-  if (match === null) return null;
+  if (match === null || match[1] === undefined || match[2] === undefined || match[3] === undefined)
+    return null;
   const channel = (value: string) => {
     const c = Number(value) / 255;
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
