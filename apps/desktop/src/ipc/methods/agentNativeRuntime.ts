@@ -1,3 +1,4 @@
+import { bootLocalNative } from "../../native/LocalNative.ts";
 import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
 import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";
 import * as Electron from "electron";
@@ -188,7 +189,19 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         throw new Error("Untrusted native approval sender");
     };
     if (!options.workspaces) yield* Effect.promise(() => locals.attach(workspaces));
-    const updateOrigins = () =>
+    const localNative =
+      environment.platform === "darwin" && !options.workspaces
+        ? yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              bootLocalNative({
+                stateDir: environment.stateDir,
+                resourcesPath: environment.resourcesPath,
+              }),
+            ),
+            (host) => Effect.promise(() => host.close()),
+          )
+        : undefined;
+    const updateOrigins = () => {
       registerLocalAppOrigins(
         workspaces.list().flatMap((metadata) => {
           if (metadata.connection.kind !== "local-private") return [];
@@ -200,6 +213,8 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
             : [];
         }),
       );
+      localNative?.reconnect(locals.folders());
+    };
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         updateOrigins();
@@ -292,6 +307,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
             trusted(event);
             if (!folder) return "cancelled" as const;
             const result = await locals.add(folder);
+            if (result.status === "ok") await localNative?.attach(folder, true);
             return result.status === "ok" ? ("ok" as const) : ("unavailable" as const);
           }),
       }),
@@ -302,9 +318,10 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         payload: Schema.Void,
         result: Schema.Void,
         handler: (_input, event) =>
-          Effect.promise(() => {
+          Effect.promise(async () => {
             trusted(event);
-            return locals.retry();
+            await locals.retry();
+            for (const folder of locals.folders()) await localNative?.attach(folder, true);
           }),
       }),
     );

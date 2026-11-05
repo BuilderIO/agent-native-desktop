@@ -1549,6 +1549,7 @@ it.effect(
           ...(originApp === null ? {} : { originApp }),
         });
         const shell = yield* projections.getThreadShell(threadId);
+        assert.ok(shell);
         assert.strictEqual(shell.originApp ?? null, originApp);
       }
     }).pipe(Effect.provide(layerTest)),
