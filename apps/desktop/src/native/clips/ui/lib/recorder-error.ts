@@ -1,7 +1,7 @@
 import type { MacosPrivacyPane } from "./permission-status.ts";
 
 export interface RecorderErrorCopy {
-  kind: "recording" | "speech" | "storage";
+  kind: "recording" | "speech" | "storage" | "session-expired" | "server-unavailable";
   message: string;
   panes: MacosPrivacyPane[];
 }
@@ -42,6 +42,18 @@ export function recorderError(message: string): RecorderErrorCopy {
   }
   if (STORAGE_SETUP_FAILURE.test(message))
     return { kind: "storage", message: STORAGE_SETUP_HELP_TEXT, panes: [] };
+  // Source app.tsx 5509-5512: a start that reports RECORDING_SESSION_EXPIRED / RECORDING_SERVER_UNAVAILABLE
+  // gets its own recovery banner instead of the raw message. The port's host surfaces the same two
+  // conditions as "Sign into Clips before ..." (401/no identity) and "Could not verify sign-in ..."
+  // (the auth check itself failed); map both to the source's copy so no raw technical sentence shows.
+  if (/sign into clips/i.test(message))
+    return { kind: "session-expired", message: "Sign in again to start recording.", panes: [] };
+  if (/could not verify sign-in/i.test(message))
+    return {
+      kind: "server-unavailable",
+      message: "Check your connection, then try starting the recording again.",
+      panes: [],
+    };
   if (message === "Turn off Record system audio for a camera-only recording.")
     return { kind: "recording", message, panes: [] };
   // Source renders the raw recError for an unrecognised message (app.tsx 5514). Keep that plain
