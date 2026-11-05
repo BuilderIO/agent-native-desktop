@@ -10,7 +10,6 @@ import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
 import { BottomHint } from "./components/BottomHint.tsx";
-import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
@@ -43,7 +42,6 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
 function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const state = useRecorder();
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
-  const [readinessOpen, setReadinessOpen] = useState(true);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
   const [systemAudio, setSystemAudio] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
@@ -232,18 +230,6 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 </Button>
               </div>
             )}
-            {failure.panes.length ? (
-              <ReadinessPanel
-                mode={captureMode}
-                cameraOn={state.camera}
-                micOn={state.mic}
-                includeFnMonitoring={false}
-                includeVoicePaste={false}
-                open={readinessOpen}
-                onOpenChange={setReadinessOpen}
-                onOpenPermission={openPermission}
-              />
-            ) : null}
           </>
         ) : null}
       </div>
