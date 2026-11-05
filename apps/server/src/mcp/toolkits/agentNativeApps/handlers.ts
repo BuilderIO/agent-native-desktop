@@ -25,18 +25,21 @@ const failureFor =
     });
 
 /** A pane that cannot open is a typed failure the caller can act on, never a silent false. The
- * missing-preview-capability case keeps its own code so a no-preview context is legible, and a
- * failure to identify the calling thread passes through as itself. */
-const openFailure = (error: PreviewAutomationError | OrchestratorMcpFailure) =>
-  error._tag === "OrchestratorMcpFailure"
-    ? error
-    : new OrchestratorMcpFailure({
-        code:
-          error._tag === "PreviewAutomationUnavailableError"
+ * missing-preview-capability case keeps its own code so a no-preview context is legible. Like every
+ * other app failure, it says which app and where: "open the calendar app" answering "unavailable"
+ * with no app named is what the report could not act on. */
+const openFailure =
+  (entry: { readonly name: string; readonly url: string }) =>
+  (error: PreviewAutomationError | OrchestratorMcpFailure) =>
+    new OrchestratorMcpFailure({
+      code:
+        error._tag === "OrchestratorMcpFailure"
+          ? error.code
+          : error._tag === "PreviewAutomationUnavailableError"
             ? "capability_denied"
             : "provider_unavailable",
-        message: error.message,
-      });
+      message: `${entry.name} (${entry.url}): ${error.message}`,
+    });
 
 /** The app this thread belongs to, when it was started from one (never a guess). */
 const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
@@ -307,7 +310,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         });
       // No silent coercion: a failure to open the pane maps to a typed failure the caller can
       // read (missing preview capability, broker error, unknown profile), never "unavailable".
-      yield* openInPane(target, entry.profileId).pipe(Effect.mapError(openFailure));
+      yield* openInPane(target, entry.profileId).pipe(Effect.mapError(openFailure(entry)));
       return { status: "opened" as const, url: target };
     }),
   ),
