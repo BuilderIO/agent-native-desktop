@@ -15,6 +15,7 @@ import { StorageConnectionBanner } from "./components/StorageConnectionBanner.ts
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
+import { UpdateBanner } from "./components/UpdateBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
   isPermissionFailure,
@@ -140,6 +141,17 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             : "refresh",
     );
   };
+  // Source lib/updater.ts retryUpdateCheck / installAndRestart, over the recorder bridge.
+  const retryUpdate = () => {
+    void bridge()
+      .updates?.check()
+      .catch(() => {});
+  };
+  const installUpdate = (version: string) => {
+    void bridge()
+      .updates?.install(version)
+      .catch(() => {});
+  };
   const openPermission = (pane: MacosPrivacyPane) => {
     lastPermissionPane.current = pane;
     void bridge()
@@ -160,6 +172,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ) : null}
       <div className="recorder-home-content">
         <Header mode={captureMode} onModeChange={chooseMode} />
+        {/* Source app.tsx:5342: the update banner sits directly under the header. */}
+        <UpdateBanner status={state.update} onRetry={retryUpdate} onInstall={installUpdate} />
         {state.localRecordingMode !== "off" ? (
           <LocalRecordingModeBanner
             mode={state.localRecordingMode === "separate" ? "separate" : "composed"}
