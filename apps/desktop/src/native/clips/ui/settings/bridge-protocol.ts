@@ -103,11 +103,14 @@ const messages = {
 };
 export class SettingsRequestError extends Error {
   readonly code: string;
-  constructor(code: string) {
+  constructor(code: string, message?: string) {
+    // Source app.tsx:6224 shows the server's own sentence for a rejected sign-in or 2FA attempt;
+    // the host only supplies it for those endpoints, so every other code keeps the copy below.
     super(
-      Object.hasOwn(messages, code)
-        ? messages[code as keyof typeof messages]
-        : "That didn’t work. Please try again.",
+      message ||
+        (Object.hasOwn(messages, code)
+          ? messages[code as keyof typeof messages]
+          : "That didn’t work. Please try again."),
     );
     this.code = code;
   }
@@ -120,7 +123,10 @@ export async function invoke<T>(bridge: SettingsBridge, payload: SettingsOperati
     const result = await bridge.request("settings", payload);
     if (result && typeof result === "object" && "ok" in result) {
       if (result.ok === false && "code" in result && typeof result.code === "string")
-        throw new SettingsRequestError(result.code);
+        throw new SettingsRequestError(
+          result.code,
+          "message" in result && typeof result.message === "string" ? result.message : undefined,
+        );
       if (result.ok === true && "value" in result) return result.value as T;
     }
     throw new SettingsRequestError("invalid_response");

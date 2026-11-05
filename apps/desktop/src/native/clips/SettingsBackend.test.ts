@@ -175,6 +175,76 @@ test("sign-in failures carry the server's own text while actions stay sanitised"
       e instanceof SettingsError && e.code === "refused" && !e.message.includes("secret"),
   );
 });
+test("a verification reply that cannot be read uses the source's own sentence", async () => {
+  const f = fixture();
+  f.setResponder(async (url) =>
+    url.includes("/two-factor/verify")
+      ? Response.json({ ok: false }, { status: 200 })
+      : { email: "steve@example.test" },
+  );
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    validateAuthToken: async () => {},
+    acceptAuthToken: async () => {},
+  });
+  // Source app.tsx:6174/6184: a malformed verification reply gets its own sentence.
+  await NodeAssert.rejects(
+    b.verify("steve@example.test", "secret", "123456"),
+    (e: unknown) =>
+      e instanceof SettingsError &&
+      e.code === "invalid_response" &&
+      e.message === "Couldn't complete verification. Try signing in again." &&
+      e.serverMessage === "Couldn't complete verification. Try signing in again.",
+  );
+});
+test("a refused password sign-in without server text uses the source's sentence", async () => {
+  const f = fixture();
+  f.setResponder(async (url) =>
+    url.includes("/auth/login")
+      ? Response.json({}, { status: 401 })
+      : { email: "steve@example.test" },
+  );
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+  });
+  // Source app.tsx:6224: a refused password sign-in falls back to this sentence.
+  await NodeAssert.rejects(
+    b.password("steve@example.test", "wrong"),
+    (e: unknown) =>
+      e instanceof SettingsError &&
+      e.code === "refused" &&
+      e.message === "Couldn't sign you in. Check your email and password." &&
+      e.serverMessage === "Couldn't sign you in. Check your email and password.",
+  );
+});
+test("non-auth failures expose no server text so the renderer's copy stays authoritative", async () => {
+  const f = fixture();
+  f.setResponder(async (url) =>
+    url.includes("/actions/")
+      ? Response.json({ error: "secret denied" }, { status: 403 })
+      : { email: "steve@example.test" },
+  );
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+  });
+  await NodeAssert.rejects(
+    b.getLabs(),
+    (e: unknown) =>
+      e instanceof SettingsError &&
+      e.code === "refused" &&
+      e.serverMessage === undefined &&
+      !e.message.includes("secret"),
+  );
+});
 test("session replacement after response invalidates transaction", async () => {
   const f = fixture(),
     other = fixture();
