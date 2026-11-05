@@ -53,11 +53,16 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
   const ring = readDownloadRing({ active: true, realPercent: percent });
   const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - ring.percent / 100);
 
+  // An indeterminate arc spins around the svg's own centre; the determinate arc only sweeps.
   return (
     <span className="relative grid size-8 place-items-center">
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 size-full -rotate-90"
+        className={
+          ring.indeterminate
+            ? "pointer-events-none absolute inset-0 size-full -rotate-90 animate-spin motion-reduce:animate-none"
+            : "pointer-events-none absolute inset-0 size-full -rotate-90"
+        }
         viewBox="0 0 32 32"
       >
         <circle
@@ -84,7 +89,7 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
           strokeWidth="1.5"
           className={
             ring.indeterminate
-              ? "origin-center animate-spin motion-reduce:animate-none"
+              ? ""
               : "transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
           }
         />
