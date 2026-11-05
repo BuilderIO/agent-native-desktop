@@ -7,6 +7,7 @@ import * as NodeReadline from "node:readline";
 import { LocalWorkspace } from "@agent-native/workspaces/local";
 import { parseNativeManifest } from "../manifest.ts";
 import { AudioInputOwner, type AudioInputState } from "../audio/owner.ts";
+import { localNativeSocketParent } from "./socketPath.ts";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -117,7 +118,9 @@ export class LocalNativeHost {
     } catch (error) {
       if (!(record(error) && error.code === "ENOENT")) throw error;
     }
-    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "an-native-"));
+    const directory = await NodeFSP.mkdtemp(
+      NodePath.join(localNativeSocketParent(NodeOS.tmpdir(), "/private/tmp"), "an-native-"),
+    );
     await NodeFSP.chmod(directory, 0o700);
     this.socket = NodePath.join(directory, "bridge.sock");
     this.server = NodeNet.createServer((socket) => {
