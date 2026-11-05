@@ -26,9 +26,12 @@ import {
 export function ThreadRouteView({
   target,
   background = false,
+  compactComposer = false,
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
+  /** A docked app panel shares the window, so the chat keeps the ordinary composer layout. */
+  compactComposer?: boolean;
 }) {
   const navigate = useNavigate();
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -115,6 +118,7 @@ export function ThreadRouteView({
           threadId={draftSession.threadId}
           routeKind="draft"
           forceExpandedMobileComposer
+          compactComposer={compactComposer}
         />
       );
     } else if (draftRedirect) {
@@ -125,6 +129,7 @@ export function ThreadRouteView({
           environmentId={draftRedirect.environmentId}
           threadId={draftRedirect.threadId}
           routeKind="server"
+          compactComposer={compactComposer}
         />
       );
       redirect = (
@@ -144,6 +149,7 @@ export function ThreadRouteView({
         environmentId={target.threadRef.environmentId}
         threadId={target.threadRef.threadId}
         routeKind="server"
+        compactComposer={compactComposer}
       />
     );
   }

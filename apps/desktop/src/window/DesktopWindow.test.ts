@@ -64,8 +64,49 @@ const environmentInput = {
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
 function makeFakeBrowserWindow() {
-  const windowListeners = new Map<string, (...args: readonly unknown[]) => void>();
+  type WindowListener = (...args: readonly unknown[]) => void;
+  const windowListenerRegistry = new Map<string, WindowListener[]>();
   const webContentsListeners = new Map<string, (...args: readonly unknown[]) => void>();
+
+  const removeWindowListener = (eventName: string, listener: WindowListener) => {
+    const listeners = windowListenerRegistry.get(eventName);
+    if (!listeners) return;
+    const index = listeners.indexOf(listener);
+    if (index >= 0) listeners.splice(index, 1);
+  };
+
+  const registerWindowListener = (eventName: string, listener: WindowListener, once: boolean) => {
+    let entry: WindowListener;
+    if (once) {
+      entry = (...args) => {
+        removeWindowListener(eventName, entry);
+        listener(...args);
+      };
+    } else {
+      entry = listener;
+    }
+    const listeners = windowListenerRegistry.get(eventName);
+    if (listeners) listeners.push(entry);
+    else windowListenerRegistry.set(eventName, [entry]);
+  };
+
+  const emitWindowEvent = (eventName: string, args: readonly unknown[]) => {
+    // Snapshot so once listeners that remove themselves do not disturb dispatch.
+    const snapshot = windowListenerRegistry.get(eventName)?.slice() ?? [];
+    for (const listener of snapshot) {
+      listener(...args);
+    }
+  };
+
+  // Keep the historical `Map.get(name)` ergonomics: return a dispatcher that
+  // invokes every listener registered for the event, in registration order.
+  const windowListeners = {
+    get: (eventName: string): WindowListener | undefined => {
+      const listeners = windowListenerRegistry.get(eventName);
+      if (!listeners || listeners.length === 0) return undefined;
+      return (...args) => emitWindowEvent(eventName, args);
+    },
+  };
   let zoomLevel = 0;
   const webContents = {
     copyImageAt: vi.fn(),
@@ -111,10 +152,10 @@ function makeFakeBrowserWindow() {
     loadURL: vi.fn(() => Promise.resolve()),
     maximize: vi.fn(),
     on: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
-      windowListeners.set(eventName, listener);
+      registerWindowListener(eventName, listener, false);
     }),
     once: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
-      windowListeners.set(eventName, listener);
+      registerWindowListener(eventName, listener, true);
     }),
     restore: vi.fn(),
     setBackgroundColor: vi.fn(),
@@ -150,6 +191,7 @@ function makeFakeBrowserWindow() {
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
+    allWindowListeners: windowListenerRegistry,
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
@@ -1031,6 +1073,40 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("runs every close listener in registration order", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({ window: fakeWindow.window, createCount, mainWindow });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const closeListeners = fakeWindow.allWindowListeners.get("close") ?? [];
+        assert.equal(closeListeners.length, 2);
+
+        const invocationOrder: number[] = [];
+        closeListeners.forEach((listener, index) => {
+          closeListeners[index] = (...args) => {
+            invocationOrder.push(index);
+            listener(...args);
+          };
+        });
+
+        const close = fakeWindow.windowListeners.get("close");
+        if (!close) {
+          return yield* Effect.die("window close listener was not registered");
+        }
+        close();
+        yield* Effect.promise(() => Promise.resolve());
+
+        assert.deepEqual(invocationOrder, [0, 1]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -1125,7 +1201,7 @@ describe("DesktopWindow", () => {
         createCount,
         mainWindow,
         onReveal: () => {
-          foreground = "T3 Code";
+          foreground = "Agent-Native";
           operations.push("reveal");
         },
       });
@@ -1134,7 +1210,7 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
         yield* desktopWindow.dispatchSnapShotEvent({ type: "started", id: captureOne });
-        assert.equal(foreground, "T3 Code");
+        assert.equal(foreground, "Agent-Native");
         foreground = "Explorer";
         yield* desktopWindow.dispatchSnapShotEvent({ type: "ready", id: captureOne });
         yield* desktopWindow.dispatchSnapShotEvent({ type: "failed", id: captureTwo });

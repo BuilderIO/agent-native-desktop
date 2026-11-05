@@ -1,6 +1,7 @@
 import { CalendarNative, defaults, type CalendarEvent, type CalendarSettings } from "./index.ts";
 
 type TrayHandle = {
+  setTitle?(value: string): void;
   setToolTip(value: string): void;
   setContextMenu(menu: unknown): void;
   destroy(): void;
@@ -61,6 +62,7 @@ export function bootCalendarElectron(options: {
       const feed = options.trayFeed;
       tray = feed
         ? {
+            setTitle: (value) => feed.setTitle?.(value),
             setToolTip: (value) => feed.setToolTip(value),
             setContextMenu: (menu) => feed.setContextMenu(menu),
             destroy: () => feed.release(),
@@ -80,6 +82,13 @@ export function bootCalendarElectron(options: {
             Date.parse(event.startAt) - now <= (preview === "start" ? 0 : Number(preview) * 60000)),
       )
       .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+    const next = visible.find((event) => Date.parse(event.endAt) > now && !event.allDay);
+    const minutes = next ? Math.max(0, Math.ceil((Date.parse(next.startAt) - now) / 60000)) : 0;
+    tray.setTitle?.(
+      next
+        ? ` ${(next.title || "Event").slice(0, 18)} · ${minutes ? `in ${minutes}m` : "now"}`
+        : "",
+    );
     const items = visible.map((event) => ({
       label: [
         settings.showEventTime
@@ -150,6 +159,8 @@ export function bootCalendarElectron(options: {
     report(error);
   }
   calendar.start();
+  const titleTimer = setInterval(draw, 60000);
+  titleTimer.unref();
   return {
     capabilities: {
       tray: true,
@@ -178,6 +189,7 @@ export function bootCalendarElectron(options: {
       draw();
     },
     dispose() {
+      clearInterval(titleTimer);
       if (disposed) return;
       disposed = true;
       calendar.dispose();

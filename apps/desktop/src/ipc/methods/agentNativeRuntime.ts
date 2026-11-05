@@ -206,7 +206,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
         workspaces.list().flatMap((metadata) => {
           if (metadata.connection.kind !== "local-private") return [];
           const snapshot = workspaces.snapshot(metadata.connection);
-          return snapshot.status === "ok"
+          return snapshot.status === "ok" || snapshot.status === "loading"
             ? snapshot.apps.flatMap((app) =>
                 app.profileId ? [{ profileId: app.profileId, url: app.url }] : [],
               )

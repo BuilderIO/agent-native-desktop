@@ -55,6 +55,9 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
+import { AgentNativeAppsToolkit } from "./toolkits/agentNativeApps/tools.ts";
+import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
+import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
@@ -1139,6 +1142,11 @@ const layerEnvironmentToolkit = toolkitRegistration(
 
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
+const layerAgentNativeAppsToolkit = toolkitRegistration(
+  AgentNativeAppsToolkit,
+  AgentNativeAppsHandlers.layer,
+).pipe(Layer.provide(AgentNativeApps.layer));
+
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
   AttachmentHandlers.layer,
@@ -1199,6 +1207,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  layerAgentNativeAppsToolkit,
   layerEnvironmentToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,

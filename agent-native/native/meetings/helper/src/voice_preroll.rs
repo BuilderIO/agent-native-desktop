@@ -243,6 +243,7 @@ mod capture {
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
+    use std::time::Instant;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const MAX_SAMPLES: usize = (64 * 1024 * 1024 - 1024) / 2;
@@ -392,7 +393,36 @@ mod capture {
             std::fs::remove_file(path).unwrap();
         }
     }
+    fn microphone_level(samples: &[f32]) -> f32 {
+        if samples.is_empty() {
+            return 0.0;
+        }
+        let sum: f64 = samples
+            .iter()
+            .map(|sample| {
+                let value = if sample.is_finite() {
+                    sample.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
+                f64::from(value).powi(2)
+            })
+            .sum();
+        (sum / samples.len() as f64).sqrt() as f32
+    }
+    #[cfg(test)]
+    mod level_tests {
+        #[test]
+        fn rms_is_measured_from_samples_and_bounded() {
+            assert_eq!(super::microphone_level(&[]), 0.0);
+            assert_eq!(super::microphone_level(&[0.0; 10]), 0.0);
+            assert_eq!(super::microphone_level(&[0.5, -0.5]), 0.5);
+            assert_eq!(super::microphone_level(&[10.0, -10.0]), 1.0);
+            assert_eq!(super::microphone_level(&[f32::NAN, f32::INFINITY]), 0.0);
+        }
+    }
     pub(crate) struct VoiceCapture {
+        meter: Arc<Mutex<(f32, Instant)>>,
         stream: Option<Microphone>,
         producer: AudioProducer,
         _subscription: AudioSubscription,
@@ -400,7 +430,7 @@ mod capture {
         output_root: PathBuf,
     }
     impl VoiceCapture {
-        pub(crate) fn arm(output_root: &Path) -> Result<Self, String> {
+        pub(crate) fn arm(output_root: &Path, microphone_id: Option<&str>) -> Result<Self, String> {
             let metadata = fs::symlink_metadata(output_root)
                 .map_err(|e| format!("invalid output root: {e}"))?;
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -418,7 +448,12 @@ mod capture {
                 recording: None,
             }));
             let target = inner.clone();
+            let meter = Arc::new(Mutex::new((0.0, Instant::now())));
+            let meter_target = meter.clone();
             let callback: AudioCallback = Arc::new(move |samples, _| {
+                if let Ok(mut meter) = meter_target.lock() {
+                    *meter = (microphone_level(samples), Instant::now());
+                }
                 if let Ok(mut inner) = target.lock() {
                     inner.push(samples);
                 }
@@ -435,15 +470,29 @@ mod capture {
                 SubscriptionAttempt::NoProducer => return Err("audio producer disappeared".into()),
             };
             let forwarder = producer.clone();
-            let stream = Microphone::start(Arc::new(move |samples| {
-                forwarder.publish_microphone(samples, 48_000.0)
-            }))?;
+            let stream = Microphone::start(
+                Arc::new(move |samples| forwarder.publish_microphone(samples, 48_000.0)),
+                microphone_id,
+            )?;
             Ok(Self {
+                meter,
                 stream: Some(stream),
                 producer,
                 _subscription: subscription,
                 inner,
                 output_root,
+            })
+        }
+        pub(crate) fn level(&mut self) -> Result<f32, String> {
+            self.stream
+                .as_ref()
+                .ok_or("microphone unavailable")?
+                .health()?;
+            let meter = self.meter.lock().map_err(|_| "voice meter lock poisoned")?;
+            Ok(if meter.1.elapsed().as_millis() > 250 {
+                0.0
+            } else {
+                meter.0
             })
         }
         pub(crate) fn mark(&mut self) -> Result<(), String> {

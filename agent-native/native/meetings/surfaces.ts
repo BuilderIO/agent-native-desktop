@@ -1,6 +1,9 @@
+import { renderMeetingSurface } from "./surface-components.ts";
+import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
 export interface SurfaceWindow {
   webContents: {
+    executeJavaScript?(script: string): Promise<unknown>;
     on(
       event: "will-navigate",
       listener: (event: { preventDefault(): void }, url: string) => void,
@@ -8,6 +11,7 @@ export interface SurfaceWindow {
     setWindowOpenHandler?(handler: () => { action: "deny" }): void;
   };
   setFocusable(value: boolean): void;
+  setIgnoreMouseEvents?(ignore: boolean, options?: { forward: boolean }): void;
   setAlwaysOnTop?(value: boolean, level?: "floating" | "screen-saver" | "pop-up-menu"): void;
   setVisibleOnAllWorkspaces?(
     value: boolean,
@@ -78,6 +82,7 @@ export function configureMeetingPanel(
 export interface MeetingItem {
   id: string;
   title: string;
+  startAt?: string;
 }
 export interface SurfaceActions {
   newNote(): void;
@@ -86,7 +91,8 @@ export interface SurfaceActions {
   openNotes(): void;
   openSettings(): void;
   openMeeting(id: string): void;
-  openQuickChat(): void;
+  /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
+  openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
 }
 export interface MenuEntry {
@@ -104,8 +110,12 @@ export interface MeetingSurfacesOptions {
     destroy(): void;
   };
   actions: SurfaceActions;
+  notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
+  /** Full display bounds of the active display; the nub anchors to these, not the work area. */
+  displayBounds?(): { x: number; y: number; width: number; height: number };
+  cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -115,8 +125,15 @@ export interface MeetingSurfaces {
     upcoming: MeetingItem[];
     recording: boolean;
     pendingFinish?: boolean;
+    liveNote?: LiveMeetingNote;
   }): Promise<void>;
-  showAskToRecord(title: string): Promise<void>;
+  showAskToRecord(
+    title: string,
+    phase?: "upcoming" | "started",
+    startsAt?: number,
+    body?: string,
+    calendar?: boolean,
+  ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
   enableHotCorner(enabled: boolean): void;
@@ -129,40 +146,13 @@ export interface MeetingSurfaces {
 }
 type Kind = "dock" | "notice" | "quick" | "corner";
 const dimensions: Record<Kind, [number, number]> = {
-  dock: [42, 130],
+  // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
+  // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
+  dock: [42, 70],
   notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
 };
-const escape = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
-  );
-function page(
-  kind: Kind,
-  title: string,
-  links: [string, string][],
-  canSubmit: boolean,
-  prompt: string,
-  failed: boolean,
-  version: number,
-): string {
-  const actionPrefix = `meeting-action://${kind}/${version}/`;
-  const controls = links
-    .map(
-      ([id, label], index) =>
-        `<a class="${index === 0 ? "primary" : "secondary"}" href="${actionPrefix}${id}">${escape(label)}</a>`,
-    )
-    .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action meeting-action:"><style>
-    :root{color-scheme:light dark;--surface:#fff;--ink:#292929;--muted:#72726e;--border:#47432a33;--fill:#f2f2ec;--accent:#5b6f00;--accent-text:#fff}
-    @media(prefers-color-scheme:dark){:root{--surface:#363635;--ink:#fcfcf8;--muted:#9e9e99;--border:#ffffff26;--fill:#212121;--accent:#788c15;--accent-text:#fff}}
-    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,sans-serif}body{padding:8px}.panel{height:100%;display:flex;align-items:center;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 2px 4px #0000002e}.content{min-width:0;flex:1}strong{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.caption{margin-top:5px;color:var(--muted);font-size:12px}.actions{display:flex;align-items:center;gap:6px;flex:none}a{display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border-radius:10px;text-decoration:none;font-weight:600;white-space:nowrap;color:var(--ink);background:var(--fill)}a.primary{background:var(--accent);color:var(--accent-text)}a:hover{filter:brightness(.95)}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-    body.dock{padding:0}.dock .panel{padding:5px 2px;flex-direction:column;justify-content:center;gap:7px;border-radius:12px 0 0 12px}.dock .content{text-align:center;flex:0}.dock strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dock .content:before{content:"";display:block;width:8px;height:8px;margin:auto;border-radius:50%;background:var(--accent)}.dock .caption{display:none}.dock .actions{flex-direction:column;gap:4px}.dock a{width:28px;height:28px;min-height:28px;padding:0;font-size:0}.dock a:before{content:"";display:block;width:8px;height:8px;border-radius:2px;background:currentColor}.corner{display:flex;align-items:flex-start;justify-content:flex-end;padding:12px}.corner .panel{height:auto;width:200px}.corner .caption{display:none}.quick .panel{padding:16px 18px}.quick .caption{display:block}
-    .quick form{display:flex;gap:10px;width:100%;align-items:center}.quick input{width:100%;min-width:0;flex:1;border:1px solid var(--border);border-radius:10px;padding:11px 12px;background:var(--fill);color:var(--ink);font:inherit}.quick button{border:0;border-radius:10px;padding:11px 16px;background:var(--accent);color:var(--accent-text);font:inherit;font-weight:600}
-    </style></head><body class="${kind}">${kind === "quick" && canSubmit ? `<div class="panel"><form method="get" action="${actionPrefix}chat"><div class="content"><input name="prompt" aria-label="Message" placeholder="Ask a question" maxlength="4000" value="${escape(prompt)}" required>${failed ? '<div class="caption" role="alert">Could not send. Please try again.</div>' : ""}</div><button type="submit">Send</button></form></div>` : `<div class="panel"><div class="content"><strong>${escape(title)}</strong>${kind === "quick" ? '<div class="caption">Continue in your notes workspace</div>' : ""}</div><div class="actions">${controls}</div></div>`}</body></html>`;
-}
 /** All content is local. Navigation is intercepted against a fixed action allowlist. */
 export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSurfaces {
   let disposed = false,
@@ -170,7 +160,42 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let cornerEnabled = false,
     cornerInside = false,
     lastCorner = -Infinity;
+  let nativeNotice: { close(): void } | undefined;
+  let noticeToken = 0;
+  let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let recordingOffer = false;
+  // One watch per surface: the notice and the recording dock can both be visible, so
+  // they cannot share a single interval.
+  const pointerTimers = new Map<Kind, ReturnType<typeof setInterval>>();
+  function stopPointerWatch(kind?: Kind) {
+    for (const [key, timer] of pointerTimers) {
+      if (kind && key !== kind) continue;
+      clearInterval(timer);
+      pointerTimers.delete(key);
+    }
+  }
+  function clearNativeNotice() {
+    if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
+    noticePhaseTimer = undefined;
+    noticeToken++;
+    recordingOffer = false;
+    noticeBody = undefined;
+    noticeCalendar = undefined;
+    const notice = nativeNotice;
+    nativeNotice = undefined;
+    notice?.close();
+  }
+  function acceptRecording() {
+    if (!current() || !recordingOffer || pendingFinish) return;
+    hide("notice");
+    options.actions.startRecording();
+  }
+  let noticePhase: "upcoming" | "started" | "ended" = "started";
+  let noticeBody: string | undefined;
+  let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
+  let expanded = false;
+  let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
@@ -184,16 +209,23 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   };
   const actions: Record<string, () => void> = {
     new: () => options.actions.newNote(),
-    start: () => {
-      if (!pendingFinish) options.actions.startRecording();
-    },
+    start: acceptRecording,
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),
-    quick: () => options.actions.openQuickChat(),
+    quick: () => options.actions.openQuickChat?.(),
     dismiss: () => hide("notice"),
+    transcript: () => {
+      expanded = !expanded;
+      if (lastState) void update(lastState).catch(() => {});
+    },
   };
   function hide(kind: Kind) {
+    if (kind === "notice") {
+      clearNativeNotice();
+      stopPointerWatch("notice");
+    }
+    if (kind === "dock") stopPointerWatch("dock");
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
@@ -329,13 +361,41 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (epoch !== generation || versions.get(kind) !== version) return;
         const w = getWindow(kind),
           area = options.workArea(),
-          [width, height] = dimensions[kind];
-        w.setBounds({
-          x: area.x + area.width - width,
-          y: kind === "corner" ? area.y : area.y + Math.round((area.height - height) / 2),
+          [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
+        // The original's collapsed nub sits at 70% of the full display height, not the vertical
+        // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
+        const dock = options.displayBounds?.() ?? area;
+        const bounds = {
+          x:
+            kind === "quick"
+              ? area.x + Math.round((area.width - width) / 2)
+              : kind === "corner"
+                ? area.x
+                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
+          y:
+            kind === "notice"
+              ? area.y + 4
+              : kind === "corner"
+                ? // The original hot corner is a bottom-left display corner, not top-right
+                  // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
+                  // y=display.y+display.height-Y0`).
+                  area.y + area.height - height
+                : kind === "dock"
+                  ? dock.y + Math.round((dock.height - 37) * 0.7)
+                  : kind === "quick"
+                    ? // The original anchors the quick chat low on the display and centred,
+                      // not the centre of the work area (main:160047-160049:
+                      // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
+                      area.y + area.height - Math.round(area.height * 0.05) - 80
+                    : area.y + Math.max(0, Math.round((area.height - height) / 2)),
           width,
           height,
-        });
+        };
+        w.setBounds(bounds);
+        if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch("notice");
+          w.setIgnoreMouseEvents?.(true, { forward: true });
+        }
         active.set(kind, {
           version,
           window: w,
@@ -347,7 +407,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         });
         try {
           await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(page(kind, title, links, !!options.actions.submitQuickChat, prompt, failed, version))}`,
+            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
           );
         } catch (error) {
           if (
@@ -364,6 +424,107 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        if (kind === "notice" && w.webContents.executeJavaScript) {
+          // Read only our local component's hit region. The rest of this transparent
+          // window must let clicks reach the application underneath it.
+          const value = await w.webContents.executeJavaScript(
+            "(()=>{const r=document.querySelector('.notice-card')?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (!value || typeof value !== "object")
+            throw new Error("Meeting notice bounds unavailable");
+          const rect = value as { x: number; y: number; width: number; height: number };
+          if (
+            ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+            rect.width <= 0 ||
+            rect.height <= 0
+          )
+            throw new Error("Invalid meeting notice bounds");
+          bounds.height = Math.min(Math.max(1, area.height - 4), Math.ceil(rect.height) + 24);
+          w.setBounds(bounds);
+          let ignored = true;
+          const sample = () => {
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (versions.get(kind) !== version || w.isDestroyed()) {
+              stopPointerWatch("notice");
+              return;
+            }
+            const point = options.cursorPoint!();
+            const x = point.x - bounds.x,
+              y = point.y - bounds.y;
+            const next = !(
+              x >= rect.x &&
+              x < rect.x + rect.width &&
+              y >= rect.y &&
+              y < rect.y + rect.height
+            );
+            if (next !== ignored) {
+              ignored = next;
+              w.setIgnoreMouseEvents?.(next, { forward: true });
+            }
+          };
+          if (options.cursorPoint) sample();
+          if (options.cursorPoint && !options.backgroundProof) {
+            const timer = setInterval(sample, 50);
+            timer.unref();
+            pointerTimers.set("notice", timer);
+          }
+        }
+        // The original dock window is larger than the pill (main:57185
+        // `{ width: 42, height: IRe() }`), so the pill's ring and shadow are not clipped.
+        // That window must pass clicks through everywhere the pill is not, like the notice.
+        if (kind === "dock" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch("dock");
+          w.setIgnoreMouseEvents?.(true, { forward: true });
+          const shape = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.recording-pill,.recording-panel');const r=e&&e.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (shape && typeof shape === "object") {
+            const rect = shape as { x: number; y: number; width: number; height: number };
+            let ignored = true;
+            const sample = () => {
+              if (!current()) {
+                revoke();
+                return;
+              }
+              if (versions.get(kind) !== version || w.isDestroyed()) {
+                stopPointerWatch("dock");
+                return;
+              }
+              const point = options.cursorPoint!();
+              const x = point.x - bounds.x,
+                y = point.y - bounds.y;
+              const next = !(
+                x >= rect.x &&
+                x < rect.x + rect.width &&
+                y >= rect.y &&
+                y < rect.y + rect.height
+              );
+              if (next !== ignored) {
+                ignored = next;
+                w.setIgnoreMouseEvents?.(next, { forward: true });
+              }
+            };
+            sample();
+            if (!options.backgroundProof) {
+              const timer = setInterval(sample, 50);
+              timer.unref();
+              pointerTimers.set("dock", timer);
+            }
+          }
+        }
         if (options.backgroundProof) w.hide();
         else w.showInactive();
       });
@@ -373,6 +534,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   function revoke() {
     if (disposed) return;
     disposed = true;
+    stopPointerWatch();
+    clearNativeNotice();
     generation++;
     active.clear();
     for (const w of windows.values())
@@ -382,64 +545,119 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
     options.tray.destroy();
   }
-  return {
-    async update(state) {
-      if (!current()) {
-        revoke();
-        return;
-      }
-      pendingFinish = !!state.pendingFinish;
-      options.tray.setTitle(state.upcoming[0]?.title ?? "");
-      const entries: MenuEntry[] = [
-        { label: "New Note", click: invoke(() => options.actions.newNote()) },
-        {
-          label: "Start recording new note",
-          enabled: !pendingFinish,
-          click: invoke(() => {
-            if (!pendingFinish) options.actions.startRecording();
-          }),
-        },
-        ...(pendingFinish
-          ? [{ label: "Retry finishing", click: invoke(() => options.actions.stopRecording()) }]
-          : state.recording
-            ? [{ label: "Stop recording", click: invoke(() => options.actions.stopRecording()) }]
-            : []),
-        ...state.upcoming.map((item) => ({
-          label: item.title,
-          click: invoke(() => options.actions.openMeeting(item.id)),
-        })),
-        { label: "Open Notes", click: invoke(() => options.actions.openNotes()) },
-        { label: "Settings", click: invoke(() => options.actions.openSettings()) },
-      ];
-      options.tray.setContextMenu(entries);
+  async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
+    lastState = state;
+    if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
+    if (!state.recording && !state.pendingFinish) expanded = false;
+    if (!current()) {
+      revoke();
+      return;
+    }
+    pendingFinish = !!state.pendingFinish;
+    options.tray.setTitle(state.upcoming[0]?.title ?? "");
+    const entries: MenuEntry[] = [
+      { label: "New Note", click: invoke(() => options.actions.newNote()) },
+      {
+        label: "Start recording new note",
+        enabled: !pendingFinish,
+        click: invoke(() => {
+          if (!pendingFinish) options.actions.startRecording();
+        }),
+      },
+      ...(pendingFinish
+        ? [{ label: "Retry finishing", click: invoke(() => options.actions.stopRecording()) }]
+        : state.recording
+          ? [{ label: "Stop recording", click: invoke(() => options.actions.stopRecording()) }]
+          : []),
+      ...state.upcoming.map((item) => ({
+        label: item.title,
+        click: invoke(() => options.actions.openMeeting(item.id)),
+      })),
+      { label: "Open Notes", click: invoke(() => options.actions.openNotes()) },
+      { label: "Settings", click: invoke(() => options.actions.openSettings()) },
+    ];
+    options.tray.setContextMenu(entries);
+    if (!pendingFinish && !state.recording) {
+      // Like the original, the meeting widget appears only while a call is detected or recording.
+      // There is no idle floating pill (Steve 11/4: no hybrid overlay; each widget shows only when
+      // its original would). The menu bar and the app keep New Note/Open Notes.
+      hide("dock");
+    } else {
       await render(
         "dock",
-        pendingFinish ? "Finishing needs a retry" : state.recording ? "Listening" : "Meeting Notes",
+        pendingFinish ? "Finishing needs a retry" : state.liveNote?.title || "Listening",
         pendingFinish
-          ? [["stop", "Retry finishing"]]
-          : state.recording
-            ? [["stop", "Stop"]]
-            : [
-                ["new", "New Note"],
-                ["quick", "Quick Chat"],
-              ],
+          ? [
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
+              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["stop", "Retry finishing"],
+            ]
+          : [
+              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
+              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["stop", expanded ? "Finish" : "End"],
+            ],
       );
-    },
-    showAskToRecord: (title) =>
-      render("notice", title, [
+    }
+  }
+  return {
+    update,
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar) {
+      if (pendingFinish) return;
+      noticePhase = phase;
+      clearNativeNotice();
+      noticeBody = body;
+      noticeCalendar = calendar;
+      const token = noticeToken;
+      recordingOffer = true;
+      await render("notice", title, [
         ["start", "Start recording"],
-        ["dismiss", "Dismiss"],
-      ]),
-    showReminder: (title) =>
-      render("notice", title, [
+        ["dismiss", "Dismiss notification"],
+      ]);
+      const delay = startsAt === undefined ? NaN : startsAt - Date.now();
+      if (
+        current() &&
+        token === noticeToken &&
+        recordingOffer &&
+        phase === "upcoming" &&
+        Number.isFinite(delay) &&
+        delay <= 2_147_483_647
+      ) {
+        noticePhaseTimer = setTimeout(
+          () => {
+            noticePhaseTimer = undefined;
+            if (!current() || token !== noticeToken || !recordingOffer || pendingFinish) return;
+            noticePhase = "started";
+            void render("notice", title, [
+              ["start", "Start recording"],
+              ["dismiss", "Dismiss notification"],
+            ]).catch(() => {});
+          },
+          Math.max(0, delay),
+        );
+        noticePhaseTimer.unref();
+      }
+      if (!current() || token !== noticeToken || !recordingOffer || options.backgroundProof) return;
+      nativeNotice = options.notifications?.show(title, () => {
+        if (token === noticeToken) acceptRecording();
+      });
+    },
+    showReminder(title) {
+      noticePhase = "upcoming";
+      clearNativeNotice();
+      return render("notice", title, [
         ["notes", "Open Notes"],
-        ["dismiss", "Dismiss"],
-      ]),
-    showEndPrompt: (title) =>
-      render("notice", title, [
+        ["dismiss", "Dismiss notification"],
+      ]);
+    },
+    showEndPrompt(title) {
+      noticePhase = "ended";
+      clearNativeNotice();
+      return render("notice", title, [
         ["stop", "Finish"],
         ["dismiss", "Keep recording"],
-      ]),
+      ]);
+    },
     enableHotCorner(enabled) {
       cornerEnabled = enabled;
       cornerInside = false;
@@ -453,10 +671,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (!cornerEnabled) return Promise.resolve();
       const area = options.workArea();
       const inside =
-        point.x >= area.x + area.width - 8 &&
-        point.x < area.x + area.width &&
-        point.y >= area.y &&
-        point.y < area.y + 8;
+        point.x >= area.x &&
+        point.x < area.x + 8 &&
+        point.y >= area.y + area.height - 8 &&
+        point.y < area.y + area.height;
       if (!inside) {
         cornerInside = false;
         hide("corner");
@@ -466,13 +684,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       cornerInside = true;
       if (now - lastCorner < 1000) return Promise.resolve();
       lastCorner = now;
-      return render("corner", "New Note", [["new", "New Note"]]);
+      return render("corner", "New Note", [["new", "Start transcribing"]]);
     },
     showQuickChat: () => {
       quickActive = true;
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
-    showHotCorner: () => render("corner", "New Note", [["new", "New Note"]]),
+    showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
     hideNotice: () => hide("notice"),
     revoke,
     dispose: revoke,

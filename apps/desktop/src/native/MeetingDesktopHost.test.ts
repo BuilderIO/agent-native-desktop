@@ -6,7 +6,11 @@ import { readMeetingPermissionStatuses } from "./MeetingPermissionStatus.ts";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
 const area = { x: 0, y: 0, width: 1200, height: 900 };
-function fixture() {
+function fixture(
+  setup?: Parameters<typeof createMeetingDesktopHost>[0]["setup"],
+  backgroundProof = true,
+  settings?: Parameters<typeof createMeetingDesktopHost>[0]["settings"],
+) {
   const windows: Window[] = [];
   class Window {
     destroyed = false;
@@ -67,10 +71,12 @@ function fixture() {
       },
     } as unknown as Pick<typeof Electron, "BrowserWindow" | "nativeImage" | "screen">,
     platform: "darwin",
-    backgroundProof: true,
+    backgroundProof,
     owner: () => ({ contents: contents as unknown as Electron.WebContents, key, scope }),
     capturePermissions: () => ({ microphone, "system-audio": "denied", accessibility: "granted" }),
     permissions,
+    ...(setup ? { setup } : {}),
+    ...(settings ? { settings } : {}),
     openPermissionSettings: open,
     closePermissionSettings: closeSettings,
     watchSettings: (changed) => {
@@ -110,6 +116,62 @@ function fixture() {
     },
   };
 }
+
+it("opens an explicit access status view with all grants and no setup provider", async () => {
+  const f = fixture(undefined, false);
+  f.permissions.mockResolvedValue({
+    microphone: "granted",
+    "system-audio": "granted",
+    accessibility: "granted",
+    calendar: "granted",
+  });
+  try {
+    await f.host.showPermissions();
+    expect(f.windows).toHaveLength(1);
+    const guide = f.windows[0]!;
+    expect(guide.html).toContain("Meeting access");
+    expect(guide.showInactive).toHaveBeenCalledOnce();
+    expect(guide.hide).not.toHaveBeenCalled();
+    expect(f.open).not.toHaveBeenCalled();
+    f.action(guide, "/refresh");
+    await vi.waitFor(() => expect(guide.showInactive).toHaveBeenCalledTimes(2));
+    expect(f.permissions).toHaveBeenCalledTimes(2);
+    expect(guide.hide).not.toHaveBeenCalled();
+    f.action(guide, "/dismiss");
+    await vi.waitFor(() => expect(guide.hide).toHaveBeenCalledOnce());
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("shows persisted meeting settings and routes updates through the supplied guarded adapter", async () => {
+  const read = vi.fn(
+    async (): Promise<
+      import("@agent-native/native/meeting-desktop-electron").MeetingPreferences
+    > => ({
+      version: 1,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: true,
+      calendarIds: null,
+    }),
+  );
+  const update = vi.fn(async (input) => input);
+  const openCalendars = vi.fn();
+  const f = fixture(undefined, true, { read, update, openCalendars });
+  try {
+    await f.host.showSettings();
+    expect(read).toHaveBeenCalledOnce();
+    const settings = f.windows[0]!;
+    expect(settings.html).toContain("Microphone + system");
+    f.action(settings, "/audio");
+    await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+    expect(update.mock.calls[0]![0]).toMatchObject({ systemAudio: false });
+    await vi.waitFor(() => expect(settings.html).toContain("Microphone only"));
+  } finally {
+    f.host.dispose();
+  }
+});
 
 it("binds Settings tracking to the current guide and destroys its overlays on note or account invalidation", async () => {
   const f = fixture();
@@ -302,6 +364,69 @@ it("permission loss before note navigation cannot become a new monitoring baseli
     f.switchNote();
     f.host.refreshOwner();
     expect(f.revoked).toHaveBeenCalledOnce();
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("reads setup state without granting access and scopes notification retry to the current owner", async () => {
+  const read = vi.fn(async () => ({
+    calendar: "not-connected" as const,
+    notifications: "unknown" as const,
+  }));
+  const connect = vi.fn(async (current: () => boolean) => {
+    expect(current()).toBe(true);
+  });
+  const enable = vi.fn(async (current: () => boolean) => {
+    expect(current()).toBe(true);
+  });
+  const f = fixture({ read, connectCalendar: connect, enableNotifications: enable });
+  try {
+    await f.host.showPermissions();
+    expect(read).toHaveBeenCalledOnce();
+    expect(enable).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    const window = f.windows[0]!;
+    expect(window.html).toContain("Not connected");
+    f.action(window, "/enable-notifications");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(enable).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(window.html).toContain("/connect-calendar"));
+    f.switchScope();
+    f.action(window, "/connect-calendar");
+    expect(connect).not.toHaveBeenCalled();
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("setup probe failure stays unavailable and late setup reads cannot paint for a replacement owner", async () => {
+  const read = vi.fn(
+    async (): Promise<
+      import("@agent-native/native/meeting-desktop-electron").MeetingSetupState
+    > => {
+      throw new Error("private probe detail");
+    },
+  );
+  const f = fixture({ read, connectCalendar: async () => {}, enableNotifications: async () => {} });
+  try {
+    await f.host.showPermissions();
+    expect(f.windows[0]!.html).toContain("Unavailable");
+    expect(f.windows[0]!.html).not.toContain("private probe detail");
+    let release!: (value: { calendar: "connected"; notifications: "granted" }) => void;
+    read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = f.host.showPermissions();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const html = f.windows[0]!.html;
+    f.switchScope();
+    release({ calendar: "connected", notifications: "granted" });
+    await pending;
+    expect(f.windows[0]!.html).toBe(html);
   } finally {
     f.host.dispose();
   }

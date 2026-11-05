@@ -1,10 +1,24 @@
+import * as Schedule from "effect/Schedule";
+import { appMemoryPressure } from "../../window/AppMemoryPressure.ts";
+import * as Fiber from "effect/Fiber";
+import {
+  DesktopVoiceSetupRequestSchema,
+  DesktopVoiceSetupResultSchema,
+  DesktopVoiceSetupEventSchema,
+  type DesktopVoiceSetupCommand,
+  type DesktopVoiceSetupResult,
+  type DesktopVoiceSetupEvent,
+} from "@t3tools/contracts";
 import { companionWarnings } from "../../native/CompanionWarnings.ts";
 import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { DesktopVoicePreferencesSchema } from "@t3tools/contracts";
+import {
+  DesktopVoicePreferencesSchema,
+  DesktopVoiceUnavailableReasonSchema,
+} from "@t3tools/contracts";
 import {
   appPermissions,
   PermissionStateAdapter,
@@ -14,6 +28,14 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
+import type { MeetingPageRecordingRequest } from "../../native/MeetingPageRecording.ts";
+import {
+  closeWorkspaceGuests,
+  closeWorkspaceGuest,
+  observeWorkspaceGuestClosed,
+} from "../../window/WorkspaceAppClose.ts";
+
+const encodeVoiceSetupEvent = Schema.encodeSync(DesktopVoiceSetupEventSchema);
 
 const Permission = Schema.Literals([
   "screen-recording",
@@ -49,16 +71,69 @@ const List = Schema.Union([
   Schema.Struct({ status: Schema.Literal("unreadable") }),
 ]);
 const VoiceResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("unavailable"),
+    unavailableReason: Schema.optional(DesktopVoiceUnavailableReasonSchema),
+  }),
   Schema.Struct({
     status: Schema.Literal("ok"),
     preferences: DesktopVoicePreferencesSchema,
     state: Schema.String,
     enabled: Schema.Boolean,
+    setupRequired: Schema.optional(Schema.Boolean),
+    launchAtLogin: Schema.optional(Schema.Boolean),
     error: Schema.optional(Schema.String),
   }),
 ]);
+const VoiceMicrophone = Schema.Struct({ id: Schema.String, name: Schema.String });
+const VoiceMicrophonesResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("unavailable"),
+    unavailableReason: Schema.optional(DesktopVoiceUnavailableReasonSchema),
+  }),
+  Schema.Struct({ status: Schema.Literal("ok"), microphones: Schema.Array(VoiceMicrophone) }),
+]);
+const decodeVoiceMicrophones = Schema.decodeUnknownSync(Schema.Array(VoiceMicrophone));
+const MenuBarPreferences = Schema.Struct({
+  meetings: Schema.Boolean,
+  clips: Schema.Boolean,
+  calendar: Schema.Boolean,
+});
 const decodeVoicePreferences = Schema.decodeUnknownSync(DesktopVoicePreferencesSchema);
+
+/**
+ * Exact public static failure messages thrown by the main-owned voice hosts. Only these
+ * allow-listed strings are classified; every other throw (including unknown/sensitive
+ * errors) collapses to `runtime-unavailable`. Messages are compared, never returned/logged.
+ */
+const voiceUnavailableReasonByMessage: ReadonlyMap<
+  string,
+  typeof DesktopVoiceUnavailableReasonSchema.Type
+> = new Map([
+  // DesktopNative.selectSession
+  ["Meeting session unavailable", "session-not-open"],
+  ["Desktop window unavailable", "session-not-open"],
+  ["Close the other app workspace before using native controls", "session-ambiguous"],
+  ["Open this app and sign in first", "session-not-open"],
+  // VoiceRuntimeOwner
+  ["Sign in to Voice first", "authentication-required"],
+  ["Voice session unavailable", "session-not-open"],
+  ["Open an authenticated Voice workspace first", "authentication-required"],
+  ["Voice session changed", "session-changed"],
+  ["Voice unavailable", "session-not-open"],
+  // dictation/preferences
+  ["Invalid voice preferences", "settings-invalid"],
+  ["A workspace and account are required for voice preferences", "authentication-required"],
+  // dictation/setup-store
+  ["Invalid voice setup completion", "settings-invalid"],
+  ["A workspace and account are required for voice setup", "authentication-required"],
+]);
+
+const classifyVoiceUnavailableReason = (
+  error: unknown,
+): typeof DesktopVoiceUnavailableReasonSchema.Type =>
+  (error instanceof Error ? voiceUnavailableReasonByMessage.get(error.message) : undefined) ??
+  "runtime-unavailable";
 
 export interface TrustedNativeRegistry {
   list(): Promise<readonly { id: string; name: string; manifest: NativeManifest }[]>;
@@ -92,12 +167,72 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     requestCalendarAccess(): Promise<void>;
     inputMonitoringStatus(): Promise<unknown>;
     requestInputMonitoringAccess(): Promise<void>;
+    openRecorder?(): Promise<void>;
+    meetingRecording?(
+      request: MeetingPageRecordingRequest,
+      event: DesktopIpc.DesktopIpcInvokeEvent,
+    ): Promise<{ state: string; active: boolean }>;
+    newMeetingNote?(title: string): Promise<void>;
+    menuBarPreferences?(): typeof MenuBarPreferences.Type;
+    updateMenuBarPreferences?(
+      input: typeof MenuBarPreferences.Type,
+    ): Promise<typeof MenuBarPreferences.Type>;
+    voiceSetupCommand?(
+      command: DesktopVoiceSetupCommand,
+      signal: AbortSignal,
+    ): Promise<DesktopVoiceSetupResult>;
+    onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
+    setVoiceEnabled?(enabled: boolean, signal: AbortSignal): Promise<void>;
+    setLaunchAtLogin?(enabled: boolean): void;
+    voiceMicrophones?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
-    voiceStatus?(): { state: string; enabled: boolean; error?: string };
+    voiceStatus?(): {
+      state: string;
+      enabled: boolean;
+      setupRequired?: boolean;
+      launchAtLogin?: boolean;
+      error?: string;
+    };
   },
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.MEETING_PAGE_RECORDING_CHANNEL,
+      payload: Schema.Struct({
+        command: Schema.Literals(["start", "stop", "status"]),
+        noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+      }),
+      result: Schema.Struct({ state: Schema.String, active: Schema.Boolean }),
+      handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
+        if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
+        return yield* Effect.tryPromise(() => native.meetingRecording!(request, event));
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL,
+      payload: Schema.Struct({
+        title: Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(200),
+          Schema.isPattern(/^[^\u0000-\u001f\u007f-\u009f]*$/),
+        ),
+      }),
+      result: Schema.Void,
+      handler: Effect.fn("desktop.ipc.native.newMeetingNote")(function* ({ title }, event) {
+        yield* trustedSender(event);
+        const create = native?.newMeetingNote;
+        if (!create)
+          return yield* Effect.tryPromise(() =>
+            Promise.reject(new Error("Meeting menu unavailable")),
+          );
+        yield* Effect.tryPromise(() => create.call(native, title));
+      }),
+    }),
+  );
   const permissions = yield* MacPermissions.MacPermissions;
   const context = yield* Effect.context<never>();
   const hostPlatform = yield* HostProcess.Platform;
@@ -117,6 +252,125 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       Effect.runPromiseWith(context)(permissions.showHelper(permission, null)),
     openSettings: (url) => Electron.shell.openExternal(url),
   });
+  const stopGuestClosed = observeWorkspaceGuestClosed((owner, guestId) => {
+    if (owner.isDestroyed() || owner.webContents.isDestroyed()) return;
+    try {
+      owner.webContents.send(Channels.WORKSPACE_APP_CLOSED_CHANNEL, guestId);
+    } catch {
+      /* The root window may have closed after the registry event. */
+    }
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(stopGuestClosed));
+  yield* Effect.gen(function* () {
+    const memory = process.getSystemMemoryInfo?.();
+    if (!memory) return;
+    if (!appMemoryPressure(memory)) return;
+    const owner = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      Option.isSome(owner) &&
+      !owner.value.isDestroyed() &&
+      !owner.value.webContents.isDestroyed()
+    )
+      owner.value.webContents.send(Channels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL);
+  }).pipe(Effect.ignoreCause, Effect.repeat(Schedule.spaced("15 seconds")), Effect.forkScoped);
+  let setupOwner: { window: Electron.BrowserWindow; frame: Electron.WebFrameMain } | undefined;
+  let detachSetupOwner = () => {};
+  const setupOperations = new Map<
+    string,
+    {
+      fiber: Fiber.Fiber<DesktopVoiceSetupResult, never>;
+      window: Electron.BrowserWindow;
+      frame: Electron.WebFrameMain;
+    }
+  >();
+  const closeSetup = async () => {
+    detachSetupOwner();
+    detachSetupOwner = () => {};
+    setupOwner = undefined;
+    await Promise.all(
+      [...setupOperations.values()].map((operation) =>
+        Effect.runPromiseWith(context)(Fiber.interrupt(operation.fiber)),
+      ),
+    );
+    setupOperations.clear();
+    return (
+      native?.voiceSetupCommand?.({ type: "close" }, new AbortController().signal) ??
+      Promise.resolve({ status: "unavailable" as const })
+    );
+  };
+  const detachSetupEvents = native?.onVoiceSetupEvent?.((event) => {
+    const owner = setupOwner;
+    if (
+      !owner ||
+      owner.window.isDestroyed() ||
+      owner.window.webContents.isDestroyed() ||
+      owner.window.webContents.mainFrame !== owner.frame
+    )
+      return;
+    owner.window.webContents.send(
+      Channels.NATIVE_VOICE_SETUP_EVENT_CHANNEL,
+      encodeVoiceSetupEvent(event),
+    );
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(async () => {
+      detachSetupEvents?.();
+      await closeSetup();
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_SETUP_CHANNEL,
+      payload: DesktopVoiceSetupRequestSchema,
+      result: DesktopVoiceSetupResultSchema,
+      handler: Effect.fn("desktop.ipc.native.voiceSetup")(function* (request, event) {
+        const window = yield* trustedSender(event);
+        if ("abortOperationId" in request) {
+          const operation = setupOperations.get(request.abortOperationId);
+          if (operation?.window === window && operation.frame === window.webContents.mainFrame)
+            yield* Fiber.interrupt(operation.fiber);
+          return { status: "ok" as const };
+        }
+        if (!native?.voiceSetupCommand) return { status: "unavailable" as const };
+        const { command, operationId } = request;
+        if (command.type === "close") return yield* Effect.promise(closeSetup);
+        if (command.type === "open") {
+          detachSetupOwner();
+          setupOwner = { window, frame: window.webContents.mainFrame };
+          const destroyed = () => {
+            void closeSetup();
+          };
+          window.webContents.once("destroyed", destroyed);
+          detachSetupOwner = () => window.webContents.removeListener("destroyed", destroyed);
+        } else if (
+          !setupOwner ||
+          setupOwner.window !== window ||
+          setupOwner.frame !== window.webContents.mainFrame
+        ) {
+          return { status: "error" as const, message: "Open voice setup first" };
+        }
+        if (setupOperations.has(operationId) || setupOperations.size >= 8)
+          return { status: "error" as const, message: "Voice setup is busy" };
+        const fiber = yield* Effect.gen(function* () {
+          const signal = yield* Effect.abortSignal;
+          return yield* Effect.promise(() => native.voiceSetupCommand!(command, signal));
+        }).pipe(Effect.forkScoped);
+        const operation = { fiber, window, frame: window.webContents.mainFrame };
+        setupOperations.set(operationId, operation);
+        const result = yield* Fiber.join(fiber).pipe(
+          Effect.onExit(() =>
+            Effect.sync(() => {
+              if (setupOperations.get(operationId) === operation)
+                setupOperations.delete(operationId);
+            }),
+          ),
+        );
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+
   const voiceResult = async (input?: typeof DesktopVoicePreferencesSchema.Type) => {
     if (!native?.voicePreferences || !native.updateVoicePreferences || !native.voiceStatus)
       return { status: "unavailable" as const };
@@ -126,10 +380,94 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         : await native.voicePreferences();
       const validated = decodeVoicePreferences(preferences);
       return { status: "ok" as const, preferences: validated, ...native.voiceStatus() };
-    } catch {
-      return { status: "unavailable" as const };
+    } catch (error) {
+      return {
+        status: "unavailable" as const,
+        unavailableReason: classifyVoiceUnavailableReason(error),
+      };
     }
   };
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_MENU_BAR_GET_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.NullOr(MenuBarPreferences),
+      handler: Effect.fn("desktop.ipc.native.menuBarGet")(function* (_, event) {
+        yield* trustedSender(event);
+        return native?.menuBarPreferences?.() ?? null;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_MENU_BAR_SET_CHANNEL,
+      payload: MenuBarPreferences,
+      result: Schema.NullOr(MenuBarPreferences),
+      handler: Effect.fn("desktop.ipc.native.menuBarSet")(function* (preferences, event) {
+        yield* trustedSender(event);
+        if (!native?.updateMenuBarPreferences) return null;
+        const result = yield* Effect.tryPromise(() =>
+          native.updateMenuBarPreferences!(preferences),
+        );
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_ENABLED_CHANNEL,
+      payload: Schema.Boolean,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceEnabled")(function* (enabled, event) {
+        yield* trustedSender(event);
+        if (!native?.setVoiceEnabled) return { status: "unavailable" as const };
+        yield* Effect.tryPromise((signal) => native.setVoiceEnabled!(enabled, signal));
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult());
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL,
+      payload: Schema.Boolean,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceLaunchAtLogin")(function* (enabled, event) {
+        yield* trustedSender(event);
+        if (!native?.setLaunchAtLogin) return { status: "unavailable" as const };
+        yield* Effect.sync(() => native.setLaunchAtLogin!(enabled));
+        yield* trustedSender(event);
+        const result = yield* Effect.promise(() => voiceResult());
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_VOICE_MICROPHONES_CHANNEL,
+      payload: Schema.Undefined,
+      result: VoiceMicrophonesResult,
+      handler: Effect.fn("desktop.ipc.native.voiceMicrophones")(function* (_, event) {
+        yield* trustedSender(event);
+        if (!native?.voiceMicrophones) return { status: "unavailable" as const };
+        const microphones = yield* Effect.tryPromise(async () => {
+          const rows = await native.voiceMicrophones!();
+          return decodeVoiceMicrophones(rows);
+        }).pipe(Effect.orElseSucceed(() => undefined));
+        if (microphones === undefined)
+          return {
+            status: "unavailable" as const,
+            unavailableReason: "runtime-unavailable" as const,
+          };
+        yield* trustedSender(event);
+        return { status: "ok" as const, microphones };
+      }),
+    }),
+  );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_VOICE_PREFERENCES_CHANNEL,
@@ -228,9 +566,36 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Void,
       handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
         yield* trustedSender(event);
+        const openRecorder = native?.openRecorder;
+        if (openRecorder) {
+          yield* Effect.tryPromise(() => openRecorder.call(native));
+          return;
+        }
         yield* Effect.tryPromise(() =>
           Electron.shell.openExternal("clips://open", { activate: false }),
         );
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.WORKSPACE_APP_CLOSE_CHANNEL,
+      payload: Schema.Int.check(Schema.isGreaterThan(0)),
+      result: Schema.Boolean,
+      handler: Effect.fn("desktop.ipc.native.closeWorkspaceApp")(function* (guestId, event) {
+        const owner = yield* trustedSender(event);
+        return yield* Effect.promise(() => closeWorkspaceGuest(owner, guestId));
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.WORKSPACE_APPS_CLOSE_CHANNEL,
+      payload: Schema.Undefined,
+      result: Schema.Boolean,
+      handler: Effect.fn("desktop.ipc.native.closeWorkspaceApps")(function* (_, event) {
+        const owner = yield* trustedSender(event);
+        return yield* Effect.promise(() => closeWorkspaceGuests(owner));
       }),
     }),
   );

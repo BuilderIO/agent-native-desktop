@@ -6,6 +6,8 @@ import {
   bootMeetingPermissionSpotlight,
   type PermissionKind,
   type PermissionStatuses,
+  type MeetingSetupState,
+  type MeetingPreferences,
 } from "@agent-native/native/meeting-desktop-electron";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
@@ -24,6 +26,16 @@ export function createMeetingDesktopHost(options: {
   backgroundProof: boolean;
   owner(): Owner | undefined;
   permissions(): Promise<PermissionStatuses>;
+  setup?: {
+    read(): Promise<MeetingSetupState>;
+    connectCalendar(isCurrent: () => boolean): void | Promise<void>;
+    enableNotifications(isCurrent: () => boolean): Promise<void>;
+  };
+  settings?: {
+    read(): Promise<MeetingPreferences>;
+    update(input: MeetingPreferences, isCurrent: () => boolean): Promise<MeetingPreferences>;
+    openCalendars(isCurrent: () => boolean): void | Promise<void>;
+  };
   capturePermissions(): Omit<PermissionStatuses, "calendar">;
   openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
   closePermissionSettings(): void;
@@ -140,14 +152,51 @@ export function createMeetingDesktopHost(options: {
           spotlightDeadline.unref();
         },
         async recheckPermissions() {
-          const statuses = await options.permissions();
-          if (current()) await auxiliary.showPermissions(statuses);
+          await showPermissions();
         },
+        ...(options.settings
+          ? {
+              updateMeetingPreferences: async (input: MeetingPreferences) => {
+                if (!current()) throw new Error("Meeting session changed");
+                const result = await options.settings!.update(input, current);
+                if (!current()) throw new Error("Meeting session changed");
+                return result;
+              },
+              connectCalendar: () => {
+                if (current()) return options.settings!.openCalendars(current);
+              },
+            }
+          : {}),
+        ...(options.setup
+          ? {
+              connectCalendar: () => {
+                if (current()) return options.setup!.connectCalendar(current);
+              },
+              async enableNotifications() {
+                if (!current()) return;
+                await options.setup!.enableNotifications(current);
+                if (current()) await showPermissions();
+              },
+            }
+          : {}),
         openNotes: () => {
           if (current()) options.openNotes();
         },
       },
     });
+    async function showPermissions() {
+      const statuses = await options.permissions();
+      if (!current()) return;
+      let setup: MeetingSetupState | undefined;
+      if (options.setup) {
+        try {
+          setup = await options.setup.read();
+        } catch {
+          setup = { calendar: "unavailable", notifications: "unknown" };
+        }
+      }
+      if (current()) await auxiliary.showPermissions(statuses, undefined, setup, "status");
+    }
     const permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {
       if (!current()) {
@@ -172,10 +221,11 @@ export function createMeetingDesktopHost(options: {
       current,
       auxiliary,
       preview,
-      async showPermissions() {
-        const statuses = await options.permissions();
-        if (!current()) return;
-        await auxiliary.showPermissions(statuses);
+      showPermissions,
+      async showSettings() {
+        if (!options.settings) throw new Error("Meeting settings unavailable");
+        const snapshot = await options.settings.read();
+        if (current()) await auxiliary.showSettings(snapshot);
       },
       dispose() {
         clearInterval(monitor);
@@ -225,6 +275,7 @@ export function createMeetingDesktopHost(options: {
     },
     refreshOwner,
     showPermissions: () => get().showPermissions(),
+    showSettings: () => get().showSettings(),
     async showPreview(anchor: Rect) {
       const run = get();
       const image = await run.owner.contents.capturePage();

@@ -1,5 +1,22 @@
 # Meeting Notes desktop host integration
 
+## Recording from an app note
+
+The sandboxed app preload exposes `window.agentNativeMeetingRecording` with
+`start(noteId)`, `stop(noteId)` and `status(noteId)`. Each returns a promise of
+`{ state, active }`. The host accepts only the current Meeting Notes guest main
+frame, its selected authenticated session and the uniquely open note's ID.
+`start` uses the menu's existing permission and native-helper recording path.
+`stop` cannot finish another note. A rejected start or finish must remain a
+visible retryable failure; never fall back to browser capture after rejection.
+
+The hosted note's recording control must use this bridge when present, poll
+status while active, and use browser recording only when the bridge is absent.
+Native recording persists when navigating away from the note. The note's server
+recording and transcript queries continue to supply durable state and segments.
+Bridge availability and unit tests do not establish installed capture success;
+that requires a note-page start and non-zero helper frames in the signed build.
+
 The owned controller is exported from `@agent-native/native/meeting-desktop-electron`. The integrator owns the existing desktop native host and shell mounts. This track does not edit those shared seams.
 
 ## Wiring
@@ -62,3 +79,133 @@ Supply `detectionPermissionGranted` separately from capture permission. Granted 
 The shared host alone resolves the current workspace's app partition, opens settings at the app calendar page, joins approved conference links through its existing external-navigation policy and handles updater/quit policy. The shared host mount is implemented separately from the native adapter. Its normal packaged boot must exercise the real menu and app session; native-only fixtures do not establish that wiring. Real grants and calls remain separate checks. The native system menu cannot receive a style score without a matched reference/export.
 
 The desktop host owns one menu bar item and supplies both feature feeds. Its application-menu New Note uses the same direct-note capture path as the menu bar. Passive detection starts independently of capture grants. A user recording demand from either the menu or a detector notice invokes the permission helper and rechecks the original session and identity. Native panels are registered as auxiliary windows so they cannot become the shell fallback. The background resolver retries within the host scope while the local backend initializes; shutdown interrupts it before disposal. No connected-web-calendar read asks for a native Calendar grant.
+
+## Live recording widget
+
+The existing desktop adapter now consumes the flow's `onRecordingNote` callback,
+so both new-note and existing-note capture populate a recording-bound live rail.
+No shared shell mount is needed. The rail expands a recent transcript, reads only
+through the existing session-authenticated note/transcript actions, and opens the
+recording note. It reads every five seconds while recording, skips unchanged
+renders, aborts on stop/revoke, and exposes unavailable/retry honestly. Transcript
+pages remain bounded and cached offsets recover when segments are removed.
+`refreshLiveNote()` joins an in-flight read and is available for explicit refresh.
+
+Local packaged fixtures use synthetic capture/detection and an isolated account.
+Real capture and comparison with the reference desktop remain separate acceptance
+checks; neither is proved by hidden native panels or local action responses.
+
+## Meeting setup and native prompts
+
+The Electron adapter now uses the supplied host's `Notification` constructor for
+calendar/call recording offers. No shared-shell edit is needed: the existing
+host spreads Electron into that adapter. The banner click takes the same guarded
+recording path as the local prompt. It is single-use and closes on notice
+replacement, meeting end, recording start, revocation and disposal. Hidden proof
+mode never sends OS notifications. A native delivery failure reports a generic
+error and leaves the local prompt usable.
+
+For the setup card, supply the optional `setup` adapter to
+`createMeetingDesktopHost`. Its `read()` returns `{ calendar, notifications }`:
+calendar is `connected`, `not-connected` or `unavailable`, and notifications is
+`granted`, `denied` or `unknown`. This is connection state, separate from native
+Calendar permission. Derive calendar state from the authenticated existing
+`list-meeting-calendar-events` action's providerState: a missing connection means
+not-connected; partial/failed reads mean unavailable. Never infer a connection
+from an empty event list. Use the current workspace's selected session.
+
+`connectCalendar(isCurrent)` must check the supplied guard and open the existing
+`/settings/calendar` app route. `enableNotifications(isCurrent)` must check the
+guard before requesting native access, and check again after awaits. `read()`
+must query actual OS authorization; `Notification.isSupported()` only means the
+platform supports notifications. Keep unknown until a real check returns.
+Permission probing never initiates a grant. The existing explicit Meeting access
+menu can continue to call `showPermissions()`; when setup is supplied, that method
+also displays connection and notification status. Recheck reads fresh state.
+The setup action retains a generic error and retry after rejection, coalesces
+clicks, and cannot reopen a dismissed or superseded guide.
+
+The setup adapter is not yet supplied by the shared host. That wiring and a native
+notification authorization probe remain required. The setup renderer's hidden
+Electron screenshots exercise synthetic states; they prove layout and dispatch,
+not permission grants. No original desktop reference is available for style
+scoring, so neither changed screen has a fidelity score or claim. Installed real
+microphone/system audio, calendar connection, notification delivery and final
+summary acceptance still require the notarized bundle and the user's OS grants.
+
+## Persisted meeting settings
+
+The meeting controller now exports `preferences()` and `updatePreferences(input)`.
+They require the current authenticated owner; saves serialize, recheck identity
+before atomic replacement, and use an owner/origin hash under `stateDir` with
+private permissions. Corrupt state is reported and preserved. Detection defaults
+to the existing behavior, system audio defaults on, and lead time defaults to60
+seconds. Supported lead times are0,60,300,600seconds. The helper receives this
+value and compares it to the real event start without rewriting event times.
+
+Disabling detection stops only its own watcher and clears pending prompts. It
+does not cancel an active recording. Audio changes apply at the next recording;
+the router snapshots its source choice. `isDetecting()` reports watcher state;
+`isEnabled()` continues to report whether the controller's account scope exists.
+The menu session's `detection.isEnabled` callback must now use `isDetecting()`.
+
+Supply optional `settings` to `createMeetingDesktopHost`: `read` delegates to the
+controller's `preferences`, `update(input,isCurrent)` rechecks the guard then
+calls `updatePreferences`, and `openCalendars(isCurrent)` opens the authorized
+calendar settings route. Mount a Meeting settings menu action calling the host's
+`showSettings()`. The local surface displays confirmed persisted values, blocks
+repeated saves, and retains errors/retry. It never initiates recording.
+
+The controller passes `{ systemAudio }` to `permissionGranted`. The shared host
+must forward that choice into `captureAccess.prepare(current,sources)` and omit
+its screen-grant requirement when false; `captureAccess.fix` accepts the same
+optional source choice. Both default to requiring system audio for compatibility.
+A microphone-only recording still requires microphone access.
+
+`calendarIds:null` means all available calendars, `[]` means none, and an explicit
+list filters strictly on a validated event `calendarId`. Missing IDs are excluded
+under an explicit selection. Service dependency: the current connected-event feed
+omits per-calendar IDs. The calendar reader/action owner must preserve the
+provider calendar ID in event rows and supply selectable calendar metadata before
+claiming that the native calendar selector is complete. The local calendar
+settings link alone does not prove that requirement. No credential is requested.
+
+Source settings and setup surfaces have hidden Electron render receipts for
+pending, failure, retry and confirmation with no focus or overflow. They have no
+matched desktop reference for style scoring, so there is no fidelity claim.
+Real installed capture and permission checks remain separate acceptance work.
+
+Microphone-only journals now persist `systemAudio:false`; older journals without
+that field still require both tracks. Recovery preserves the selection, rejects
+unexpected system chunks, and retains the existing sequence/upload completeness
+checks. The finalize action already accepts zero system chunks. No old two-track
+expectation was removed: the original six-chunk case remains, and a new
+microphone-only three-chunk case was added.
+
+## Meeting in-page record path (11/3 18:18)
+
+The meeting-notes web template's in-page "Start recording" does not call this
+native module. `TranscriptPanel.start(true)` calls `startTranscriptRecorder`,
+a browser `MediaRecorder` that requests `getDisplayMedia({audio:true,video:true})`
+then `getUserMedia({audio:true})` and posts chunks to
+`/_agent-native/transcribe-voice`. So its failure is the embedded page's media
+denial, fixed by the app-main-frame media grant in
+`apps/desktop/src/preview/BrowserSession.ts` (`media` -> `grantAppMedia`,
+`display-capture` -> granted for a live app main frame). macOS system audio rides
+`setDisplayMediaRequestHandler({useSystemPicker:true})`; `supportsSystemAudio`
+stays Windows-only for the `"loopback"` fallback, which is correct for Electron 44.
+The native helper path (tray "New note", notice accept) is separate and captures
+mic + system audio itself.
+
+## Desktop settings and setup wiring status (11/3 18:18)
+
+`settings` is supplied to `createMeetingDesktopHost` via `meetingSettingsAdapter`
+(guarded read/update + `openCalendars`), and the application menu's "Meeting
+settings" item calls `meetingHost.showSettings()`. The `setup` adapter remains
+unsupplied: its calendar half is reachable through Meeting settings -> "Choose
+calendars" -> `/settings/calendar`, but its notification half needs an OS
+authorization probe that Electron 44 does not expose
+(`systemPreferences` has only `getMediaAccessStatus`/`askForMediaAccess`/
+`isTrustedAccessibilityClient`), so supplying setup would pin the card to
+"Notifications: unknown" and never reach the ready state. Needs a native helper
+(or a shell-owned probe) before it is honest to wire.

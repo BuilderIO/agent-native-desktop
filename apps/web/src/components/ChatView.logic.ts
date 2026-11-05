@@ -314,6 +314,18 @@ export function resolveWorktreeSetupProgress(input: {
   };
 }
 
+/**
+ * The chat pane beside an open app never renders a right panel: the app owns that side of the
+ * window, and a panel wedged between the two panes gave the user controls with nowhere to work.
+ * Plain chat keeps whatever the user asked for.
+ */
+export function resolveRightPanelOpen(input: {
+  readonly chatBesideApp: boolean;
+  readonly requestedOpen: boolean;
+}): boolean {
+  return input.chatBesideApp ? false : input.requestedOpen;
+}
+
 export function resolveDraftHeroState(input: {
   isLocalDraftThread: boolean;
   hasTimelineEntries: boolean;
@@ -321,7 +333,15 @@ export function resolveDraftHeroState(input: {
   draftHeroDockRequested: boolean;
   backgroundSubmissionPending: boolean;
   hasWorktreeSetupCard?: boolean;
+  /**
+   * The chat shares its window with a docked app panel. Keep the ordinary
+   * thread/composer layout there instead of the centered new-thread hero.
+   */
+  appPanelCompact?: boolean;
 }): boolean {
+  if (input.appPanelCompact) {
+    return false;
+  }
   if (input.hasWorktreeSetupCard) {
     return false;
   }

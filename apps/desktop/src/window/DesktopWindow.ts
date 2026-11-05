@@ -1,6 +1,7 @@
 import {
   appAuthOrigin,
   isAuthAppSession,
+  isRegisteredAppSession,
   isInitialPopupUrl,
   registerAuthPopup,
   unregisterAuthPopup,
@@ -15,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as Electron from "electron";
+import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
 
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 
@@ -37,6 +39,8 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { PASSKEY_BRIDGE_ARGUMENT } from "../preview/GuestProtocol.ts";
+import { isMeetingRecordingAppUrl } from "../native/MeetingPageRecording.ts";
+import { isClipsAppUrl } from "../native/DisplayCaptureIntent.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -525,7 +529,23 @@ export const make = Effect.gen(function* () {
       webPreferences.nodeIntegrationInSubFrames = false;
       const appPartition = params.partition.startsWith("persist:t3code-preview-agent-native-app-");
       webPreferences.contextIsolation = appPartition;
-      if (appPartition) delete webPreferences.preload;
+      if (appPartition) {
+        delete webPreferences.preload;
+        if (typeof params.src === "string" && isClipsAppUrl(params.src)) {
+          webPreferences.preload = environment.preloadPath.replace(
+            /preload\.cjs$/,
+            "display-capture-preload.cjs",
+          );
+        } else if (
+          environment.platform === "darwin" &&
+          typeof params.src === "string" &&
+          isMeetingRecordingAppUrl(params.src)
+        )
+          webPreferences.preload = environment.preloadPath.replace(
+            /preload\.cjs$/,
+            "meeting-recording-preload.cjs",
+          );
+      }
       webPreferences.disableHtmlFullscreenWindowResize = true;
       if (!appPartition && previewPasskeys.bridgeEnabled) {
         webPreferences.additionalArguments = [
@@ -613,11 +633,13 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
+      if (isRegisteredAppSession(contents.session)) registerWorkspaceGuest(contents, window);
       const reportAppNavigationError = (
         kind: "blocked" | "preparation" | "timeout" = "blocked",
+        host?: string,
       ) => {
         if (window.isDestroyed() || contents.isDestroyed()) return;
-        const detail = JSON.stringify({ guestId: contents.id, kind });
+        const detail = JSON.stringify({ guestId: contents.id, kind, host });
         void window.webContents
           .executeJavaScript(
             `window.dispatchEvent(new CustomEvent("agent-native-app-navigation-error", { detail: ${detail} }))`,
@@ -628,7 +650,7 @@ export const make = Effect.gen(function* () {
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,
-          reportAppNavigationError,
+          (host) => reportAppNavigationError("blocked", host),
         );
         contents.once("destroyed", detachReporter);
       }
@@ -661,7 +683,16 @@ export const make = Effect.gen(function* () {
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
           contents.setWindowOpenHandler(({ url }) => {
-            if (!parentIsValid() || popup || !isInitialPopupUrl(url, expectedOrigin)) {
+            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)) {
+              // Any other link a page opens in a new window goes to the default browser, like a standard browser tab.
+              if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+                void runPromise(electronShell.openExternal(url));
+              } else {
+                reportAppNavigationError();
+              }
+              return { action: "deny" };
+            }
+            if (!parentIsValid() || popup) {
               reportAppNavigationError();
               return { action: "deny" };
             }
@@ -701,8 +732,8 @@ export const make = Effect.gen(function* () {
                   !registerAuthPopup(appSession, child.webContents.id, {
                     parentId: contents.id,
                     parentIsValid: valid,
-                    onBlockedNavigation: () => {
-                      reportAppNavigationError();
+                    onBlockedNavigation: (host) => {
+                      reportAppNavigationError("blocked", host);
                       close();
                     },
                   })
@@ -854,6 +885,7 @@ export const make = Effect.gen(function* () {
     window.on("close", () => {
       runFork(flushBoundsPersist);
     });
+    protectWorkspaceWindowClose(window);
 
     if (environment.platform === "darwin") {
       // Mouse drivers can deliver Back/Forward as macOS swipe gestures instead of buttons.

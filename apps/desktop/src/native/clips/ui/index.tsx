@@ -1,0 +1,288 @@
+import { SettingsRoot } from "./settings/SettingsRoot.tsx";
+import { SignInRoot } from "./settings/SignInRoot.tsx";
+import { Bubble } from "./overlays/bubble.tsx";
+import { RecoveryRoot } from "./RecoveryRoot.tsx";
+import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
+import { useState, useLayoutEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
+import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
+import { Header, type CaptureMode } from "./components/Header.tsx";
+import { BottomButton } from "./components/BottomButton.tsx";
+import { BottomHint } from "./components/BottomHint.tsx";
+import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
+import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
+import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
+import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { recorderError } from "./lib/recorder-error.ts";
+import {
+  recorderFinalizing,
+  recorderRecordingInFlight,
+  recorderStartLabel,
+  recorderStartPending,
+} from "./lib/recorder-copy.ts";
+import type { MacosPrivacyPane } from "./lib/permission-status.ts";
+import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
+import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
+import "./tailwind.css";
+import "./adapter.css";
+
+function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]): MediaDeviceInfo[] {
+  return items.map(({ id, label }) => ({
+    deviceId: id,
+    groupId: "",
+    kind,
+    label,
+    toJSON: () => ({ deviceId: id, kind, label }),
+  }));
+}
+function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
+  const state = useRecorder();
+  const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
+  const [readinessOpen, setReadinessOpen] = useState(true);
+  const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
+  const [systemAudio, setSystemAudio] = useState(true);
+  const appRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = appRef.current;
+    if (!node) return;
+    const resize = () => {
+      void bridge()
+        .request("resize", { height: Math.ceil(node.getBoundingClientRect().height) })
+        .catch(() => {});
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    resize();
+    return () => observer.disconnect();
+  }, []);
+  const chooseMode = (mode: CaptureMode) => {
+    setCaptureMode(mode);
+    element<HTMLInputElement>("system-audio").checked = mode !== "camera" && systemAudio;
+    change("mode", mode === "camera" ? "camera" : "screen");
+    if (state.camera !== (mode !== "screen")) click("camera");
+  };
+  const source: CaptureSource =
+    state.capture === "region" ? "region" : state.capture === "window" ? "window" : "full-screen";
+  const request = (command: string) => {
+    void bridge()
+      .request(command)
+      .catch(() => {
+        element("error").textContent = "That didn’t work. Please try again.";
+        element("error").hidden = false;
+      });
+  };
+  const failure = recorderError(state.error);
+  const startPending = recorderStartPending(state.phase);
+  const recordingInFlight = recorderRecordingInFlight(state.phase);
+  const finalizing = recorderFinalizing(state.phase);
+  const startLabel = recorderStartLabel(
+    state.label,
+    captureMode,
+    state.phase,
+    state.localRecordingMode,
+  );
+  const retryFailure = () => {
+    if (state.retry === "settings") {
+      openPermission(lastPermissionPane.current);
+      return;
+    }
+    if (state.retry === "upload") {
+      click("retry");
+      return;
+    }
+    click(
+      state.retry === "camera"
+        ? "camera"
+        : state.retry === "microphone"
+          ? "mic"
+          : state.retry === "recording"
+            ? "start"
+            : "refresh",
+    );
+  };
+  const openPermission = (pane: MacosPrivacyPane) => {
+    lastPermissionPane.current = pane;
+    void bridge()
+      .request("openPermission", { pane })
+      .catch(() => {
+        element("error").setAttribute("data-retry", "settings");
+        element("error").textContent = "System Settings could not open. Try again.";
+        element("error").hidden = false;
+      });
+  };
+  return (
+    <div className="app app-recorder" ref={appRef}>
+      {state.confirm ? (
+        <MicOffConfirmation
+          onBack={() => click("mic-off-cancel")}
+          onContinue={() => click("mic-off-confirm")}
+        />
+      ) : null}
+      <div className="recorder-home-content">
+        <Header mode={captureMode} onModeChange={chooseMode} />
+        {state.localRecordingMode !== "off" ? (
+          <LocalRecordingModeBanner
+            mode={state.localRecordingMode === "separate" ? "separate" : "composed"}
+          />
+        ) : null}
+        <div className="panel" inert={startPending}>
+          {captureMode !== "camera" ? (
+            <SourceRow
+              value={state.capture === "window" && state.sourceId ? state.sourceId : source}
+              onChange={(next) => change("mode", next === "full-screen" ? "screen" : next)}
+              includeRegion
+              recentWindows={state.capture === "window" ? state.sources : []}
+              onWindowSelect={(id) => change("source", id)}
+            />
+          ) : null}
+          <MediaDeviceRow
+            kind="camera"
+            devices={devices("videoinput", state.cameras)}
+            selectedId={state.cameraId}
+            onSelect={(id) => change("camera-device", id)}
+            onRefresh={() => {
+              if (!state.camera) click("camera");
+              else change("camera-device", state.cameraId);
+            }}
+            on={state.camera}
+            onToggle={() => {
+              chooseMode(
+                state.camera ? "screen" : captureMode === "camera" ? "camera" : "screen-camera",
+              );
+            }}
+          />
+          <MediaDeviceRow
+            kind="mic"
+            devices={devices("audioinput", state.mics)}
+            selectedId={state.micId}
+            onSelect={(id) => change("mic-device", id)}
+            onRefresh={() => {
+              if (!state.mic) click("mic");
+              else change("mic-device", state.micId);
+            }}
+            on={state.mic}
+            onToggle={() => click("mic")}
+            systemAudio={captureMode !== "camera" && systemAudio}
+            onSystemAudioToggle={(enabled) => {
+              if (enabled && captureMode === "camera") chooseMode("screen-camera");
+              setSystemAudio(enabled);
+              element<HTMLInputElement>("system-audio").checked = enabled;
+            }}
+            meterActive={!recordingInFlight}
+          />
+        </div>
+        <button
+          data-recovery-focus-fallback
+          className={startPending ? "primary start start-loading" : "primary start"}
+          disabled={state.disabled || finalizing}
+          aria-busy={state.disabled || finalizing}
+          aria-label={finalizing ? startLabel : undefined}
+          onClick={() => click("start")}
+        >
+          <span className="rec-dot" aria-hidden="true" />
+          <span className="start-label">{startLabel}</span>
+          {startPending ? (
+            <span aria-hidden="true" className="start-loading-shimmer skeleton-shimmer" />
+          ) : null}
+        </button>
+        {state.error && (!state.recovery || !state.recoveryRetained) ? (
+          <>
+            {failure.kind === "storage" ? (
+              <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+            ) : failure.panes.length ? (
+              <PermissionRecoveryBanner
+                kind={failure.kind}
+                message={failure.message}
+                panes={failure.panes}
+                onRetry={retryFailure}
+                onOpenPermission={openPermission}
+              />
+            ) : (
+              <div className="error-banner" role="alert">
+                {failure.message}
+                <Button variant="outline" size="sm" onClick={retryFailure}>
+                  Try again
+                </Button>
+              </div>
+            )}
+            {failure.panes.length ? (
+              <ReadinessPanel
+                mode={captureMode}
+                cameraOn={state.camera}
+                micOn={state.mic}
+                includeFnMonitoring={false}
+                includeVoicePaste={false}
+                open={readinessOpen}
+                onOpenChange={setReadinessOpen}
+                onOpenPermission={openPermission}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      {recoveryEntry}
+      {state.storageMissing ? (
+        <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+      ) : null}
+      <div className="bottom-row">
+        {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
+        <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
+        <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
+      </div>
+    </div>
+  );
+}
+const route = location.hash.slice(1).split("?")[0];
+if (route === "popover") {
+  document.documentElement.dataset.clipsRoute = "popover";
+  document.body.dataset.clipsRoute = "popover";
+  installController();
+  createRoot(element("recorder-root")).render(
+    <RecoveryRoot>{(entry) => <Recorder recoveryEntry={entry} />}</RecoveryRoot>,
+  );
+} else if (route === "settings" || route === "sign-in") {
+  document.documentElement.dataset.clipsRoute = route;
+  document.body.dataset.clipsRoute = route;
+  const navigate = (destination: string) => {
+    void bridge()
+      .request("settingsNavigate", { destination })
+      .catch(() => {});
+  };
+  createRoot(element("recorder-root")).render(
+    route === "settings" ? (
+      <SettingsRoot
+        initialTab={
+          new URLSearchParams(location.hash.split("?")[1]).get("tab") === "advanced"
+            ? "advanced"
+            : "general"
+        }
+        onBack={() => navigate("popover")}
+        onSignedOut={() => navigate("sign-in")}
+      />
+    ) : (
+      <SignInRoot
+        onSignedIn={() => navigate("popover")}
+        onChangeServer={() => navigate("settings-server")}
+      />
+    ),
+  );
+} else if (route === "bubble") {
+  document.documentElement.dataset.clipsRoute = "bubble";
+  document.body.dataset.clipsRoute = "bubble";
+  createRoot(element("recorder-root")).render(<Bubble />);
+} else if (
+  ["controls", "countdown", "region", "guides", "border", "preparing"].includes(route || "")
+) {
+  const routeNames: Record<string, string> = {
+    controls: "toolbar",
+    preparing: "preparing",
+    region: "region-capture-selector",
+    guides: "region-guides",
+    border: "region-record-border",
+  };
+  document.documentElement.dataset.clipsRoute = routeNames[route!] || route!;
+  document.body.dataset.clipsRoute = routeNames[route!] || route!;
+  createRoot(element("recorder-root")).render(<OverlayRoot mode={route as RecorderOverlayMode} />);
+}

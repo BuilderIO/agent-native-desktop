@@ -1,4 +1,5 @@
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -33,7 +34,7 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { usageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
-import { resolveDraftHeroState } from "./ChatView.logic";
+import { resolveDraftHeroState, resolveRightPanelOpen } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -399,6 +400,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
@@ -410,6 +413,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -425,6 +430,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    compactComposer = false,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
@@ -1068,7 +1074,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelKind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
+  const rightPanelOpen = resolveRightPanelOpen({
+    chatBesideApp: compactComposer,
+    requestedOpen: rightPanelState.isOpen,
+  });
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const rightPanelPresenceValue = {
@@ -1596,6 +1605,7 @@ export default function ChatView(props: ChatViewProps) {
     draftHeroDockRequested,
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
+    appPanelCompact: compactComposer,
   });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
@@ -2387,6 +2397,7 @@ export default function ChatView(props: ChatViewProps) {
     diffOpen,
     previewPanelOpen,
     rightPanelOpen,
+    chatBesideApp: compactComposer,
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
@@ -2793,7 +2804,7 @@ export default function ChatView(props: ChatViewProps) {
         : serverConfig === null
           ? "Side chats are not ready yet. Try again in a moment."
           : serverConfig.environment.capabilities.sideChats !== true
-            ? "Update this environment's T3 Code server to use side chats."
+            ? `Update this environment's ${APP_BASE_NAME} server to use side chats.`
             : sideChatsOffered && !isServerThread
               ? "Side chats start after the first message."
               : sideChat.available &&
@@ -2838,6 +2849,7 @@ export default function ChatView(props: ChatViewProps) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    connectAiStable,
     openProviderSetupStable,
     toggleInteractionModeStable,
   } = useComposerSelection({
@@ -3270,6 +3282,9 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      // Beside an open app the chat pane is a narrow side column; a right-panel button there would
+      // open the panel over the app, so this layout owns no right-panel control at all.
+      showRightPanelControl={!compactComposer}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -3489,7 +3504,7 @@ export default function ChatView(props: ChatViewProps) {
                 onIsAtEndChange={onIsAtEndChangeStable}
                 onViewportAttach={attachTimelineViewport}
                 onFooterGrow={onTimelineFooterGrowStable}
-                hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                 emptyPlaceholderInset={composerReservedHeight}
                 topFadeEnabled={!hasTimelineTopBanner}
                 {...(threadHistoryControls === undefined
@@ -3718,6 +3733,7 @@ export default function ChatView(props: ChatViewProps) {
                               }
                               onProviderModelSelect={onProviderModelSelectStable}
                               onOpenProviderSetup={openProviderSetupStable}
+                              onConnectAi={connectAiStable}
                               getModelDisabledReason={getModelDisabledReason}
                               toggleInteractionMode={toggleInteractionModeStable}
                               handleRuntimeModeChange={handleRuntimeModeChangeStable}

@@ -369,3 +369,127 @@ NodeTest.test("a delayed selection cannot restore a removed manifest app", async
   NodeAssert.equal(service.snapshot(a).selected, null);
   service.dispose();
 });
+
+NodeTest.test(
+  "same-identity refresh retains the ready catalog and selection until its result",
+  async () => {
+    const f = fixture();
+    f.set(a, { status: "ok", value: id(a) });
+    let response: Promise<Result<unknown>> = Promise.resolve({ status: "ok", value: catalog });
+    const s = await WorkspaceService.open(f.storage, f.source, { read: () => response });
+    await s.putMetadata({ connection: a, label: "A" });
+    await s.refresh(a);
+    await s.select(a, "crm-2");
+    const ready = s.snapshot(a);
+    NodeAssert.equal(ready.selected, "crm-2");
+    const first = deferred<Result<unknown>>();
+    response = first.promise;
+    const stale = s.refresh(a);
+    NodeAssert.deepEqual(s.snapshot(a), { ...ready, status: "loading" });
+    const second = deferred<Result<unknown>>();
+    response = second.promise;
+    const latest = s.refresh(a);
+    NodeAssert.equal((await s.select(a, "crm-2")).status, "unavailable");
+    NodeAssert.deepEqual(s.snapshot(a), { ...ready, status: "loading" });
+    first.resolve({ status: "ok", value: { apps: [] } });
+    await stale;
+    NodeAssert.deepEqual(s.snapshot(a), { ...ready, status: "loading" });
+    second.resolve({ status: "ok", value: catalog });
+    await latest;
+    NodeAssert.deepEqual(s.snapshot(a), ready);
+    response = Promise.resolve({ status: "ok", value: { apps: [] } });
+    await s.refresh(a);
+    NodeAssert.deepEqual(s.snapshot(a).apps, []);
+    s.dispose();
+  },
+);
+
+NodeTest.test(
+  "loading never retains apps across identity changes, final failures or removal",
+  async () => {
+    for (const change of ["principal", "epoch", "revocation", "failure", "remove"] as const) {
+      const f = fixture();
+      const original = id(a);
+      f.set(a, { status: "ok", value: original });
+      let response: Promise<Result<unknown>> = Promise.resolve({ status: "ok", value: catalog });
+      const s = await WorkspaceService.open(f.storage, f.source, { read: () => response });
+      await s.putMetadata({ connection: a, label: "A" });
+      await s.refresh(a);
+      const pending = deferred<Result<unknown>>();
+      response = pending.promise;
+      if (change === "remove") {
+        await s.remove(a);
+        await s.putMetadata({ connection: a, label: "New connection" });
+      } else if (change === "failure") {
+        response = Promise.resolve({ status: "unavailable" });
+        await s.refresh(a);
+        response = pending.promise;
+      } else {
+        f.set(a, {
+          status: "ok",
+          value: {
+            ...original,
+            ...(change === "principal" ? { principalId: "new-user" } : {}),
+            ...(change === "epoch" ? { epoch: "new-epoch" } : {}),
+            ...(change === "revocation" ? { revocation: "new-revocation" } : {}),
+          },
+        });
+      }
+      const refreshing = s.refresh(a);
+      NodeAssert.deepEqual(s.snapshot(a).apps, [], change);
+      NodeAssert.equal(s.snapshot(a).selected, null, change);
+      pending.resolve({ status: "revoked" });
+      await refreshing;
+      NodeAssert.deepEqual(s.snapshot(a).apps, [], change);
+      s.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "retained loading apps clear on terminal results and an identity change during read",
+  async () => {
+    for (const ending of [
+      "unavailable",
+      "revoked",
+      "unauthenticated",
+      "unsupported",
+      "unreadable",
+      "invalid-manifest",
+      "identity-change",
+    ] as const) {
+      const f = fixture();
+      f.set(a, { status: "ok", value: id(a) });
+      let response: Promise<Result<unknown>> = Promise.resolve({ status: "ok", value: catalog });
+      const s = await WorkspaceService.open(f.storage, f.source, { read: () => response });
+      await s.putMetadata({ connection: a, label: "A" });
+      await s.refresh(a);
+      const ready = s.snapshot(a);
+      NodeAssert.equal(ready.apps.length, 1);
+      const pending = deferred<Result<unknown>>();
+      response = pending.promise;
+      const refreshing = s.refresh(a);
+      NodeAssert.deepEqual(s.snapshot(a), { ...ready, status: "loading" });
+      if (ending === "identity-change") f.set(a, { status: "unauthenticated" });
+      pending.resolve(
+        ending === "invalid-manifest"
+          ? { status: "ok", value: { apps: [{ id: "bad", path: "/bad", url: "javascript:bad" }] } }
+          : ending === "identity-change"
+            ? { status: "ok", value: catalog }
+            : { status: ending },
+      );
+      await refreshing;
+      NodeAssert.deepEqual(s.snapshot(a).apps, [], ending);
+      NodeAssert.equal(s.snapshot(a).selected, null, ending);
+      NodeAssert.equal(
+        s.snapshot(a).status,
+        ending === "invalid-manifest"
+          ? "unreadable"
+          : ending === "identity-change"
+            ? "unauthenticated"
+            : ending,
+      );
+      s.dispose();
+    }
+  },
+);

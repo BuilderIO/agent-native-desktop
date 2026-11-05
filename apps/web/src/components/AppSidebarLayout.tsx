@@ -1,3 +1,4 @@
+import { WorkspaceAppRail, WorkspaceAppTooltipProvider } from "@agent-native/shell";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -6,12 +7,14 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type ReactElement,
 } from "react";
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
+import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import {
   releaseThreadUndoShortcut,
   threadUndoClaimsShortcut,
@@ -64,6 +67,21 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+
+function renderWorkspaceAppTooltip(
+  label: string,
+  control: ReactElement,
+  side: "bottom" | "right" = "bottom",
+) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={control} />
+      <TooltipPopup side={side} role="tooltip">
+        {label}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -312,6 +330,18 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+function CollapsedAppRail() {
+  const { isMobile, state, toggleSidebar } = useSidebar();
+  if (isMobile || state !== "collapsed" || !isElectron || !isPreviewSupportedInRuntime())
+    return null;
+  return (
+    <WorkspaceAppRail
+      onExpand={toggleSidebar}
+      renderTooltip={(label, control) => renderWorkspaceAppTooltip(label, control, "right")}
+    />
+  );
+}
+
 function SidebarControl() {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -377,6 +407,7 @@ function SidebarControl() {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         isMobile && mobileSheetMounted && "hidden",
+        !isMobile && !isSidebarVisible && isElectron && isPreviewSupportedInRuntime() && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -432,9 +463,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
     readWindowFullscreen,
   );
   const windowControlsInsetStyle = (
-    isMacosDesktop && !isWindowFullscreen
-      ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
-      : {}
+    isMacosDesktop ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET } : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
@@ -448,6 +477,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         defaultOpen
+        data-window-fullscreen={isWindowFullscreen || undefined}
         style={sidebarProviderStyle}
       >
         <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
@@ -472,7 +502,10 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <ThreadSidebar routeReveal={sidebarRouteReveal} />
           <SidebarRail onDoubleClick={resetSidebarWidth} />
         </Sidebar>
-        {children}
+        <CollapsedAppRail />
+        <WorkspaceAppTooltipProvider render={renderWorkspaceAppTooltip}>
+          {children}
+        </WorkspaceAppTooltipProvider>
         <BackgroundThreadAnnouncer />
         <SidebarControl />
         {isElectron ? <HistorySwipeNavigation /> : null}

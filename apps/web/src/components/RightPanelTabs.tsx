@@ -24,6 +24,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+
+import { useWorkspaceAppLauncher, type WorkspaceAppLauncher } from "./chat/workspaceAppLauncher";
 import {
   closestCenter,
   DndContext,
@@ -46,6 +49,7 @@ import {
   MessagesSquare,
   Plus,
   TerminalSquare,
+  AppWindow,
 } from "lucide-react";
 import { Volume2, VolumeOff } from "lucide";
 import {
@@ -167,12 +171,60 @@ export interface PullRequestTabStatus {
 
 export type PullRequestTabStatusSeed = Pick<PullRequestTabStatus, "state" | "isDraft">;
 
+/** The launcher rows for the workspace apps, shared by "Open a surface" and the tab "+" menu. */
+function workspaceAppActionsFor(
+  launcher: WorkspaceAppLauncher | null,
+  apps: ReturnType<typeof useWorkspaceAppEntries>,
+) {
+  if (launcher === null) return [];
+  return workspaceAppLauncherEntries(apps, ["B", "T", "F", "D", "P", "L", "M", "S"]).map(
+    (entry) => ({
+      label: entry.label,
+      description: `Open ${entry.label} beside this chat.`,
+      icon: AppWindow,
+      shortcut: entry.shortcut,
+      available: true,
+      disabledReason: "",
+      onClick: () => {
+        const app = apps.find((candidate) => candidate.appId === entry.appId);
+        if (app) launcher.openApp(app);
+      },
+    }),
+  );
+}
+
 function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | undefined): boolean {
   return pointerType !== "touch";
 }
 
+export interface WorkspaceAppLauncherEntry {
+  readonly appId: string;
+  readonly label: string;
+  readonly shortcut: string;
+}
+
+/** One launcher entry per workspace app, each with the first letter of its name that is free. */
+export function workspaceAppLauncherEntries(
+  apps: readonly { readonly appId: string; readonly displayName: string }[],
+  takenShortcuts: readonly string[],
+): ReadonlyArray<WorkspaceAppLauncherEntry> {
+  const used = new Set(takenShortcuts.map((shortcut) => shortcut.toUpperCase()));
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  return apps.map((app) => {
+    const letters = [...`${app.displayName}${app.appId}`.toUpperCase()].filter((letter) =>
+      alphabet.includes(letter),
+    );
+    const shortcut =
+      letters.find((letter) => !used.has(letter)) ??
+      alphabet.find((letter) => !used.has(letter)) ??
+      "A";
+    used.add(shortcut);
+    return { appId: app.appId, label: app.displayName, shortcut };
+  });
+}
+
 const SURFACE_DISABLED_REASONS = {
-  browser: "Browser previews are only available in the T3 Code desktop app.",
+  browser: "Browser previews are only available in the Agent-Native desktop app.",
   terminal: "Terminal surfaces are only available from a project thread.",
   files: "Files are only available when a project is open.",
   diff: "Diff is only available for server threads in Git repositories.",
@@ -336,6 +388,11 @@ function RightPanelEmptyState(props: {
 }) {
   const [highlight, setHighlight] = useState(-1);
 
+  const workspaceAppActions = workspaceAppActionsFor(
+    useWorkspaceAppLauncher(),
+    useWorkspaceAppEntries(),
+  );
+
   const actions = [
     {
       label: "Browser",
@@ -407,6 +464,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
+    ...workspaceAppActions,
   ] as const;
 
   type SurfaceAction = (typeof actions)[number];
@@ -594,6 +652,8 @@ function surfaceTitle(
       return surface.title ?? surface.target?.name ?? "Device";
     case "side-chat":
       return "Side chat";
+    case "app":
+      return surface.title ?? surface.appId;
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return "Browser";
@@ -1090,6 +1150,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     });
   };
 
+  const workspaceAppActions = workspaceAppActionsFor(
+    useWorkspaceAppLauncher(),
+    useWorkspaceAppEntries(),
+  );
+
   const addSurfaceActions = [
     {
       label: "Browser",
@@ -1159,6 +1224,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...workspaceAppActions,
   ] as const;
 
   const handleAddSurfaceMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {

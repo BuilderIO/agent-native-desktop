@@ -64,7 +64,9 @@ export default defineConfig({
         neverBundle: isMainProcessExternal,
         onlyBundle: false,
       },
-      ...(shouldLaunchElectronAfterPack ? { onSuccess: "node scripts/dev-electron.mjs" } : {}),
+      onSuccess: shouldLaunchElectronAfterPack
+        ? "node scripts/build-clips-ui.ts && node scripts/dev-electron.mjs"
+        : "node scripts/build-clips-ui.ts",
     },
     {
       format: "cjs",
@@ -142,6 +144,32 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/mac-permission-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/meeting-recording-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/native/display-capture-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron/clips",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/native/clips/preload.ts"],
+      clean: false,
+      deps: { neverBundle: (id) => id === "electron" },
     },
   ],
   test: {

@@ -1,9 +1,27 @@
+import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
+import { createVoiceActivation } from "./VoiceActivation.ts";
+import { createVoiceControls } from "./VoiceControls.ts";
+import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
+import { PermissionStateAdapter } from "@agent-native/native/server";
+import * as MacPermissions from "../permissions/MacPermissions.ts";
+import type {
+  DesktopVoiceSetupCommand,
+  DesktopVoiceSetupEvent,
+  DesktopVoiceSetupResult,
+} from "@t3tools/contracts";
+type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
+import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
+import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
+import { createRecorderHost } from "./clips/RecorderHost.ts";
+import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
+import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   DESKTOP_WORKSPACES,
   DESKTOP_ORIGIN_ALLOWLIST,
   resolveWorkspaceApps,
-  appOriginForProfile,
 } from "@agent-native/shell/appProfile";
 import {
   createAppSessionBindings,
@@ -11,7 +29,10 @@ import {
   resolveBackgroundAppScope,
 } from "./AppSessionBindings.ts";
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
-import { createMeetingCaptureAccess } from "./MeetingCaptureAccess.ts";
+import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
+import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
+import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
+import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -28,29 +49,49 @@ import { privateFileStorage } from "@agent-native/workspaces/host";
 import { fixtureCapture } from "@agent-native/native/testing";
 import { CaptureHelperHost } from "@agent-native/native/capture";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
-import { createVoiceFlow, createVoiceRuntime } from "@agent-native/native/voice";
+import {
+  createVoiceSetupStore,
+  createVoiceFlow,
+  createVoiceRuntime,
+  createVoiceRuntimeServer,
+} from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
 import { readMeetingCapturePermissions } from "./MeetingPermissionStatus.ts";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
-import { createStatusOverlay } from "@agent-native/native/overlay";
+import { voiceStatusError, type NativeStatusError } from "./NativeStatusError.ts";
+import {
+  centeredOverlayX,
+  createVoiceStatusOverlay,
+  overlayWorkArea,
+} from "@agent-native/native/overlay";
 import { createMeetingFlow } from "@agent-native/native/meetings";
 import {
   bootMeetingDesktopElectron,
-  bootMeetingMenuBar,
   createMeetingMenuSession,
   meetingProviderIcon,
+  meetingSettingsAdapter,
   readMeetingIdentity,
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import {
+  FIRST_LAUNCH_MARKER_FILE,
+  resolveFirstLaunchProvenance,
+  type FirstLaunchMarkerState,
+} from "../app/FirstLaunchProvenance.ts";
+import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
+import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
     voice: Schema.optional(Schema.Boolean),
+    menuBar: Schema.optional(
+      Schema.Struct({ meetings: Schema.Boolean, clips: Schema.Boolean, calendar: Schema.Boolean }),
+    ),
     calendar: Schema.optional(Schema.Boolean),
     reminders: Schema.optional(Schema.Boolean),
     startAtLogin: Schema.optional(Schema.Boolean),
@@ -71,6 +112,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const windowOwner = yield* ElectronWindow.ElectronWindow;
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
+  const macPermissions = yield* MacPermissions.MacPermissions;
   const mainWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -102,6 +144,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   );
   const saved = yield* decodeNativePreferences(stored.raw ?? "{}").pipe(
     Effect.map((fields) => ({
+      menuBar: fields.menuBar ?? menuBarDefaults,
       voice: fields.voice === true,
       calendar: fields.calendar === true,
       reminders: fields.reminders === true,
@@ -109,6 +152,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: stored.unreadable,
     })),
     Effect.orElseSucceed(() => ({
+      menuBar: menuBarDefaults,
       voice: false,
       calendar: false,
       reminders: false,
@@ -116,21 +160,25 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       unreadable: true,
     })),
   );
-  const voiceOrigin = "https://beta.voice-2.agent-native.com";
-  const meetingOrigin = "https://beta.meeting-notes-2.agent-native.com";
-  const calendarOrigin = "https://beta.calendar-2.agent-native.com";
+  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const routes = createNativeAppRoutes(catalog, {
+    createCookieFetch: (session, origin) =>
+      createNativeCookieFetch({
+        session,
+        origin,
+        createWindow: (options) => new nativeElectron.BrowserWindow(options),
+      }),
+  });
+  const voiceOrigin = routes.appUrl("voice");
+  const meetingOrigin = routes.appUrl("meeting-notes");
+  const calendarOrigin = routes.appUrl("calendar");
+  const clipsOrigin = routes.appUrl("clips");
   const fixture = createMeetingHostFixture(args);
   let bindingsReadable = true;
   const bindingStorage = privateFileStorage(
     path.join(environment.stateDir, "native-app-sessions.json"),
   );
-  const profileOrigin = (profile: string) => {
-    try {
-      return appOriginForProfile(profile);
-    } catch {
-      return undefined;
-    }
-  };
+  const profileOrigin = routes.originForProfile;
   const bindings = yield* Effect.promise(async () => {
     try {
       return await createAppSessionBindings(bindingStorage, profileOrigin);
@@ -142,7 +190,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       );
     }
   });
-  const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
   const background = new Map<string, Electron.Session>();
   let menuSession: ReturnType<typeof createMeetingMenuSession> | undefined;
   let menuState: MeetingMenuState = { phase: "loading", events: [] };
@@ -159,18 +206,74 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let disposed = false;
   let state = "Voice disabled";
   let meetingState = "Meeting capture idle";
+  let meetingRecordingNoteId: string | undefined;
   let enabled = false;
   let voiceLocked = false;
+  let voiceSetupOwner: ReturnType<typeof createVoiceSetupOwner> | undefined;
+  let voiceSetupHost: VoiceSetupHost | undefined;
+  let stopVoiceSetupEvents = () => {};
+  const voiceSetupEvents = new Set<(event: DesktopVoiceSetupEvent) => void>();
+  let voiceSetupRequired = false;
+  let cancelVoiceActivation = () => {};
+  const closeVoiceSetup = async () => {
+    voiceSetupHost = undefined;
+    stopVoiceSetupEvents();
+    stopVoiceSetupEvents = () => {};
+    await voiceSetupOwner?.close();
+  };
   let calendarEnabled = false;
   let reminders = saved.reminders;
-  let startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+  // Launch-at-login default. The provenance is captured before any write: boot.ts
+  // samples whether the app base dir already existed, and the durable marker here
+  // records the decision. Only a fresh packaged install may enable startup, and the
+  // decision is persisted before the OS call so a failed save cannot re-register.
+  const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
+  const baseDirPreexisting: boolean | "unknown" =
+    baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
+  const firstLaunchMarkerPath = path.join(environment.stateDir, FIRST_LAUNCH_MARKER_FILE);
+  const firstLaunchMarker: FirstLaunchMarkerState = (yield* fs.exists(firstLaunchMarkerPath))
+    ? yield* fs.readFileString(firstLaunchMarkerPath).pipe(
+        Effect.map((raw) =>
+          raw.includes("launchAtLogin") ? ("present" as const) : ("unreadable" as const),
+        ),
+        Effect.orElseSucceed(() => "unreadable" as const),
+      )
+    : "missing";
+  const firstLaunch = resolveFirstLaunchProvenance({
+    marker: firstLaunchMarker,
+    baseDirPreexisting,
+    isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
+  });
+  const startupLogin = resolveStartupLogin({
+    provenance: firstLaunch,
+    isPackaged: Electron.app.isPackaged,
+    read: () => Electron.app.getLoginItemSettings().openAtLogin,
+    persistMarker: (launchAtLogin) =>
+      persistStartupLoginMarker(firstLaunchMarkerPath, environment.appVersion, launchAtLogin),
+    enable: () => Electron.app.setLoginItemSettings({ openAtLogin: true }),
+  });
+  let startAtLogin = startupLogin.enabled;
+  let startupLoginMessage =
+    startupLogin.status.state === "error"
+      ? startupLogin.status.message
+      : startupLogin.status.state === "unknown"
+        ? STARTUP_LOGIN_STATUS_UNAVAILABLE
+        : undefined;
+  const clearStartupLoginError = () => {
+    if (startupLoginMessage !== undefined && error?.message === startupLoginMessage)
+      error = undefined;
+    startupLoginMessage = undefined;
+  };
   let wantsVoice = saved.voice;
-  let wantsCalendar = saved.calendar;
+  let wantsCalendar = saved.calendar || saved.menuBar.calendar;
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
-  let error: string | undefined = saved.unreadable
-    ? "Native preferences could not be read"
-    : undefined;
+  let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
+  let error: NativeStatusError | undefined = saved.unreadable
+    ? { source: "other", message: "Native preferences could not be read" }
+    : startupLoginMessage !== undefined
+      ? { source: "other", message: startupLoginMessage }
+      : undefined;
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
       const session = background.get(origin);
@@ -192,15 +295,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             )
               return false;
             try {
-              return (
-                new URL(contents.getURL()).origin === origin &&
-                appAuthOrigin(contents.session) === origin
-              );
+              return routes.ownsGuest(contents.getURL(), origin, contents.session);
             } catch {
               return false;
             }
           })
-          .map((contents) => contents.session),
+          .map((contents) => routes.session(contents.session, origin)),
       ),
     ];
     if (candidates.length > 1)
@@ -228,7 +328,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         menuSession?.invalidate();
         void menuSession?.refresh().catch(report);
       }
-      if (origin === calendarOrigin && background.get(origin) === session) calendar?.logout();
+      if (origin === voiceOrigin) {
+        void closeVoiceSetup().catch(reportVoice);
+      }
+      if (origin === calendarOrigin && background.get(origin) === session) {
+        calendar?.dispose();
+        calendar = undefined;
+        calendarEnabled = false;
+      }
     };
     session.cookies.on("changed", changed);
     watched.set(session, changed);
@@ -243,13 +350,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           !contents.isDestroyed() &&
           contents.getType() === "webview" &&
           contents.hostWebContents === main.webContents &&
-          appAuthOrigin(contents.session) === meetingOrigin,
+          routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session),
       )
       .map((contents) => {
         try {
           const url = new URL(contents.getURL());
-          return url.origin === meetingOrigin
-            ? /^\/meeting\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+          return routes.matches(url.href, meetingOrigin)
+            ? /^\/meeting\/([^/]+)\/?$/.exec(
+                url.pathname.slice(
+                  new URL(routes.entryFor(meetingOrigin)!.url).pathname.replace(/\/$/, "").length,
+                ),
+              )?.[1]
             : undefined;
         } catch {
           return undefined;
@@ -260,68 +371,125 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     return matches[0]!;
   };
   // macOS paints a template image from alpha alone, so this must stay the bare glyph.
-  const trayIcon = path.join(resources, "trayTemplate.png");
+  const trayIcon = path.join(resources, "meetingsTemplate.png");
   let hostReady = false;
-  const menuBar = bootMeetingMenuBar({
-    electron: {
-      Tray: Electron.Tray,
-      Menu: {
-        buildFromTemplate(entries) {
-          trayMenu = Electron.Menu.buildFromTemplate(
-            entries as Electron.MenuItemConstructorOptions[],
-          );
-          return trayMenu;
+  const menuBar = bootAppMenuBars({
+    menu: {
+      buildFromTemplate: (entries) =>
+        Electron.Menu.buildFromTemplate(entries as Electron.MenuItemConstructorOptions[]),
+    },
+    preferences: saved.menuBar,
+    icons: {
+      calendar: path.join(resources, "calendarTemplate.png"),
+      clips: path.join(resources, "clipsTemplate.png"),
+    },
+    openCalendar: () => hostReady && openCalendar(),
+    openClips: (bounds) => {
+      if (hostReady) void recorder?.show(bounds).catch(report);
+    },
+    meeting: {
+      electron: {
+        Tray: Electron.Tray,
+        Menu: {
+          buildFromTemplate(entries) {
+            trayMenu = Electron.Menu.buildFromTemplate(
+              entries as Electron.MenuItemConstructorOptions[],
+            );
+            return trayMenu;
+          },
         },
       },
-    },
-    icon: trayIcon,
-    version: Electron.app.getVersion(),
-    internalOnly: () => {
-      const displays = Electron.screen.getAllDisplays();
-      return (
-        displays.some((display) => display.internal) &&
-        displays.every((display) => display.internal)
-      );
-    },
-    providerIcon: (provider) => meetingProviderIcon(Electron.nativeImage, provider),
-    actions: {
-      open: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
-      login: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
-      newNote: () => {
-        if (hostReady) return (lastMenuAction = newMeetingNote());
+      icon: trayIcon,
+      version: Electron.app.getVersion(),
+      internalOnly: () => {
+        const displays = Electron.screen.getAllDisplays();
+        return (
+          displays.some((display) => display.internal) &&
+          displays.every((display) => display.internal)
+        );
       },
-      settings: () =>
-        hostReady && openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
-      quit: () => {
-        if (hostReady) Electron.app.quit();
+      providerIcon: (provider) => meetingProviderIcon(Electron.nativeImage, provider),
+      actions: {
+        open: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+        login: () => hostReady && openApp("meeting-notes", new URL(meetingOrigin)),
+        newNote: () => {
+          if (hostReady) return (lastMenuAction = newMeetingNote());
+        },
+        settings: () =>
+          hostReady && openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
+        quit: () => {
+          if (hostReady) Electron.app.quit();
+        },
+        retry: () => {
+          if (hostReady) return menuSession?.refresh();
+        },
+        fixPermissions: () => {
+          if (hostReady)
+            return (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve());
+        },
+        openMeeting: (event, join) => {
+          if (hostReady)
+            return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
+        },
+        stopRecording: () => {
+          if (hostReady) return (lastMenuAction = meeting?.finish() ?? Promise.resolve());
+        },
+        retryFinish: () => {
+          if (hostReady) return (lastMenuAction = meeting?.finish() ?? Promise.resolve());
+        },
       },
-      retry: () => {
-        if (hostReady) return menuSession?.refresh();
+      onError: () => {
+        if (hostReady) report(new Error("Meeting menu action unavailable"));
       },
-      fixPermissions: () => {
-        if (hostReady) return (lastMenuAction = menuSession?.fixPermissions() ?? Promise.resolve());
-      },
-      openMeeting: (event, join) => {
-        if (hostReady)
-          return (lastMenuAction = menuSession?.openMeeting(event, join) ?? Promise.resolve());
-      },
-    },
-    onError: () => {
-      if (hostReady) report(new Error("Meeting menu action unavailable"));
     },
   });
   const report = (failure: unknown) => {
-    error = failure instanceof Error ? failure.message : "Native operation failed";
+    error = {
+      source: "other",
+      message: failure instanceof Error ? failure.message : "Native operation failed",
+    };
+    draw();
+  };
+  // Voice errors are tagged so app/meeting/clips navigation failures never
+  // surface as a voice error (QA #46).
+  const reportVoice = (failure: unknown) => {
+    error = {
+      source: "voice",
+      message: failure instanceof Error ? failure.message : "Native operation failed",
+    };
     draw();
   };
   let overlayWindow: Electron.BrowserWindow | undefined;
-  const statusOverlay = createStatusOverlay({
+  // The status overlay renders the source-derived dictation pill in main via a
+  // static React render (no renderer scripts, CSP locked to inline styles).
+  const renderVoiceDocument = createVoicePillDocument(renderToStaticMarkup);
+  const statusOverlay = createVoiceStatusOverlay({
     backgroundProof: args.includes("--agent-native-background-proof"),
+    platform: environment.platform,
+    renderVoiceDocument,
+    controls: {
+      cursor: () => Electron.screen.getCursorScreenPoint(),
+      action: createVoiceOverlayActionDispatcher({
+        current: () => (!disposed && enabled ? voice : undefined),
+        available: () => voiceLocked,
+        onFailure: () => {
+          void statusOverlay.setVoice("error").catch(() => {});
+          reportVoice(new Error("Voice controls unavailable"));
+        },
+      }),
+      onError: () => {
+        if (disposed || !enabled || !voice) return;
+        void statusOverlay.setVoice("error").catch(() => {});
+        reportVoice(new Error("Voice controls unavailable"));
+      },
+    },
     createWindow(options) {
-      const area = Electron.screen.getPrimaryDisplay().workArea;
+      // Original positions the indicator on the display under the cursor, not
+      // the primary display (main/index.js:220910-220934).
+      const area = overlayWorkArea(Electron.screen);
       overlayWindow = new nativeElectron.BrowserWindow({
         ...options,
-        x: Math.round(area.x + (area.width - options.width) / 2),
+        x: centeredOverlayX(area, options.width),
         y: area.y + area.height - options.height - 24,
       });
       return overlayWindow;
@@ -338,12 +506,20 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       void statusOverlay
         .setVoice(value)
         .catch(() => report(new Error("Native status display unavailable")));
-      if (message) error = message;
+      if (message) error = { source: "voice", message };
       draw();
     },
     onLockedChange(locked: boolean) {
       voiceLocked = locked;
+      void statusOverlay
+        .setVoiceLocked(locked)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
       draw();
+    },
+    onLevel(level: number) {
+      void statusOverlay
+        .setVoiceLevel(level)
+        .catch(() => reportVoice(new Error("Voice status unavailable")));
     },
   };
   // This helper-only flow never enables capture; it serves permission probes.
@@ -352,8 +528,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const voiceOwner = createVoiceRuntimeOwner({
     origin: voiceOrigin,
     session: () => selectSession(voiceOrigin),
-    create: (scope, session) =>
-      createVoiceRuntime({
+    create: async (scope, session) => {
+      const completion = await createVoiceSetupStore(
+        path.join(environment.stateDir, "voice-setup"),
+        scope,
+      ).load();
+      voiceSetupRequired = completion === null;
+      const runtime = await createVoiceRuntime({
         ...voiceOptions,
         session: () => {
           const current = selectSession(voiceOrigin);
@@ -361,51 +542,242 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           return current;
         },
         scope,
+        holdShortcut: completion?.shortcut ?? "fn",
         localHelper: path.join(resources, "local-voice-helper"),
         onModelProgress(_model, progress) {
           state = `Voice model ${progress}`;
           draw();
         },
-      }),
+      });
+      // Loopback surface for first-party clients (RUNTIME-INTERFACE.md v1).
+      const server = await createVoiceRuntimeServer({
+        provider: {
+          busy: () => runtime.busy(),
+          defaultModel: () => runtime.preferences().modelId,
+          models: () => runtime.modelStatus(),
+          prepare: (id, signal) => runtime.prepareModel(id, signal),
+          transcribe: async (input, signal) => {
+            const text = await runtime.transcribe(
+              {
+                audio: input.audio,
+                format: input.format,
+                ...(input.sampleRate === undefined ? {} : { sampleRate: input.sampleRate }),
+                channels: input.channels,
+                language: input.language,
+              },
+              signal,
+            );
+            return {
+              text,
+              model: input.model || runtime.preferences().modelId,
+              language: input.language,
+            };
+          },
+        },
+        directory: environment.stateDir,
+      });
+      const disposeRuntime = runtime.dispose.bind(runtime);
+      runtime.dispose = async () => {
+        await server.close().catch(() => {});
+        await disposeRuntime();
+      };
+      return runtime;
+    },
     onInvalidated() {
       voice = undefined;
       enabled = false;
       voiceLocked = false;
       state = "Voice session changed";
+      void statusOverlay.setVoice("disabled").catch(() => {});
       draw();
     },
   });
+  const setupPermissions = new PermissionStateAdapter({
+    platform: environment.platform,
+    getMediaAccessStatus: (media) => Electron.systemPreferences.getMediaAccessStatus(media),
+    isAccessibilityTrusted: () => Electron.systemPreferences.isTrustedAccessibilityClient(false),
+    inputMonitoringStatus: async () => {
+      await voiceInput.helper.ready();
+      return voiceInput.helper.request("getInputMonitoringStatus");
+    },
+    requestInputMonitoringAccess: async () => {
+      await voiceInput.helper.ready();
+      await voiceInput.helper.request("requestInputMonitoring");
+    },
+    showMacHelper: (permission) =>
+      Effect.runPromiseWith(context)(macPermissions.showHelper(permission, mainWindow())),
+    openSettings: (url) => Electron.shell.openExternal(url),
+  });
+  voiceSetupOwner = createVoiceSetupOwner({
+    stateDir: path.join(environment.stateDir, "voice-setup"),
+    shortcutHelper: inputHelper,
+    permissions: {
+      state: (permission) => setupPermissions.state(permission),
+      openGrantHelp: async (permission) => {
+        if (
+          permission === "microphone" &&
+          Electron.systemPreferences.getMediaAccessStatus("microphone") === "not-determined"
+        ) {
+          await Electron.systemPreferences.askForMediaAccess("microphone");
+          return;
+        }
+        await setupPermissions.openGrantHelp(permission);
+      },
+    },
+    authorize: (signal) => voiceOwner.authorize(signal),
+    runtimeOptions: {
+      ...voiceOptions,
+      localHelper: path.join(resources, "local-voice-helper"),
+      onState(value, message) {
+        state = `Voice setup ${value}`;
+        if (message) error = { source: "voice", message };
+        draw();
+      },
+      onModelProgress(_model, progress) {
+        state = `Voice model ${progress}`;
+        draw();
+      },
+    },
+    suspendNormal: async () => {
+      cancelVoiceActivation();
+      await voiceOwner.suspend();
+      voice = undefined;
+      enabled = false;
+      voiceLocked = false;
+      await statusOverlay.setVoice("disabled");
+    },
+  });
+  const voiceSetupCommand = async (
+    command: DesktopVoiceSetupCommand,
+    signal: AbortSignal,
+  ): Promise<DesktopVoiceSetupResult> => {
+    try {
+      if (command.type === "close") {
+        await closeVoiceSetup();
+        return { status: "ok" };
+      }
+      if (disposed || !voiceSetupOwner) return { status: "unavailable" };
+      signal.throwIfAborted();
+      if (command.type === "open") {
+        cancelVoiceActivation();
+        await voiceOwner.suspend();
+        const result = await voiceSetupOwner.open(signal);
+        stopVoiceSetupEvents();
+        voiceSetupHost = result.host;
+        stopVoiceSetupEvents = result.host.subscribe((event) => {
+          for (const listener of voiceSetupEvents) listener(event);
+        });
+        voiceSetupRequired = result.completion === null;
+        const appBundlePath = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(
+          Electron.app.getPath("exe"),
+        )?.[1];
+        return {
+          status: "ok",
+          completion: result.completion,
+          progress: result.progress,
+          ...(appBundlePath ? { appBundlePath } : {}),
+        };
+      }
+      const host = voiceSetupHost;
+      if (!host) throw new Error("Open voice setup first");
+      switch (command.type) {
+        case "saveProgress":
+          await voiceSetupOwner.saveProgress(command.value, signal);
+          break;
+        case "checkPermissions":
+          return { status: "ok", permissions: await host.checkPermissions(signal) };
+        case "requestPermission":
+          await host.requestPermission(command.permission, signal);
+          break;
+        case "registerShortcut":
+          await host.registerShortcut(command.shortcut, signal);
+          break;
+        case "preparePractice":
+          await host.preparePractice(command.shortcut, signal);
+          break;
+        case "beginPractice":
+          await host.beginPractice(command.attempt, signal);
+          break;
+        case "endPractice":
+          await host.endPractice(command.attempt, signal);
+          break;
+        case "cancelPractice":
+          await host.cancelPractice(command.attempt);
+          break;
+        case "saveCompletion":
+          await voiceControls.completeSetup(async () => {
+            await host.saveCompletion(command.value, signal);
+            voiceSetupRequired = false;
+            voiceOwner.invalidate();
+          }, signal);
+          break;
+      }
+      signal.throwIfAborted();
+      return { status: "ok" };
+    } catch (failure) {
+      return {
+        status: "error",
+        message: failure instanceof Error ? failure.message : "Voice setup failed",
+      };
+    }
+  };
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
-  const openApp = (appId: "calendar" | "voice" | "meeting-notes", target: URL) => {
+  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", requested: URL) => {
+    const target = routes.route(requested, appId);
+    const nativeOrigin = routes.appUrl(appId);
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
-    pendingPaths.set(target.origin, target.href);
+    const activationOnly = routes.activationOnly(appId, target);
+    if (activationOnly) pendingPaths.delete(nativeOrigin);
+    else pendingPaths.set(nativeOrigin, target.href);
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
     main.showInactive();
+    if (activationOnly) return;
     for (const contents of Electron.webContents.getAllWebContents()) {
       if (
         !contents.isDestroyed() &&
         contents.getType() === "webview" &&
         contents.hostWebContents === main.webContents &&
-        appAuthOrigin(contents.session) === target.origin
+        routes.ownsGuest(contents.getURL(), nativeOrigin, contents.session)
       ) {
-        pendingPaths.delete(target.origin);
-        void contents.loadURL(target.href).catch(report);
+        pendingPaths.delete(nativeOrigin);
+        if (contents.getURL() !== target.href) void contents.loadURL(target.href).catch(report);
         return;
       }
     }
   };
   const openCalendar = (event?: CalendarEvent) => {
-    const target = new URL("/home", calendarOrigin);
+    const target = event ? new URL("/home", calendarOrigin) : new URL(calendarOrigin);
     if (event) {
       target.searchParams.set("date", event.startAt.slice(0, 10));
       target.searchParams.set("eventId", event.id);
     }
     openApp("calendar", target);
   };
-  const openShell = (target: "chat" | "native-settings") => {
+  recorder = yield* Effect.promise(() =>
+    createRecorderHost({
+      stateDir: environment.stateDir,
+      platform: environment.platform,
+      anchor: () => menuBar.inspectItems().clips?.bounds,
+      serviceBaseUrl: clipsOrigin.replace(/\/+$/, ""),
+      settings: {
+        services: createLocalFeatureConfigServices({ stateDir: environment.stateDir }),
+        openSignIn: async () => {
+          throw new Error("Sign-in is unavailable. Try reopening the app.");
+        },
+      },
+      preload: path.join(path.dirname(environment.preloadPath), "clips/preload.cjs"),
+      session: () => selectSession(clipsOrigin),
+      openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
+      openLibrary: () => openApp("clips", new URL("/", clipsOrigin)),
+      openSettings: () => openShell("native-settings"),
+      registerWindow: ElectronWindow.registerAuxiliaryWindow,
+      onError: report,
+    }),
+  );
+  const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
@@ -431,13 +803,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
     selectedNoteId: selectedNote,
-    permissionGranted: async () => {
+    permissionGranted: async (sources) => {
       const epoch = bindingEpoch;
       const owned = selectSession(meetingOrigin);
       const identity = await readMeetingIdentity(owned, meetingOrigin);
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      await captureAccess.prepare(current);
+      await captureAccess.prepare(current, sources);
       if (
         !current() ||
         (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
@@ -468,22 +840,23 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => openShell("native-settings"),
-    openQuickChat: () => openShell("chat"),
     onError: report,
     onState(value) {
       meetingState = `Meeting ${value}`;
+      if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
       void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
-      void statusOverlay
-        .setMeeting(value)
-        .catch(() => report(new Error("Native status display unavailable")));
       draw();
     },
     onRevoked() {
       meetingHost?.invalidate();
+      meetingRecordingNoteId = undefined;
       meetingState = "Meeting detection disabled";
       draw();
     },
     backgroundProof: args.includes("--agent-native-background-proof"),
+    onRecordingNote(id) {
+      meetingRecordingNoteId = id;
+    },
     ...(args.includes("--agent-native-native-fixture") ||
     args.some((arg) => arg.startsWith("--agent-native-proof-profile=qa-"))
       ? { newNoteTitle: "QA test meeting desktop-r1" }
@@ -493,6 +866,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     void preferences
       .replace(
         encodeNativePreferences({
+          menuBar: menuBar.preferences(),
           voice: wantsVoice,
           calendar: wantsCalendar,
           reminders,
@@ -544,11 +918,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         contents.isDestroyed() ||
         contents.getType() !== "webview" ||
         contents.hostWebContents !== main.webContents ||
-        appAuthOrigin(contents.session) !== meetingOrigin
+        !routes.ownsGuest(contents.getURL(), meetingOrigin, contents.session)
       )
         return false;
       try {
-        return new URL(contents.getURL()).origin === meetingOrigin;
+        return routes.matches(contents.getURL(), meetingOrigin);
       } catch {
         return false;
       }
@@ -595,6 +969,17 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     closePermissionSettings: () => meetingPermissionHelper.close(),
     watchSettings: watchMacSettingsWindow,
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
+    settings: meetingSettingsAdapter({
+      read: () => {
+        if (!meeting) throw new Error("Meeting settings unavailable");
+        return meeting.preferences();
+      },
+      update: (input) => {
+        if (!meeting) throw new Error("Meeting settings unavailable");
+        return meeting.updatePreferences(input);
+      },
+      openCalendars: () => openApp("meeting-notes", new URL("/settings/calendar", meetingOrigin)),
+    }),
     onRevoked: () => {
       meetingPermissionHelper.close();
       void meeting?.revoke().catch(report);
@@ -636,9 +1021,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (!meeting) throw new Error("Meeting controls unavailable");
     await meeting.enable();
   };
-  const newMeetingNote = async () => {
+  const newMeetingNote = async (title?: string) => {
     if (!menuSession) throw new Error("Meeting menu unavailable");
-    await menuSession.newNote();
+    await menuSession.newNote(title);
   };
   const applicationMenu = Electron.Menu.getApplicationMenu();
   const meetingMenu = new Electron.MenuItem({
@@ -656,6 +1041,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         label: "Meeting access",
         click: () => {
           if (!disposed) void menuSession?.fixPermissions().catch(report);
+        },
+      },
+      {
+        label: "Meeting settings",
+        click: () => {
+          if (!disposed) void meetingHost?.showSettings().catch(report);
         },
       },
       {
@@ -677,40 +1068,65 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.Menu.setApplicationMenu(applicationMenu);
   }
   const readyInput = () => voiceInput.helper.ready();
-  const enableVoice = async () => {
-    if (enabled) {
-      voiceOwner.invalidate();
+  const voiceActivation = createVoiceActivation({
+    authorize: (signal) => voiceOwner.authorize(signal),
+    completion: (scope) =>
+      createVoiceSetupStore(path.join(environment.stateDir, "voice-setup"), scope).load(),
+    runtime: (key) => voiceOwner.get(key),
+    retire: (runtime) => voiceOwner.retire(runtime),
+    needsSetup: () => {
+      voiceSetupRequired = true;
+      // The Voice app owns this setup. Opening the global native settings page left a
+      // fresh account with no Voice selection and no guided setup, so ask for the app.
+      openShell("voice-settings");
+    },
+    enabled: (runtime) => {
+      voice = runtime;
+      enabled = true;
+      wantsVoice = true;
+      persist();
+      error = undefined;
+      draw();
+    },
+  });
+  cancelVoiceActivation = () => voiceActivation.cancel();
+  const voiceControls = createVoiceControls({
+    isEnabled: () => enabled,
+    disable: async () => {
+      voiceActivation.cancel();
+      await voiceOwner.suspend();
       voice = undefined;
       enabled = false;
       wantsVoice = false;
       persist();
       draw();
-      return;
-    }
-    const runtime = await voiceOwner.get();
-    voice = runtime;
-    if (
-      Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" &&
-      !(await Electron.systemPreferences.askForMediaAccess("microphone"))
-    )
-      throw new Error("Allow microphone access in System Settings");
-    await readyInput();
-    if (!Electron.systemPreferences.isTrustedAccessibilityClient(false))
-      await voiceInput.helper.request("requestAccessibility");
-    if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
-      await voiceInput.helper.request("requestInputMonitoring");
-    await runtime.enable();
-    if (voice !== runtime) throw new Error("Voice session changed");
-    enabled = true;
-    wantsVoice = true;
-    persist();
-    error = undefined;
-    draw();
-  };
+    },
+    enable: async (requestSignal) => {
+      requestSignal.throwIfAborted();
+      await voiceActivation.enable(async (_runtime, activationSignal) => {
+        const signal = AbortSignal.any([requestSignal, activationSignal]);
+        signal.throwIfAborted();
+        if (
+          Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" &&
+          !(await Electron.systemPreferences.askForMediaAccess("microphone"))
+        )
+          throw new Error("Allow microphone access in System Settings");
+        signal.throwIfAborted();
+        await readyInput();
+        signal.throwIfAborted();
+        if (!Electron.systemPreferences.isTrustedAccessibilityClient(false))
+          await voiceInput.helper.request("requestAccessibility");
+        signal.throwIfAborted();
+        if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
+          await voiceInput.helper.request("requestInputMonitoring");
+        signal.throwIfAborted();
+      }, requestSignal);
+    },
+  });
   let voiceSetup: Promise<void> | undefined;
   const toggleVoice = () => {
     if (voiceSetup) return voiceSetup;
-    const pending = enableVoice();
+    const pending = voiceControls.setEnabled(!enabled, new AbortController().signal);
     voiceSetup = pending;
     const clear = () => {
       if (voiceSetup === pending) voiceSetup = undefined;
@@ -724,6 +1140,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         inspect: () => ({ state, meetingState, enabled, calendarEnabled, helpersPackaged: true }),
         menu: () => ({
           native: menuBar.inspect(),
+          items: menuBar.inspectItems(),
           phase: menuState.phase,
           rows: trayMenu?.items.map((item) => ({
             id: item.id,
@@ -963,21 +1380,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       {
         label: enabled ? "Disable voice dictation" : "Enable voice dictation (hold Fn)",
         click: () => {
-          void toggleVoice().catch(report);
+          void toggleVoice().catch(reportVoice);
         },
       },
       {
         label: "Paste last dictation",
         enabled: enabled && !!voice,
         click: () => {
-          void voice?.pasteLast().catch(report);
+          void voice?.pasteLast().catch(reportVoice);
         },
       },
       {
         label: "Cancel dictation",
         enabled: enabled && !!voice,
         click: () => {
-          void voice?.cancel().catch(report);
+          void voice?.cancel().catch(reportVoice);
         },
       },
       {
@@ -988,38 +1405,54 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           const next = !startAtLogin;
           Electron.app.setLoginItemSettings({ openAtLogin: next });
           startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+          if (startAtLogin === next) clearStartupLoginError();
           persist();
           draw();
         },
       },
-      ...(error ? [{ label: error.slice(0, 160), enabled: false }] : []),
+      ...(error ? [{ label: error.message.slice(0, 160), enabled: false }] : []),
     ]);
     const missing = Object.entries(captureStatuses()).some(
       ([key, status]) => key !== "calendar" && status !== "granted",
     );
+    const capture = meetingState.endsWith("starting")
+      ? "starting"
+      : meetingRecordingNoteId && meetingState.endsWith("recording")
+        ? "recording"
+        : meetingRecordingNoteId && meetingState.endsWith("stopping")
+          ? "stopping"
+          : meetingRecordingNoteId && meetingState.endsWith("error")
+            ? "error"
+            : undefined;
+    const recordingState = meeting?.recordingState() ?? { recording: false, pendingFinish: false };
     menuBar.update({
       ...menuState,
+      ...(capture ? { capture } : {}),
+      ...(recordingState.recording ? { recording: true } : {}),
+      ...(recordingState.pendingFinish ? { pendingFinish: true } : {}),
       ...((menuState.phase === "ready" || menuState.phase === "disconnected") && missing
         ? { detection: "permission" as const }
         : {}),
     });
   }
   const resolveBackground = async (origin: string) => {
-    const entry = catalog.find((entry) => new URL(entry.url).origin === origin);
+    const entry = routes.entryFor(origin);
     if (!entry) throw new Error("Unknown native app");
     const scope = await resolveBackgroundAppScope(bindings.scope(origin), entry.profileId, () =>
       Effect.runPromiseWith(context)(
         fs.readFileString(path.join(environment.stateDir, "environment-id")),
       ),
     );
-    const owned = await Effect.runPromiseWith(context)(
+    const raw = await Effect.runPromiseWith(context)(
       browserSessions.getSession(scope, true, "agent-native-app"),
     );
+    const owned = routes.session(raw, origin);
     if (disposed) throw new Error("Native host closed");
-    if (appAuthOrigin(owned) !== origin) throw new Error("App session origin mismatch");
+    if (appAuthOrigin(raw) !== new URL(entry.url).origin)
+      throw new Error("App session origin mismatch");
     const selected = background.get(origin);
     if (selected) return selected;
-    if (fixture) await fixture.attach(owned, origin);
+    if (fixture) await fixture.attach(owned, entry.url);
     if (disposed) {
       fixture?.detach(owned);
       throw new Error("Native host closed");
@@ -1034,7 +1467,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     resolvingBackground = true;
     let changed = false;
     try {
-      for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin]) {
+      for (const origin of [meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin]) {
         if (background.has(origin)) continue;
         try {
           await resolveBackground(origin);
@@ -1043,6 +1476,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           // First launch waits for the backend to persist its canonical environment identity.
         }
       }
+      if (!disposed && wantsCalendar && !calendar && background.has(calendarOrigin))
+        enableCalendar();
       if (changed && !disposed) await menuSession?.refresh();
     } finally {
       resolvingBackground = false;
@@ -1053,9 +1488,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Effect.repeat(Schedule.spaced("1 second")),
     Effect.forkScoped,
   );
-  const stopBindings = observeAppSessions((scope, session) => {
+  const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
-    if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin].includes(origin)) return;
+    if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))
+      return;
+    const session = routes.session(raw, origin);
     const old = background.get(origin);
     if (old !== session) {
       bindingEpoch++;
@@ -1063,16 +1500,57 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         meetingHost?.invalidate();
         menuSession?.invalidate();
       }
-      if (origin === voiceOrigin) voiceOwner.invalidate();
-      if (origin === calendarOrigin) calendar?.logout();
+      if (origin === voiceOrigin) {
+        voiceOwner.invalidate();
+        void closeVoiceSetup().catch(reportVoice);
+      }
+      if (origin === calendarOrigin) {
+        calendar?.dispose();
+        calendar = undefined;
+        calendarEnabled = false;
+      }
       background.set(origin, session);
       watchSession(session, origin);
+      if (origin === clipsOrigin) {
+        cached.delete(origin);
+        cachedMain.delete(origin);
+        recorder?.reconcileSession();
+      }
     }
-    void (fixture?.attach(session, origin) ?? Promise.resolve())
+    void (fixture?.attach(session, routes.entryFor(origin)!.url) ?? Promise.resolve())
       .then(() => bindings.remember(scope))
       .then(() => menuSession?.refresh())
       .catch(() => report(new Error("App session could not be saved")));
   });
+  const startMeetingNote = async (
+    id: string,
+    event?: Record<string, unknown>,
+    pageCurrent: () => boolean = () => true,
+  ) => {
+    if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")
+      throw new Error("Finish the current recording first");
+    const epoch = bindingEpoch;
+    const owned = selectSession(meetingOrigin);
+    const identity = await readMeetingIdentity(owned, meetingOrigin);
+    const current = () =>
+      !disposed &&
+      epoch === bindingEpoch &&
+      background.get(meetingOrigin) === owned &&
+      pageCurrent();
+    if (!current()) throw new Error("Meeting session changed");
+    await prepareCaptureWith(
+      captureAccess,
+      () => meeting?.captureSources() ?? { systemAudio: true },
+      current,
+    );
+    if (!current() || (await readMeetingIdentity(owned, meetingOrigin)) !== identity || !current())
+      throw new Error("Meeting session changed");
+    if (!meeting?.isEnabled()) await enableMeeting();
+    if (!current()) throw new Error("Meeting session changed");
+    meetingHost?.invalidate();
+    meetingHost?.observe();
+    await meeting!.startRecordingNote(id, event, pageCurrent);
+  };
   menuSession = createMeetingMenuSession({
     origin: meetingOrigin,
     session: () => selectSession(meetingOrigin),
@@ -1107,33 +1585,36 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     requestPermissions: async () => {
       const epoch = bindingEpoch;
       const owned = background.get(meetingOrigin);
-      await captureAccess.fix(
-        () => !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned,
-      );
-    },
-    startRecordingNote: async (id, event) => {
-      if (meetingState === "Meeting recording" || meetingState === "Meeting stopping")
-        throw new Error("Finish the current recording first");
-      const epoch = bindingEpoch;
-      const owned = selectSession(meetingOrigin);
-      const identity = await readMeetingIdentity(owned, meetingOrigin);
       const current = () =>
         !disposed && epoch === bindingEpoch && background.get(meetingOrigin) === owned;
-      if (!current()) throw new Error("Meeting session changed");
-      await captureAccess.prepare(current);
-      if (
-        !current() ||
-        (await readMeetingIdentity(owned, meetingOrigin)) !== identity ||
-        !current()
-      )
-        throw new Error("Meeting session changed");
-      if (!meeting?.isEnabled()) await enableMeeting();
-      if (!current()) throw new Error("Meeting session changed");
-      meetingHost?.invalidate();
-      meetingHost?.observe();
-      await meeting!.startRecordingNote(id, event);
+      await captureAccess.fix(current, meeting?.captureSources());
+      if (owned && current()) await meetingHost?.showPermissions();
     },
+    startRecordingNote: startMeetingNote,
     onError: () => report(new Error("Meeting calendar unavailable")),
+  });
+  const meetingPageRecordingOwner = createMeetingPageRecordingOwner({
+    meetingOrigin,
+    mainWindow,
+    fromId: (id) => Electron.webContents.fromId(id),
+    bindingEpoch: () => bindingEpoch,
+    isLive: () => !disposed,
+    ownsGuest: (url, origin, session) => routes.ownsGuest(url, origin, session),
+    sessionFor: (session, origin) => routes.session(session, origin),
+    selectSession: () => selectSession(meetingOrigin),
+    selectedNote,
+  });
+  const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
+    authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
+    start: (id, current) => startMeetingNote(id, undefined, current),
+    finish: async () => {
+      if (!meeting) throw new Error("Meeting controls unavailable");
+      await meeting.finish();
+    },
+    snapshot: () => ({
+      state: meetingState.replace(/^Meeting /, ""),
+      noteId: meetingRecordingNoteId,
+    }),
   });
   hostReady = true;
   menuSession.start();
@@ -1152,17 +1633,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       return;
     let origin: string;
     try {
-      origin = new URL(contents.getURL()).origin;
+      origin =
+        [calendarOrigin, voiceOrigin, meetingOrigin, clipsOrigin].find((candidate) =>
+          routes.matches(contents.getURL(), candidate),
+        ) ?? new URL(contents.getURL()).origin;
     } catch {
       return;
     }
+    if (!routes.ownsGuest(contents.getURL(), origin, contents.session)) return;
     const pending = pendingPaths.get(origin);
-    if (pending && appAuthOrigin(contents.session) === origin) {
+    if (pending) {
       pendingPaths.delete(origin);
       if (contents.getURL() !== pending) void contents.loadURL(pending).catch(report);
     }
     if (restored.has(origin)) return;
-    if (origin === calendarOrigin && wantsCalendar) {
+    if (origin === calendarOrigin && wantsCalendar && !calendar) {
       restored.add(origin);
       try {
         enableCalendar();
@@ -1172,26 +1657,24 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     if (origin === voiceOrigin && wantsVoice) {
       restored.add(origin);
-      if (
-        Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
-        !Electron.systemPreferences.isTrustedAccessibilityClient(false)
-      ) {
-        report(new Error("Enable voice after granting its system permissions"));
-        return;
-      }
-      void readyInput()
-        .then(async () => {
-          if (disposed) return;
+      void voiceActivation
+        .enable(async (_runtime, signal) => {
+          if (disposed) throw new Error("Voice unavailable");
+          if (
+            Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted" ||
+            !Electron.systemPreferences.isTrustedAccessibilityClient(false)
+          )
+            throw new Error("Enable voice after granting its system permissions");
+          await readyInput();
+          signal.throwIfAborted();
           if ((await voiceInput.helper.request("getInputMonitoringStatus")) !== true)
             throw new Error("Enable voice after granting Input Monitoring");
-          const runtime = await voiceOwner.get();
-          voice = runtime;
-          await runtime.enable();
-          if (voice !== runtime) throw new Error("Voice session changed");
-          enabled = true;
-          draw();
+          signal.throwIfAborted();
         })
-        .catch(report);
+        .catch((failure) => {
+          restored.delete(origin);
+          report(failure);
+        });
     }
   };
   const restoredListeners = new Map<Electron.WebContents, () => void>();
@@ -1210,10 +1693,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const close = async () => {
     if (disposed) return;
     disposed = true;
+    routes.dispose();
+    cancelVoiceActivation();
     stopBindings();
     await Effect.runPromiseWith(context)(Fiber.interrupt(backgroundResolution));
     await menuSession?.dispose();
     calendar?.dispose();
+    recorder?.dispose();
     meetingHost?.dispose();
     meetingMenu.enabled = false;
     meetingMenu.visible = false;
@@ -1227,6 +1713,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
     await Promise.allSettled([
+      voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),
       voiceInput.dispose(),
       meeting?.dispose(),
@@ -1238,7 +1725,51 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   yield* Effect.addFinalizer(() => Effect.promise(close));
   return {
+    meetingRecording,
+    newMeetingNote: async (title: string) => {
+      if (disposed || !hostReady) throw new Error("Meeting menu unavailable");
+      await newMeetingNote(title);
+    },
+    openRecorder: async () => {
+      if (!hostReady || disposed || !recorder) throw new Error("Recorder unavailable");
+      await recorder.show(menuBar.inspectItems().clips?.bounds);
+    },
+    menuBarPreferences: () => menuBar.preferences(),
+    updateMenuBarPreferences: async (input: ReturnType<typeof menuBar.preferences>) => {
+      await preferences.replace(
+        encodeNativePreferences({
+          voice: wantsVoice,
+          calendar: wantsCalendar || input.calendar,
+          reminders,
+          startAtLogin,
+          menuBar: input,
+        }),
+      );
+      menuBar.setPreferences(input);
+      if (input.calendar && !calendar) {
+        wantsCalendar = true;
+        void resolveMissingBackground().catch(report);
+      }
+      return menuBar.preferences();
+    },
+    voiceSetupCommand,
+    onVoiceSetupEvent(listener: (event: DesktopVoiceSetupEvent) => void) {
+      voiceSetupEvents.add(listener);
+      return () => {
+        voiceSetupEvents.delete(listener);
+      };
+    },
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
+    setVoiceEnabled: (value: boolean, signal: AbortSignal) =>
+      voiceControls.setEnabled(value, signal),
+    setLaunchAtLogin: (enabled: boolean) => {
+      Electron.app.setLoginItemSettings({ openAtLogin: enabled });
+      startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
+      if (startAtLogin === enabled) clearStartupLoginError();
+      persist();
+      draw();
+    },
+    voiceMicrophones: async () => (await voiceOwner.get()).microphones(),
     updateVoicePreferences: async (input: unknown) => {
       const runtime = await voiceOwner.get();
       await runtime.updatePreferences(input);
@@ -1246,7 +1777,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       draw();
       return runtime.preferences();
     },
-    voiceStatus: () => ({ state, enabled, ...(error ? { error } : {}) }),
+    voiceStatus: () => {
+      const voiceError = voiceStatusError(error);
+      return {
+        state,
+        enabled,
+        setupRequired: voiceSetupRequired,
+        launchAtLogin: startAtLogin,
+        ...(voiceError ? { error: voiceError } : {}),
+      };
+    },
     calendarStatus: () => permissionHost.request("calendar.read.status", {}),
     inputMonitoringStatus: async () => {
       await readyInput();

@@ -126,6 +126,17 @@ export const make = Effect.gen(function* () {
   });
   // macOS hands a launch link to open-url, which can fire before configure runs.
   const pendingOpenUrls: Array<string> = [];
+
+  // macOS hands an opened file to open-file, which can fire before configure runs too. Buffering
+  // it here means a file opened before sign-in is delivered instead of dropped.
+  const pendingOpenFiles: Array<string> = [];
+  let handleOpenFile = (path: string) => {
+    pendingOpenFiles.push(path);
+  };
+  yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
+    event.preventDefault();
+    handleOpenFile(path);
+  });
   let handleOpenUrl = (url: string) => {
     pendingOpenUrls.push(url);
     return true;
@@ -228,11 +239,11 @@ export const make = Effect.gen(function* () {
         openWebLink(url) ||
         openAppLink(url);
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
-      yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
+      handleOpenFile = (path) => {
         if (!DesktopWebLinks.isWebPageFile(path)) return;
-        event.preventDefault();
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(path).href));
-      });
+      };
+      for (const path of pendingOpenFiles.splice(0)) handleOpenFile(path);
       handleSecondInstance = (argv) => {
         if (
           argv?.some(

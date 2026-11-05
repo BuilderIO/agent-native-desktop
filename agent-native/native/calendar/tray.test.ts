@@ -3,10 +3,13 @@ import * as NodeAssert from "node:assert/strict";
 import { bootCalendarElectron } from "./electron.ts";
 NodeTest.test(
   "calendar releases only its shared feed through toggle, logout and disposal",
-  async () => {
+  async (context) => {
+    const now = new Date(2026, 10, 2, 12).getTime();
+    context.mock.timers.enable({ apis: ["Date"], now });
     let trays = 0,
       released = 0,
-      menus = 0;
+      menus = 0,
+      title = "";
     const calendar = bootCalendarElectron({
       electron: {
         Tray: class {
@@ -31,6 +34,9 @@ NodeTest.test(
       platform: "darwin",
       icon: "fixture",
       trayFeed: {
+        setTitle(value) {
+          title = value;
+        },
         setToolTip() {},
         setContextMenu() {
           menus++;
@@ -39,15 +45,32 @@ NodeTest.test(
           released++;
         },
       },
-      fetch: async () => Response.json({ events: [] }),
+      fetch: async () =>
+        Response.json({
+          events: [
+            {
+              id: "qa",
+              calendarId: "qa",
+              title: "QA event",
+              startAt: new Date(now + 10 * 60000).toISOString(),
+              endAt: new Date(now + 40 * 60000).toISOString(),
+            },
+          ],
+        }),
       openCalendar() {},
       onError(error) {
         throw error;
       },
-      settings: { enabled: true },
+      settings: {
+        enabled: true,
+        previewMinutesBeforeEvent: "always",
+        includeEventsWithoutParticipants: true,
+        includeEventsWithoutDetails: true,
+      },
     });
     try {
       await calendar.refresh();
+      NodeAssert.match(title, /^ QA event · in 10m$/);
       calendar.updateSettings({ enabled: false });
       calendar.updateSettings({ enabled: true });
       calendar.logout();

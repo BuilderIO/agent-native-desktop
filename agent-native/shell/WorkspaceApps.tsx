@@ -1,29 +1,264 @@
-import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+// @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
+import {
+  IconArrowLeft,
+  IconLayoutSidebarLeftCollapse,
+  IconLoader2,
+  IconMessageCircle,
+  IconSettings,
+  IconX,
+} from "@tabler/icons-react";
+import {
+  Children,
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type ReactElement,
+  type CSSProperties,
+} from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
+
+import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
+import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
-  "flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
+const retryButton =
+  "inline-flex h-8 cursor-pointer items-center justify-center rounded-md border border-border bg-background px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const WorkspaceAppTooltipContext = createContext<
+  (label: string, control: ReactElement) => ReactNode
+>((_label, control) => control);
+
+export function WorkspaceAppTooltipProvider({
+  render,
+  children,
+}: {
+  render: (label: string, control: ReactElement) => ReactNode;
+  children: ReactNode;
+}) {
+  return <WorkspaceAppTooltipContext value={render}>{children}</WorkspaceAppTooltipContext>;
+}
+
+/** Beyond this many open apps the least recently used hidden guest is closed. */
+export const APP_CACHE_LIMIT = 6;
+
+/**
+ * A guest that reports dom-ready but never paints stays behind the overlay until
+ * this deadline, then gets a visible Retry instead of a blank pane forever.
+ */
+export const FIRST_PAINT_TIMEOUT_MS = 15_000;
+
+/**
+ * Fixed guest-side probe with no URL or user input. A buffered paint observer
+ * replays a first-paint that already happened (including before dom-ready) and
+ * then waits for one; it never reads readyState or the DOM and never uses
+ * requestAnimationFrame, which occluded windows throttle.
+ */
+export const FIRST_PAINT_SCRIPT = `(() => new Promise((resolve) => {
+  if (typeof performance === "undefined" || typeof PerformanceObserver === "undefined") {
+    resolve(false);
+    return;
+  }
+  const painted = () =>
+    performance.getEntriesByType("paint").some((entry) => entry.name === "first-paint");
+  if (painted()) {
+    resolve(true);
+    return;
+  }
+  let observer;
+  let timer;
+  const finish = (value) => {
+    clearTimeout(timer);
+    try {
+      observer?.disconnect();
+    } catch {}
+    resolve(value);
+  };
+  timer = setTimeout(() => finish(false), 15000);
+  try {
+    observer = new PerformanceObserver((list) => {
+      if (list.getEntries().some((entry) => entry.name === "first-paint")) finish(true);
+    });
+    observer.observe({ type: "paint", buffered: true });
+  } catch {
+    finish(false);
+    return;
+  }
+  if (painted()) finish(true);
+}))()`;
+
+export type FirstPaintStatus = "painted" | "unsupported" | "timeout" | "error" | "stale";
+
+export interface FirstPaintGuest {
+  executeJavaScript?: (code: string, userGesture?: boolean) => Promise<unknown>;
+}
+
+/**
+ * Resolve whether the current document actually painted. `isCurrent` is the
+ * fence: a retried, navigated, or unmounted guest makes the result stale so a
+ * late paint or rejection can never clear the next attempt's error or guest.
+ */
+export async function probeGuestFirstPaint(
+  guest: FirstPaintGuest,
+  options: { timeoutMs?: number; isCurrent: () => boolean },
+): Promise<FirstPaintStatus> {
+  if (!options.isCurrent()) return "stale";
+  const executeJavaScript = guest.executeJavaScript;
+  // No executeJavaScript means no honest way to observe paint; never fall back
+  // to DOM readiness or the src attribute.
+  if (typeof executeJavaScript !== "function") return "unsupported";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<FirstPaintStatus>((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), options.timeoutMs ?? FIRST_PAINT_TIMEOUT_MS);
+  });
+  const probe = (async (): Promise<FirstPaintStatus> => {
+    try {
+      return (await executeJavaScript.call(guest, FIRST_PAINT_SCRIPT, false)) === true
+        ? "painted"
+        : "unsupported";
+    } catch {
+      return "error";
+    }
+  })();
+  const status = await Promise.race([probe, timeout]);
+  if (timer !== undefined) clearTimeout(timer);
+  if (!options.isCurrent()) return "stale";
+  return status;
+}
+
+export interface CachedWorkspaceApp {
+  readonly entry: ShellAppEntry;
+  readonly environmentId?: EnvironmentId | null;
+  guestId: number | null;
+  lastUsed: number;
+}
+
+/**
+ * Move `entry` to the most-recently-used end of a least-recently-used-first list.
+ * Returns a new array; the first element is the next eviction candidate.
+ */
+export function touchCachedApp(
+  apps: readonly CachedWorkspaceApp[],
+  entry: ShellAppEntry,
+  lastUsed: number,
+): CachedWorkspaceApp[] {
+  const key = shellAppKey(entry);
+  const found = apps.find((app) => shellAppKey(app.entry) === key);
+  const rest = apps.filter((app) => shellAppKey(app.entry) !== key);
+  return [...rest, found ? { ...found, lastUsed } : { entry, guestId: null, lastUsed }];
+}
+
+export function removeCachedApp(
+  apps: readonly CachedWorkspaceApp[],
+  entry: ShellAppEntry,
+): CachedWorkspaceApp[] {
+  const key = shellAppKey(entry);
+  return apps.filter((app) => shellAppKey(app.entry) !== key);
+}
+
+/**
+ * The least-recently-used entry to evict so a new app fits, skipping protected
+ * keys. Returns null when the list is under the limit or every entry is protected.
+ */
+export function nextCacheEviction(
+  apps: readonly CachedWorkspaceApp[],
+  protectedKeys: ReadonlySet<string>,
+  limit: number = APP_CACHE_LIMIT,
+): CachedWorkspaceApp | null {
+  if (apps.length < limit) return null;
+  for (const app of apps) if (!protectedKeys.has(shellAppKey(app.entry))) return app;
+  return null;
+}
+
+export type WorkspaceAppMode = "fullPage" | "panel";
+
+interface DesktopNativeBridge {
+  closeWorkspaceApps?: () => Promise<boolean>;
+  closeWorkspaceApp?: (guestId: number) => Promise<boolean>;
+  onAppMemoryPressure?: (listener: () => void) => () => void;
+  onWorkspaceAppClosed?: (listener: (guestId: number) => void) => () => void;
+}
+
+function desktopNative(): DesktopNativeBridge | undefined {
+  return (
+    globalThis as typeof globalThis & {
+      desktopBridge?: { native?: DesktopNativeBridge };
+    }
+  ).desktopBridge?.native;
+}
+
+function hasPerGuestClose(): boolean {
+  return typeof desktopNative()?.closeWorkspaceApp === "function";
+}
+
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
+// A native settings request, fenced by the selection generation it was armed at.
+let settingsRequest: {
+  readonly appId: string;
+  readonly generation: number;
+  readonly token: number;
+} | null = null;
+let settingsRequestToken = 0;
+/**
+ * Every selection change (open, close, environment switch) invalidates any armed settings
+ * request before it can be consumed, so an old native request can never revive a panel in a
+ * newer context.
+ */
+const nextSelectionRequest = () => {
+  settingsRequest = null;
+  return ++selectionRequest;
+};
 function lookup(key: string | null) {
   return workspaceAppEntries().find((entry) => shellAppKey(entry) === key) ?? null;
 }
-let selected = (() => {
+let pendingRestoredSelectionKey = (() => {
   try {
-    return typeof window === "undefined" ? null : lookup(window.localStorage.getItem(storageKey));
+    return typeof window === "undefined" ? null : window.localStorage.getItem(storageKey);
   } catch (cause) {
     throw new Error("Unable to read saved workspace app selection", { cause });
   }
 })();
-export type WorkspaceAppMode = "fullPage" | "panel";
-let appMode: WorkspaceAppMode = "fullPage";
+let selected = lookup(pendingRestoredSelectionKey);
+if (selected) pendingRestoredSelectionKey = null;
+// Whether the chat sits beside an app is ONE sticky choice shared by every app (Steve 11/4):
+// switching apps never changes it, and it survives a restart.
+const APP_MODE_STORAGE_KEY = "agent-native:workspace-app-mode";
+/** The host decides which thread the app pane's chat button shows; the shell only reports the app. */
+let openAppChatHandler: ((appKey: string) => void) | null = null;
+export function setOpenAppChatHandler(handler: ((appKey: string) => void) | null) {
+  openAppChatHandler = handler;
+}
+
+let appMode: WorkspaceAppMode = (() => {
+  try {
+    if (typeof window === "undefined") return "fullPage";
+    return window.localStorage.getItem(APP_MODE_STORAGE_KEY) === "panel" ? "panel" : "fullPage";
+  } catch {
+    return "fullPage";
+  }
+})();
 export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
   if (appMode === mode) return;
   appMode = mode;
-  listeners.forEach((listener) => listener());
+  try {
+    window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
+  } catch {
+    // A private or full storage area must not break switching apps.
+  }
+  notify();
+}
+export function currentWorkspaceAppMode(): WorkspaceAppMode {
+  return appMode;
 }
 export function useWorkspaceAppMode() {
   return useSyncExternalStore(
@@ -35,28 +270,320 @@ export function useWorkspaceAppMode() {
     () => "fullPage" as const,
   );
 }
-function setSelected(entry: ShellAppEntry | null) {
-  if (selected === entry) return;
-  try {
-    if (entry) window.localStorage.setItem(storageKey, shellAppKey(entry));
-    else window.localStorage.removeItem(storageKey);
-  } catch (cause) {
-    throw new Error("Unable to save workspace app selection", { cause });
-  }
-  selected = entry;
-  listeners.forEach((listener) => listener());
+// Least-recently-used first. Only the per-guest bridge mode fills this; the
+// legacy bridge closes its guests on every switch.
+let cachedApps: CachedWorkspaceApp[] =
+  selected && hasPerGuestClose() ? touchCachedApp([], selected, 0) : [];
+let cacheEnvironment: EnvironmentId | null = null;
+const retiringApps = new Map<string, Promise<boolean>>();
+let cacheClock = 0;
+let cacheError: string | null = null;
+function setCacheError(message: string | null) {
+  if (cacheError === message) return;
+  cacheError = message;
+  notify();
 }
-export function openWorkspaceApp(entry: ShellAppEntry, mode: WorkspaceAppMode = "fullPage") {
+function setSelected(entry: ShellAppEntry | null, persistSelection = true) {
+  const changed = selected !== entry;
+  // An explicit clear must always delete the saved key, even when an unexpected
+  // native guest teardown already cleared the live selection. A repeated
+  // non-null select of the same entry stays write-free.
+  if (persistSelection && (changed || entry === null)) {
+    try {
+      if (entry) window.localStorage.setItem(storageKey, shellAppKey(entry));
+      else window.localStorage.removeItem(storageKey);
+    } catch (cause) {
+      throw new Error("Unable to save workspace app selection", { cause });
+    }
+  }
+  if (!changed) return;
+  selected = entry;
+  notify();
+}
+let selectionRequest = 0;
+
+/** Record the live guest id for an opened app so close and eviction can veto it. */
+export function registerWorkspaceAppGuest(entry: ShellAppEntry, guestId: number) {
+  const key = shellAppKey(entry);
+  const current = cachedApps.find((app) => shellAppKey(app.entry) === key);
+  if (!current || current.guestId === guestId) return;
+  cachedApps = cachedApps.map((app) =>
+    shellAppKey(app.entry) === key ? { ...app, guestId } : app,
+  );
+  notify();
+}
+
+export function forgetWorkspaceAppGuest(guestId: number) {
+  const removed = cachedApps.filter((app) => app.guestId === guestId);
+  if (!removed.length) return;
+  cachedApps = cachedApps.filter((app) => app.guestId !== guestId);
+  // The guest is gone, but the selection is user intent that must survive an
+  // unexpected teardown (app quit); only an explicit close clears the saved key.
+  if (selected && removed.some((app) => shellAppKey(app.entry) === shellAppKey(selected!)))
+    setSelected(null, false);
+  notify();
+}
+
+async function allowLegacyAppClose(): Promise<boolean> {
+  if (!(globalThis as typeof globalThis & { desktopBridge?: unknown }).desktopBridge) return true;
+  const native = desktopNative();
+  try {
+    return (await native?.closeWorkspaceApps?.()) === true;
+  } catch {
+    return false;
+  }
+}
+
+// A guest that vetoes close has unsaved state, so it must stay mounted.
+async function closeGuest(guestId: number | null): Promise<boolean> {
+  if (guestId == null) return false;
+  const native = desktopNative();
+  if (typeof native?.closeWorkspaceApp !== "function") return false;
+  try {
+    return (await native.closeWorkspaceApp(guestId)) === true;
+  } catch {
+    return false;
+  }
+}
+
+function retireApp(app: CachedWorkspaceApp): Promise<boolean> {
+  const key = shellAppKey(app.entry);
+  const pending = retiringApps.get(key);
+  if (pending) return pending;
+  const current = cachedApps.find((candidate) => shellAppKey(candidate.entry) === key);
+  if (!current || current.guestId !== app.guestId) return Promise.resolve(false);
+  const result = closeGuest(app.guestId).then((closed) => {
+    if (closed) {
+      cachedApps = cachedApps.filter(
+        (candidate) => shellAppKey(candidate.entry) !== key || candidate.guestId !== app.guestId,
+      );
+      notify();
+    }
+    return closed;
+  });
+  retiringApps.set(key, result);
+  void result.then(() => {
+    if (retiringApps.get(key) === result) retiringApps.delete(key);
+  });
+  return result;
+}
+
+export function setWorkspaceAppEnvironment(environmentId: EnvironmentId | null) {
+  if (cacheEnvironment !== environmentId) nextSelectionRequest();
+  cacheEnvironment = environmentId;
+  const hasOtherEnvironment = cachedApps.some(
+    (app) => app.environmentId !== undefined && app.environmentId !== environmentId,
+  );
+  cachedApps = cachedApps.map((app) =>
+    app.environmentId === undefined && environmentId !== null ? { ...app, environmentId } : app,
+  );
+  if (hasOtherEnvironment) setSelected(null);
+  notify();
+}
+
+async function makeRoom(protectedKeys: ReadonlySet<string>, request: number): Promise<boolean> {
+  for (;;) {
+    const victim = nextCacheEviction(cachedApps, protectedKeys);
+    if (!victim) return true;
+    if (request !== selectionRequest) return false;
+    if (!(await retireApp(victim))) {
+      if (request !== selectionRequest) return false;
+      setCacheError(
+        "The app has unsaved changes or is not responding. Save your changes before opening another app.",
+      );
+      return false;
+    }
+    if (request !== selectionRequest) return false;
+  }
+}
+
+/**
+ * Opaque proof that one open committed, carrying the selection generation it committed at. The
+ * generation is the open's own origin, never a later read, so intent can never be relabelled.
+ */
+export interface WorkspaceAppSelectionReceipt {
+  readonly appId: string;
+  readonly generation: number;
+}
+
+/** The receipt when this call committed the selection, null when something superseded it. */
+export async function openWorkspaceApp(
+  entry: ShellAppEntry,
+  mode?: WorkspaceAppMode,
+): Promise<WorkspaceAppSelectionReceipt | null> {
+  // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
+  // layout wins unless the caller names one explicitly.
+  mode ??= appMode;
+  pendingRestoredSelectionKey = null;
   const validated = lookup(shellAppKey(entry));
   if (!validated) throw new Error("Workspace app is not in the allowed catalog");
+  if (hasPerGuestClose()) {
+    const request = nextSelectionRequest();
+    setCacheError(null);
+    setWorkspaceAppMode(mode);
+    const key = shellAppKey(validated);
+    const pending = retiringApps.get(key);
+    if (pending) await pending;
+    if (request !== selectionRequest) return null;
+    const previous = cachedApps.find((app) => shellAppKey(app.entry) === key);
+    if (previous?.environmentId !== undefined && previous.environmentId !== cacheEnvironment) {
+      if (!(await retireApp(previous)) || request !== selectionRequest) {
+        setCacheError(
+          "This app has unsaved changes in another desktop connection. Return there and save before reopening it here.",
+        );
+        return null;
+      }
+    }
+    if (cachedApps.some((app) => shellAppKey(app.entry) === key)) {
+      // A retained guest is already mounted: select it synchronously and paint.
+      cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock);
+      setSelected(validated);
+      notify();
+      return { appId: validated.appId, generation: request };
+    }
+    const protectedKeys = new Set([key]);
+    if (selected) protectedKeys.add(shellAppKey(selected));
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return null;
+    cachedApps = touchCachedApp(cachedApps, validated, ++cacheClock).map((app) =>
+      shellAppKey(app.entry) === key && cacheEnvironment !== null
+        ? { ...app, environmentId: cacheEnvironment }
+        : app,
+    );
+    setSelected(validated);
+    notify();
+    return { appId: validated.appId, generation: request };
+  }
+  const request = nextSelectionRequest();
+  if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
+    if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
+  }
   setWorkspaceAppMode(mode);
   setSelected(validated);
+  return { appId: validated.appId, generation: request };
 }
-export function closeWorkspaceApp() {
+
+/**
+ * A request is armed only for the open that committed it. The receipt carries the generation
+ * that open committed at, so an open that a later selection superseded is refused rather than
+ * relabelled with whatever generation is current when the arming happens.
+ */
+export function workspaceAppSettingsRequestFor(
+  committed: WorkspaceAppSelectionReceipt,
+  currentGeneration: number,
+): WorkspaceAppSelectionReceipt | null {
+  return committed.generation === currentGeneration ? committed : null;
+}
+
+/** Reveal the chat pane beside the open app. A new thread needs a visible composer, so a
+ * full-width app switches to the split layout instead of leaving the chat hidden. */
+export function revealWorkspaceAppChat(): boolean {
+  if (!selected || appMode !== "fullPage") return false;
+  setWorkspaceAppMode("panel");
+  return true;
+}
+
+/** Opens an app and its own settings for a native request (first-run Voice setup). The
+ * request is armed only for a committed selection and carries its generation, so a later open,
+ * close or environment change expires it; failures go to the host error line, never silent. */
+export async function openWorkspaceAppSettings(
+  entry: ShellAppEntry,
+  mode?: WorkspaceAppMode,
+): Promise<boolean> {
+  try {
+    const committed = await openWorkspaceApp(entry, mode);
+    const origin =
+      committed === null ? null : workspaceAppSettingsRequestFor(committed, selectionRequest);
+    if (origin === null) return false;
+    settingsRequest = { ...origin, token: ++settingsRequestToken };
+    notify();
+    return true;
+  } catch (cause) {
+    setCacheError(
+      cause instanceof Error ? cause.message : "This app's settings could not be opened.",
+    );
+    return false;
+  }
+}
+
+/**
+ * Consumes the armed request exactly once. Called by the pane it targets (and by the pane's
+ * expiry path), so no other mount can pick the same request up later.
+ */
+/** Reports a reason to the host error line, for a caller whose request cannot be honoured here. */
+export function reportWorkspaceAppError(message: string | null): void {
+  setCacheError(message);
+}
+
+export function consumeWorkspaceAppSettingsRequest(token: number): void {
+  if (settingsRequest?.token !== token) return;
+  settingsRequest = null;
+  notify();
+}
+
+/** The pending native settings request, if any. Consumed at most once by its target pane. */
+export function useWorkspaceAppSettingsRequest() {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => settingsRequest,
+    () => null,
+  );
+}
+
+export async function closeWorkspaceApp() {
+  pendingRestoredSelectionKey = null;
+  if (hasPerGuestClose()) {
+    // Bump the request before the null guard so an explicit close/chat also
+    // invalidates an older openWorkspaceApp still parked on makeRoom.
+    const request = nextSelectionRequest();
+    const current = selected;
+    if (!current) {
+      setSelected(null);
+      return;
+    }
+    const cached = cachedApps.find((app) => shellAppKey(app.entry) === shellAppKey(current));
+    if (!cached || !(await retireApp(cached)) || request !== selectionRequest) {
+      if (request === selectionRequest)
+        setCacheError(
+          "The app has unsaved changes or is not responding. Save your changes before closing.",
+        );
+      return;
+    }
+    cachedApps = removeCachedApp(cachedApps, current);
+    setSelected(null);
+    notify();
+    return;
+  }
+  const request = nextSelectionRequest();
+  if (selected && (!(await allowLegacyAppClose()) || request !== selectionRequest)) return;
   setSelected(null);
 }
+
+/** Memory pressure closes only hidden guests, and only when they agree to close. */
+export async function evictHiddenWorkspaceApps() {
+  for (const app of cachedApps) {
+    const activeKey = selected ? shellAppKey(selected) : null;
+    if (activeKey === shellAppKey(app.entry)) continue;
+    await retireApp(app);
+  }
+}
+
 subscribeWorkspaceApps(() => {
+  // A preserved key for an app the catalog later revokes is intentionally left
+  // in storage: lookup() rejects entries outside the live catalog on restore, so
+  // deleting it here would add a dynamic restoration path for no security gain.
   if (selected && !lookup(shellAppKey(selected))) setSelected(null);
+  const restored = lookup(pendingRestoredSelectionKey);
+  if (restored) {
+    pendingRestoredSelectionKey = null;
+    if (hasPerGuestClose()) cachedApps = touchCachedApp(cachedApps, restored, ++cacheClock);
+    setSelected(restored);
+  }
+  // A temporarily unavailable catalog must not discard a guest's unsaved state.
+  const allowed = new Set(workspaceAppEntries().map(shellAppKey));
+  for (const app of cachedApps) if (!allowed.has(shellAppKey(app.entry))) void retireApp(app);
 });
 
 export function useWorkspaceApp() {
@@ -70,27 +597,151 @@ export function useWorkspaceApp() {
   );
 }
 
+export function useWorkspaceAppCache(): readonly CachedWorkspaceApp[] {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => cachedApps,
+    () => [],
+  );
+}
+
+export function useWorkspaceAppError(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => cacheError,
+    () => null,
+  );
+}
+
+export function selectedWorkspaceAppKey(): string | null {
+  return selected ? shellAppKey(selected) : null;
+}
+
+function useRegisterGuest(
+  entry: ShellAppEntry,
+  guestRef: React.RefObject<HTMLElement | null>,
+  partition: string | undefined,
+) {
+  useEffect(() => {
+    const guest = guestRef.current;
+    if (!guest || !partition) return;
+    const register = () => {
+      try {
+        const id = (
+          guest as HTMLElement & { getWebContentsId?: () => number }
+        ).getWebContentsId?.();
+        if (typeof id === "number") registerWorkspaceAppGuest(entry, id);
+      } catch {
+        // The guest is not attached yet; dom-ready will try again.
+      }
+    };
+    register();
+    guest.addEventListener("dom-ready", register);
+    return () => guest.removeEventListener("dom-ready", register);
+  }, [entry, guestRef, partition]);
+}
+
 export function WorkspaceAppSurface({
   entry,
   environmentId,
   getConfig,
   mode = "fullPage",
+  active = true,
+  visible = true,
+  appSettings,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
+  active?: boolean;
+  /** The host is on screen (not hidden behind a modal route). Guest webviews stay mounted either way. */
+  visible?: boolean;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
+  /** The app's own native settings, rendered inside its pane. Null when the app has none. */
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
 }) {
+  const tooltip = useContext(WorkspaceAppTooltipContext);
+  const appSettingsContent = appSettings?.(entry) ?? null;
+  // A request-opened panel carries the selection generation it opened at, so a later open,
+  // close or environment change expires it by derivation; a deliberate gear toggle survives.
+  // Hidden or deactivated panes unmount settings (the Voice settings hold a setup lease), and a
+  // request-opened panel is ended for good when its app is left, so a cached pane cannot revive it.
+  const settingsRequest = useWorkspaceAppSettingsRequest();
+  const [settingsState, setSettingsState] = useState<{
+    readonly open: boolean;
+    readonly generation: number | null;
+  }>({ open: false, generation: null });
+  const settingsOpen =
+    settingsState.open &&
+    (settingsState.generation === null || settingsState.generation === selectionRequest);
+  const [seenActive, setSeenActive] = useState(active);
+  const [seenVisible, setSeenVisible] = useState(visible);
+  if (seenActive !== active || seenVisible !== visible) {
+    const left = (seenActive && !active) || (seenVisible && !visible);
+    setSeenActive(active);
+    setSeenVisible(visible);
+    // Adjusted during render so the reset lands in the same commit as the deactivation.
+    if (left && settingsState.generation !== null)
+      setSettingsState({ open: false, generation: null });
+  }
+  const consumedSettingsToken = useRef<number | null>(null);
+  useEffect(() => {
+    const request = settingsRequest;
+    if (!request || consumedSettingsToken.current === request.token) return;
+    if (!active || !visible || entry.appId !== request.appId) return;
+    consumedSettingsToken.current = request.token;
+    consumeWorkspaceAppSettingsRequest(request.token);
+    if (request.generation !== selectionRequest || appSettingsContent === null) return;
+    // oxlint-disable-next-line react/set-state-in-effect -- one-shot consumption of a native request; the pane must record the generation it opened at so leaving the app can end it.
+    setSettingsState({ open: true, generation: request.generation });
+  }, [settingsRequest, active, visible, entry.appId, appSettingsContent]);
+  const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
-  const [viewError, setViewError] = useState<{ key: string; message: string } | null>(null);
+  const [viewError, setViewError] = useState<{
+    key: string;
+    message: string;
+    canRetry?: boolean;
+  } | null>(null);
   const [result, setResult] = useState<{ key: string; partition?: string; error?: string } | null>(
     null,
   );
   const key = JSON.stringify([environmentId, shellAppKey(entry)]);
+  // A freshly surfaced guest stays pending until the guest confirms an actual
+  // first paint (dom-ready/did-finish-load only start the probe). Tracking the
+  // ready key, not a boolean, means a retained guest switching away and back
+  // keeps its ready key and never replays the overlay.
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  // Readiness as a ref so window event handlers created once per guest can tell
+  // whether the guest is already interactive without re-binding listeners.
+  const readyKeyRef = useRef<string | null>(null);
+  // A retry, navigation, or unmount bumps the attempt so a late paint or
+  // rejection from the previous document cannot clear the next one.
+  const attemptRef = useRef(0);
+  const probeInFlightRef = useRef<number | null>(null);
+  // Close-veto and blocked-navigation notices on a ready guest are non-blocking
+  // and dismissible, so they never cover the guest's own save controls.
+  const [warning, setWarning] = useState<{ key: string; message: string } | null>(null);
+  // A provider sign-in (Google, and anything else the auth policy allows) takes
+  // the guest off the app's own origin. The pane then has no way back on its own,
+  // so it names the host and offers one.
+  const [foreignSignIn, setForeignSignIn] = useState<{ key: string; host: string } | null>(null);
+  // The effect cleanup cancels the latest request, including a manual Retry,
+  // so a late response cannot replace the next app or environment session.
+  const cancelConfig = useRef<() => void>(() => {});
   // The bridge creates the protected session before Electron attaches the guest.
-  useEffect(() => {
-    if (!environmentId) return;
+  const loadConfig = useCallback(() => {
+    cancelConfig.current();
+    if (!environmentId) return () => {};
     let cancelled = false;
+    cancelConfig.current = () => {
+      cancelled = true;
+    };
     void getConfig(environmentId, entry.profileId).then(
       (config) => {
         if (!config.partition.startsWith("persist:t3code-preview-agent-native-app-")) {
@@ -100,95 +751,614 @@ export function WorkspaceAppSurface({
         if (!cancelled) setResult({ key, partition: config.partition });
       },
       () => {
-        if (!cancelled) setResult({ key, error: "Unable to open app." });
+        if (!cancelled) setResult({ key, error: `Unable to open ${entry.displayName}.` });
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [environmentId, entry.profileId, getConfig, key]);
+    return () => cancelConfig.current();
+  }, [environmentId, entry.profileId, entry.displayName, getConfig, key]);
+  useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
-  useEffect(() => {
+  useRegisterGuest(entry, guestRef, current?.partition);
+  useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
-    const failed = (event: Event) => {
-      const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
-      if (details.isMainFrame && details.errorCode !== -3)
-        setViewError({ key, message: "Unable to load the app page." });
-    };
-    const blocked = (event: Event) => {
-      const detail = (event as CustomEvent<{ guestId?: number; kind?: string }>).detail;
-      const id = (guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId();
-      if (detail?.guestId === id) {
-        const message =
-          detail.kind === "timeout"
-            ? "Sign-in timed out. Try again."
-            : detail.kind === "preparation"
-              ? "Unable to prepare app sign-in. Reload the app."
-              : "App navigation blocked. Try signing in again.";
-        setViewError({ key, message });
+    const webviewId = () => {
+      try {
+        return (guest as HTMLElement & { getWebContentsId?: () => number }).getWebContentsId?.();
+      } catch {
+        return undefined;
       }
     };
-    const navigated = () => setViewError(null);
+    const guestUrl = () => {
+      const getUrl = (guest as HTMLElement & { getURL?: () => string }).getURL;
+      if (typeof getUrl === "function") {
+        try {
+          return getUrl.call(guest);
+        } catch {
+          return "";
+        }
+      }
+      return guest.getAttribute("src") ?? "";
+    };
+    // Electron can emit dom-ready for the placeholder about:blank or for the
+    // chrome-error error document before/after a failed load; neither is evidence
+    // the requested page is ready.
+    const isPlaceholder = (url: string) =>
+      url === "" || url.startsWith("about:") || url.startsWith("chrome-error:");
+    // DOM readiness only starts the probe: a real document can report ready and
+    // still never paint. The probe is the only thing that clears the overlay, and
+    // it must never clear a latched failure.
+    let disposed = false;
+    const isCurrentAttempt = (id: number) =>
+      !disposed &&
+      guestRef.current === guest &&
+      attemptRef.current === id &&
+      !isPlaceholder(guestUrl());
+    const invalidateAttempt = () => {
+      attemptRef.current += 1;
+      probeInFlightRef.current = null;
+    };
+    // A cross-document navigation replaces the painted document, so the ready
+    // flag must fall back to the loading overlay until the new document paints.
+    const clearReady = () => {
+      if (readyKeyRef.current !== key) return;
+      readyKeyRef.current = null;
+      setReadyKey((ready) => (ready === key ? null : ready));
+    };
+    const startProbe = () => {
+      if (disposed || readyKeyRef.current === key || isPlaceholder(guestUrl())) return;
+      if (probeInFlightRef.current === attemptRef.current) return;
+      const id = ++attemptRef.current;
+      probeInFlightRef.current = id;
+      void probeGuestFirstPaint(guest as FirstPaintGuest, {
+        timeoutMs: FIRST_PAINT_TIMEOUT_MS,
+        isCurrent: () => isCurrentAttempt(id),
+      }).then((status) => {
+        if (!isCurrentAttempt(id)) return;
+        probeInFlightRef.current = null;
+        if (status === "painted") {
+          readyKeyRef.current = key;
+          setReadyKey((ready) => (ready === key ? ready : key));
+          return;
+        }
+        if (status === "stale") return;
+        setViewError({
+          key,
+          message:
+            status === "unsupported"
+              ? `Unable to confirm ${entry.displayName} finished loading.`
+              : `Unable to load ${entry.displayName}.`,
+          canRetry: true,
+        });
+      });
+    };
+    const ready = () => startProbe();
+    const failed = (event: Event) => {
+      const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
+      if (!details.isMainFrame || details.errorCode === -3) return;
+      invalidateAttempt();
+      // Latch the failure for this attempt; an error document's follow-up
+      // dom-ready/did-finish-load must not clear it.
+      setViewError({ key, message: `Unable to load ${entry.displayName}.`, canRetry: true });
+    };
+    // Cancelled loads may leave the painted document without another dom-ready.
+    // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
+    // rejects results superseded by a later navigation.
+    const stoppedLoading = () => startProbe();
+    const navigationStarted = (event: Event) => {
+      const details = event as Event & {
+        url?: string;
+        isMainFrame?: boolean;
+        isInPlace?: boolean;
+      };
+      // Only a main-frame cross-document navigation replaces the painted
+      // document. Same-document (isInPlace) and subframe loads leave it on
+      // screen, so they must not replay the loading overlay.
+      if (details.isMainFrame !== true || details.isInPlace) return;
+      if (isPlaceholder(details.url ?? "")) return;
+      invalidateAttempt();
+      clearReady();
+    };
+    const navigated = (event: Event) => {
+      const details = event as Event & { url?: string; httpResponseCode?: number };
+      const url = details.url ?? "";
+      // A user navigation only proves recovery when it lands on a real document
+      // with a non-error response. An HTTP >= 400 page may be the app's own SPA
+      // error screen, so it is not treated as success.
+      if (isPlaceholder(url)) return;
+      if (typeof details.httpResponseCode === "number" && details.httpResponseCode >= 400) return;
+      // A committed navigation is a new document: the previous probe's paint no
+      // longer describes what is on screen, so it must not reveal the overlay.
+      // Reset here too, in case a start event was missed or a probe resolved
+      // between start and commit.
+      invalidateAttempt();
+      clearReady();
+      setViewError((error) => (error?.key === key ? null : error));
+      setWarning((currentWarning) => (currentWarning?.key === key ? null : currentWarning));
+      const host = (() => {
+        try {
+          const parsed = new URL(url);
+          return parsed.protocol === "https:" ? parsed.host : null;
+        } catch {
+          return null;
+        }
+      })();
+      const appOrigin = (() => {
+        try {
+          return new URL(entry.url).origin;
+        } catch {
+          return null;
+        }
+      })();
+      const leftApp = host !== null && appOrigin !== null && `https://${host}` !== appOrigin;
+      setForeignSignIn((current) => {
+        if (leftApp && host !== null) return { key, host };
+        return current?.key === key ? null : current;
+      });
+    };
+    const blocked = (event: Event) => {
+      const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
+        .detail;
+      if (detail?.guestId !== webviewId()) return;
+      const message =
+        detail.kind === "timeout"
+          ? "Sign-in timed out. Try again."
+          : detail.kind === "preparation"
+            ? "Unable to prepare app sign-in. Reload the app."
+            : detail.host
+              ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
+              : "App navigation blocked. Try signing in again.";
+      // A guest that already reported readiness keeps running: warn without a
+      // full overlay so its own content and controls stay reachable.
+      if (readyKeyRef.current === key) {
+        setWarning({ key, message });
+        return;
+      }
+      setViewError({ key, message, canRetry: true });
+    };
+    const closeBlocked = (event: Event) => {
+      const detail = (event as CustomEvent<{ guestId: number }>).detail;
+      if (detail?.guestId !== webviewId()) return;
+      // A vetoed close means unsaved state: warn without covering the save
+      // controls, and never offer a reload.
+      setWarning({
+        key,
+        message:
+          "The app has unsaved changes or is not responding. Save your changes before closing.",
+      });
+    };
+    guest.addEventListener("dom-ready", ready);
+    guest.addEventListener("did-finish-load", ready);
     guest.addEventListener("did-fail-load", failed);
+    guest.addEventListener("did-start-navigation", navigationStarted);
+    guest.addEventListener("did-stop-loading", stoppedLoading);
     guest.addEventListener("did-navigate", navigated);
     window.addEventListener("agent-native-app-navigation-error", blocked);
+    window.addEventListener("agent-native-app-close-blocked", closeBlocked);
+    // Release the guest to navigate only after the listeners exist, so a fast
+    // dom-ready cannot land before the readiness handler is registered.
+    if (guest.getAttribute("src") !== entry.url) guest.setAttribute("src", entry.url);
     return () => {
+      disposed = true;
+      invalidateAttempt();
+      guest.removeEventListener("dom-ready", ready);
+      guest.removeEventListener("did-finish-load", ready);
       guest.removeEventListener("did-fail-load", failed);
+      guest.removeEventListener("did-start-navigation", navigationStarted);
+      guest.removeEventListener("did-stop-loading", stoppedLoading);
       guest.removeEventListener("did-navigate", navigated);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
+      window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, current?.partition]);
-  const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
+  }, [key, current?.partition, entry.displayName, entry.url]);
+  // Returning means loading the app's own entry again: the provider page is not a
+  // document the app can navigate back through on its own. Prefer the webview's own
+  // loadURL, because setting src to the value it already holds need not navigate.
+  const backToApp = useCallback(() => {
+    const guest = guestRef.current;
+    setForeignSignIn((current) => (current?.key === key ? null : current));
+    setWarning((current) => (current?.key === key ? null : current));
+    setViewError((error) => (error?.key === key ? null : error));
+    if (!guest) return;
+    const loadURL = (guest as HTMLElement & { loadURL?: (url: string) => void }).loadURL;
+    if (typeof loadURL === "function") {
+      try {
+        loadURL.call(guest, entry.url);
+        return;
+      } catch {
+        // Fall through to the src attribute below.
+      }
+    }
+    guest.setAttribute("src", entry.url);
+  }, [entry.url, key]);
+  const retry = useCallback(() => {
+    setViewError(null);
+    attemptRef.current += 1;
+    probeInFlightRef.current = null;
+    const guest = guestRef.current;
+    if (current?.partition && guest) {
+      setReadyKey(null);
+      readyKeyRef.current = null;
+      const reload = (guest as HTMLElement & { reload?: () => void }).reload;
+      if (typeof reload !== "function") {
+        // Without reload there is nothing to retry: surface an honest error
+        // instead of a silent no-op that would leave the guest loading forever.
+        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+        return;
+      }
+      try {
+        reload.call(guest);
+      } catch {
+        setViewError({ key, message: `Unable to reload ${entry.displayName}.`, canRetry: true });
+      }
+      return;
+    }
+    // Partition setup failed or never finished: rerun getConfig without touching
+    // any keychain, session, or profile state.
+    setResult(null);
+    setReadyKey(null);
+    readyKeyRef.current = null;
+    loadConfig();
+  }, [current?.partition, entry.displayName, key, loadConfig]);
+  const errorMessage =
+    viewError?.key === key ? viewError.message : current?.error ? current.error : null;
+  const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
+  const isPending = environmentId !== null && readyKey !== key && errorMessage === null;
+  const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
+  const openThisAppChat = () => {
+    if (mode === "fullPage") {
+      // Per-app chats (Steve 11/4): opening the chat beside an app asks the host which thread to
+      // show - that app's most recent one, or a new one tied to it. The shell stays thread-agnostic.
+      openAppChatHandler?.(shellAppKey(entry));
+      setWorkspaceAppMode("panel");
+      return;
+    }
+    setWorkspaceAppMode("fullPage");
+  };
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
-        <span className="font-medium">{entry.displayName}</span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label={modeLabel}
-            title={modeLabel}
-            onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
-            className={headerButton}
-          >
-            {mode === "fullPage" ? (
-              <IconMessageCircle size={16} />
-            ) : (
-              <IconArrowsMaximize size={16} />
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      inert={!active}
+      aria-hidden={!active}
+      data-workspace-app={shellAppKey(entry)}
+      data-app-mode={mode}
+    >
+      {active ? (
+        <header
+          className="drag-region flex h-[var(--workspace-topbar-height)] min-w-0 shrink-0 select-none items-center justify-between gap-3 border-b border-border px-4"
+          data-workspace-app-header
+        >
+          <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
+          <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {foreignSignIn?.key === key
+              ? tooltip(
+                  `Back to ${entry.displayName}`,
+                  <button
+                    type="button"
+                    aria-label={`Back to ${entry.displayName}`}
+                    onClick={backToApp}
+                    className={headerButton}
+                  >
+                    <IconArrowLeft size={16} aria-hidden="true" />
+                  </button>,
+                )
+              : null}
+            {appSettingsContent
+              ? tooltip(
+                  "App settings",
+                  <button
+                    type="button"
+                    aria-label="App settings"
+                    aria-pressed={settingsOpen}
+                    onClick={() => {
+                      consumeWorkspaceAppSettingsRequest(settingsRequest?.token ?? -1);
+                      setSettingsState({ open: !settingsOpen, generation: null });
+                    }}
+                    className={`${headerButton}${settingsOpen ? " bg-accent text-foreground" : ""}`}
+                  >
+                    <IconSettings size={16} aria-hidden="true" />
+                  </button>,
+                )
+              : null}
+            {tooltip(
+              modeLabel,
+              <button
+                type="button"
+                aria-label={modeLabel}
+                onClick={openThisAppChat}
+                className={headerButton}
+              >
+                {mode === "fullPage" ? (
+                  <IconMessageCircle size={16} aria-hidden="true" />
+                ) : (
+                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
+                )}
+              </button>,
             )}
-          </button>
-          <button
-            type="button"
-            aria-label="Close app"
-            title="Close app"
-            onClick={closeWorkspaceApp}
-            className={headerButton}
+            {tooltip(
+              "Close app",
+              <button
+                type="button"
+                aria-label="Close app"
+                onClick={closeWorkspaceApp}
+                className={headerButton}
+              >
+                <IconX size={16} aria-hidden="true" />
+              </button>,
+            )}
+          </div>
+        </header>
+      ) : null}
+      {active && foreignSignIn?.key === key ? (
+        <div
+          data-workspace-app-foreign-signin
+          aria-live="polite"
+          className="flex shrink-0 items-center border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
+        >
+          <span className="min-w-0 truncate">
+            Signing in with {foreignSignIn.host} — Back returns to {entry.displayName} to change
+            your account.
+          </span>
+        </div>
+      ) : null}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {!environmentId ? (
+          <div className="p-4 text-sm text-muted-foreground">Desktop connection unavailable.</div>
+        ) : current?.partition ? (
+          <webview
+            ref={guestRef}
+            {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+            key={key}
+            partition={current.partition}
+            webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
+            className="min-h-0 w-full flex-1"
+          />
+        ) : null}
+        {warning?.key === key ? (
+          <div
+            role="alert"
+            className="absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-3 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
           >
-            <IconX size={16} />
-          </button>
+            <p>{warning.message}</p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setWarning(null)}
+              className={headerButton}
+            >
+              <IconX size={16} />
+            </button>
+          </div>
+        ) : null}
+        {settingsMounted ? (
+          <section
+            data-workspace-app-settings
+            aria-label={`${entry.displayName} settings`}
+            className="absolute inset-0 z-30 overflow-y-auto bg-background p-4"
+          >
+            {appSettingsContent}
+          </section>
+        ) : null}
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background p-4 text-center text-sm"
+          >
+            <p>{errorMessage}</p>
+            {errorRetryable ? (
+              <button type="button" onClick={retry} className={retryButton}>
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : isPending ? (
+          // Keep the native guest compositable while waiting for its first paint.
+          <div
+            role="status"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/95 text-sm text-muted-foreground"
+          >
+            <IconLoader2
+              size={16}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden
+            />
+            Loading {entry.displayName}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One stable host keeps every opened guest mounted so switching, Settings, and
+ * chat only toggle visibility. Inactive guests are absolutely stacked and
+ * inert, and the header only renders on the selected app.
+ */
+export function WorkspaceAppHost({
+  environmentId,
+  getConfig,
+  mode = "fullPage",
+  visible = true,
+  appSettings,
+}: {
+  environmentId: EnvironmentId | null;
+  getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
+  mode?: WorkspaceAppMode;
+  visible?: boolean;
+  appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
+}) {
+  const apps = useWorkspaceAppCache();
+  const activeEntry = useWorkspaceApp();
+  const error = useWorkspaceAppError();
+  const activeKey = activeEntry ? shellAppKey(activeEntry) : null;
+  // Keep existing guests in their assigned partitions until their close veto permits retirement.
+  useEffect(() => {
+    setWorkspaceAppEnvironment(environmentId);
+  }, [environmentId]);
+  useEffect(() => desktopNative()?.onWorkspaceAppClosed?.(forgetWorkspaceAppGuest), []);
+  useEffect(() => {
+    const subscribe = desktopNative()?.onAppMemoryPressure;
+    if (typeof subscribe !== "function") return;
+    return subscribe(() => {
+      void evictHiddenWorkspaceApps();
+    });
+  }, []);
+  if (!hasPerGuestClose())
+    return activeEntry ? (
+      <WorkspaceAppSurface
+        entry={activeEntry}
+        environmentId={environmentId}
+        getConfig={getConfig}
+        mode={mode}
+        visible={visible}
+        appSettings={appSettings}
+      />
+    ) : null;
+  if (!apps.length) return null;
+  // Sort host wrappers by intrinsic key so React never moves an existing wrapper
+  // when the least-recently-used cache order changes; a moved wrapper detaches
+  // and recreates its Electron guest. The cache array itself stays
+  // least-recently-used-first for eviction.
+  const orderedApps = [...apps].sort((left, right) => {
+    const leftKey = shellAppKey(left.entry);
+    const rightKey = shellAppKey(right.entry);
+    return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+  });
+  return (
+    <div className="relative h-full min-h-0 min-w-0">
+      {error ? (
+        <div
+          role="alert"
+          className="absolute inset-x-3 top-14 z-10 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+        >
+          {error}
         </div>
-      </header>
-      {viewError?.key === key && (
-        <div role="alert" className="p-4 text-sm">
-          {viewError.message}
-        </div>
-      )}
-      {current?.partition ? (
-        <webview
-          ref={guestRef}
-          {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
-          key={key}
-          src={entry.url}
-          partition={current.partition}
-          webpreferences="sandbox=yes,contextIsolation=yes,nodeIntegration=no"
-          className="min-h-0 w-full flex-1"
-        />
-      ) : (
-        <div className="p-4 text-sm text-muted-foreground">
-          {!environmentId ? "Desktop connection unavailable." : (current?.error ?? "Opening app…")}
-        </div>
-      )}
+      ) : null}
+      {orderedApps.map((app) => {
+        const key = shellAppKey(app.entry);
+        const isActive =
+          key === activeKey &&
+          (app.environmentId === undefined || app.environmentId === environmentId);
+        return (
+          <div
+            key={key}
+            className={isActive ? "absolute inset-0" : "invisible absolute inset-0"}
+            inert={!isActive}
+            aria-hidden={!isActive}
+          >
+            <WorkspaceAppSurface
+              entry={app.entry}
+              environmentId={app.environmentId === undefined ? environmentId : app.environmentId}
+              getConfig={getConfig}
+              mode={mode}
+              active={isActive}
+              visible={visible}
+              appSettings={appSettings}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function WorkspaceAppLayout({ children }: { children: ReactNode }) {
+  const container = useRef<HTMLDivElement>(null);
+  const storageKey = chatPaneWidthKey(typeof window === "undefined" ? "" : window.name);
+  const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      return saved === null ? null : Number(saved);
+    } catch {
+      return null;
+    }
+  });
+  const [available, setAvailable] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+  useLayoutEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    const update = () => setAvailable(node.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const width = chatPaneWidth(preferredWidth, available);
+  const save = (next: number | null) => {
+    setPreferredWidth(next);
+    try {
+      if (next === null) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, String(next));
+    } catch {
+      // Resizing remains available when local persistence is unavailable.
+    }
+  };
+  const parts = Children.toArray(children);
+  return (
+    <div
+      ref={container}
+      className="workspace-app-layout relative flex h-dvh min-h-0 min-w-0 flex-1"
+      style={{ "--workspace-chat-width": `${width}px` } as CSSProperties}
+      data-chat-resizing={dragging || undefined}
+    >
+      {parts[0]}
+      <div
+        role="separator"
+        aria-label="Chat width"
+        aria-orientation="vertical"
+        aria-valuemin={chatPaneWidth(0, available)}
+        aria-valuemax={chatPaneWidth(Number.MAX_SAFE_INTEGER, available)}
+        aria-valuenow={width}
+        aria-valuetext={`${Math.round(width)} pixels`}
+        tabIndex={0}
+        className="workspace-chat-resizer"
+        aria-description="Drag or use arrow keys to resize chat. Double-click or press Enter to reset."
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { startX: event.clientX, startWidth: width };
+          setDragging(true);
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current) return;
+          save(
+            chatPaneWidth(drag.current.startWidth + event.clientX - drag.current.startX, available),
+          );
+        }}
+        onPointerUp={(event) => {
+          drag.current = null;
+          setDragging(false);
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setDragging(false);
+        }}
+        onDoubleClick={() => save(null)}
+        onKeyDown={(event) => {
+          const step = event.shiftKey ? 40 : 10;
+          const next =
+            event.key === "ArrowLeft"
+              ? width - step
+              : event.key === "ArrowRight"
+                ? width + step
+                : event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? Number.MAX_SAFE_INTEGER
+                    : event.key === "Enter"
+                      ? CHAT_PANE_DEFAULT_WIDTH
+                      : null;
+          if (next === null) return;
+          event.preventDefault();
+          save(chatPaneWidth(next, available));
+        }}
+      />
+      {parts.slice(1)}
     </div>
   );
 }

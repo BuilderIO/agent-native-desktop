@@ -1,3 +1,4 @@
+import { meetingAppEndpoint, meetingJournalMatchesApp } from "./app-endpoint.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -6,7 +7,9 @@ import * as NodeTimersPromises from "node:timers/promises";
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 
 type CapabilityApp = { id: string };
-type CapabilityResult = { status: "ok" } | { status: "unavailable"; reason: string };
+type CapabilityResult =
+  | { status: "ok"; captureStartedAtUnixMs?: number }
+  | { status: "unavailable"; reason: string };
 export interface CaptureRouter {
   call(
     app: CapabilityApp,
@@ -33,7 +36,11 @@ function captureRecordingDirectory(userData: string, appId: string, recordingId:
   );
 }
 
-type Context = { app: CapabilityApp; scope: string; baseUrl: string };
+type Context = {
+  app: CapabilityApp;
+  scope: string;
+  baseUrl: string;
+};
 type Owned = Context & { session?: BoundCaptureSession };
 type Active = {
   context: Owned;
@@ -53,6 +60,14 @@ class ChunkUploadError extends Error {
     super(message);
     this.retryable = retryable;
   }
+}
+
+/**
+ * The app's own upload route lives under its base path (e.g. /meeting-notes-2); a
+ * leading-slash request would resolve to the server root and 404.
+ */
+export function meetingRecordingUrl(appBaseUrl: string): string {
+  return meetingAppEndpoint(appBaseUrl, "/api/meeting-recording").toString();
 }
 
 export class MeetingChunkRecording {
@@ -75,6 +90,7 @@ export class MeetingChunkRecording {
   private readonly userData: string;
   private readonly report: (error: unknown) => void;
   private readonly terminateCapture: (appId: string) => Promise<void>;
+  private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
   constructor(
     router: CaptureRouter,
@@ -86,7 +102,10 @@ export class MeetingChunkRecording {
       throw new Error("Cannot confirm capture helper has stopped");
     },
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
+    sources: { systemAudio: boolean } = { systemAudio: true },
   ) {
+    if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
+    this.captureSystem = sources.systemAudio;
     this.router = router;
     this.context = context;
     this.fetchSession = fetchSession;
@@ -121,6 +140,18 @@ export class MeetingChunkRecording {
       current.app.id !== previous.app.id ||
       current.baseUrl !== previous.baseUrl
     );
+  }
+
+  currentRecording(): { clientRecordingId: string; captureStartedAtUnixMs?: number } | null {
+    const active = this.active;
+    if (!active) return null;
+    this.validate(active.context);
+    return {
+      clientRecordingId: active.store.manifest.id,
+      ...(active.store.manifest.captureStartedAtUnixMs === undefined
+        ? {}
+        : { captureStartedAtUnixMs: active.store.manifest.captureStartedAtUnixMs }),
+    };
   }
 
   start(documentId: string, expectedScope?: string, signal?: AbortSignal): Promise<void> {
@@ -160,6 +191,7 @@ export class MeetingChunkRecording {
     const directory = captureRecordingDirectory(this.userData, context.app.id, id);
     let store: MeetingChunkStore | null = null;
     let recoverFailedStart = false;
+    let nativeStartAttempted = false;
     try {
       if (this.bindSession) context.session = await this.bindSession(current);
       await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
@@ -171,6 +203,8 @@ export class MeetingChunkRecording {
         appId: context.app.id,
         baseUrl: context.baseUrl,
         finalized: false,
+        systemAudio: this.captureSystem,
+        firstChunkDurationMs: 10000,
         chunks: [],
       });
       const validate = () => {
@@ -179,6 +213,7 @@ export class MeetingChunkRecording {
         this.validate(context);
       };
       validate();
+      nativeStartAttempted = true;
       const result = await this.router.call(
         context.app,
         "capture.audio@1",
@@ -187,6 +222,17 @@ export class MeetingChunkRecording {
         validate,
       );
       if (result.status !== "ok") throw new Error(result.reason);
+      if (result.captureStartedAtUnixMs !== undefined) {
+        if (
+          !Number.isSafeInteger(result.captureStartedAtUnixMs) ||
+          result.captureStartedAtUnixMs <= 0
+        )
+          throw new Error("Invalid capture helper start time");
+        store.manifest.captureStartedAtUnixMs = result.captureStartedAtUnixMs;
+        validate();
+        await store.save();
+        validate();
+      }
       const active: Active = {
         context,
         store,
@@ -205,8 +251,25 @@ export class MeetingChunkRecording {
       if (this.active) {
         const active = this.active;
         active.running = false;
-        await this.stopNative(active);
+        try {
+          await this.stopNative(active);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
         this.active = null;
+      } else if (store && nativeStartAttempted) {
+        try {
+          await this.terminateCapture(context.app.id);
+          await MeetingChunkStore.waitForLease(directory);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
       }
       if (store) {
         const names = await NodeFSP.readdir(directory);
@@ -298,22 +361,21 @@ export class MeetingChunkRecording {
     body.set("clientRecordingId", active.store.manifest.id);
     body.set("track", chunk.track);
     body.set("seq", String(chunk.seq));
-    body.set("startOffsetMs", String(chunk.seq * 60000));
+    body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
     body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
+    if (active.store.manifest.captureStartedAtUnixMs !== undefined)
+      body.set("captureStartedAtUnixMs", String(active.store.manifest.captureStartedAtUnixMs));
     body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
     this.validate(active.context);
     active.abort.signal.throwIfAborted();
-    const response = await this.send(active)(
-      new URL("/api/meeting-recording", active.context.baseUrl).toString(),
-      {
-        method: "POST",
-        credentials: "include",
-        redirect: "error",
-        headers: { "X-Agent-Native-CSRF": "1" },
-        body,
-        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
-      },
-    );
+    const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
+      method: "POST",
+      credentials: "include",
+      redirect: "error",
+      headers: { "X-Agent-Native-CSRF": "1" },
+      body,
+      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+    });
     if (!response.ok) {
       let message = `Meeting chunk upload failed (${response.status})`;
       let data: unknown;
@@ -364,7 +426,10 @@ export class MeetingChunkRecording {
     const chunkCounts = active.store.counts(active.store.manifest.interrupted === true);
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
-      new URL("/_agent-native/actions/finish-meeting-recording", active.context.baseUrl).toString(),
+      meetingAppEndpoint(
+        active.context.baseUrl,
+        "/_agent-native/actions/finish-meeting-recording",
+      ).toString(),
       {
         method: "POST",
         credentials: "include",
@@ -605,7 +670,7 @@ export class MeetingChunkRecording {
       if (store.manifest.appId !== context.app.id)
         throw new Error("Invalid meeting recording owner");
       if (store.manifest.scope !== context.scope) continue;
-      if (store.manifest.baseUrl !== context.baseUrl)
+      if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
         throw new Error("Meeting recording server changed");
       const owned: Owned = { ...context };
       if (this.bindSession) owned.session = await this.bindSession(context);

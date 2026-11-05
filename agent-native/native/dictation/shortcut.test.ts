@@ -104,3 +104,43 @@ it("ignores shortcuts without a supplied action and reports action errors", asyn
   expect(report).toHaveBeenCalledOnce();
   await close();
 });
+
+it("registers the chosen hold chord and ignores another chord", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  };
+  helper.request = vi.fn().mockResolvedValue(true);
+  helper.stop = vi.fn();
+  const down = vi.fn();
+  const up = vi.fn();
+  const close = await bindShortcut(helper, { down, up }, vi.fn(), "control+space");
+  expect(helper.request).toHaveBeenCalledWith("setHotkeys", { hotkeys: ["control+space"] });
+  helper.emit("hotkeyDown", "fn");
+  helper.emit("hotkeyUp", "fn");
+  expect(down).not.toHaveBeenCalled();
+  expect(up).not.toHaveBeenCalled();
+  helper.emit("hotkeyDown", "control+space");
+  helper.emit("hotkeyUp", "control+space");
+  expect(down).toHaveBeenCalledOnce();
+  expect(up).toHaveBeenCalledOnce();
+  await close();
+});
+
+it("honors a changed shortcut getter and ignores the previous chord", async () => {
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  };
+  helper.request = vi.fn(async () => true);
+  helper.stop = vi.fn();
+  let shortcut: "fn" | "control+space" = "fn";
+  const down = vi.fn();
+  const close = await bindShortcut(helper, { down, up: vi.fn() }, vi.fn(), () => shortcut);
+  helper.emit("hotkeyDown", "fn");
+  shortcut = "control+space";
+  helper.emit("hotkeyDown", "fn");
+  helper.emit("hotkeyDown", "control+space");
+  expect(down).toHaveBeenCalledTimes(2);
+  await close();
+});

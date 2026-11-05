@@ -2,16 +2,158 @@
 const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
+const inspector = require("node:inspector") as { close(): void };
+inspector.close();
+const { configureQaCdp } = require("../../../agent-native/proof/qaCdp.ts") as {
+  configureQaCdp: (input: {
+    argv: readonly string[];
+    env: Readonly<Record<string, string | undefined>>;
+    isolated: boolean;
+    platform: string;
+    execPath: string;
+    realpathSync: (path: string) => string;
+    commandLine: {
+      appendSwitch(name: string, value?: string): void;
+      hasSwitch(name: string): boolean;
+      removeSwitch(name: string): void;
+    };
+  }) => { readonly enabled: boolean };
+};
+// Fail closed on any malformed proof option before real userdata/home fallback.
+for (const argument of process.argv) {
+  if (!argument.startsWith("--agent-native-proof-")) continue;
+  if (
+    argument === "--agent-native-proof-no-shortcut" ||
+    argument === "--agent-native-proof-update" ||
+    argument.startsWith("--agent-native-proof-root=") ||
+    argument.startsWith("--agent-native-proof-profile=") ||
+    argument.startsWith("--agent-native-proof-project=")
+  )
+    continue;
+  throw new Error("Malformed proof option");
+}
+if (process.argv.filter((argument) => argument === "--agent-native-proof-update").length > 1)
+  throw new Error("Duplicate proof update");
 const profileOption = process.argv.find((argument) =>
   argument.startsWith("--agent-native-proof-profile="),
 );
-const isolated = profileOption !== undefined || process.argv.includes("--agent-native-verify");
+if (
+  process.argv.filter((argument) => argument.startsWith("--agent-native-proof-profile=")).length > 1
+)
+  throw new Error("Duplicate proof profile");
+const proofRootPrefix = "--agent-native-proof-root=";
+const proofRootOption = process.argv.find((argument) => argument.startsWith(proofRootPrefix));
+if (process.argv.filter((argument) => argument.startsWith(proofRootPrefix)).length > 1)
+  throw new Error("Duplicate proof root");
+let proofRoot: string | undefined;
+if (proofRootOption !== undefined) {
+  proofRoot = proofRootOption.slice(proofRootPrefix.length);
+  if (
+    proofRoot.length === 0 ||
+    !path.isAbsolute(proofRoot) ||
+    path.normalize(proofRoot) !== proofRoot ||
+    (proofRoot.length > 1 && proofRoot.endsWith(path.sep))
+  )
+    throw new Error("Invalid proof root");
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = fs.realpathSync(proofRoot);
+  } catch {
+    throw new Error("Proof root must be an existing non-symlink path");
+  }
+  if (canonicalRoot !== proofRoot)
+    throw new Error("Proof root must be an existing non-symlink path");
+}
+// An isolated proof launch may name one project folder for the app to open through its own
+// activation path, so a proof profile can reach thread-level rows without a native folder picker.
+require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
+
+const proofUpdate = process.argv.includes("--agent-native-proof-update");
+const isolated =
+  profileOption !== undefined ||
+  proofRootOption !== undefined ||
+  proofUpdate ||
+  process.argv.includes("--agent-native-verify");
+// A QA copy relaunched by the platform installer starts with no proof arguments, which would
+// open the daily profile. Quarantine it instead: keep its userdata beside its own bundle and
+// stop before any window or daily-profile write.
+if (process.versions.electron && !isolated) {
+  const { qaRelaunchMarkerExists, qaRelaunchQuarantineUserData } =
+    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  if (qaRelaunchMarkerExists(process.execPath, fs.existsSync)) {
+    const quarantine = qaRelaunchQuarantineUserData(process.execPath);
+    if (quarantine !== null) {
+      const { app } = require("electron") as typeof import("electron");
+      app.setPath("userData", quarantine);
+      app.exit(0);
+    }
+  }
+}
+if (process.versions.electron) {
+  configureQaCdp({
+    argv: process.argv,
+    env: process.env,
+    isolated,
+    platform: os.platform(),
+    execPath: process.execPath,
+    realpathSync: fs.realpathSync,
+    commandLine: require("electron").app.commandLine,
+  });
+}
 const userHome = os.userInfo().homedir;
+// Explicit operator opt-out survives the isolation scrub; never overridden.
+const operatorUpdateSetting = process.env.T3CODE_DISABLE_AUTO_UPDATE;
+// Strict isolated QA update acceptance: validate every precondition before any
+// mkdir or env mutation, so a malformed request cannot touch the filesystem.
+if (proofUpdate) {
+  if (proofRootOption === undefined || profileOption === undefined)
+    throw new Error("Proof update requires explicit proof root and profile");
+  for (const required of [
+    "--agent-native-background-proof",
+    "--agent-native-proof-no-shortcut",
+    "--use-mock-keychain",
+  ])
+    if (!process.argv.includes(required)) throw new Error("Proof update missing required flag");
+  const profile = profileOption.slice("--agent-native-proof-profile=".length);
+  const expectedBinary = path.join(
+    userHome,
+    "Applications",
+    "QA",
+    `update-${profile}`,
+    "Agent-Native.app",
+    "Contents",
+    "MacOS",
+    "Agent-Native",
+  );
+  let execRealpath: string;
+  try {
+    execRealpath = fs.realpathSync(process.execPath);
+  } catch {
+    throw new Error("Proof update binary must be the dedicated QA path");
+  }
+  if (process.execPath !== expectedBinary || execRealpath !== expectedBinary)
+    throw new Error("Proof update binary must be the dedicated QA path");
+  const expectedPlanRoot = path.join(userHome, "Applications", "QA", `update-${profile}`);
+  if (proofRoot !== expectedPlanRoot) throw new Error("Proof update profile must match run root");
+}
 // Shipped launches keep the user's real HOME: macOS finds the login keychain through it.
 if (isolated) {
-  const profile = profileOption?.split("=")[1] ?? "daily-driver";
+  const profile = profileOption?.slice("--agent-native-proof-profile=".length) ?? "daily-driver";
   if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
-  const home = path.join(userHome, ".agent-native-desktop-proof", profile);
+  const namespace = path.join(proofRoot ?? userHome, ".agent-native-desktop-proof");
+  const home = path.join(namespace, profile);
+  // Guard the namespace before creating anything, so a planted namespace
+  // symlink cannot redirect profile creation into foreign real userdata.
+  let namespaceRealpath: string | undefined;
+  let namespaceLookupFailed = false;
+  try {
+    namespaceRealpath = fs.realpathSync(namespace);
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "ENOENT") namespaceRealpath = undefined;
+    else namespaceLookupFailed = true;
+  }
+  if (namespaceLookupFailed || (namespaceRealpath !== undefined && namespaceRealpath !== namespace))
+    throw new Error("Proof namespace must be the dedicated non-symlink path");
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
@@ -31,16 +173,54 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: path.join(home, "tmp"),
   });
-  fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
+  // Every directory above is pointed at by an env var the providers read. Creating them here means
+  // a brand-new profile never starts with a provider that fails because its home is missing (the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
+  for (const directory of [
+    path.join(home, "tmp"),
+    process.env.T3CODE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.XDG_DATA_HOME,
+    process.env.XDG_CACHE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.PI_CODING_AGENT_DIR,
+  ])
+    if (typeof directory === "string" && directory.length > 0)
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // Only a strictly validated QA update launch publishes its profile so the
+  // source-side qaUpdater helper can re-validate and configure the cache.
+  if (proofUpdate) process.env.AGENT_NATIVE_QA_UPDATE_PROFILE = profile;
+  // The scrub above drops non-allowlisted keys (including any prior opt-out);
+  // a QA-update launch must preserve an explicit operator opt-out untouched.
+  if (proofUpdate && operatorUpdateSetting !== undefined) {
+    process.env.T3CODE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
+  }
 } else {
-  process.env.T3CODE_HOME ??= path.join(userHome, ".agent-native-desktop");
+  const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
+  process.env.T3CODE_HOME ??= shippedBaseDir;
+  // First-launch provenance, captured before this launch writes any state: a
+  // pre-existing base dir means the app has run before, so the OS login state is
+  // authoritative and preserved (see app/FirstLaunchProvenance.ts).
+  try {
+    process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING = fs.existsSync(shippedBaseDir)
+      ? "true"
+      : "false";
+  } catch {
+    process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING = "unknown";
+  }
 }
+// QA/proof and anything that failed to sample the base dir is never a real
+// end-user first launch.
+process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING ??= "unknown";
 Object.assign(process.env, {
   AGENT_NATIVE_PROOF_MODE: "1",
-  T3CODE_DISABLE_AUTO_UPDATE: "1",
   T3CODE_TELEMETRY_ENABLED: "false",
   DO_NOT_TRACK: "1",
 });
+// Proof/verify launches stay forced-disabled by default; normal shipped launches
+// keep the real updater enabled. Explicit operator opt-out is always honored.
+if (!proofUpdate && isolated) process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
 if (isolated) require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 require("./compileCache.cjs");
 require("./main.cjs");

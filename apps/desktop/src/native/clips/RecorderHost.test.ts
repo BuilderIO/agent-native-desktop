@@ -1,0 +1,970 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Isolated local recorder fixtures.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeEvents from "node:events";
+import { describe, it, expect, vi } from "vite-plus/test";
+import type * as Electron from "electron";
+import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
+
+vi.mock("node:fs/promises", async (loadFs) => {
+  const actual = await loadFs<typeof import("node:fs/promises")>();
+  return { ...actual, open: vi.fn(actual.open) };
+});
+
+const mocks = vi.hoisted(() => ({
+  window: vi.fn(),
+  handle: vi.fn(),
+  removeHandler: vi.fn(),
+  register: vi.fn(),
+  unregister: vi.fn(),
+  isRegistered: vi.fn(),
+  permission: vi.fn(),
+  check: vi.fn(),
+  display: vi.fn(),
+  sources: vi.fn(),
+  clipboard: vi.fn(),
+  dialog: vi.fn(),
+  media: vi.fn(),
+  askMedia: vi.fn(),
+}));
+vi.mock("electron", () => ({
+  BrowserWindow: function BrowserWindow(options: unknown) {
+    return mocks.window(options);
+  },
+  session: {
+    fromPartition: () => ({
+      setPermissionRequestHandler: mocks.permission,
+      setPermissionCheckHandler: mocks.check,
+      setDisplayMediaRequestHandler: mocks.display,
+    }),
+  },
+  ipcMain: { handle: mocks.handle, removeHandler: mocks.removeHandler },
+  globalShortcut: {
+    register: mocks.register,
+    unregister: mocks.unregister,
+    isRegistered: mocks.isRegistered,
+  },
+  screen: {
+    getAllDisplays: () => [],
+    getPrimaryDisplay: () => ({ id: 1 }),
+    getCursorScreenPoint: () => ({ x: 1000, y: 0 }),
+    getDisplayNearestPoint: () => ({
+      bounds: { x: 0, y: 0, width: 1440, height: 900 },
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    }),
+    getDisplayMatching: () => ({ workArea: { x: 0, y: 25, width: 1440, height: 875 } }),
+  },
+  desktopCapturer: { getSources: mocks.sources },
+  clipboard: { writeText: mocks.clipboard },
+  dialog: { showSaveDialog: mocks.dialog },
+  systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
+}));
+
+async function fixture(
+  conflict = false,
+  settings?: Parameters<typeof createRecorderHost>[0]["settings"],
+  serviceBaseUrl?: string,
+) {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.isRegistered.mockReturnValue(conflict);
+  mocks.register.mockReturnValue(true);
+  mocks.media.mockReturnValue("granted");
+  mocks.askMedia.mockResolvedValue(true);
+  const windows: ReturnType<typeof makeWindow>[] = [];
+  function makeWindow(config: unknown) {
+    const events = new NodeEvents.EventEmitter();
+    const frame = {};
+    let url = "";
+    const window = Object.assign(events, {
+      config,
+      destroyed: false,
+      webContents: Object.assign(new NodeEvents.EventEmitter(), {
+        mainFrame: frame,
+        getURL: () => url,
+        send: vi.fn(),
+        setWindowOpenHandler: vi.fn(),
+      }),
+      isDestroyed: () => window.destroyed,
+      setVisibleOnAllWorkspaces: vi.fn(),
+      setContentProtection: vi.fn(),
+      setPosition: vi.fn(),
+      setSize: vi.fn(),
+      setBounds: vi.fn(),
+      getBounds: () => ({
+        x: 10,
+        y: 20,
+        width: (config as { width: number }).width,
+        height: (config as { height: number }).height,
+      }),
+      setIgnoreMouseEvents: vi.fn(),
+      showInactive: vi.fn(),
+      isVisible: vi.fn(() => true),
+      hide: vi.fn(),
+      loadFile: vi.fn(async (file: string, options: { hash: string }) => {
+        url = `file://${file}#${options.hash}`;
+      }),
+      destroy: vi.fn(() => {
+        window.destroyed = true;
+        events.emit("closed");
+      }),
+    });
+    return window;
+  }
+  mocks.window.mockImplementation((config) => {
+    const window = makeWindow(config);
+    windows.push(window);
+    return window;
+  });
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
+  const openClip = vi.fn();
+  const openLibrary = vi.fn();
+  const openSettings = vi.fn();
+  const onError = vi.fn();
+  const registered = vi.fn();
+  const cookies = new NodeEvents.EventEmitter();
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+    Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }),
+  );
+  const session = { fetch, cookies } as unknown as Electron.Session;
+  let selectedSession: Electron.Session | undefined = session;
+  const host = await createRecorderHost({
+    stateDir: dir,
+    platform: "darwin",
+    preload: "/fixture/preload.cjs",
+    session: () => {
+      if (!selectedSession) throw new Error("No session");
+      return selectedSession;
+    },
+    openClip,
+    openLibrary,
+    openSettings,
+    registerWindow: registered,
+    onError,
+    ...(settings ? { settings } : {}),
+    ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
+  });
+  let token: string | undefined;
+  const invoke = async (index: number, command: string, payload?: unknown) => {
+    const window = windows[index]!;
+    const producer = [
+      "countdown",
+      "selectRegion",
+      "recording",
+      "status",
+      "finishing",
+      "idle",
+      "discardPending",
+      "discardCapture",
+      "appendCapture",
+      "upload",
+      "pendingCaptureState",
+      "releasePending",
+    ].includes(command);
+    const fields = producer
+      ? { ...(payload as Record<string, unknown> | undefined), captureToken: token }
+      : payload;
+    const result = await mocks.handle.mock.calls[0]![1](
+      { sender: window.webContents, senderFrame: window.webContents.mainFrame },
+      command,
+      fields,
+    );
+    if (command === "prepare") token = result.captureToken;
+    return result;
+  };
+  return {
+    cookies,
+    dir,
+    fetch,
+    clipboard: mocks.clipboard,
+    revokeSession() {
+      selectedSession = undefined;
+    },
+    host,
+    windows,
+    invoke,
+    openClip,
+    openLibrary,
+    openSettings,
+    onError,
+    registered,
+    async spoolFile() {
+      const entries = await NodeFSP.readdir(NodePath.join(dir, "clips-recorder"));
+      const name = entries.find((file) => file.endsWith(".webm"));
+      return name ? NodePath.join(dir, "clips-recorder", name) : undefined;
+    },
+    async [Symbol.asyncDispose]() {
+      host.dispose();
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function stoppedUpload(f: Fixture, bytes = new Uint8Array([9, 8, 7, 6, 5]).buffer) {
+  await f.invoke(0, "prepare");
+  await f.invoke(0, "recording", { camera: false });
+  await expect(
+    f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 }),
+  ).rejects.toThrow("Invalid recording creation response");
+  return f.spoolFile();
+}
+
+describe("recorder surfaces", () => {
+  it("keeps recorder resizing and navigation confined to its trusted popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "resize", { height: 342 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 342);
+    await f.invoke(0, "resize", { height: 10_000 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 875);
+    await f.invoke(0, "resize", { height: 0 });
+    expect(f.windows[0]!.setSize).toHaveBeenLastCalledWith(320, 180);
+    await expect(f.invoke(0, "resize", { height: Number.NaN })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    await f.invoke(0, "library");
+    await f.invoke(0, "settings");
+    expect(f.openLibrary).toHaveBeenCalledOnce();
+    expect(f.openSettings).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "resize", { height: 400 })).rejects.toThrow(
+      "Recorder operation unavailable",
+    );
+    await expect(f.invoke(1, "library")).rejects.toThrow("Recorder operation unavailable");
+    await expect(f.invoke(1, "settings")).rejects.toThrow("Recorder operation unavailable");
+    expect(f.openLibrary).toHaveBeenCalledOnce();
+    expect(f.openSettings).toHaveBeenCalledOnce();
+  });
+  it("fetches the auth session at the shared base origin when Clips is mounted under a path", async () => {
+    await using f = await fixture(false, undefined, "https://labs.agent-native.com/clips");
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const urls = f.fetch.mock.calls.map(([url]) => String(url));
+    expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
+  });
+
+  it("defaults to the primary display and grants only requested system audio", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const other = { id: "screen:other", name: "Other", display_id: "2" };
+    const primary = { id: "screen:primary", name: "Primary", display_id: "1" };
+    mocks.sources.mockResolvedValue([other, primary]);
+    await expect(f.invoke(0, "sources", { kind: "screen" })).resolves.toEqual([
+      { id: primary.id, name: primary.name },
+      { id: other.id, name: other.name },
+    ]);
+    await f.invoke(0, "select", { id: primary.id, systemAudio: true });
+    const callback = vi.fn();
+    const grant = mocks.display.mock.calls[0]![0];
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary, audio: "loopback" });
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: false }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary });
+    await f.invoke(0, "select", { id: primary.id, systemAudio: false });
+    grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
+    expect(callback).toHaveBeenLastCalledWith({ video: primary });
+  });
+  it("anchors at the tray and clamps on a negative-coordinate display", () => {
+    expect(
+      recorderPosition(
+        { x: -5, y: 0, width: 20, height: 24 },
+        { x: -1440, y: 25, width: 1440, height: 875 },
+      ),
+    ).toEqual({ x: -320, y: 30 });
+    expect(
+      recorderPosition(
+        { x: -1440, y: 0, width: 20, height: 24 },
+        { x: -1440, y: 25, width: 1440, height: 875 },
+      ),
+    ).toEqual({ x: -1440, y: 30 });
+  });
+  it("shows a sandboxed popover without opening a clip or focusing a main window", async () => {
+    await using f = await fixture();
+    await f.host.show({ x: 1000, y: 0, width: 22, height: 24 });
+    expect(f.windows).toHaveLength(1);
+    expect(f.windows[0]!.showInactive).toHaveBeenCalledOnce();
+    expect(f.windows[0]!.setPosition).toHaveBeenCalledWith(851, 30);
+    expect(f.registered).toHaveBeenCalledWith(f.windows[0]);
+    expect(f.openClip).not.toHaveBeenCalled();
+    expect(f.windows[0]!.config).toMatchObject({
+      show: false,
+      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+    });
+  });
+  it("routes floating controls to the recorder and destroys only its own surfaces", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: true });
+    expect(f.windows).toHaveLength(3);
+    expect(f.windows[0]!.hide).toHaveBeenCalledOnce();
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
+    expect(f.windows[2]!.showInactive).toHaveBeenCalledOnce();
+    f.windows[1]!.isVisible.mockReturnValue(false);
+    await expect(f.invoke(1, "overlayState")).resolves.toMatchObject({ visible: false });
+    f.windows[1]!.isVisible.mockReturnValue(true);
+    await expect(f.invoke(1, "overlayState")).resolves.toMatchObject({ visible: true });
+    await f.invoke(1, "control", { action: "pause" });
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "pause");
+    await expect(f.invoke(1, "upload", {})).rejects.toThrow("unavailable");
+    await f.invoke(0, "idle");
+    expect(f.windows[1]!.destroy).toHaveBeenCalledOnce();
+    expect(f.windows[2]!.destroy).toHaveBeenCalledOnce();
+    expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
+    f.host.dispose();
+    f.host.dispose();
+    expect(mocks.unregister.mock.calls).toEqual([
+      ["Alt+Shift+P"],
+      ["Alt+Shift+R"],
+      ["Alt+Shift+C"],
+      ["CommandOrControl+Shift+L"],
+    ]);
+  });
+  it("keeps camera controls on the camera window and closes only its camera", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: true, cameraDeviceId: "selected-camera" });
+    expect(f.windows[2]!.config).toMatchObject({ width: 216, height: 256 });
+    await expect(f.invoke(2, "bubble", { operation: "getState" })).resolves.toMatchObject({
+      size: "small",
+      cameraDeviceId: "selected-camera",
+    });
+    await expect(f.invoke(0, "bubble", { operation: "close" })).rejects.toThrow();
+    await f.invoke(2, "bubble", { operation: "size", size: "medium" });
+    expect(f.windows[2]!.setBounds).toHaveBeenLastCalledWith({
+      x: 10,
+      y: -52,
+      width: 288,
+      height: 328,
+    });
+    await expect(f.invoke(2, "bubble", { operation: "close" })).resolves.toBeUndefined();
+    expect(f.windows[2]!.destroy).toHaveBeenCalledOnce();
+    expect(f.windows[1]!.destroy).not.toHaveBeenCalled();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "camera-off",
+    );
+  });
+  it("allows the empty media list emitted by display capture only for its owned recorder", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const handler = mocks.permission.mock.calls[0]![0];
+    const callback = vi.fn();
+    handler(f.windows[0]!.webContents, "media", callback, { mediaTypes: [] });
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith(true));
+    expect(mocks.askMedia).not.toHaveBeenCalled();
+    const foreign = vi.fn();
+    handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
+    expect(foreign).toHaveBeenCalledWith(false);
+  });
+  it("asks for an undetermined microphone grant and stops after a denial", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const handler = mocks.permission.mock.calls[0]![0];
+    const callback = vi.fn();
+    mocks.media.mockReturnValue("not-determined");
+    handler(f.windows[0]!.webContents, "media", callback, { mediaTypes: ["audio"] });
+    expect(mocks.askMedia).toHaveBeenCalledWith("microphone");
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith(true));
+    mocks.media.mockReturnValue("denied");
+    const denied = vi.fn();
+    handler(f.windows[0]!.webContents, "media", denied, { mediaTypes: ["audio"] });
+    await vi.waitFor(() => expect(denied).toHaveBeenCalledWith(false));
+    expect(mocks.askMedia).toHaveBeenCalledTimes(1);
+    const foreign = vi.fn();
+    handler({ getURL: () => "https://example.invalid" }, "media", foreign, {
+      mediaTypes: ["video"],
+    });
+    expect(foreign).toHaveBeenCalledWith(false);
+  });
+  it("rejects foreign callers and refuses display capture without an explicit selection", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const handler = mocks.handle.mock.calls[0]![1];
+    await expect(
+      handler(
+        { sender: { mainFrame: {}, getURL: () => "https://example.invalid" } },
+        "sources",
+        {},
+      ),
+    ).rejects.toThrow("Untrusted");
+    const callback = vi.fn();
+    mocks.display.mock.calls[0]![0]({ frame: f.windows[0]!.webContents.mainFrame }, callback);
+    expect(callback).toHaveBeenCalledExactlyOnceWith({});
+  });
+  it("does not take over or unregister another owner's shortcut", async () => {
+    await using f = await fixture(true);
+    expect(mocks.register).not.toHaveBeenCalled();
+    expect(f.onError).toHaveBeenCalledOnce();
+    f.host.dispose();
+    expect(mocks.unregister).not.toHaveBeenCalled();
+  });
+  it("watches recovery identity changes even before a recording has been prepared", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await expect(f.invoke(0, "recoveryList")).resolves.toEqual([]);
+    expect(f.cookies.listenerCount("changed")).toBe(1);
+    f.cookies.emit("changed", {}, { httpOnly: true });
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "revoke");
+    expect(f.cookies.listenerCount("changed")).toBe(0);
+  });
+  it("opens the source sign-in surface when the selected shared session is signed out", async () => {
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    f.fetch.mockImplementation(async () => Response.json({ error: "Not authenticated" }));
+    await f.host.show();
+    expect(f.windows[0]!.webContents.getURL()).toMatch(/#sign-in$/);
+    expect(f.windows[0]!.config).toEqual(expect.objectContaining({ width: 320, height: 374 }));
+    expect(f.fetch).toHaveBeenCalledOnce();
+  });
+  it("closes settings on an account-cookie change even when the browser session object stays the same", async () => {
+    const readSignIn = vi.fn(async () => ({
+      serverHost: "fixture.invalid",
+      serverReachable: true,
+    }));
+    await using f = await fixture(false, {
+      services: { readSignIn } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows[1]!.config).toEqual(expect.objectContaining({ width: 720, height: 562 }));
+    await expect(f.invoke(1, "settings", { operation: "signin.snapshot" })).resolves.toEqual({
+      ok: true,
+      value: { serverHost: "fixture.invalid", serverReachable: true },
+    });
+    f.cookies.emit("changed", {}, { httpOnly: false });
+    expect(f.windows[1]!.destroyed).toBe(false);
+    f.cookies.emit("changed", {}, { httpOnly: true });
+    expect(f.windows[1]!.destroyed).toBe(true);
+    await expect(f.invoke(1, "settings", { operation: "signin.snapshot" })).rejects.toThrow(
+      "Untrusted",
+    );
+    expect(readSignIn).toHaveBeenCalledOnce();
+  });
+  it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).resolves.toBeUndefined();
+    f.revokeSession();
+    f.host.reconcileSession();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
+    expect([...(await NodeFSP.readFile((await f.spoolFile())!))]).toEqual([1, 2, 3]);
+  });
+  it("reserves upload admission before awaiting the fallback popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const input = {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    };
+    const first = f.invoke(0, "upload", input).catch(() => undefined);
+    await expect(f.invoke(0, "upload", input)).rejects.toThrow("An upload is already running");
+    await first;
+  });
+  it("releases retained transient state after revocation and rejects a stale producer token", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const prepared = await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.host.invalidate();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "pendingCaptureState")).resolves.toEqual({ savedLocally: true });
+    await f.invoke(0, "releasePending");
+    f.fetch.mockImplementation(async () =>
+      Response.json({
+        email: "another@example.invalid",
+        userId: "another-user",
+        orgId: "another-org",
+      }),
+    );
+    await f.invoke(0, "prepare");
+    const owner = f.windows[0]!.webContents;
+    await expect(
+      mocks.handle.mock.calls[0]![1]({ sender: owner, senderFrame: owner.mainFrame }, "upload", {
+        captureToken: prepared.captureToken,
+        bytes: new Uint8Array([4, 5, 6]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "recoveryList")).resolves.toEqual([]);
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
+  });
+  it("keeps stopped bytes on disk before rejecting a revoked upload", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.revokeSession();
+    f.host.invalidate();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "revoke");
+    const bytes = new Uint8Array([11, 12, 13]).buffer;
+    await expect(
+      f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 }),
+    ).rejects.toThrow("workspace changed");
+    const saved = (await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"))).find((file) =>
+      file.endsWith(".webm"),
+    );
+    expect(saved).toBeDefined();
+    expect([...(await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", saved!)))]).toEqual([
+      11, 12, 13,
+    ]);
+    expect(f.fetch).toHaveBeenCalledOnce();
+    expect(f.openClip).not.toHaveBeenCalled();
+  });
+  it("does not show controls that finish loading after revocation", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      window.loadFile.mockImplementation(() => loaded.promise);
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: false });
+    f.host.invalidate();
+    loaded.resolve();
+    await expect(recording).rejects.toThrow("workspace changed");
+    expect(f.windows[1]!.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[1]!.destroy).toHaveBeenCalledOnce();
+  });
+  it("trims the recording title and forwards it in the retained capture metadata", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    await expect(
+      f.invoke(0, "upload", {
+        bytes,
+        mimeType: "video/webm",
+        durationMs: 1000,
+        title: "  QA test run 7  ",
+      }),
+    ).rejects.toThrow("Invalid recording creation response");
+    const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
+    const titles = await Promise.all(
+      entries
+        .filter((file) => file.endsWith(".json"))
+        .map(async (file) => {
+          const value = JSON.parse(
+            await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", file), "utf8"),
+          ) as { title?: string };
+          return value.title;
+        }),
+    );
+    expect(titles).toContain("QA test run 7");
+    expect(titles).toHaveLength(2);
+    expect(titles.every((title) => title === "QA test run 7")).toBe(true);
+  });
+  it("rejects an invalid recording title before writing or uploading the capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const fetches = f.fetch.mock.calls.length;
+    const bytes = new Uint8Array([1, 2, 3]).buffer;
+    for (const title of ["   ", "bad\u0000title", "a".repeat(201)]) {
+      await expect(
+        f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000, title }),
+      ).rejects.toThrow("Invalid recording title");
+    }
+    const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
+    expect(entries.some((file) => file.endsWith(".webm"))).toBe(false);
+    expect(f.fetch.mock.calls.length).toBe(fetches);
+  });
+  it("copies only the completed upload URL for the current session", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    const result = (await f.invoke(0, "upload", {
+      bytes,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "QA test run 7",
+    })) as { url: string };
+    expect(f.openClip).toHaveBeenCalledOnce();
+    await f.invoke(0, "copyLink");
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    await expect(f.invoke(0, "copyLink", { url: "https://evil.invalid/r/forged" })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    const copying = Promise.withResolvers<void>();
+    f.clipboard.mockImplementationOnce(() => copying.promise);
+    const pendingCopy = f.invoke(0, "copyLink");
+    f.host.invalidate();
+    copying.resolve();
+    await expect(pendingCopy).rejects.toThrow("workspace changed");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("workspace changed");
+    expect(f.clipboard).toHaveBeenCalledTimes(2);
+    expect(f.clipboard).toHaveBeenNthCalledWith(2, result.url);
+  });
+  it("denies copying before a verified upload or from a non-recorder surface", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "copyLink")).rejects.toThrow("unavailable");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).not.toHaveBeenCalled();
+    f.host.dispose();
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow();
+    expect(f.clipboard).not.toHaveBeenCalled();
+  });
+  it("clears the completed link when a new capture starts or the recording is discarded", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "copyLink");
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    await f.invoke(0, "discardPending");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "prepare");
+    await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
+    expect(f.clipboard).toHaveBeenCalledOnce();
+  });
+
+  it("rejects untrusted, non-recorder and injected local save requests before any dialog", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "saveLocal")).rejects.toThrow("unavailable");
+    await f.invoke(0, "idle");
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    await expect(f.invoke(0, "saveLocal", { path: "/tmp/private.webm" })).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    await expect(f.invoke(0, "saveLocal", "Recording.webm")).rejects.toThrow(
+      "Invalid recorder operation",
+    );
+    const handler = mocks.handle.mock.calls[0]![1];
+    await expect(
+      handler(
+        { sender: { mainFrame: {}, getURL: () => "https://example.invalid" } },
+        "saveLocal",
+        undefined,
+      ),
+    ).rejects.toThrow("Untrusted");
+    expect(mocks.dialog).not.toHaveBeenCalled();
+  });
+
+  it("refuses local save without a current spooled capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    await f.invoke(0, "discardPending");
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    expect(mocks.dialog).not.toHaveBeenCalled();
+  });
+
+  it("copies exact spool bytes to the chosen destination and keeps the retained spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "saved-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    const result = await f.invoke(0, "saveLocal");
+    expect(result).toEqual({ status: "saved" });
+    expect(mocks.dialog).toHaveBeenCalledOnce();
+    const options = mocks.dialog.mock.calls[0]![1] as { defaultPath?: string };
+    expect(options.defaultPath).toBe("Recording.webm");
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("returns cancelled for a cancelled dialog without touching the spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    mocks.dialog.mockResolvedValueOnce({ canceled: true, filePath: undefined });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "cancelled" });
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("refuses a planted symlink at the spool path without following it", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const decoy = NodePath.join(f.dir, "decoy.webm");
+    await NodeFSP.writeFile(decoy, new Uint8Array([1, 1, 1]));
+    await NodeFSP.rm(source!);
+    await NodeFSP.symlink(decoy, source!);
+    const destination = NodePath.join(f.dir, "linked.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("copy unavailable");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(decoy))]).toEqual([1, 1, 1]);
+  });
+
+  it("refuses an existing destination and preserves both the spool and destination", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "existing.webm");
+    await NodeFSP.writeFile(destination, new Uint8Array([4, 4, 4]));
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([4, 4, 4]);
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("fences a revoked workspace during the pending dialog before copying", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const pending = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
+    mocks.dialog.mockReturnValueOnce(pending.promise);
+    const saving = f.invoke(0, "saveLocal");
+    f.host.invalidate();
+    const destination = NodePath.join(f.dir, "revoked.webm");
+    pending.resolve({ canceled: false, filePath: destination });
+    await expect(saving).rejects.toThrow("workspace changed");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("fences a concurrent local save while one dialog is pending", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const pending = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
+    mocks.dialog.mockReturnValueOnce(pending.promise);
+    const first = f.invoke(0, "saveLocal");
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("already running");
+    const destination = NodePath.join(f.dir, "one.webm");
+    pending.resolve({ canceled: false, filePath: destination });
+    await expect(first).resolves.toEqual({ status: "saved" });
+    expect(mocks.dialog).toHaveBeenCalledOnce();
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("surfaces a failed copy without deleting the spool", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = await stoppedUpload(f);
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "a-directory");
+    await NodeFSP.mkdir(destination);
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+    expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+  it("copies from the opened spool handle if its path is replaced before export", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const retained = source + ".retained";
+    const decoy = NodePath.join(f.dir, "different-recording.webm");
+    await NodeFSP.writeFile(decoy, new Uint8Array([1, 1, 1]));
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementationOnce(async (...args) => {
+      const handle = await actual.open(...args);
+      await NodeFSP.rename(source, retained);
+      await NodeFSP.symlink(decoy, source);
+      return handle;
+    });
+    const destination = NodePath.join(f.dir, "bound-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "saved" });
+    expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(retained))]).toEqual([9, 8, 7, 6, 5]);
+    expect([...(await NodeFSP.readFile(decoy))]).toEqual([1, 1, 1]);
+  });
+
+  it("rejects revocation after the source opens before creating the destination", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementationOnce(async (...args) => {
+      const handle = await actual.open(...args);
+      f.host.invalidate();
+      return handle;
+    });
+    const destination = NodePath.join(f.dir, "revoked-after-open.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+    await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  it("does not confirm a saved copy when the destination close fails", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "close-failure.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]).endsWith(".partial")) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          throw new Error("QA destination close failure");
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("Could not save a local copy");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
+  });
+
+  it("rejects a revocation during destination close instead of confirming success", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "revoked-at-close.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]).endsWith(".partial")) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          f.host.invalidate();
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+      await expect(NodeFSP.stat(destination)).rejects.toThrow();
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
+  });
+
+  it("rejects revocation during final source close instead of confirming success", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const source = (await stoppedUpload(f))!;
+    const destination = NodePath.join(f.dir, "revoked-at-source-close.webm");
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+      const handle = await actual.open(...args);
+      if (String(args[0]) === source) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          f.host.invalidate();
+        };
+      }
+      return handle;
+    });
+    try {
+      mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+      await expect(f.invoke(0, "saveLocal")).rejects.toThrow("workspace changed");
+      expect([...(await NodeFSP.readFile(source))]).toEqual([9, 8, 7, 6, 5]);
+      expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
+    } finally {
+      vi.mocked(NodeFSP.open).mockImplementation(actual.open);
+    }
+  });
+});

@@ -1,3 +1,4 @@
+use core_foundation::{base::TCFType, string::CFString};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use std::ffi::c_void;
@@ -51,6 +52,7 @@ extern "C" {
         descriptions: *const c_void,
     ) -> i32;
     fn AudioQueueStart(queue: Queue, timestamp: *const c_void) -> i32;
+    fn AudioQueueSetProperty(queue: Queue, property: u32, value: *const c_void, size: u32) -> i32;
     fn AudioQueueStop(queue: Queue, immediate: u8) -> i32;
     fn AudioQueueDispose(queue: Queue, immediate: u8) -> i32;
 }
@@ -156,7 +158,10 @@ impl Drop for Microphone {
     }
 }
 impl Microphone {
-    pub(crate) fn start(publish: Arc<dyn Fn(&[f32]) + Send + Sync>) -> Result<Self, String> {
+    pub(crate) fn start(
+        publish: Arc<dyn Fn(&[f32]) + Send + Sync>,
+        microphone_id: Option<&str>,
+    ) -> Result<Self, String> {
         let status: isize = unsafe {
             msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeAudio]
         };
@@ -203,6 +208,22 @@ impl Microphone {
         let microphone = Self {
             resource: Some(QueueResource { queue, context }),
         };
+        if let Some(device) = microphone_id {
+            let uid = CFString::new(device);
+            let reference = uid.as_concrete_TypeRef();
+            let status = unsafe {
+                AudioQueueSetProperty(
+                    queue,
+                    u32::from_be_bytes(*b"aqcd"),
+                    &reference as *const _ as *const c_void,
+                    std::mem::size_of_val(&reference) as u32,
+                )
+            };
+            if status != 0 {
+                let _ = microphone.stop_checked();
+                return Err(format!("selected microphone is unavailable ({status})"));
+            }
+        }
         for _ in 0..3 {
             let mut buffer = ptr::null_mut();
             let status = unsafe { AudioQueueAllocateBuffer(queue, 4_800, &mut buffer) };

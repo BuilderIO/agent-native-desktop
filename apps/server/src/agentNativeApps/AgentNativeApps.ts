@@ -1,0 +1,262 @@
+import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  resolveWorkspaceApps,
+} from "@agent-native/shell/appProfile";
+import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import {
+  AgentNativeAppError,
+  callAppTool,
+  describeApp,
+  mcpUrlFor,
+  pollDeviceAuthorization,
+  startDeviceAuthorization,
+  type AgentNativeAppConnection,
+  type AgentNativeAppTool,
+  type DeviceAuthorization,
+} from "./AgentNativeAppClient.ts";
+
+export interface AgentNativeAppEntry {
+  readonly app: string;
+  readonly name: string;
+  readonly url: string;
+  readonly profileId: string;
+  readonly mcpUrl: string;
+}
+
+export type ConnectOutcome =
+  | { readonly status: "connected"; readonly connection: AgentNativeAppConnection }
+  | {
+      readonly status: "needs_approval";
+      readonly verificationUrl: string;
+      readonly opened: boolean;
+    };
+
+// Kept well under the calling harness's ~30s exec-cell budget: an unapproved app must return its
+// sign-in link promptly instead of hanging the agent until the cell gives up (M5: a 91s call).
+const APPROVAL_WAIT_MS = 8_000;
+const DESCRIPTION_TTL_MS = 5 * 60_000;
+const secretName = (app: string) => `agent-native-app-${app}`;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const StoredConnection = Schema.fromJsonString(
+  Schema.Struct({ mcpUrl: Schema.String, headers: Schema.Record(Schema.String, Schema.String) }),
+);
+const decodeStoredConnection = Schema.decodeUnknownOption(StoredConnection);
+const encodeStoredConnection = Schema.encodeSync(StoredConnection);
+
+interface PendingApproval extends DeviceAuthorization {
+  readonly expiresAt: number;
+}
+
+/** `slides=http://127.0.0.1:3241` pairs point catalog apps at a local dev server. */
+const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
+  new Map(
+    raw
+      .split(",")
+      .map((pair) => pair.trim().split("="))
+      .flatMap(([app, url]) => {
+        if (!app || !url) return [];
+        const parsed = new URL(url);
+        return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+          ? [[app, parsed.toString()] as const]
+          : [];
+      }),
+  );
+
+export class AgentNativeApps extends Context.Service<
+  AgentNativeApps,
+  {
+    readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
+    readonly find: (app: string) => AgentNativeAppEntry | undefined;
+    readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
+    /** `openApproval` shows the app's approval page to the user and reports whether it could. */
+    readonly connect: <E, R>(
+      entry: AgentNativeAppEntry,
+      openApproval: (url: string, profileId: string) => Effect.Effect<boolean, E, R>,
+    ) => Effect.Effect<ConnectOutcome, AgentNativeAppError, R>;
+    readonly describe: (
+      entry: AgentNativeAppEntry,
+      connection: AgentNativeAppConnection,
+    ) => Effect.Effect<
+      { readonly instructions: string; readonly tools: ReadonlyArray<AgentNativeAppTool> },
+      AgentNativeAppError
+    >;
+    readonly call: (
+      entry: AgentNativeAppEntry,
+      connection: AgentNativeAppConnection,
+      tool: string,
+      args: unknown,
+    ) => Effect.Effect<
+      { readonly isError: boolean; readonly text: string; readonly structured?: unknown },
+      AgentNativeAppError
+    >;
+    /** Records that `scope` has read `tool`'s full description; true when it already had. */
+    readonly markRead: (scope: string, entry: AgentNativeAppEntry, tool: string) => boolean;
+  }
+>()("t3/agentNativeApps/AgentNativeApps") {}
+
+const isAgentNativeAppError = Schema.is(AgentNativeAppError);
+
+const toAppError = (cause: unknown) =>
+  isAgentNativeAppError(cause)
+    ? cause
+    : new AgentNativeAppError({
+        kind: "unavailable",
+        message: cause instanceof Error ? cause.message : "The app could not be reached.",
+      });
+
+const request = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: toAppError });
+
+const make = Effect.gen(function* () {
+  const store = yield* ServerSecretStore.ServerSecretStore;
+  const overrides = parseOverrides(
+    yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
+  );
+  const entries: ReadonlyArray<AgentNativeAppEntry> = resolveWorkspaceApps(
+    DESKTOP_WORKSPACES,
+    DESKTOP_ORIGIN_ALLOWLIST,
+  ).entries.map((entry) => {
+    const url = overrides.get(entry.appId) ?? entry.url;
+    return {
+      app: entry.appId,
+      name: entry.displayName,
+      url,
+      profileId: entry.profileId,
+      mcpUrl: mcpUrlFor(url),
+    };
+  });
+  const pending = new Map<string, PendingApproval>();
+  const descriptions = new Map<
+    string,
+    {
+      readonly at: number;
+      readonly value: Awaited<ReturnType<typeof describeApp>>;
+    }
+  >();
+  const read = new Set<string>();
+
+  const stored = Effect.fn("AgentNativeApps.stored")(function* (entry: AgentNativeAppEntry) {
+    const bytes = yield* store.get(secretName(entry.app)).pipe(Effect.orElseSucceed(Option.none));
+    return Option.flatMap(bytes, (value) =>
+      decodeStoredConnection(decoder.decode(value)).pipe(
+        Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
+      ),
+    );
+  });
+
+  // An unauthorized reply means the stored credential is dead; drop it so the next call reconnects.
+  const withConnection = <A>(entry: AgentNativeAppEntry, run: () => Promise<A>) =>
+    request(run).pipe(
+      Effect.tapError((error) =>
+        error.kind === "unauthorized"
+          ? store.remove(secretName(entry.app)).pipe(Effect.ignore)
+          : Effect.void,
+      ),
+    );
+
+  const awaitApproval = Effect.fn("AgentNativeApps.awaitApproval")(function* (
+    entry: AgentNativeAppEntry,
+    approval: PendingApproval,
+  ) {
+    const deadline = Math.min(
+      (yield* Clock.currentTimeMillis) + APPROVAL_WAIT_MS,
+      approval.expiresAt,
+    );
+    while ((yield* Clock.currentTimeMillis) < deadline) {
+      const result = yield* request(() =>
+        pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
+      );
+      if (result.status === "approved") {
+        pending.delete(entry.app);
+        yield* store
+          .set(secretName(entry.app), encoder.encode(encodeStoredConnection(result.connection)))
+          .pipe(Effect.ignore);
+        return Option.some(result.connection);
+      }
+      if (result.status === "failed")
+        return yield* new AgentNativeAppError({ kind: "unavailable", message: result.message });
+      if (result.status !== "pending") {
+        pending.delete(entry.app);
+        return Option.none();
+      }
+      yield* Effect.sleep(approval.intervalMs);
+    }
+    return Option.none();
+  });
+
+  const connect = Effect.fn("AgentNativeApps.connect")(function* <E, R>(
+    entry: AgentNativeAppEntry,
+    openApproval: (url: string, profileId: string) => Effect.Effect<boolean, E, R>,
+  ) {
+    const existing = yield* stored(entry);
+    if (Option.isSome(existing))
+      return { status: "connected", connection: existing.value } satisfies ConnectOutcome;
+    const now = yield* Clock.currentTimeMillis;
+    let approval = pending.get(entry.app);
+    let opened = true;
+    if (approval === undefined || approval.expiresAt <= now) {
+      const authorization = yield* request(() => startDeviceAuthorization(entry.mcpUrl));
+      approval = { ...authorization, expiresAt: now + authorization.expiresInMs };
+      pending.set(entry.app, approval);
+      opened = yield* openApproval(approval.verificationUrl, entry.profileId).pipe(
+        Effect.orElseSucceed(() => false),
+      );
+    }
+    const connection = yield* awaitApproval(entry, approval);
+    if (Option.isSome(connection))
+      return { status: "connected", connection: connection.value } satisfies ConnectOutcome;
+    const current = pending.get(entry.app);
+    if (current === undefined)
+      return yield* new AgentNativeAppError({
+        kind: "unavailable",
+        message:
+          "The approval request expired. Report this to the user and call this tool again to retry.",
+      });
+    return {
+      status: "needs_approval",
+      verificationUrl: current.verificationUrl,
+      opened,
+    } satisfies ConnectOutcome;
+  });
+
+  return AgentNativeApps.of({
+    list: () => entries,
+    find: (app) => {
+      const key = app.trim().toLowerCase();
+      return entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key);
+    },
+    isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
+      return Option.isSome(yield* stored(entry));
+    }),
+    connect,
+    describe: Effect.fn("AgentNativeApps.describe")(function* (entry, connection) {
+      const now = yield* Clock.currentTimeMillis;
+      const cached = descriptions.get(entry.app);
+      if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
+      const value = yield* withConnection(entry, () => describeApp(connection));
+      descriptions.set(entry.app, { at: now, value });
+      return value;
+    }),
+    call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args) {
+      return yield* withConnection(entry, () => callAppTool(connection, tool, args));
+    }),
+    markRead: (scope, entry, tool) => {
+      const key = JSON.stringify([scope, entry.app, tool]);
+      if (read.has(key)) return true;
+      read.add(key);
+      return false;
+    },
+  });
+});
+
+export const layer = Layer.effect(AgentNativeApps, make);

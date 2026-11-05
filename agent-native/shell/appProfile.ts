@@ -227,7 +227,10 @@ export function toPreviewOpenFields(
 }
 
 export const LOOPBACK_FIXTURE_ORIGIN = "http://127.0.0.1:4173";
+export const LABS_ORIGIN = "https://labs.agent-native.com";
+
 export const CRM_BETA_ORIGIN = "https://beta.crm-2.agent-native.com";
+export const SLIDES_BETA_ORIGIN = "https://beta.slides.agent-native.com";
 
 export const PROOF_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
   origins: [LOOPBACK_FIXTURE_ORIGIN, CRM_BETA_ORIGIN],
@@ -271,7 +274,7 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
     ],
   },
   {
-    workspaceId: "beta",
+    workspaceId: "proof-beta",
     displayName: "Beta",
     apps: [
       {
@@ -291,28 +294,40 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   {
     workspaceId: "beta",
     displayName: "Labs",
-    apps: (
-      [
-        ["mail", "Mail", "mail-2", "mail"],
-        ["calendar", "Calendar", "calendar-2", "calendar"],
-        ["content", "Content", "content-2", "file"],
-        ["tasks", "Tasks", "tasks-2", "checklist"],
-        ["crm", "CRM", "crm-2", "users"],
-        ["analytics", "Analytics", "analytics-2", "chart-bar"],
-        ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
-        ["voice", "Voice", "voice-2", "microphone"],
-        ["clips", "Clips", "clips", "video"],
-      ] satisfies ReadonlyArray<readonly [string, string, string, string]>
-    ).map(([appId, displayName, host, icon]) => ({
-      appId,
-      displayName,
-      icon,
-      catalogId: host,
-      origin: `https://beta.${host}.agent-native.com`,
-      startPath: "/",
-      capabilities: ["preview"] as const,
-      source: "workspace-app" as const,
-    })),
+    apps: [
+      ...(
+        [
+          ["mail", "Mail", "mail-2", "mail"],
+          ["calendar", "Calendar", "calendar-2", "calendar"],
+          ["content", "Content", "content-2", "file"],
+          ["tasks", "Tasks", "tasks-2", "checklist"],
+          ["crm", "CRM", "crm-2", "users"],
+          ["analytics", "Analytics", "analytics-2", "chart-bar"],
+          ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
+          ["voice", "Voice", "voice-2", "microphone"],
+          ["clips", "Clips", "clips", "video"],
+        ] satisfies ReadonlyArray<readonly [string, string, string, string]>
+      ).map(([appId, displayName, host, icon]) => ({
+        appId,
+        displayName,
+        icon,
+        catalogId: host,
+        origin: LABS_ORIGIN,
+        startPath: `/${host}`,
+        capabilities: ["preview"] as const,
+        source: "workspace-app" as const,
+      })),
+      {
+        appId: "slides",
+        displayName: "Slides",
+        icon: "presentation",
+        catalogId: "slides",
+        origin: SLIDES_BETA_ORIGIN,
+        startPath: "/",
+        capabilities: ["preview"],
+        source: "workspace-app",
+      },
+    ],
   },
 ];
 export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
@@ -321,7 +336,7 @@ export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
     ...DESKTOP_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.origin)),
   ],
 };
-const knownWorkspaces = [...SYNTHETIC_WORKSPACES, ...DESKTOP_WORKSPACES];
+const knownWorkspaces = [...DESKTOP_WORKSPACES, ...SYNTHETIC_WORKSPACES];
 
 export function catalogAppNameForProfile(profileId: string): string | undefined {
   return resolveWorkspaceApps(knownWorkspaces, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
@@ -367,5 +382,32 @@ export function appNavigationAllowed(url: string, origin: string): boolean {
     return parsed.origin === origin && !parsed.username && !parsed.password;
   } catch {
     return false;
+  }
+}
+
+// Navigation identities stay app-specific; only the hosted workspace shares storage.
+export function appSessionProfileId(profileId: string): string {
+  const entry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
+    (candidate) => candidate.profileId === profileId,
+  );
+  return entry && new URL(entry.url).origin === LABS_ORIGIN
+    ? encodeAppProfileId(entry.workspaceId, "labs-session")
+    : profileId;
+}
+
+export function appSessionScope(scope: string): string {
+  try {
+    const identity: unknown = JSON.parse(scope);
+    if (
+      !Array.isArray(identity) ||
+      identity.length !== 2 ||
+      typeof identity[0] !== "string" ||
+      typeof identity[1] !== "string"
+    )
+      return scope;
+    const profile = appSessionProfileId(identity[1]);
+    return profile === identity[1] ? scope : JSON.stringify([identity[0], profile]);
+  } catch {
+    return scope;
   }
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolvePullRequestTabLink,
+  workspaceAppLauncherEntries,
   surfaceShortcutActionForKey,
   surfaceShortcutTargetsTypingContext,
 } from "./RightPanelTabs";
@@ -165,5 +166,22 @@ describe("pull request tab snapshots", () => {
         link,
       ),
     ).toBe(newer);
+  });
+});
+
+describe("workspace app launcher entries", () => {
+  it("gives each workspace app the first free letter of its name", () => {
+    expect(
+      workspaceAppLauncherEntries(
+        [
+          { appId: "calendar", displayName: "Calendar" },
+          { appId: "mail", displayName: "Mail" },
+        ],
+        ["B", "T", "F", "D", "P", "L", "M", "S"],
+      ),
+    ).toEqual([
+      { appId: "calendar", label: "Calendar", shortcut: "C" },
+      { appId: "mail", label: "Mail", shortcut: "A" },
+    ]);
   });
 });

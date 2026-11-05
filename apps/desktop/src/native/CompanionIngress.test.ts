@@ -125,4 +125,36 @@ describe("companion return navigation", () => {
     ).rejects.toThrow("scope revoked");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
+  it("follows the Clips app path on the shared Labs origin", async () => {
+    const f = fixture();
+    const labsContext: CallerContext = {
+      ...context,
+      connection: { ...context.connection, authority: "https://labs.agent-native.com" },
+      identity: { ...context.identity, authority: "https://labs.agent-native.com" },
+    };
+    const labsClip = {
+      id: "abc",
+      url: "https://labs.agent-native.com/clips/r/abc",
+      title: "QA test",
+    };
+    Object.assign(f.guest, { getURL: () => "https://labs.agent-native.com/clips/library" });
+    f.web.send.mockImplementation(() => {
+      state.guests = [f.guest];
+      f.web.emit("did-attach-webview", {}, f.guest);
+    });
+    await insertCompanionReturn(f.options, labsContext, labsClip, new AbortController().signal);
+    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith(labsClip.url);
+  });
+  it("rejects the companion for an authority that is not a Clips app", async () => {
+    const f = fixture();
+    const foreign: CallerContext = {
+      ...context,
+      connection: { ...context.connection, authority: "https://clips.agent-native.com" },
+      identity: { ...context.identity, authority: "https://clips.agent-native.com" },
+    };
+    await expect(
+      insertCompanionReturn(f.options, foreign, clip, new AbortController().signal),
+    ).rejects.toThrow("scope revoked");
+    expect(f.web.send).not.toHaveBeenCalled();
+  });
 });

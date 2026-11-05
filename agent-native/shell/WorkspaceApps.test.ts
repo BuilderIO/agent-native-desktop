@@ -1,0 +1,544 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  FIRST_PAINT_SCRIPT,
+  FIRST_PAINT_TIMEOUT_MS,
+  probeGuestFirstPaint,
+  type CachedWorkspaceApp,
+} from "./WorkspaceApps";
+import {
+  DESKTOP_ORIGIN_ALLOWLIST,
+  DESKTOP_WORKSPACES,
+  appSessionProfileId,
+  encodeAppProfileId,
+  resolveWorkspaceApps,
+  shellAppKey,
+  type ShellAppEntry,
+} from "./appProfile";
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useSyncExternalStore: <T>(
+      _subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ): T => getSnapshot(),
+  };
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.doUnmock("./useWorkspaceAppEntries");
+});
+
+async function setup(
+  close?: () => Promise<boolean>,
+  seed?: { key: string; value: string },
+  native?: Record<string, unknown>,
+) {
+  vi.resetModules();
+  const stored = new Map<string, string>();
+  if (seed) stored.set(seed.key, seed.value);
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    },
+  });
+  vi.stubGlobal(
+    "desktopBridge",
+    native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
+  );
+  const apps = await import("./WorkspaceApps");
+  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const selection = () => stored.get("agent-native.workspace-app");
+  return { ...apps, entries, selection };
+}
+
+describe("workspace app first-paint readiness", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("confirms a buffered first paint from the guest without waiting", async () => {
+    const executeJavaScript = vi.fn(async () => true);
+    await expect(
+      probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true }),
+    ).resolves.toBe("painted");
+    expect(executeJavaScript).toHaveBeenCalledWith(FIRST_PAINT_SCRIPT, false);
+  });
+
+  it("waits for a paint that lands after DOM readiness", async () => {
+    let resolvePaint!: (value: boolean) => void;
+    const executeJavaScript = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePaint = resolve;
+        }),
+    );
+    const pending = probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true });
+    resolvePaint(true);
+    await expect(pending).resolves.toBe("painted");
+  });
+
+  it("reports unsupported instead of faking readiness without executeJavaScript", async () => {
+    await expect(probeGuestFirstPaint({}, { isCurrent: () => true })).resolves.toBe("unsupported");
+  });
+
+  it("times out a guest that reports readiness but never paints", async () => {
+    vi.useFakeTimers();
+    const executeJavaScript = vi.fn(() => new Promise<boolean>(() => {}));
+    const pending = probeGuestFirstPaint({ executeJavaScript }, { isCurrent: () => true });
+    await vi.advanceTimersByTimeAsync(FIRST_PAINT_TIMEOUT_MS);
+    await expect(pending).resolves.toBe("timeout");
+  });
+
+  it("surfaces a guest rejection and discards a late paint after the attempt moved on", async () => {
+    await expect(
+      probeGuestFirstPaint(
+        {
+          executeJavaScript: async () => {
+            throw new Error("guest detached");
+          },
+        },
+        { isCurrent: () => true },
+      ),
+    ).resolves.toBe("error");
+
+    let current = true;
+    let resolvePaint!: (value: boolean) => void;
+    const pending = probeGuestFirstPaint(
+      {
+        executeJavaScript: () =>
+          new Promise<boolean>((resolve) => {
+            resolvePaint = resolve;
+          }),
+      },
+      { isCurrent: () => current },
+    );
+    current = false;
+    resolvePaint(true);
+    await expect(pending).resolves.toBe("stale");
+  });
+});
+
+describe("workspace selection close protection", () => {
+  it("preserves browser-only close and switch behavior", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "calendar"]));
+    await app.closeWorkspaceApp();
+    expect(app.selection()).toBeUndefined();
+  });
+
+  it("keeps the current selection when the native page vetoes close or switching", async () => {
+    const app = await setup(async () => false);
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.openWorkspaceApp(app.entries[1]!);
+    await app.closeWorkspaceApp();
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+  });
+
+  it("does not apply an older switch after a newer intent", async () => {
+    const resolves: ((value: boolean) => void)[] = [];
+    const app = await setup(() => new Promise((resolve) => resolves.push(resolve)));
+    await app.openWorkspaceApp(app.entries[0]!);
+    const older = app.openWorkspaceApp(app.entries[1]!);
+    const latest = app.openWorkspaceApp(app.entries[2]!);
+    resolves[1]!(true);
+    await latest;
+    resolves[0]!(true);
+    await older;
+    expect(app.selection()).toBe(JSON.stringify(["beta", "content"]));
+  });
+
+  it("fails closed when a desktop bridge exists but its close API is unavailable", async () => {
+    const app = await setup();
+    vi.stubGlobal("desktopBridge", { native: {} });
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.closeWorkspaceApp();
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+  });
+});
+
+describe("sticky chat-beside-app layout", () => {
+  it("keeps the chat open when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+    // An app shortcut opens with no explicit mode: the sticky layout must win.
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("keeps the chat closed when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+
+  it("persists the choice so a restart keeps it", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    // Re-import the module with the same storage, exactly like a relaunch.
+    vi.resetModules();
+    const relaunched = await import("./WorkspaceApps");
+    expect(relaunched.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("still honors an explicit mode from the layout control", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+});
+
+describe("workspace app per-guest cache", () => {
+  const perGuestNative = (overrides: Record<string, unknown> = {}) => ({
+    closeWorkspaceApps: vi.fn(async () => true),
+    closeWorkspaceApp: vi.fn(async () => true),
+    onAppMemoryPressure: () => () => {},
+    ...overrides,
+  });
+
+  it("retains opened guests and switches without close IPC", async () => {
+    const closeAll = vi.fn(async () => true);
+    const closeGuest = vi.fn(async () => true);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApps: closeAll, closeWorkspaceApp: closeGuest }),
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.openWorkspaceApp(app.entries[1]!);
+    await app.openWorkspaceApp(app.entries[0]!);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+    expect(closeAll).not.toHaveBeenCalled();
+    expect(closeGuest).not.toHaveBeenCalled();
+    expect(app.useWorkspaceAppCache().map((cached) => cached.entry.appId)).toEqual([
+      "calendar",
+      "mail",
+    ]);
+  });
+
+  it("refuses a new app when an unsaved hidden guest vetoes eviction", async () => {
+    const closeGuest = vi.fn(async () => false);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    for (let index = 0; index < 6; index += 1) {
+      const entry = app.entries[index]!;
+      await app.openWorkspaceApp(entry);
+      app.registerWorkspaceAppGuest(entry, 100 + index);
+    }
+    const before = app.useWorkspaceAppCache().map((cached) => cached.entry.appId);
+    expect(before).toHaveLength(6);
+    await app.openWorkspaceApp(app.entries[6]!);
+    expect(closeGuest).toHaveBeenCalled();
+    expect(app.useWorkspaceAppCache().map((cached) => cached.entry.appId)).toEqual(before);
+    expect(app.selection()).toBe(JSON.stringify(["beta", app.entries[5]!.appId]));
+  });
+
+  it("closes the selected guest only through the per-guest veto", async () => {
+    const closeGuest = vi.fn(async () => true);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    await app.closeWorkspaceApp();
+    expect(closeGuest).toHaveBeenCalledWith(7);
+    expect(app.selection()).toBeUndefined();
+    expect(app.useWorkspaceAppCache()).toHaveLength(0);
+  });
+
+  it("a retained switch supersedes an older capacity request", async () => {
+    let finish!: (closed: boolean) => void;
+    const closeGuest = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    for (let index = 0; index < 6; index++) {
+      await app.openWorkspaceApp(app.entries[index]!);
+      app.registerWorkspaceAppGuest(app.entries[index]!, 100 + index);
+    }
+    const opening = app.openWorkspaceApp(app.entries[6]!);
+    await app.openWorkspaceApp(app.entries[5]!);
+    finish(true);
+    await opening;
+    expect(app.selection()).toBe(JSON.stringify(["beta", app.entries[5]!.appId]));
+    expect(
+      app.useWorkspaceAppCache().some((item) => item.entry.appId === app.entries[6]!.appId),
+    ).toBe(false);
+  });
+
+  it("waits for retirement before reopening a tab being evicted", async () => {
+    let finish!: (closed: boolean) => void;
+    const closeGuest = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    await app.openWorkspaceApp(app.entries[1]!);
+    app.registerWorkspaceAppGuest(app.entries[1]!, 8);
+    const eviction = app.evictHiddenWorkspaceApps();
+    const reopening = app.openWorkspaceApp(app.entries[0]!);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "calendar"]));
+    finish(true);
+    await eviction;
+    await reopening;
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+    expect(
+      app.useWorkspaceAppCache().find((item) => item.entry.appId === "mail")?.guestId,
+    ).toBeNull();
+    expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
+  it("keeps vetoed state in its original environment instead of rebinding the guest", async () => {
+    const closeGuest = vi.fn(async () => false);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    app.setWorkspaceAppEnvironment("first" as Parameters<typeof app.setWorkspaceAppEnvironment>[0]);
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    app.setWorkspaceAppEnvironment(
+      "second" as Parameters<typeof app.setWorkspaceAppEnvironment>[0],
+    );
+    await app.openWorkspaceApp(app.entries[0]!);
+    expect(app.useWorkspaceApp()).toBeNull();
+    expect(app.useWorkspaceAppCache()[0]?.environmentId).toBe("first");
+    expect(app.useWorkspaceAppCache()[0]?.guestId).toBe(7);
+    expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
+    app.setWorkspaceAppEnvironment("first" as Parameters<typeof app.setWorkspaceAppEnvironment>[0]);
+    await app.openWorkspaceApp(app.entries[0]!);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+    expect(closeGuest).toHaveBeenCalledOnce();
+  });
+
+  it("does not evict an unattached guest without the native close guard", async () => {
+    const closeGuest = vi.fn(async () => true);
+    const app = await setup(
+      undefined,
+      undefined,
+      perGuestNative({ closeWorkspaceApp: closeGuest }),
+    );
+    for (const entry of app.entries.slice(0, 6)) await app.openWorkspaceApp(entry);
+    await app.openWorkspaceApp(app.entries[6]!);
+    expect(app.useWorkspaceAppCache()).toHaveLength(6);
+    expect(app.selection()).toBe(JSON.stringify(["beta", app.entries[5]!.appId]));
+    expect(closeGuest).not.toHaveBeenCalled();
+  });
+
+  it("reopens a guest destroyed before another tab vetoes window closure", async () => {
+    const app = await setup(undefined, undefined, perGuestNative());
+    await app.openWorkspaceApp(app.entries[0]!);
+    app.registerWorkspaceAppGuest(app.entries[0]!, 7);
+    await app.openWorkspaceApp(app.entries[1]!);
+    app.registerWorkspaceAppGuest(app.entries[1]!, 8);
+    app.forgetWorkspaceAppGuest(7);
+    expect(app.useWorkspaceAppCache().map((item) => item.guestId)).toEqual([8]);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "calendar"]));
+    await app.openWorkspaceApp(app.entries[0]!);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+    expect(
+      app.useWorkspaceAppCache().find((item) => item.entry.appId === "mail")?.guestId,
+    ).toBeNull();
+    app.forgetWorkspaceAppGuest(7);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+    expect(app.useWorkspaceAppCache()).toHaveLength(2);
+  });
+
+  it("keeps the least-recently-used list bounded and protected entries safe", async () => {
+    const { nextCacheEviction, touchCachedApp } = await import("./WorkspaceApps");
+    const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+    let cache: CachedWorkspaceApp[] = entries
+      .slice(0, 7)
+      .map((entry, index) => ({ entry, guestId: index, lastUsed: index }));
+    expect(nextCacheEviction(cache, new Set())?.entry.appId).toBe(entries[0]!.appId);
+    cache = touchCachedApp(cache, entries[0]!, 99);
+    expect(cache.at(-1)?.entry.appId).toBe(entries[0]!.appId);
+    expect(nextCacheEviction(cache, new Set([shellAppKey(entries[1]!)]))?.entry.appId).toBe(
+      entries[2]!.appId,
+    );
+    expect(nextCacheEviction(cache.slice(0, 5), new Set())).toBeNull();
+  });
+});
+
+describe("workspace selection upgrade compatibility", () => {
+  const storageKey = "agent-native.workspace-app";
+  const findEntry = (entries: readonly ShellAppEntry[], appId: string) =>
+    entries.find((entry) => entry.workspaceId === "beta" && entry.appId === appId)!;
+
+  it("boots from seeded localStorage using the current catalog entry", async () => {
+    const app = await setup(undefined, {
+      key: storageKey,
+      value: JSON.stringify(["beta", "mail"]),
+    });
+    const currentMail = findEntry(app.entries, "mail");
+    const selected = app.useWorkspaceApp();
+    expect(selected?.workspaceId).toBe("beta");
+    expect(selected?.appId).toBe("mail");
+    expect(selected?.url).toBe(currentMail.url);
+    expect(selected?.url).toBe("https://labs.agent-native.com/mail-2");
+    expect(selected?.profileId).toBe(currentMail.profileId);
+    expect(appSessionProfileId(selected!.profileId)).toBe(
+      encodeAppProfileId("beta", "labs-session"),
+    );
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+  });
+
+  it("canonicalizes a stale descriptor to the current catalog entry", async () => {
+    const app = await setup(undefined, {
+      key: storageKey,
+      value: JSON.stringify(["beta", "mail"]),
+    });
+    const currentMail = findEntry(app.entries, "mail");
+    const staleMail = {
+      ...currentMail,
+      url: "https://beta.mail-2.agent-native.com/mail",
+      profileId: "stale-profile",
+    };
+
+    expect(app.useWorkspaceApp()?.url).toBe(currentMail.url);
+    await app.closeWorkspaceApp();
+    expect(app.useWorkspaceApp()).toBeNull();
+    await app.openWorkspaceApp(staleMail);
+
+    const selected = app.useWorkspaceApp();
+    expect(selected?.workspaceId).toBe("beta");
+    expect(selected?.appId).toBe("mail");
+    expect(selected?.url).toBe(currentMail.url);
+    expect(selected?.url).toBe("https://labs.agent-native.com/mail-2");
+    expect(selected?.url).not.toBe(staleMail.url);
+    expect(selected?.profileId).toBe(currentMail.profileId);
+    expect(appSessionProfileId(selected!.profileId)).toBe(
+      encodeAppProfileId("beta", "labs-session"),
+    );
+    expect(selected?.profileId).not.toBe(staleMail.profileId);
+    expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
+  });
+
+  it("uses current Calendar and Content entries from seeded localStorage", async () => {
+    for (const appId of ["calendar", "content"]) {
+      const app = await setup(undefined, {
+        key: storageKey,
+        value: JSON.stringify(["beta", appId]),
+      });
+      const currentEntry = findEntry(app.entries, appId);
+      const selected = app.useWorkspaceApp();
+      expect(selected?.workspaceId).toBe("beta");
+      expect(selected?.appId).toBe(appId);
+      expect(selected?.url).toBe(currentEntry.url);
+      expect(selected?.url).toBe(
+        `https://labs.agent-native.com/${appId === "calendar" ? "calendar-2" : "content-2"}`,
+      );
+      expect(selected?.profileId).toBe(currentEntry.profileId);
+      expect(appSessionProfileId(selected!.profileId)).toBe(
+        encodeAppProfileId("beta", "labs-session"),
+      );
+      expect(app.selection()).toBe(JSON.stringify(["beta", appId]));
+    }
+  });
+});
+
+it("retains vetoed dynamic guests when the catalog is temporarily unavailable", async () => {
+  const defaults = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const dynamic: ShellAppEntry = {
+    ...defaults[0]!,
+    workspaceId: "local-space",
+    appId: "local-app",
+    profileId: "local-profile",
+    url: "http://127.0.0.1:4173/",
+  };
+  let rows: readonly ShellAppEntry[] = [...defaults, dynamic];
+  let changed!: () => void;
+  vi.doMock("./useWorkspaceAppEntries", () => ({
+    workspaceAppEntries: () => rows,
+    subscribeWorkspaceApps: (listener: () => void) => {
+      changed = listener;
+      return () => {};
+    },
+  }));
+  const closeGuest = vi.fn(async () => false);
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: closeGuest });
+  await app.openWorkspaceApp(dynamic);
+  app.registerWorkspaceAppGuest(dynamic, 7);
+  rows = defaults;
+  changed();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(app.useWorkspaceApp()).toBeNull();
+  expect(
+    app.useWorkspaceAppCache().find((cached) => cached.entry.appId === "local-app")?.guestId,
+  ).toBe(7);
+  expect(closeGuest).toHaveBeenCalledExactlyOnceWith(7);
+});
+
+it("restores a persisted dynamic selection when its catalog arrives", async () => {
+  const defaults = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const dynamic: ShellAppEntry = {
+    ...defaults[0]!,
+    workspaceId: "local-space",
+    appId: "local-app",
+    profileId: "local-profile",
+    url: "http://127.0.0.1:4173/",
+  };
+  let rows: readonly ShellAppEntry[] = defaults;
+  let changed!: () => void;
+  vi.doMock("./useWorkspaceAppEntries", () => ({
+    workspaceAppEntries: () => rows,
+    subscribeWorkspaceApps: (listener: () => void) => {
+      changed = listener;
+      return () => {};
+    },
+  }));
+  const app = await setup(
+    undefined,
+    { key: "agent-native.workspace-app", value: JSON.stringify(["local-space", "local-app"]) },
+    { closeWorkspaceApp: async () => true },
+  );
+  expect(app.useWorkspaceApp()).toBeNull();
+  rows = [...defaults, dynamic];
+  changed();
+  expect(app.useWorkspaceApp()?.appId).toBe("local-app");
+  expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual(["local-app"]);
+});
+
+it("surfaces a synchronous detached-guest paint bridge failure", async () => {
+  await expect(
+    probeGuestFirstPaint(
+      {
+        executeJavaScript: () => {
+          throw new Error("Guest is detached");
+        },
+      },
+      { isCurrent: () => true },
+    ),
+  ).resolves.toBe("error");
+});

@@ -1,0 +1,1407 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Main owns the local recorder document and private recovery files.
+import * as Electron from "electron";
+import { DateTime } from "effect";
+import { createBubbleHost } from "./BubbleHost.ts";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeCrypto from "node:crypto";
+import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
+import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
+import { recorderHtml } from "./RecorderPage.ts";
+import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
+import { SettingsError } from "./SettingsBackend.ts";
+import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts";
+import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
+import { createDurableSpool } from "./DurableSpool.ts";
+import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
+import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
+
+const notifyRecordingFailure = createRecordingFailureNotifier();
+
+type Bounds = { x: number; y: number; width: number; height: number };
+type Mode = "popover" | "controls" | "bubble" | "settings" | "sign-in" | OverlayMode;
+const channel = "desktop:clips-recorder";
+const commandChannel = "desktop:clips-command";
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const controlChars = /[\u0000-\u001f\u007f]/;
+function normalizeTitle(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error("Invalid recording title");
+  const title = value.trim();
+  if (!title || title.length > 200 || controlChars.test(title))
+    throw new Error("Invalid recording title");
+  return title;
+}
+
+export function recorderPosition(anchor: Bounds, area: Bounds, width = 320, height = 540) {
+  return {
+    x: Math.round(
+      Math.max(
+        area.x,
+        Math.min(anchor.x + anchor.width / 2 - width / 2, area.x + area.width - width),
+      ),
+    ),
+    y: Math.round(
+      Math.max(area.y, Math.min(anchor.y + anchor.height + 6, area.y + area.height - height)),
+    ),
+  };
+}
+
+export async function createRecorderHost(options: {
+  stateDir: string;
+  platform: string;
+  anchor?(): Bounds | undefined;
+  preload: string;
+  /** Clips app base URL; actions/links are app-prefixed, the auth session is at its origin root. */
+  serviceBaseUrl?: string;
+  session(): Electron.Session;
+  openClip(id: string): void;
+  openLibrary?(): void;
+  openSettings?(): void;
+  settings?: Omit<SettingsHostOptions, "stateDir" | "platform" | "session" | "isCurrent">;
+  registerWindow(window: Electron.BrowserWindow): void;
+  onError(error: unknown): void;
+}) {
+  const dir = NodePath.join(options.stateDir, "clips-recorder");
+  await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+  const document = NodePath.join(dir, "recorder.html");
+  await NodeFSP.writeFile(
+    document,
+    recorderHtml({
+      script: NodeURL.pathToFileURL(
+        NodePath.resolve(NodePath.dirname(options.preload), "../clips-ui/recorder.js"),
+      ).href,
+      styles: NodeURL.pathToFileURL(
+        NodePath.resolve(NodePath.dirname(options.preload), "../clips-ui/recorder.css"),
+      ).href,
+    }),
+    { mode: 0o600 },
+  );
+  const baseUrl = NodeURL.pathToFileURL(document).href;
+  // Labs mounts Clips at /clips with app-prefixed actions but keeps the shared workspace auth
+  // session at the origin root; beta.clips serves both from its own origin, so the default beta
+  // value preserves current behaviour until the catalog decision passes the Labs base in.
+  const serviceBaseUrl = options.serviceBaseUrl ?? "https://beta.clips.agent-native.com";
+  const authSessionUrl = new URL("/_agent-native/auth/session", serviceBaseUrl).href;
+  const windows = new Map<Mode, Electron.BrowserWindow>();
+  const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
+  const captureSession = Electron.session.fromPartition("clips-recorder");
+  const controlShortcuts = new Set<string>();
+  let disposed = false;
+  let active = false;
+  let settingsSession: Electron.Session | undefined;
+  let settingsHost: ReturnType<typeof createSettingsHost> | undefined;
+  let stopSettingsWatching = () => {};
+  const closeSettingsScope = () => {
+    stopSettingsWatching();
+    stopSettingsWatching = () => {};
+    settingsHost?.dispose();
+    settingsHost = undefined;
+    settingsSession = undefined;
+    for (const mode of ["settings", "sign-in"] as const) {
+      windows.get(mode)?.destroy();
+      windows.delete(mode);
+    }
+  };
+  const settingsCurrent = () => {
+    try {
+      return !disposed && !!settingsSession && options.session() === settingsSession;
+    } catch {
+      return false;
+    }
+  };
+  async function openSettingsSurface(mode: "settings" | "sign-in", advanced = false) {
+    if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+    if (!settingsHost || !settingsCurrent()) {
+      closeSettingsScope();
+      const owner = options.session();
+      settingsSession = owner;
+      settingsHost = createSettingsHost({
+        ...options.settings,
+        stateDir: options.stateDir,
+        serviceBaseUrl,
+        platform: options.platform,
+        session: () => owner,
+        isCurrent: () => settingsSession === owner && settingsCurrent(),
+      });
+      const host = settingsHost;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly && settingsHost === host) closeSettingsScope();
+      };
+      owner.cookies.on("changed", changed);
+      stopSettingsWatching = () => owner.cookies.removeListener("changed", changed);
+    }
+    windows.get(mode)?.destroy();
+    const window = await windowFor(mode);
+    if (!settingsCurrent()) {
+      window.destroy();
+      throw new Error("Recorder workspace changed");
+    }
+    if (advanced) await window.loadFile(document, { hash: "settings?tab=advanced" });
+    window.showInactive();
+    windows.get("popover")?.hide();
+  }
+  let selected: Electron.DesktopCapturerSource | undefined;
+  let selectedAudio = false;
+  let bubbleCameraDeviceId: string | undefined;
+  let bubbleCutout = false;
+  let ownedSession: Electron.Session | undefined;
+  let captureIdentity: string | undefined;
+  let retainedCaptureIdentity: string | undefined;
+  let captureId: string | undefined;
+  let spooled = false;
+  let completed: { id: string; url: string; epoch: number } | undefined;
+  let completionState:
+    | {
+        doneStage: "finishing" | "uploading" | "uploaded" | "failed";
+        durationMs: number;
+        savedLocally: boolean;
+        viewUrl?: string;
+      }
+    | undefined;
+  let stopWatching = () => {};
+  let uploadEpoch = 0;
+  let saving = false;
+  let uploadInFlight = false;
+  let restoreOperation: { id: string; controller: AbortController } | undefined;
+  const spool = createDurableSpool(dir);
+  const recovery = createRecoveryStore(dir);
+  const liveSpool = createLiveCaptureSpool(dir);
+  let liveCaptureAttempted = false;
+  let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+  const current = () => {
+    if (disposed || !ownedSession) return false;
+    try {
+      return options.session() === ownedSession;
+    } catch {
+      return false;
+    }
+  };
+  const uploader = createClipUpload({
+    serviceBaseUrl,
+    session: () => {
+      if (!current()) throw new Error("Clips workspace changed; recording kept locally");
+      return ownedSession!;
+    },
+    isCurrent: current,
+    expectedIdentity: () => captureIdentity,
+    open: (id) => {
+      try {
+        options.openClip(id);
+      } catch {
+        options.onError(new Error("The recording was saved but could not be opened."));
+      }
+    },
+    async save(_bytes, metadata) {
+      if (!spooled || !captureId || !captureIdentity)
+        throw new Error("Local recording recovery copy unavailable");
+      const id = captureId;
+      const identity = captureIdentity;
+      await spool.attachUpload(id, metadata.id, identity, () => assertCapture(id, identity));
+    },
+    async checkpoint(value) {
+      if (!captureId || !captureIdentity)
+        throw new Error("Local recording recovery copy unavailable");
+      const id = captureId;
+      const identity = captureIdentity;
+      await spool.checkpoint(id, value, () => assertCapture(id, identity));
+    },
+  });
+  function assertCapture(id: string, identity: string) {
+    if (!current() || captureId !== id || captureIdentity !== identity)
+      throw new Error("Recording workspace changed; the local recording was kept");
+  }
+  const trusted = (contents: Electron.WebContents) =>
+    [...windows.values()].some(
+      (window) => !window.isDestroyed() && window.webContents === contents,
+    );
+  captureSession.setPermissionCheckHandler(
+    (contents, permission) =>
+      !!contents &&
+      trusted(contents) &&
+      (permission === "media" || permission === "display-capture"),
+  );
+  captureSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const allowed = () =>
+      !disposed && trusted(contents) && contents.getURL().startsWith(`${baseUrl}#`);
+    if (!allowed() || (permission !== "media" && permission !== "display-capture"))
+      return callback(false);
+    if (permission !== "media" || options.platform !== "darwin") return callback(true);
+    const types = "mediaTypes" in details ? details.mediaTypes : undefined;
+    // Electron 44 sends an empty media list for getDisplayMedia. The display
+    // handler below still requires this recorder's explicit source selection.
+    if (types === undefined || types.some((kind) => kind !== "audio" && kind !== "video"))
+      return callback(false);
+    const grant = async () => {
+      for (const type of types) {
+        if (!allowed()) return false;
+        const kind = type === "audio" ? "microphone" : "camera";
+        const status = Electron.systemPreferences.getMediaAccessStatus(kind);
+        if (status === "granted") continue;
+        if (
+          status !== "not-determined" ||
+          !(await Electron.systemPreferences.askForMediaAccess(kind))
+        )
+          return false;
+      }
+      return allowed();
+    };
+    void grant().then(callback, () => callback(false));
+  });
+  captureSession.setDisplayMediaRequestHandler((request, callback) => {
+    const owner = windows.get("popover");
+    if (disposed || !owner || request.frame !== owner.webContents.mainFrame || !selected)
+      return callback({});
+    callback({
+      video: selected,
+      ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
+    });
+  });
+  const send = (mode: Mode, command: string) => {
+    const window = windows.get(mode);
+    if (window && !window.isDestroyed()) window.webContents.send(commandChannel, command);
+  };
+  async function loadBubbleSize(): Promise<"small" | "medium"> {
+    const text = await NodeFSP.readFile(NodePath.join(dir, "bubble-size.json"), "utf8").catch(
+      () => "null",
+    );
+    try {
+      return JSON.parse(text) === "medium" ? "medium" : "small";
+    } catch {
+      return "small";
+    }
+  }
+  const bubbleHost = createBubbleHost({
+    window: () => windows.get("bubble"),
+    cameraDeviceId: () => bubbleCameraDeviceId,
+    cutout: () => bubbleCutout,
+    close: () => {
+      send("popover", "camera-off");
+      windows.get("bubble")?.destroy();
+    },
+    notify: (state) => send("bubble", JSON.stringify(state)),
+    loadSize: loadBubbleSize,
+    saveSize: async (size) => {
+      const temp = NodePath.join(dir, `.${NodeCrypto.randomUUID()}.tmp`);
+      const file = await NodeFSP.open(temp, "wx", 0o600);
+      try {
+        await file.writeFile(JSON.stringify(size));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await NodeFSP.rename(temp, NodePath.join(dir, "bubble-size.json"));
+      const directory = await NodeFSP.open(dir, "r");
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
+    },
+  });
+  function captureDisplay() {
+    return (
+      Electron.screen
+        .getAllDisplays()
+        .find((display) => String(display.id) === selected?.display_id) ??
+      Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
+    );
+  }
+  async function windowFor(mode: Mode, cameraDeviceId?: string) {
+    const loadingWindow = loading.get(mode);
+    if (loadingWindow) return loadingWindow;
+    const existing = windows.get(mode);
+    if (existing && !existing.isDestroyed()) return existing;
+    const work = (async () => {
+      const fullSurface = ["countdown", "region", "guides", "border", "preparing"].includes(mode);
+      const bubbleExtent = mode === "bubble" && (await loadBubbleSize()) === "medium" ? 288 : 216;
+      if (mode === "bubble") {
+        bubbleCameraDeviceId = cameraDeviceId;
+        try {
+          const value: unknown = JSON.parse(
+            await NodeFSP.readFile(NodePath.join(dir, "settings.json"), "utf8"),
+          );
+          bubbleCutout = object(value) && value.cameraCutout === true;
+        } catch {
+          bubbleCutout = false;
+        }
+      }
+      const display = captureDisplay();
+      const window = new Electron.BrowserWindow({
+        width:
+          mode === "settings"
+            ? 720
+            : mode === "sign-in"
+              ? 320
+              : fullSurface
+                ? display.bounds.width
+                : mode === "popover"
+                  ? 320
+                  : mode === "controls"
+                    ? 193
+                    : bubbleExtent,
+        height:
+          mode === "settings"
+            ? 562
+            : mode === "sign-in"
+              ? 374
+              : fullSurface
+                ? display.bounds.height
+                : mode === "popover"
+                  ? 540
+                  : mode === "controls"
+                    ? 42
+                    : bubbleExtent + 40,
+        show: false,
+        frame: false,
+        resizable: false,
+        maximizable: false,
+        minimizable: false,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        transparent: mode !== "popover",
+        backgroundColor: mode === "popover" ? "#18181b" : "#00000000",
+        webPreferences: {
+          preload: options.preload,
+          session: captureSession,
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          backgroundThrottling: false,
+        },
+      });
+      options.registerWindow(window);
+      windows.set(mode, window);
+      if (mode !== "popover") window.setContentProtection(true);
+      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      window.webContents.on("will-navigate", (event) => event.preventDefault());
+      if (mode === "popover")
+        window.webContents.once("render-process-gone", () => {
+          if (windows.get("popover") === window) windows.delete("popover");
+          idle();
+          releaseCapture();
+          window.destroy();
+        });
+      window.on("closed", () => {
+        if (mode === "bubble") bubbleHost.stop();
+        if (windows.get(mode) === window) windows.delete(mode);
+      });
+      if (mode === "popover")
+        window.on("blur", () => {
+          if (!active) {
+            send("popover", "hide");
+            window.hide();
+          }
+        });
+      await window.loadFile(document, {
+        hash:
+          mode === "bubble" && cameraDeviceId
+            ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
+            : mode,
+      });
+      if (disposed) {
+        window.destroy();
+        throw new Error("Recorder closed");
+      }
+      return window;
+    })();
+    loading.set(mode, work);
+    try {
+      return await work;
+    } finally {
+      loading.delete(mode);
+    }
+  }
+  const overlays = createRecorderOverlays({
+    window: (mode) => windowFor(mode),
+    existing: (mode) => windows.get(mode),
+    display: captureDisplay,
+    hideRecorder: () => windows.get("popover")?.hide(),
+    showRecorder: () => {
+      const window = windows.get("popover");
+      if (!disposed && window && !window.isDestroyed()) window.showInactive();
+    },
+  });
+  function idle() {
+    active = false;
+    overlays.clear();
+    for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+    controlShortcuts.clear();
+    for (const mode of ["controls", "bubble"] as const) {
+      windows.get(mode)?.destroy();
+      windows.delete(mode);
+    }
+  }
+  async function show(anchor?: Bounds) {
+    if (disposed) throw new Error("Recorder closed");
+    if (active) {
+      windows.get("controls")?.showInactive();
+      return;
+    }
+    if (options.settings) {
+      const owner = options.session();
+      const response = await owner.fetch(authSessionUrl, {
+        credentials: "include",
+        redirect: "error",
+      });
+      if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
+      if (response.status === 403 || response.status === 409)
+        throw new Error("The sign-in check was refused.");
+      if (!response.ok && response.status !== 401)
+        throw new Error("Could not verify sign-in. Please try again.");
+      const value: unknown = await response.json().catch(() => undefined);
+      if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
+      if (
+        object(value) &&
+        (value.approvalRequired === true ||
+          value.approved === false ||
+          ["refused", "denied", "approval_required"].includes(String(value.status)))
+      )
+        throw new Error("The sign-in check was refused.");
+      if (response.status === 401 || (object(value) && value.error === "Not authenticated")) {
+        await openSettingsSurface("sign-in");
+        return;
+      }
+      if (!object(value) || typeof value.email !== "string" || !value.email.trim())
+        throw new Error("Could not verify sign-in. Please try again.");
+    }
+    const window = await windowFor("popover");
+    const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
+    const target = anchor ??
+      options.anchor?.() ?? {
+        x: display.workArea.x + display.workArea.width - 180,
+        y: display.bounds.y,
+        width: 22,
+        height: 22,
+      };
+    const area = Electron.screen.getDisplayMatching(target).workArea;
+    const position = recorderPosition(target, area);
+    window.setPosition(position.x, position.y);
+    window.showInactive();
+  }
+  const publishCompletion = () => {
+    if (completionState) send("controls", JSON.stringify(completionState));
+  };
+  async function recoveryIdentity() {
+    if (!current()) {
+      if (uploadInFlight || (spooled && !completed)) throw new Error("Recording workspace changed");
+      stopWatching();
+      ownedSession = options.session();
+      ++uploadEpoch;
+      const owner = ownedSession;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+    }
+    const owner = ownedSession!;
+    const epoch = uploadEpoch;
+    const assert = () => {
+      if (!current() || owner !== ownedSession || epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+    };
+    assert();
+    const response = await owner.fetch(authSessionUrl, {
+      credentials: "include",
+      redirect: "error",
+    });
+    assert();
+    if (!response.ok) throw new Error("Sign into Clips before recovering a recording");
+    const value: unknown = await response.json();
+    assert();
+    if (!object(value) || typeof value.email !== "string" || !value.email.trim())
+      throw new Error("Sign into Clips before recovering a recording");
+    const identity = JSON.stringify([
+      value.email.trim().toLowerCase(),
+      value.userId ?? value.authUserId ?? null,
+      value.orgId ?? null,
+    ]);
+    if (captureIdentity && captureIdentity !== identity) {
+      invalidate();
+      throw new Error("Recorder workspace changed");
+    }
+    captureIdentity = identity;
+    return { identity, owner, epoch, assert };
+  }
+  async function copyRecording(
+    assertBound: () => void,
+    openSource: () => Promise<{ handle: NodeFSP.FileHandle; size: number }>,
+  ) {
+    if (saving) throw new Error("A local recording save is already running");
+    saving = true;
+    try {
+      const owner = windows.get("popover");
+      const dialogOptions = { title: "Save recording", defaultPath: "Recording.webm" };
+      assertBound();
+      const choice = owner
+        ? await Electron.dialog.showSaveDialog(owner, dialogOptions)
+        : await Electron.dialog.showSaveDialog(dialogOptions);
+      assertBound();
+      if (choice.canceled || !choice.filePath) return { status: "cancelled" };
+      const source = await openSource();
+      try {
+        await exportRecordingFile(choice.filePath, source, assertBound);
+      } catch {
+        assertBound();
+        throw new Error("Could not save a local copy; the recording was kept");
+      } finally {
+        await source.handle.close().catch(() => {});
+      }
+      assertBound();
+      return { status: "saved" };
+    } finally {
+      saving = false;
+    }
+  }
+  async function openLocal(id: string) {
+    const source = NodePath.join(dir, `${id}.webm`);
+    const constants = NodeFSP.constants;
+    if (typeof constants.O_NOFOLLOW !== "number")
+      throw new Error("Local recording copy unavailable");
+    const initial = await NodeFSP.lstat(source).catch(() => undefined);
+    if (!initial?.isFile() || initial.size <= 0 || initial.size > 512 * 1024 * 1024)
+      throw new Error("Local recording copy unavailable");
+    const handle = await NodeFSP.open(source, constants.O_RDONLY | constants.O_NOFOLLOW).catch(
+      () => undefined,
+    );
+    if (!handle) throw new Error("Local recording copy unavailable");
+    try {
+      const stat = await handle.stat();
+      if (
+        !stat.isFile() ||
+        stat.dev !== initial.dev ||
+        stat.ino !== initial.ino ||
+        stat.size !== initial.size
+      )
+        throw new Error("Local recording copy unavailable");
+      return { handle, size: stat.size };
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
+  const handler = async (
+    event: Electron.IpcMainInvokeEvent,
+    command: unknown,
+    payload: unknown,
+  ) => {
+    if (
+      disposed ||
+      !trusted(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !event.sender.getURL().startsWith(`${baseUrl}#`)
+    )
+      throw new Error("Untrusted recorder caller");
+    const mode = [...windows].find(([, window]) => window.webContents === event.sender)?.[0];
+    if (command === "bubble" && mode === "bubble") {
+      const owner = windows.get(mode);
+      const epoch = uploadEpoch;
+      const result = await bubbleHost.handle(payload);
+      if (object(payload) && payload.operation === "close") return result;
+      if (disposed || epoch !== uploadEpoch || windows.get(mode) !== owner)
+        throw new Error("Camera bubble closed");
+      return result;
+    }
+    if (
+      command === "overlayState" &&
+      mode !== undefined &&
+      ["controls", "countdown", "region", "guides", "border"].includes(mode)
+    )
+      return {
+        ...JSON.parse(lastStatus),
+        ...completionState,
+        ...overlays.state(),
+        visible: mode ? windows.get(mode)?.isVisible() === true : false,
+      };
+    if (
+      command === "completeOverlay" &&
+      (mode === "countdown" || mode === "region") &&
+      object(payload)
+    )
+      return overlays.complete(mode, payload.result);
+    if (
+      command === "overlayLayout" &&
+      mode === "controls" &&
+      object(payload) &&
+      typeof payload.width === "number" &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.width) &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("controls");
+      if (window && !window.isDestroyed()) {
+        const area = captureDisplay().workArea;
+        const width = Math.max(120, Math.min(640, Math.ceil(payload.width)));
+        const height = Math.max(32, Math.min(400, Math.ceil(payload.height)));
+        window.setSize(width, height);
+        window.setPosition(
+          area.x + Math.round((area.width - width) / 2),
+          area.y + area.height - height - 28,
+        );
+      }
+      return;
+    }
+    if (
+      command === "control" &&
+      mode === "controls" &&
+      object(payload) &&
+      ["pause", "resume", "stop", "discard", "restart"].includes(String(payload.action))
+    ) {
+      send("popover", String(payload.action));
+      return;
+    }
+    if (
+      command === "completion" &&
+      mode === "controls" &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      ["dismiss", "copy", "open"].includes(String(payload.action))
+    ) {
+      if (payload.action === "dismiss") {
+        windows.get("controls")?.destroy();
+        windows.delete("controls");
+        completionState = undefined;
+        return;
+      }
+      if (!current() || !completed || completed.epoch !== uploadEpoch)
+        throw new Error("No completed recording available");
+      const link = completed;
+      if (payload.action === "copy") await Electron.clipboard.writeText(link.url);
+      else options.openClip(link.id);
+      if (!current() || completed !== link || link.epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+      return;
+    }
+    if (mode === "settings" || mode === "sign-in") {
+      if (!settingsHost || !settingsCurrent()) {
+        if (command === "settings") return { ok: false, code: "session_changed" };
+        throw new Error("Recorder workspace changed");
+      }
+      if (
+        command === "settingsResize" &&
+        mode === "sign-in" &&
+        object(payload) &&
+        Object.keys(payload).length === 1 &&
+        typeof payload.height === "number" &&
+        Number.isFinite(payload.height)
+      ) {
+        const window = windows.get(mode);
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window?.setSize(320, Math.max(100, Math.min(Math.ceil(payload.height), area.height)));
+        return;
+      }
+      if (command === "settings") {
+        try {
+          return { ok: true, value: await settingsHost.dispatch(payload) };
+        } catch (error) {
+          return {
+            ok: false,
+            code: error instanceof SettingsError ? error.code : "operation_failed",
+          };
+        }
+      }
+      if (command === "settingsNavigate" && object(payload) && Object.keys(payload).length === 1) {
+        if (payload.destination === "popover") {
+          await show();
+          windows.get(mode)?.destroy();
+          return;
+        }
+        if (payload.destination === "settings-server" || payload.destination === "sign-in") {
+          await openSettingsSurface(
+            payload.destination === "sign-in" ? "sign-in" : "settings",
+            payload.destination === "settings-server",
+          );
+          if (mode !== (payload.destination === "sign-in" ? "sign-in" : "settings"))
+            windows.get(mode)?.destroy();
+          return;
+        }
+      }
+      throw new Error("Recorder operation unavailable");
+    }
+    if (mode !== "popover") throw new Error("Recorder operation unavailable");
+    if (
+      [
+        "countdown",
+        "selectRegion",
+        "recording",
+        "status",
+        "finishing",
+        "idle",
+        "discardPending",
+        "discardCapture",
+        "appendCapture",
+        "upload",
+        "pendingCaptureState",
+        "releasePending",
+      ].includes(String(command))
+    ) {
+      if (!captureId || !object(payload) || payload.captureToken !== captureId)
+        throw new Error("Recorder workspace changed");
+      const { captureToken: _token, ...fields } = payload;
+      payload = Object.keys(fields).length ? fields : undefined;
+    }
+    if (command === "show") return show();
+    // Full-monitor "Preparing recording" overlay while a capture starts (source overlays/preparing.tsx).
+    if (command === "showPreparing") return overlays.showPreparing();
+    if (command === "hidePreparing") return overlays.hidePreparing();
+    if (command === "countdown" || command === "selectRegion") {
+      if (!current() || !captureIdentity)
+        throw new Error("Recording workspace changed before capture");
+      return overlays.open(command === "countdown" ? "countdown" : "region");
+    }
+    if (command === "prepare") {
+      if (
+        active ||
+        uploadInFlight ||
+        (retainedCaptureIdentity && !current()) ||
+        (spooled && !completed)
+      )
+        throw new Error("Finish or discard the pending recording before starting another");
+      const epoch = ++uploadEpoch;
+      stopWatching();
+      ownedSession = options.session();
+      captureIdentity = undefined;
+      retainedCaptureIdentity = undefined;
+      captureId = NodeCrypto.randomUUID();
+      spooled = false;
+      liveCaptureAttempted = false;
+      completed = undefined;
+      const owner = ownedSession;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+      const response = await owner.fetch(authSessionUrl, {
+        credentials: "include",
+        redirect: "error",
+      });
+      if (!current() || uploadEpoch !== epoch)
+        throw new Error("Recording workspace changed before capture");
+      if (!response.ok) throw new Error("Sign into Clips before starting a recording");
+      const value: unknown = await response.json();
+      if (!current() || uploadEpoch !== epoch)
+        throw new Error("Recording workspace changed before capture");
+      if (!object(value) || typeof value.email !== "string" || !value.email.trim())
+        throw new Error("Sign into Clips before starting a recording");
+      captureIdentity = JSON.stringify([
+        value.email.trim().toLowerCase(),
+        value.userId ?? value.authUserId ?? null,
+        value.orgId ?? null,
+      ]);
+      retainedCaptureIdentity = captureIdentity;
+      completionState = undefined;
+      windows.get("controls")?.destroy();
+      windows.delete("controls");
+      lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+      return { captureToken: captureId };
+    }
+    if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "notifyFailure" && object(payload)) {
+      const kind = String(payload.kind);
+      if (kind !== "start" && kind !== "upload" && kind !== "save")
+        return { status: "failed", reason: "invalid-request" };
+      // Source suppresses the notice while the recorder popover is already on screen
+      // (app.tsx 4415: recordingErrorVisibleRef.current.visible && view === "recorder").
+      const popover = windows.get("popover");
+      return notifyRecordingFailure({
+        kind,
+        id: typeof payload.id === "string" ? payload.id : "",
+        localCopyVerified: payload.localCopyVerified === true,
+        visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
+      });
+    }
+    if (command === "featureConfig") {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      return options.settings.services.getFeatureConfig(options.session());
+    }
+    // Source serverUrlForPendingUpload (app.tsx 564): recovery rows name the server the recorder
+    // currently uploads to, not a fixed origin.
+    if (command === "serverUrl") return serviceBaseUrl;
+    // Source get-video-storage-status (app.tsx 596): the popover shows the storage-connection
+    // banner while storage is not configured. A failed read is treated as not configured.
+    if (command === "storageStatus") {
+      const owner = options.session();
+      const response = await owner.fetch(
+        `${serviceBaseUrl}/_agent-native/actions/get-video-storage-status`,
+        { credentials: "include", redirect: "error" },
+      );
+      if (!response.ok) return { configured: false };
+      const value: unknown = await response.json().catch(() => undefined);
+      return { configured: object(value) && value.configured === true };
+    }
+    // Source openVideoStorageSetup (app.tsx 4134) + buildVideoStorageSetupUrl (lib/recording-request.ts:65).
+    if (command === "openStorageSetup") {
+      await Electron.shell.openExternal(`${serviceBaseUrl}/record?connectStorage=1&force=true`);
+      return;
+    }
+    if (command === "openPermission" && object(payload))
+      return openRecorderPermission(options.platform, payload.pane);
+    if (
+      command === "resize" &&
+      object(payload) &&
+      typeof payload.height === "number" &&
+      Number.isFinite(payload.height)
+    ) {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed()) {
+        const area = Electron.screen.getDisplayNearestPoint(
+          Electron.screen.getCursorScreenPoint(),
+        ).workArea;
+        window.setSize(320, Math.max(180, Math.min(Math.ceil(payload.height), area.height)));
+      }
+      return;
+    }
+    if (command === "library") {
+      if (!options.openLibrary) throw new Error("Library is unavailable. Try reopening the app.");
+      options.openLibrary();
+      return;
+    }
+    if (command === "settings") {
+      if (options.settings) return openSettingsSurface("settings");
+      if (!options.openSettings)
+        throw new Error("Settings are unavailable. Try reopening the app.");
+      options.openSettings();
+      return;
+    }
+    if (
+      command === "sources" &&
+      object(payload) &&
+      ["screen", "window"].includes(String(payload.kind))
+    ) {
+      if (
+        options.platform === "darwin" &&
+        Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
+      )
+        throw new Error(
+          "Screen recording permission required: open System Settings > Privacy & Security > Screen & System Audio Recording and enable Agent-Native, then restart it.",
+        );
+      const sources = await Electron.desktopCapturer.getSources({
+        types: [payload.kind as "screen" | "window"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      if (payload.kind === "screen") {
+        const primary = String(Electron.screen.getPrimaryDisplay().id);
+        sources.sort((a, b) => Number(b.display_id === primary) - Number(a.display_id === primary));
+      }
+      return sources.map(({ id, name }) => ({ id, name }));
+    }
+    if (command === "select" && object(payload) && typeof payload.id === "string") {
+      const sources = await Electron.desktopCapturer.getSources({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      selected = sources.find(({ id }) => id === payload.id);
+      selectedAudio = payload.systemAudio === true;
+      if (!selected) throw new Error("Choose an available recording source");
+      return;
+    }
+    if (command === "recording" && object(payload)) {
+      if (!current() || !captureIdentity)
+        throw new Error("Recording workspace changed before capture");
+      const epoch = uploadEpoch;
+      active = true;
+      const area = captureDisplay().workArea;
+      const controls = await windowFor("controls");
+      if (!current() || epoch !== uploadEpoch) {
+        idle();
+        throw new Error("Recording workspace changed");
+      }
+      controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
+      controls.showInactive();
+      send("controls", lastStatus);
+      for (const [shortcut, command] of [
+        ["Alt+Shift+P", "toggle-pause"],
+        ["Alt+Shift+R", "confirm-restart"],
+        ["Alt+Shift+C", "confirm-delete"],
+      ] as const) {
+        if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
+          continue;
+        if (
+          Electron.globalShortcut.register(shortcut, () =>
+            command === "toggle-pause" ? send("popover", command) : send("controls", command),
+          )
+        )
+          controlShortcuts.add(shortcut);
+      }
+      if (payload.region !== undefined) {
+        if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
+        await overlays.showBorder(payload.region);
+        if (!current() || epoch !== uploadEpoch) {
+          idle();
+          throw new Error("Recording workspace changed");
+        }
+      }
+      if (payload.camera === true) {
+        const deviceId =
+          typeof payload.cameraDeviceId === "string" && payload.cameraDeviceId.length <= 1024
+            ? payload.cameraDeviceId
+            : undefined;
+        const bubble = await windowFor("bubble", deviceId);
+        if (!current() || epoch !== uploadEpoch) {
+          idle();
+          throw new Error("Recording workspace changed");
+        }
+        bubble.setPosition(area.x + 28, area.y + area.height - 220);
+        bubble.showInactive();
+      }
+      windows.get("popover")?.hide();
+      return;
+    }
+    if (
+      command === "status" &&
+      object(payload) &&
+      ["recording", "paused"].includes(String(payload.phase)) &&
+      typeof payload.elapsedMs === "number" &&
+      Number.isFinite(payload.elapsedMs) &&
+      payload.elapsedMs >= 0
+    ) {
+      lastStatus = JSON.stringify({
+        phase: payload.phase,
+        elapsedMs: payload.elapsedMs,
+        micLevel:
+          typeof payload.micLevel === "number" && Number.isFinite(payload.micLevel)
+            ? Math.max(0, Math.min(1, payload.micLevel))
+            : 0,
+      });
+      send("controls", lastStatus);
+      return;
+    }
+    if (
+      command === "finishing" &&
+      object(payload) &&
+      typeof payload.durationMs === "number" &&
+      Number.isFinite(payload.durationMs) &&
+      payload.durationMs >= 0
+    ) {
+      if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
+      active = false;
+      overlays.clear();
+      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+      controlShortcuts.clear();
+      windows.get("bubble")?.destroy();
+      windows.delete("bubble");
+      completionState = {
+        doneStage: "finishing",
+        durationMs: payload.durationMs,
+        savedLocally: false,
+      };
+      const controls = await windowFor("controls");
+      if (!current()) throw new Error("Recorder workspace changed");
+      controls.setSize(340, 79);
+      controls.showInactive();
+      publishCompletion();
+      return;
+    }
+    if (command === "idle") {
+      idle();
+      await show();
+      return;
+    }
+    if (command === "pendingCaptureState" && payload === undefined)
+      return { savedLocally: spooled };
+    if (command === "releasePending" && payload === undefined) {
+      if (!spooled || uploadInFlight) throw new Error("Local recording copy is not confirmed");
+      releaseCapture();
+      send("popover", "recovery-changed");
+      return;
+    }
+    if (command === "discardPending") {
+      if (uploadInFlight) throw new Error("An upload is already running");
+      uploader.discardPending();
+      spooled = false;
+      captureId = undefined;
+      retainedCaptureIdentity = captureIdentity;
+      completed = undefined;
+      return;
+    }
+    if (command === "copyLink") {
+      if (payload !== undefined) throw new Error("Invalid recorder operation");
+      if (!current()) throw new Error("Recorder workspace changed");
+      if (!completed || completed.epoch !== uploadEpoch)
+        throw new Error("No completed recording to copy");
+      const link = completed;
+      await Electron.clipboard.writeText(link.url);
+      if (!current() || completed !== link || link.epoch !== uploadEpoch)
+        throw new Error("Recorder workspace changed");
+      return { url: link.url };
+    }
+    if (command === "saveLocal") {
+      if (payload !== undefined) throw new Error("Invalid recorder operation");
+      if (!current() || !spooled || !captureId) throw new Error("Local recording copy unavailable");
+      const epoch = uploadEpoch,
+        id = captureId;
+      const assert = () => {
+        if (!current() || epoch !== uploadEpoch || captureId !== id || !spooled)
+          throw new Error("Recorder workspace changed");
+      };
+      return copyRecording(assert, () => openLocal(id));
+    }
+    if (
+      command === "recoveryCancel" &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      bound.assert();
+      if (restoreOperation?.id !== payload.id) return { status: "not-running" };
+      restoreOperation.controller.abort();
+      return { status: "cancelled" };
+    }
+    if (command === "recoveryList" && payload === undefined) {
+      try {
+        const bound = await recoveryIdentity();
+        const entries = await recovery.list(bound.identity);
+        bound.assert();
+        return entries.filter((entry) => !(active && entry.id === captureId));
+      } catch (error) {
+        if (error instanceof Error && error.message === "Recorder workspace changed") return [];
+        throw error;
+      }
+    }
+    if (
+      (command === "recoveryOpenFolder" || command === "recoveryOpenLogs") &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      const file = await recovery.openExport(payload.id, bound.identity);
+      let target = NodePath.join(dir, file.metadata.localFile);
+      try {
+        bound.assert();
+        if (command === "recoveryOpenLogs") {
+          target = NodePath.join(dir, `${file.metadata.id}.log`);
+          const log = await NodeFSP.open(
+            target,
+            NodeFSP.constants.O_WRONLY |
+              NodeFSP.constants.O_CREAT |
+              NodeFSP.constants.O_APPEND |
+              NodeFSP.constants.O_NOFOLLOW,
+            0o600,
+          );
+          try {
+            bound.assert();
+            await log.writeFile(
+              JSON.stringify({
+                event: "recovery-inspected",
+                phase: file.metadata.phase,
+                at: DateTime.formatIso(DateTime.nowUnsafe()),
+              }) + "\n",
+            );
+            await log.sync();
+          } finally {
+            await log.close();
+          }
+        }
+        bound.assert();
+        Electron.shell.showItemInFolder(target);
+        return { status: "opened" };
+      } finally {
+        await file.handle.close();
+      }
+    }
+    if (
+      (command === "recoveryExport" || command === "recoveryRestore") &&
+      object(payload) &&
+      Object.keys(payload).length === 1 &&
+      typeof payload.id === "string"
+    ) {
+      const bound = await recoveryIdentity();
+      const id = payload.id;
+      if (command === "recoveryExport")
+        return copyRecording(bound.assert, async () => {
+          const file = await recovery.openExport(id, bound.identity);
+          try {
+            bound.assert();
+            return file;
+          } catch (error) {
+            await file.handle.close();
+            throw error;
+          }
+        });
+      if (uploadInFlight) throw new Error("An upload is already running");
+      uploadInFlight = true;
+      const controller = new AbortController();
+      const operation = { id, controller };
+      restoreOperation = operation;
+      const assertRestore = () => {
+        bound.assert();
+        if (controller.signal.aborted) throw new Error("Recovery cancelled");
+      };
+      try {
+        const file = await recovery.openExport(id, bound.identity);
+        try {
+          assertRestore();
+          const capture = file.metadata.localFile.slice(0, -5);
+          return await spool.withCaptureLock(capture, async () => {
+            assertRestore();
+            const row = await spool.read(id, bound.identity);
+            assertRestore();
+            const saved = row.checkpoint;
+            if (!saved) return { status: "needs-local-export" };
+            if (saved.state === "refused") return { status: "stopped" };
+            const bytes = await file.handle.readFile();
+            assertRestore();
+            if (bytes.byteLength !== file.size) return { status: "needs-local-export" };
+            const input: ClipUploadInput = {
+              bytes: Uint8Array.from(bytes).buffer,
+              mimeType: saved.mimeType,
+              durationMs: saved.durationMs,
+              ...(saved.operationId === undefined ? {} : { operationId: saved.operationId }),
+              ...(saved.title === undefined ? {} : { title: saved.title }),
+              ...(saved.hasCamera === undefined ? {} : { hasCamera: saved.hasCamera }),
+              ...(saved.hasAudio === undefined ? {} : { hasAudio: saved.hasAudio }),
+              ...(saved.width === undefined ? {} : { width: saved.width }),
+              ...(saved.height === undefined ? {} : { height: saved.height }),
+            };
+            const restored = createClipUpload({
+              serviceBaseUrl,
+              session: () => bound.owner,
+              signal: controller.signal,
+              isCurrent: () => {
+                try {
+                  assertRestore();
+                  return true;
+                } catch {
+                  return false;
+                }
+              },
+              expectedIdentity: () => bound.identity,
+              open: (recordingId) => {
+                assertRestore();
+                options.openClip(recordingId);
+              },
+              save: async () => {
+                throw new Error("Recovery cannot create a recording");
+              },
+              checkpoint: async (value) => {
+                assertRestore();
+                await spool.checkpoint(capture, value, assertRestore);
+              },
+            });
+            return restored.restore(input, saved);
+          });
+        } finally {
+          await file.handle.close();
+        }
+      } finally {
+        uploadInFlight = false;
+        if (restoreOperation === operation) restoreOperation = undefined;
+        send("popover", "recovery-changed");
+      }
+    }
+    if (command === "close") {
+      windows.get("popover")?.hide();
+      return;
+    }
+    if (
+      command === "appendCapture" &&
+      object(payload) &&
+      payload.bytes instanceof ArrayBuffer &&
+      typeof payload.sequence === "number" &&
+      typeof payload.mimeType === "string" &&
+      typeof payload.durationMs === "number"
+    ) {
+      if (!captureId || !retainedCaptureIdentity || uploadInFlight)
+        throw new Error("Recording capture unavailable");
+      const id = captureId;
+      const identity = retainedCaptureIdentity;
+      const assertLocal = () => {
+        if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+      };
+      liveCaptureAttempted = true;
+      return liveSpool.append(
+        {
+          captureId: id,
+          identity,
+          sequence: payload.sequence,
+          bytes: payload.bytes,
+          mimeType: payload.mimeType,
+          durationMs: payload.durationMs,
+          title: normalizeTitle(payload.title) ?? "Desktop recording",
+          savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+        },
+        assertLocal,
+      );
+    }
+    if (command === "discardCapture" && payload === undefined) {
+      if (liveCaptureAttempted && captureId && retainedCaptureIdentity) {
+        const id = captureId;
+        const identity = retainedCaptureIdentity;
+        await liveSpool.discard(id, identity, () => {
+          if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+            throw new Error("Recording workspace changed");
+        });
+      }
+      return;
+    }
+    if (
+      command === "upload" &&
+      object(payload) &&
+      payload.bytes instanceof ArrayBuffer &&
+      payload.bytes.byteLength > 0 &&
+      payload.bytes.byteLength <= 512 * 1024 * 1024 &&
+      typeof payload.mimeType === "string" &&
+      /^video\/webm(?:;codecs=[a-z0-9,]+)?$/.test(payload.mimeType) &&
+      typeof payload.durationMs === "number" &&
+      Number.isFinite(payload.durationMs) &&
+      payload.durationMs > 0
+    ) {
+      const title = normalizeTitle(payload.title);
+      if (!retainedCaptureIdentity) throw new Error("Recording workspace changed");
+      if (uploadInFlight) throw new Error("An upload is already running");
+      const epoch = uploadEpoch;
+      if (!captureId) captureId = NodeCrypto.randomUUID();
+      const snapshotId = captureId;
+      const identity = retainedCaptureIdentity;
+      const localAssert = () => {
+        if (disposed || captureId !== snapshotId || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+      };
+      const input: ClipUploadInput = {
+        operationId: snapshotId,
+        bytes: payload.bytes,
+        mimeType: payload.mimeType,
+        durationMs: payload.durationMs,
+        hasCamera: payload.hasCamera === true,
+        hasAudio: payload.hasAudio === true,
+        ...(typeof payload.width === "number" ? { width: payload.width } : {}),
+        ...(typeof payload.height === "number" ? { height: payload.height } : {}),
+        ...(title === undefined ? {} : { title }),
+      };
+      uploadInFlight = true;
+      try {
+        if (!completionState) {
+          idle();
+          const window = await windowFor("popover");
+          window.showInactive();
+        } else {
+          completionState = { ...completionState, doneStage: "uploading" };
+          publishCompletion();
+        }
+        return await spool.withCaptureLock(snapshotId, async () => {
+          if (!spooled) {
+            if (liveCaptureAttempted) {
+              await liveSpool.finalize(
+                {
+                  captureId: snapshotId,
+                  identity,
+                  bytes: input.bytes,
+                  mimeType: input.mimeType,
+                  durationMs: input.durationMs,
+                  title: title ?? "Desktop recording",
+                },
+                localAssert,
+              );
+            } else
+              await spool.createCapture(
+                {
+                  captureId: snapshotId,
+                  identity,
+                  bytes: payload.bytes as ArrayBuffer,
+                  mimeType: payload.mimeType as string,
+                  durationMs: payload.durationMs as number,
+                  title: title ?? "Desktop recording",
+                  savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+                },
+                localAssert,
+              );
+            spooled = true;
+            if (completionState) {
+              completionState = { ...completionState, savedLocally: true };
+              publishCompletion();
+            }
+          }
+          assertCapture(snapshotId, identity);
+          const result = await uploader.upload(input);
+          if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
+          completed = { id: result.id, url: result.url, epoch };
+          if (completionState) {
+            completionState = { ...completionState, doneStage: "uploaded", viewUrl: result.url };
+            windows.get("controls")?.setSize(340, 161);
+            publishCompletion();
+          }
+          return result;
+        });
+      } catch (error) {
+        if (completionState && epoch === uploadEpoch) {
+          completionState = { ...completionState, doneStage: "failed" };
+          publishCompletion();
+        }
+        throw error;
+      } finally {
+        uploadInFlight = false;
+        send("popover", "recovery-changed");
+      }
+    }
+    throw new Error("Invalid recorder operation");
+  };
+  Electron.ipcMain.handle(channel, handler);
+  const shortcut = "CommandOrControl+Shift+L";
+  const registered =
+    !Electron.globalShortcut.isRegistered(shortcut) &&
+    Electron.globalShortcut.register(shortcut, () => {
+      void show().catch(options.onError);
+    });
+  if (!registered) options.onError(new Error("Clips shortcut is already in use"));
+  function releaseCapture() {
+    if (uploadInFlight) return;
+    uploader.discardPending();
+    captureId = undefined;
+    retainedCaptureIdentity = undefined;
+    spooled = false;
+    liveCaptureAttempted = false;
+    send("popover", "release-capture");
+  }
+  function invalidate() {
+    const retainingActiveCapture = active || uploadInFlight || (liveCaptureAttempted && !spooled);
+    stopWatching();
+    stopWatching = () => {};
+    restoreOperation?.controller.abort();
+    uploadEpoch++;
+    closeSettingsScope();
+    captureIdentity = undefined;
+    completed = undefined;
+    send("popover", "revoke");
+    idle();
+    ownedSession = undefined;
+    completionState = undefined;
+    if (!retainingActiveCapture) releaseCapture();
+  }
+  return {
+    show,
+    reconcileSession() {
+      if (ownedSession && current()) return;
+      invalidate();
+    },
+    invalidate,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      closeSettingsScope();
+      restoreOperation?.controller.abort();
+      completed = undefined;
+      stopWatching();
+      overlays.clear();
+      bubbleHost.stop();
+      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
+      controlShortcuts.clear();
+      if (registered) Electron.globalShortcut.unregister(shortcut);
+      Electron.ipcMain.removeHandler(channel);
+      captureSession.setDisplayMediaRequestHandler(null);
+      captureSession.setPermissionCheckHandler(null);
+      captureSession.setPermissionRequestHandler(null);
+      for (const window of windows.values()) if (!window.isDestroyed()) window.destroy();
+      windows.clear();
+    },
+  };
+}

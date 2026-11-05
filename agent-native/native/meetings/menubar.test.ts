@@ -119,3 +119,62 @@ NodeTest.test("disconnected and partial calendars are distinct from an empty con
     if (phase !== "ready") NodeAssert.doesNotMatch(result.status!, /No upcoming/);
   }
 });
+
+NodeTest.test("signed-out tray entry uses the source Login label", () => {
+  // The source tray's signed-out entry is exactly `Login` (main:162887)
+  // and opens the home window.
+  const result = meetingMenuModel({ phase: "signed-out", events: [] }, { now });
+  NodeAssert.equal(result.status, "Login");
+});
+
+NodeTest.test("recording tray offers Stop recording only while recording", () => {
+  let menu: Array<{ id?: string; label?: string; click?: () => void }> = [];
+  let stops = 0;
+  let retries = 0;
+  class Tray {
+    getTitle() {
+      return "";
+    }
+    setTitle() {}
+    setToolTip() {}
+    setContextMenu(value: typeof menu) {
+      menu = value;
+    }
+    destroy() {}
+  }
+  const bar = bootMeetingMenuBar({
+    electron: { Tray, Menu: { buildFromTemplate: (rows) => rows } },
+    icon: "fixture",
+    version: "1",
+    now: () => now,
+    actions: {
+      open() {},
+      newNote() {},
+      settings() {},
+      quit() {},
+      openMeeting() {},
+      stopRecording() {
+        stops++;
+      },
+      retryFinish() {
+        retries++;
+      },
+    },
+    onError() {},
+    schedule: false,
+  });
+  bar.update({ phase: "ready", events: [] });
+  NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
+  bar.update({ phase: "ready", events: [], recording: true });
+  const stop = menu.find((row) => row.id === "meeting-stop")!;
+  NodeAssert.equal(stop.label, "Stop recording");
+  stop.click?.();
+  NodeAssert.equal(stops, 1);
+  bar.update({ phase: "ready", events: [], pendingFinish: true });
+  NodeAssert.ok(!menu.some((row) => row.id === "meeting-stop"));
+  const retry = menu.find((row) => row.id === "meeting-retry-finish")!;
+  NodeAssert.equal(retry.label, "Retry finishing");
+  retry.click?.();
+  NodeAssert.equal(retries, 1);
+  bar.dispose();
+});

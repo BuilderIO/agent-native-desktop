@@ -57,6 +57,7 @@ NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
     NodePath.join(swift, "PastePlan.swift"),
+    NodePath.join(swift, "HotkeyPlan.swift"),
     NodePath.join(swift, "main.swift"),
     "-O",
     "-o",
@@ -127,7 +128,14 @@ await NodeFSP.copyFile(
   NodePath.join(NodePath.dirname(manifest), "target/release/agent-native-capture-helper"),
   NodePath.join(output, "agent-native-capture-helper"),
 );
-for (const file of ["trayTemplate.png", "trayTemplate@2x.png"])
+for (const file of [
+  "trayTemplate.png",
+  "trayTemplate@2x.png",
+  ...["meetings", "calendar", "clips", "voice"].flatMap((name) => [
+    `${name}Template.png`,
+    `${name}Template@2x.png`,
+  ]),
+])
   await NodeFSP.copyFile(
     NodePath.join(root, "agent-native/brand/assets", file),
     NodePath.join(output, file),

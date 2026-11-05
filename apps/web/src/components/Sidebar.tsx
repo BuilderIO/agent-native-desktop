@@ -1,5 +1,11 @@
 import { liveShellEnvironmentIdsAtom } from "../state/shell";
-import { AppCatalog, useWorkspaceAppEntries, openWorkspaceApp } from "@agent-native/shell";
+import {
+  AppCatalog,
+  shellAppKey,
+  useWorkspaceApp,
+  useWorkspaceAppEntries,
+  openWorkspaceApp,
+} from "@agent-native/shell";
 import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -62,14 +68,7 @@ import {
 } from "@t3tools/contracts";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  FolderIcon,
-  ListFilterIcon,
-  PlusIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -1085,6 +1084,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const workspaceAppEntries = useWorkspaceAppEntries();
+  const selectedWorkspaceApp = useWorkspaceApp();
+  // The app whose pane is open, used to tie a new thread to it (per-app chats).
+  const openWorkspaceAppKey = selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null;
   const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -2967,6 +2969,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeDraftThread: newThreadContext.activeDraftThread,
         activeThread: newThreadContext.activeThread ?? undefined,
         defaultProjectRef: newThreadContext.defaultProjectRef,
+        // Per-app chats: a thread started beside an app belongs to that app (Steve 11/4).
+        originApp: openWorkspaceAppKey,
         handleNewThread,
       }).then((started) => {
         if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -3621,29 +3625,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             settledCount ===
             0 ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
-                <>
-                  <span>No projects yet</span>
-                  <button
-                    type="button"
-                    onClick={openAddProjectCommandPalette}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <PlusIcon className="-mx-0.5 size-3" />
-                    Add project
-                  </button>
-                </>
-              ) : scopedProjectGroups.length > 1 ? (
-                "No threads in these projects yet"
-              ) : scopedProjectGroups[0] ? (
-                `No threads in ${scopedProjectGroups[0].displayName} yet`
-              ) : (
-                "No threads yet"
-              )}
+              {projects.every((project) =>
+                isScratchProject(
+                  project,
+                  serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot,
+                ),
+              )
+                ? "No chats"
+                : scopedProjectGroups.length > 1
+                  ? "No threads in these projects yet"
+                  : scopedProjectGroups[0]
+                    ? `No threads in ${scopedProjectGroups[0].displayName} yet`
+                    : "No threads yet"}
             </div>
           ) : null}
         </SidebarGroup>
-        <AppCatalog entries={shellAppEntries} onOpen={openWorkspaceApp} />
+        <AppCatalog
+          entries={shellAppEntries}
+          onOpen={openWorkspaceApp}
+          selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
+        />
       </SidebarContent>
       <SidebarChromeFooter />
     </>

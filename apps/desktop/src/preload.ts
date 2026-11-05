@@ -96,8 +96,64 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     decide: (id, approve) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
   },
+  appShortcuts: {
+    getState: () => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_STATE_CHANNEL),
+    setBinding: (binding) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SET_CHANNEL, binding),
+    reportSelection: (selection) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SELECTION_CHANNEL, selection),
+    acknowledgeOpen: (ack) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_ACK_CHANNEL, ack),
+    setRecording: (active) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_RECORDING_CHANNEL, active),
+    onOpen: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        request: { requestId: string; appKey: string | null },
+      ) => listener(request);
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+    },
+    onChanged: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+    },
+  },
   native: {
+    closeWorkspaceApps: () => ipcRenderer.invoke(IpcChannels.WORKSPACE_APPS_CLOSE_CHANNEL),
+    closeWorkspaceApp: (guestId) =>
+      ipcRenderer.invoke(IpcChannels.WORKSPACE_APP_CLOSE_CHANNEL, guestId),
+    onWorkspaceAppClosed: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, guestId: number) => listener(guestId);
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+    },
+    onAppMemoryPressure: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+    },
+    menuBarPreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_GET_CHANNEL),
+    updateMenuBarPreferences: (preferences) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_SET_CHANNEL, preferences),
+    voiceSetup: (command, operationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { command, operationId }),
+    abortVoiceSetup: (abortOperationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { abortOperationId }),
+    onVoiceSetupEvent: (listener) => {
+      // The sandboxed preload can require only "electron"; the window decodes the event (NativeSettings).
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown) =>
+        listener(value as Parameters<typeof listener>[0]);
+      ipcRenderer.on(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+    },
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
+    setVoiceEnabled: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_ENABLED_CHANNEL, enabled),
+    setLaunchAtLogin: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, enabled),
+    voiceMicrophones: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_MICROPHONES_CHANNEL),
     updateVoicePreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
     companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),
@@ -105,6 +161,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
     openClips: () => ipcRenderer.invoke(IpcChannels.NATIVE_OPEN_CLIPS_CHANNEL),
+    newMeetingNote: (title: string) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_NEW_MEETING_NOTE_CHANNEL, { title }),
     onOpenApp: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, appId: unknown) => {
         if (
@@ -113,7 +171,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           appId === "meeting-notes" ||
           appId === "clips" ||
           appId === "chat" ||
-          appId === "native-settings"
+          appId === "native-settings" ||
+          appId === "voice-settings"
         )
           listener(appId);
       };
