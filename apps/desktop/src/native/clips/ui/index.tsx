@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Poll TCC only while the recorder permission banner is up.
 import { SettingsRoot } from "./settings/SettingsRoot.tsx";
 import { SignInRoot } from "./settings/SignInRoot.tsx";
 import { Bubble } from "./overlays/bubble.tsx";
@@ -128,19 +129,27 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     : failure.panes;
   const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
   // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
-  // read the host's real status once per error.
+  // read the host's real status. Poll while the banner is up (the host's own helper polls TCC too)
+  // so granting in System Settings flips this banner to the relaunch step without another click.
   useEffect(() => {
     if (!screenPaneBlocked) return;
     let alive = true;
-    void readPermissionStatuses().then((statuses) => {
-      if (alive)
-        setScreenAccess({
-          error: state.error,
-          granted: permissionStatusForPane("screen", statuses),
-        });
-    });
+    const read = () => {
+      void readPermissionStatuses().then((statuses) => {
+        if (!alive) return;
+        const granted = permissionStatusForPane("screen", statuses);
+        setScreenAccess((previous) =>
+          previous && previous.error === state.error && previous.granted === granted
+            ? previous
+            : { error: state.error, granted },
+        );
+      });
+    };
+    read();
+    const timer = setInterval(read, 1000);
     return () => {
       alive = false;
+      clearInterval(timer);
     };
   }, [screenPaneBlocked, state.error]);
   const screenStatus =
