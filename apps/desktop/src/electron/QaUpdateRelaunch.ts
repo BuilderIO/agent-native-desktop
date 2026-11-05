@@ -63,6 +63,47 @@ export function qaQuarantineRequired(
   return qaRelaunchMarkerExists(execPath, existsSync);
 }
 
+export type QaQuarantineRoots =
+  | { readonly kind: "bundle"; readonly userData: string; readonly home: string }
+  | {
+      readonly kind: "temp";
+      readonly userData: string;
+      readonly home: string;
+      readonly reason: string;
+    };
+
+/**
+ * Where a quarantined bundle keeps its state. Beside the bundle is right under the user's home and
+ * refused under /Applications for a standard user, which used to throw inside boot and read as
+ * "failed to start"; the temp fallback keeps the same promise (never the daily profile).
+ */
+export function resolveQaQuarantineRoots(
+  execPath: string,
+  io: {
+    readonly mkdir: (path: string) => void;
+    readonly mkdtemp: (prefix: string) => string;
+    readonly tmpdir: () => string;
+    readonly join: (...parts: string[]) => string;
+  },
+): QaQuarantineRoots | null {
+  const userData = qaRelaunchQuarantineUserData(execPath);
+  const home = qaRelaunchQuarantineHome(execPath);
+  if (userData === null || home === null) return null;
+  try {
+    io.mkdir(userData);
+    io.mkdir(home);
+    return { kind: "bundle", userData, home };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const root = io.mkdtemp(io.join(io.tmpdir(), "agent-native-quarantine-"));
+    const tempUserData = io.join(root, "relaunch-quarantine-userdata");
+    const tempHome = io.join(root, "relaunch-quarantine-home");
+    io.mkdir(tempUserData);
+    io.mkdir(tempHome);
+    return { kind: "temp", userData: tempUserData, home: tempHome, reason };
+  }
+}
+
 /**
  * Take the one-shot marker into durable state: write the classification, then clear the marker so
  * it is not acted on twice. Idempotent - a second call writes the same file again.

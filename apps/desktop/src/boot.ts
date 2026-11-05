@@ -79,16 +79,19 @@ const isolated =
 // Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
 // to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
-  const {
-    qaQuarantineRequired,
-    qaRelaunchQuarantineUserData,
-    qaRelaunchQuarantineHome,
-    markQaQuarantineTaken,
-  } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  const { qaQuarantineRequired, resolveQaQuarantineRoots, markQaQuarantineTaken } =
+    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
   if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
-    const quarantine = qaRelaunchQuarantineUserData(process.execPath);
-    const quarantineHome = qaRelaunchQuarantineHome(process.execPath);
-    if (quarantine === null || quarantineHome === null) {
+    const roots = resolveQaQuarantineRoots(process.execPath, {
+      mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),
+      // A private root for the case where the app was installed somewhere it cannot write, which is
+      // what /Applications is for a standard user. Throwing here - as this branch used to - killed
+      // the start before any window and read as "failed to start".
+      mkdtemp: (prefix) => fs.mkdtempSync(prefix),
+      tmpdir: () => os.tmpdir(),
+      join: (...parts) => path.join(...parts),
+    });
+    if (roots === null) {
       // Classified as a QA copy but its own roots cannot be derived: fail closed rather than fall
       // through to the daily profile.
       process.stderr.write(
@@ -97,11 +100,13 @@ if (process.versions.electron && !isolated) {
       require("electron").app.exit(1);
     } else {
       const { app } = require("electron") as typeof import("electron");
-      fs.mkdirSync(quarantine, { recursive: true, mode: 0o700 });
-      fs.mkdirSync(quarantineHome, { recursive: true, mode: 0o700 });
-      app.setPath("userData", quarantine);
+      if (roots.kind === "temp")
+        process.stderr.write(
+          `QA copy cannot write beside its bundle (${roots.reason}); using ${roots.userData}\n`,
+        );
+      app.setPath("userData", roots.userData);
       // T3CODE_HOME would otherwise default to the daily profile under the home directory.
-      process.env.T3CODE_HOME = quarantineHome;
+      process.env.T3CODE_HOME = roots.home;
       // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
       // second, independent flagless launch also stays off the daily profile.
       markQaQuarantineTaken(
