@@ -13,12 +13,9 @@ export async function bootLocalNative(options: { stateDir: string; resourcesPath
   const draw = () => {
     if (closed || (!latest && !issue)) return;
     if (!tray) {
-      const image = Electron.nativeImage.createFromDataURL(
-        "data:image/svg+xml;base64," +
-          Buffer.from(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>',
-          ).toString("base64"),
-      );
+      const image = Electron.nativeImage
+        .createFromNamedImage("mic", { pointSize: 18 })
+        .resize({ height: 18 });
       image.setTemplateImage(true);
       tray = new Electron.Tray(image);
     }
