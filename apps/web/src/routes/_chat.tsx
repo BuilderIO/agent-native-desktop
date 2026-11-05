@@ -10,6 +10,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   openWorkspaceApp,
   openWorkspaceAppSettings,
+  reportWorkspaceAppError,
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
   setOpenAppChatHandler,
@@ -213,7 +214,15 @@ function ChatRouteLayout() {
   );
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
-    if (shownTarget?.kind !== "server") return;
+    // An App surface lives beside a thread, and its preview session needs that thread's ref. A
+    // draft has no thread yet, so say so instead of swallowing the click (the silent no-op the
+    // repo forbids): the user learns why nothing happened.
+    if (shownTarget?.kind !== "server") {
+      reportWorkspaceAppError(
+        `Open ${entry.displayName} from a project thread - a draft has no thread to put it beside yet.`,
+      );
+      return;
+    }
     void addWorkspaceAppSurface({
       threadRef: shownTarget.threadRef,
       app: entry,

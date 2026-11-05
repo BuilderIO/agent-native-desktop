@@ -173,7 +173,21 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: path.join(home, "tmp"),
   });
-  fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
+  // Every directory above is pointed at by an env var the providers read. Creating them here means
+  // a brand-new profile never starts with a provider that fails because its home is missing (the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
+  for (const directory of [
+    path.join(home, "tmp"),
+    process.env.T3CODE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.XDG_DATA_HOME,
+    process.env.XDG_CACHE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.PI_CODING_AGENT_DIR,
+  ])
+    if (typeof directory === "string" && directory.length > 0)
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   // Only a strictly validated QA update launch publishes its profile so the
   // source-side qaUpdater helper can re-validate and configure the cache.
   if (proofUpdate) process.env.AGENT_NATIVE_QA_UPDATE_PROFILE = profile;
