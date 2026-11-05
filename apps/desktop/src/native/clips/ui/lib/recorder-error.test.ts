@@ -43,6 +43,26 @@ describe("recorder error copy", () => {
     expect(copy.message).toContain("Clips is 100% free and open source");
   });
 
+  it("routes a signed-out start to the source's session-expired banner", () => {
+    // Source app.tsx 5509 + SessionExpiredBanner (5714): a start reporting RECORDING_SESSION_EXPIRED
+    // shows "Session expired / Sign in again to start recording." rather than raw text.
+    expect(recorderError("Sign into Clips before starting a recording")).toEqual({
+      kind: "session-expired",
+      message: "Sign in again to start recording.",
+      panes: [],
+    });
+  });
+
+  it("routes a failed auth check to the source's server-unavailable banner", () => {
+    // Source app.tsx 5511 + ServerUnavailableBanner (5741): RECORDING_SERVER_UNAVAILABLE shows its
+    // own retry banner; the port's auth-check failure is the same condition.
+    expect(recorderError("Could not verify sign-in. Please try again.")).toEqual({
+      kind: "server-unavailable",
+      message: "Check your connection, then try starting the recording again.",
+      panes: [],
+    });
+  });
+
   it("uses the source's speech-recognition banner for a speech permission failure", () => {
     // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with panes
     // ["speech", "microphone"] and kind "speech" (app.tsx 5503-5506).
