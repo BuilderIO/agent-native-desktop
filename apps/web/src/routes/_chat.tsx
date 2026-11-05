@@ -30,6 +30,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
 import {
+  planWorkspaceAppOpen,
   WorkspaceAppLauncherProvider,
   type WorkspaceAppLauncher,
 } from "../components/chat/workspaceAppLauncher";
@@ -214,20 +215,26 @@ function ChatRouteLayout() {
   );
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openWorkspaceAppFromLauncher = useStableCallback((entry: ShellAppEntry) => {
-    // An App surface lives beside a thread, and its preview session needs that thread's ref. A
-    // draft has no thread yet, so say so instead of swallowing the click (the silent no-op the
-    // repo forbids): the user learns why nothing happened.
-    if (shownTarget?.kind !== "server") {
-      reportWorkspaceAppError(
-        `Open ${entry.displayName} from a project thread - a draft has no thread to put it beside yet.`,
-      );
+    const plan = planWorkspaceAppOpen(
+      shownTarget?.kind === "server" ? "thread" : (shownTarget?.kind ?? "none"),
+    );
+    if (plan.kind === "app-surface" && shownTarget?.kind === "server") {
+      void addWorkspaceAppSurface({
+        threadRef: shownTarget.threadRef,
+        app: entry,
+        openPreview,
+      }).catch(() => undefined);
       return;
     }
-    void addWorkspaceAppSurface({
-      threadRef: shownTarget.threadRef,
-      app: entry,
-      openPreview,
-    }).catch(() => undefined);
+    // No thread to put an App tab beside yet: open the app itself, the path the sidebar and the app
+    // shortcuts already take, rather than refusing the click.
+    void openWorkspaceApp(entry).catch((cause: unknown) => {
+      reportWorkspaceAppError(
+        cause instanceof Error && cause.message.length > 0
+          ? cause.message
+          : `Could not open ${entry.displayName}.`,
+      );
+    });
   });
   const workspaceAppLauncher: WorkspaceAppLauncher = { openApp: openWorkspaceAppFromLauncher };
 
