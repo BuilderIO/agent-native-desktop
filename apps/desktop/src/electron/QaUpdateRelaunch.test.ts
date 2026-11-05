@@ -184,6 +184,9 @@ describe("resolveQaQuarantineRoots", () => {
       kind: "bundle",
       userData: "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-userdata",
       home: "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-home",
+      // The runtime derives app data from AGENT_NATIVE_PROFILE_ROOT, so this has to travel with the
+      // roots: without it DesktopApp re-sets userData to the real profile moments after boot.
+      profileRoot: "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-userdata/..",
     });
     assert.equal(created.length, 2);
   });
@@ -204,6 +207,7 @@ describe("resolveQaQuarantineRoots", () => {
       kind: "temp",
       userData: "/private/tmp/agent-native-quarantine-XXXXXX/relaunch-quarantine-userdata",
       home: "/private/tmp/agent-native-quarantine-XXXXXX/relaunch-quarantine-home",
+      profileRoot: "/private/tmp/agent-native-quarantine-XXXXXX",
       reason: "EACCES: permission denied",
     });
   });
