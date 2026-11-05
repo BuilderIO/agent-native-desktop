@@ -2575,6 +2575,16 @@ code {
      card measures 1.25rem on a real build (20px at 1440 and 1880 wide, 0.2.269), not the 1rem of the
      overlay's pb-4, because the composer shell adds its own 4px; 1rem left the pane 4px tighter at the
      sides than below it. */
+  /* The shell adopts the open app's own canvas colour (agent-native/shell/guestSurface.ts), because the embedded
+     apps keep their tokens: measured on 0.2.281 the guests paint rgb(10, 10, 10) while the shell painted
+     rgb(33, 33, 33) dark / rgb(255, 255, 255) light. The frame therefore paints the app's colour, exactly. */
+  [data-guest-surface] body,
+  [data-guest-surface] #root {
+    background-color: var(--guest-surface);
+  }
+  [data-guest-surface] [data-slot="sidebar-wrapper"] {
+    background-color: var(--guest-surface);
+  }
   [data-app-split-chat] {
     container: app-split-chat / inline-size;
   }

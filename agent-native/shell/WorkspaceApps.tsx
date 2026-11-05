@@ -23,6 +23,7 @@ import {
 } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
+import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
 import "./workspaceLayout.css";
@@ -819,6 +820,8 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
+          // The shell adopts the guest's own canvas colour so the frame equals the app beside it.
+          void adoptGuestSurface(guest as SurfaceGuest);
           return;
         }
         if (status === "stale") return;
@@ -1192,6 +1195,11 @@ export function WorkspaceAppHost({
   const activeEntry = useWorkspaceApp();
   const error = useWorkspaceAppError();
   const activeKey = activeEntry ? shellAppKey(activeEntry) : null;
+  // No app open means no app surface to adopt: the frame goes back to its own tokens.
+  useEffect(() => {
+    if (activeKey === null && typeof document !== "undefined")
+      applyGuestSurface(null, document.documentElement);
+  }, [activeKey]);
   // Keep existing guests in their assigned partitions until their close veto permits retirement.
   useEffect(() => {
     setWorkspaceAppEnvironment(environmentId);
