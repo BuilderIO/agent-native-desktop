@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { resolveSessionCookieAttributes } from "./sessionCookie.ts";
+import { resolveSessionCookieAttributes } from "./sessionCookie";
 
 it("keeps a restrictive cookie for a same-site or non-browser caller", () => {
   expect(
