@@ -906,3 +906,50 @@ it.effect("starts a Windows command shim for unicode paths with cmd metacharacte
     );
   }),
 );
+
+it.effect("launches the editor and the file manager a macOS user's Open-in control names", () =>
+  // QA-zero row 66 ("Open in VS Code / Finders does nothing"): pin what each option actually runs on
+  // darwin, so a silently wrong command shows up here instead of in a click that opens nothing.
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-editors-darwin-" });
+    // `open` is what darwin's file-manager option runs; the shim keeps PATH hermetic.
+    for (const name of ["cursor", "code", "open"]) {
+      const executable = path.join(binDir, name);
+      yield* fileSystem.writeFileString(executable, "#!/bin/sh\n");
+      yield* fileSystem.chmod(executable, 0o755);
+    }
+
+    const spawned: ChildProcess.StandardCommand[] = [];
+    yield* Effect.gen(function* () {
+      const launcher = yield* ExternalLauncher.ExternalLauncher;
+      yield* launcher.launchEditor({ editor: "cursor", cwd: "/Users/steve/project" });
+      yield* launcher.launchEditor({ editor: "vscode", cwd: "/Users/steve/project" });
+      yield* launcher.launchEditor({
+        editor: "file-manager",
+        cwd: "/Users/steve/project",
+        reveal: true,
+      });
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          platform: "darwin",
+          env: { PATH: binDir },
+          onSpawn: (command) => spawned.push(command),
+        }),
+      ),
+      Effect.provideService(HostProcess.Environment, { PATH: binDir }),
+    );
+
+    assert.deepEqual(
+      spawned.map((command) => ({ command: command.command, args: command.args })),
+      [
+        // the launcher resolves executables through SpawnExecutableResolution (identity in this layer)
+        { command: "cursor", args: ["--classic", "/Users/steve/project"] },
+        { command: "code", args: ["/Users/steve/project"] },
+        { command: "open", args: ["-R", "/Users/steve/project"] },
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
