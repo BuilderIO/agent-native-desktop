@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  consumeQaRelaunchMarker,
   qaRelaunchMarkerExists,
   qaRelaunchMarkerPath,
+  qaRelaunchQuarantineHome,
   qaRelaunchQuarantineUserData,
 } from "./QaUpdateRelaunch.ts";
 
@@ -24,6 +26,14 @@ describe("qa relaunch marker", () => {
     );
   });
 
+  it("quarantines T3CODE_HOME beside the bundle too, never the daily profile", () => {
+    assert.strictEqual(
+      qaRelaunchQuarantineHome(qaExecutable),
+      "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-home",
+    );
+    assert.strictEqual(qaRelaunchQuarantineHome("/usr/local/bin/agent-native"), null);
+  });
+
   it("quarantines userdata beside the bundle, never the daily profile", () => {
     assert.strictEqual(
       qaRelaunchQuarantineUserData(qaExecutable),
@@ -42,4 +52,41 @@ describe("qa relaunch marker", () => {
     assert.deepStrictEqual(looked, [marker]);
     assert.isFalse(qaRelaunchMarkerExists("/usr/local/bin/agent-native", () => true));
   });
+});
+
+it("the relaunch marker is one-shot: using it clears it, so the next start is ordinary", () => {
+  const qaExecutable =
+    "/Users/x/Applications/QA/update-qa231/Agent-Native.app/Contents/MacOS/Agent-Native";
+  const marker = qaRelaunchMarkerPath(qaExecutable);
+  assert.notStrictEqual(marker, null);
+  const present = new Set([marker!]);
+  const removed: string[] = [];
+  assert.isTrue(
+    consumeQaRelaunchMarker(
+      qaExecutable,
+      (path) => {
+        removed.push(path);
+        present.delete(path);
+      },
+      (path) => present.has(path),
+    ),
+  );
+  assert.deepEqual(removed, [marker]);
+  // Second start: nothing to consume, so nothing is quarantined again.
+  assert.isFalse(
+    consumeQaRelaunchMarker(
+      qaExecutable,
+      (path) => removed.push(path),
+      (path) => present.has(path),
+    ),
+  );
+  assert.strictEqual(removed.length, 1);
+  // A path with no bundle layout has no marker to consume.
+  assert.isFalse(
+    consumeQaRelaunchMarker(
+      "/usr/local/bin/agent-native",
+      () => {},
+      () => true,
+    ),
+  );
 });
