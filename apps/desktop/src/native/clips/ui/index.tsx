@@ -16,8 +16,10 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
+import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
+  UPDATE_RESTART_MESSAGE,
   isPermissionFailure,
   recorderError,
   recordingPermissionPanes,
@@ -110,6 +112,10 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ? ["camera"]
       : recordingPermissionPanes(captureMode, state.camera, state.mic)
     : failure.panes;
+  // Source app.tsx:4473/5485: a hard capture-permission failure while an update is waiting for a
+  // restart shows UpdateRestartBanner instead of the permission banner.
+  const pendingUpdateVersion =
+    state.update.state === "downloaded" ? state.update.version : undefined;
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
@@ -147,7 +153,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       .updates?.check()
       .catch(() => {});
   };
-  const installUpdate = (version: string) => {
+  const installUpdate = (version?: string) => {
     void bridge()
       .updates?.install(version)
       .catch(() => {});
@@ -248,13 +254,20 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : permissionRecording || failure.kind === "speech" ? (
-              <PermissionRecoveryBanner
-                kind={bannerKind}
-                message={failure.message}
-                panes={bannerPanes}
-                onRetry={retryFailure}
-                onOpenPermission={openPermission}
-              />
+              pendingUpdateVersion !== undefined && permissionRecording ? (
+                <UpdateRestartBanner
+                  message={UPDATE_RESTART_MESSAGE}
+                  onRestart={() => installUpdate(pendingUpdateVersion)}
+                />
+              ) : (
+                <PermissionRecoveryBanner
+                  kind={bannerKind}
+                  message={failure.message}
+                  panes={bannerPanes}
+                  onRetry={retryFailure}
+                  onOpenPermission={openPermission}
+                />
+              )
             ) : (
               <div className="error-banner" role="alert">
                 {failure.message}
