@@ -2515,7 +2515,7 @@ describe("composerDraftStore attachment references", () => {
 });
 
 describe("draft thread app origin", () => {
-  it("adopts a plain draft for the app the chat is opened from, and pins it there", () => {
+  it("adopts a plain draft for the app the chat is opened from, and follows the pane on a switch", () => {
     const store = useComposerDraftStore.getState();
     const projectRef = { environmentId: "env-origin", projectId: "project-origin" } as never;
     const draftId = DraftId.make("draft-origin-1");
@@ -2534,7 +2534,7 @@ describe("draft thread app origin", () => {
       useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]?.originApp ?? null,
     ).toBe("mail-2");
 
-    // Calendar cannot take a Mail draft over.
+    // Switching apps moves the (still empty) draft with the pane: it is not a chat yet.
     useComposerDraftStore
       .getState()
       .setLogicalProjectDraftThreadId("env-origin:project-origin", projectRef, draftId, {
@@ -2542,6 +2542,6 @@ describe("draft thread app origin", () => {
       });
     expect(
       useComposerDraftStore.getState().draftThreadsByThreadKey[draftId]?.originApp ?? null,
-    ).toBe("mail-2");
+    ).toBe("calendar-2");
   });
 });
