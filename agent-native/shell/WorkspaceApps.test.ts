@@ -542,3 +542,21 @@ it("surfaces a synchronous detached-guest paint bridge failure", async () => {
     ),
   ).resolves.toBe("error");
 });
+
+describe("revealing the chat beside an app", () => {
+  it("switches a full-page app to the split layout, so an opened chat is actually visible", async () => {
+    // QA-zero row 53: with an app full-page and the chat closed, selecting a thread changed only the
+    // route; the app kept the width and the chat never appeared.
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.openWorkspaceApp(app.entries[1]!, "fullPage");
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+    expect(app.revealWorkspaceAppChat()).toBe(true);
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("reports nothing to do when no app is open", async () => {
+    const app = await setup();
+    expect(app.revealWorkspaceAppChat()).toBe(false);
+  });
+});
