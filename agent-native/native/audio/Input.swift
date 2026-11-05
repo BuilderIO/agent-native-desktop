@@ -38,11 +38,13 @@ func inputs() throws -> [AudioObjectID] {
   try checked(
     AudioObjectGetPropertyDataSize(
       AudioObjectID(kAudioObjectSystemObject), &property, 0, nil, &size), "List devices")
+  if size == 0 { return [] }
   var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
   try checked(
     devices.withUnsafeMutableBytes { bytes in
-      AudioObjectGetPropertyData(
-        AudioObjectID(kAudioObjectSystemObject), &property, 0, nil, &size, bytes.baseAddress!)
+      guard let pointer = bytes.baseAddress else { return kAudioHardwareBadObjectError }
+      return AudioObjectGetPropertyData(
+        AudioObjectID(kAudioObjectSystemObject), &property, 0, nil, &size, pointer)
     }, "Read devices")
   return try devices.filter { id in
     var streams = address(kAudioDevicePropertyStreams, kAudioDevicePropertyScopeInput)

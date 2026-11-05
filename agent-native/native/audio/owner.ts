@@ -51,13 +51,21 @@ export class AudioInputOwner {
     executable: string;
     onState(state: AudioInputState): void;
     onError(error: Error): void;
-    spawn?: typeof NodeChildProcess.spawn;
+    spawn?: (
+      file: string,
+      args: readonly string[],
+      options: NodeChildProcess.SpawnOptionsWithoutStdio,
+    ) => NodeChildProcess.ChildProcessWithoutNullStreams;
   };
   constructor(options: {
     executable: string;
     onState(state: AudioInputState): void;
     onError(error: Error): void;
-    spawn?: typeof NodeChildProcess.spawn;
+    spawn?: (
+      file: string,
+      args: readonly string[],
+      options: NodeChildProcess.SpawnOptionsWithoutStdio,
+    ) => NodeChildProcess.ChildProcessWithoutNullStreams;
   }) {
     this.options = options;
   }
