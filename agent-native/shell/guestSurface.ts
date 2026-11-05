@@ -5,7 +5,7 @@
  * rgb(255, 255, 255) light, so the frame never matched the app beside it.
  */
 export const GUEST_SURFACE_ATTRIBUTE = "data-guest-surface";
-export const GUEST_SURFACE_VARIABLE = "--guest-surface";
+export const GUEST_SURFACE_VARIABLE = "--shell-app-surface";
 
 /** Reads the colour the guest paints its page with; never guesses when the page has no opaque canvas. */
 export const GUEST_SURFACE_PROBE =
@@ -65,7 +65,9 @@ export async function adoptGuestSurface(
   if (typeof executeJavaScript !== "function" || documentElement === undefined) return null;
   let value: unknown;
   try {
-    value = await executeJavaScript(GUEST_SURFACE_PROBE);
+    // Electron's webview methods are bound to their element; calling the extracted function throws
+    // "Illegal invocation" and the frame silently kept its own colour.
+    value = await guest.executeJavaScript?.(GUEST_SURFACE_PROBE);
   } catch {
     return null;
   }
