@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { compactVoiceShortcutLabel } from "./lib/voice-shortcut.ts";
+import { isMacPlatform } from "./lib/platform.ts";
 
 export const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -48,6 +50,12 @@ export function readRecorderState() {
     // Source voiceDictationEnabled: the Clips voice lab (which defaults on) plus
     // featureConfig.voiceEnabled !== false (app.tsx 1363).
     voiceDictationEnabled: featureConfig?.voiceEnabled !== false,
+    // Source app.tsx:5544: the Dictate hint names the user's configured voice shortcut.
+    voiceShortcutLabel: compactVoiceShortcutLabel(
+      voiceShortcutConfig?.voiceShortcut ?? "fn",
+      voiceShortcutConfig?.voiceCustomShortcut ?? "",
+      voiceShortcutConfig?.isMac ?? isMacPlatform(),
+    ),
     // Source StorageConnectionBanner gate (app.tsx 5518): local mode off + signed in (the popover
     // only shows when signed in) + storage not configured.
     storageMissing:
@@ -57,6 +65,9 @@ export function readRecorderState() {
 // The current Clips app keeps local recording mode in the local feature config (source
 // config.rs feature-config.json); the host serves it over the recorder bridge.
 let featureConfig: { localRecordingMode?: string; voiceEnabled?: boolean } | undefined;
+let voiceShortcutConfig:
+  | { voiceShortcut?: string; voiceCustomShortcut?: string; isMac?: boolean }
+  | undefined;
 let storageConfigured: boolean | undefined;
 let authed = true;
 type RecorderState = ReturnType<typeof readRecorderState>;
@@ -98,6 +109,18 @@ export function installController() {
         typeof (value as { authed?: unknown }).authed === "boolean"
       )
         authed = (value as { authed: boolean }).authed;
+      refresh();
+    })
+    .catch(() => {});
+  void bridge()
+    .request("preferences")
+    .then((value) => {
+      if (value && typeof value === "object")
+        voiceShortcutConfig = value as {
+          voiceShortcut?: string;
+          voiceCustomShortcut?: string;
+          isMac?: boolean;
+        };
       refresh();
     })
     .catch(() => {});

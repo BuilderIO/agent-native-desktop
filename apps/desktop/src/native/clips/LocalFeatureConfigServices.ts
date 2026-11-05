@@ -9,8 +9,35 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { SettingsError, safeFeatureConfig, type Session } from "./SettingsBackend.ts";
+import {
+  SettingsError,
+  safeFeatureConfig,
+  type Preferences,
+  type Session,
+} from "./SettingsBackend.ts";
 import type { FeatureConfig, SettingsServices } from "./SettingsServices.ts";
+
+// The popover's Dictate hint needs the voice shortcut preference (source app.tsx:1105/1120),
+// which lives in clips-recorder/settings.json. Read it without widening the SettingsServices
+// contract: the settings backend owns the same file for the settings window.
+export async function readStoredPreferences(stateDir: string): Promise<Preferences> {
+  const file = NodePath.join(stateDir, "clips-recorder", "settings.json");
+  let raw: string;
+  try {
+    raw = await NodeFS.promises.readFile(file, "utf8");
+  } catch {
+    // A missing file is the source default: no saved shortcut, so "fn" applies.
+    return {};
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  return data as Preferences;
+}
 
 export function createLocalFeatureConfigServices(options: { stateDir: string }): SettingsServices {
   const file = NodePath.join(options.stateDir, "clips-recorder", "feature-config.json");

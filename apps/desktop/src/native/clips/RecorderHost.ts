@@ -16,6 +16,7 @@ import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
+import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
@@ -841,6 +842,21 @@ export async function createRecorderHost(options: {
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
+    }
+    // Source app.tsx:1105/1120: the popover's Dictate hint names the configured voice
+    // shortcut. The settings file lives beside the feature config in the state directory;
+    // read it here rather than widening the SettingsServices contract.
+    if (command === "preferences") {
+      const preferences = await readStoredPreferences(options.stateDir);
+      return {
+        voiceShortcut:
+          typeof preferences.voiceShortcut === "string" ? preferences.voiceShortcut : "fn",
+        voiceCustomShortcut:
+          typeof preferences.voiceCustomShortcut === "string"
+            ? preferences.voiceCustomShortcut
+            : "",
+        isMac: options.platform === "darwin",
+      };
     }
     // Source serverUrlForPendingUpload (app.tsx 564): recovery rows name the server the recorder
     // currently uploads to, not a fixed origin.
