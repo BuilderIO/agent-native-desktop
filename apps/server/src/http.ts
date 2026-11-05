@@ -257,14 +257,20 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
-    // Credentialed dev requests need explicit Vite/Electron origins; packaged desktop uses the default wildcard.
+    // The desktop renderer is always a cross-origin client (it runs on an app scheme) and its session
+    // is cookie-based, so it needs an explicit origin allowlist with credentials in packaged builds
+    // too. A wildcard allowlist makes the browser reject the credentialed response, which left the
+    // packaged app permanently "Environment disconnected".
+    const allowedOrigins = [
+      ...new Set([
+        ...(devOrigin ? [devOrigin] : []),
+        ...DESKTOP_RENDERER_ORIGINS,
+        ...config.devAllowedOrigins,
+      ]),
+    ];
     return HttpRouter.cors({
-      ...(devOrigin
-        ? {
-            allowedOrigins: [devOrigin, ...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
-            credentials: true,
-          }
-        : {}),
+      allowedOrigins,
+      credentials: true,
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
