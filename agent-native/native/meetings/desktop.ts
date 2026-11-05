@@ -775,17 +775,34 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const updateCalendar = async (meetings: Record<string, unknown>[], expected = owner) => {
     const run = await authorize(expected);
-    calendarSnapshot = meetings.map((event) => ({ ...event }));
+    const snapshot = meetings.map((event) => ({ ...event }));
+    calendarSnapshot = snapshot;
     const selected = preferences.calendarIds;
     const visible =
       selected === null
-        ? meetings
-        : meetings.filter(
+        ? snapshot
+        : snapshot.filter(
             (event) => typeof event.calendarId === "string" && selected.includes(event.calendarId),
           );
-    if (preferences.autoDetect && detection.owner()) await detection.updateCalendar(visible);
+    if (preferences.autoDetect && detection.owner()) {
+      const eligible = visible
+        .filter((event) => event.notificationEligible === true)
+        .map(({ notificationEligible: _eligibility, ...event }) => event);
+      await detection.updateCalendar(eligible);
+      await authorize(run);
+      if (calendarSnapshot !== snapshot) return;
+      const notice = pendingNotice;
+      if (notice?.event.source === "calendar") {
+        const meeting = notice.event.meeting as Record<string, unknown> | undefined;
+        if (!eligible.some((event) => event.id === meeting?.id)) {
+          pendingNotice = undefined;
+          surfaces?.hideNotice();
+        }
+      }
+    }
     await authorize(run);
     assertCurrent(run);
+    if (calendarSnapshot !== snapshot) return;
     upcoming = visible.flatMap((event) =>
       typeof event.id === "string" && typeof event.title === "string"
         ? [
