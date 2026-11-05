@@ -7,11 +7,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
-import {
-  recorderPermissions,
-  openRecorderPermission,
-  requestRecorderScreenPermission,
-} from "./Permissions.ts";
+import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
+import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
 import { SettingsError } from "./SettingsBackend.ts";
@@ -65,10 +62,16 @@ export async function createRecorderHost(options: {
   openClip(id: string): void;
   openLibrary?(): void;
   openSettings?(): void;
+  relaunchApp?(): Promise<void>;
   settings?: Omit<SettingsHostOptions, "stateDir" | "platform" | "session" | "isCurrent">;
   registerWindow(window: Electron.BrowserWindow): void;
   onError(error: unknown): void;
 }) {
+  const screenRecovery = createScreenPermissionRecovery(
+    options.platform,
+    options.preload,
+    process.resourcesPath,
+  );
   const dir = NodePath.join(options.stateDir, "clips-recorder");
   await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
   const document = NodePath.join(dir, "recorder.html");
@@ -814,8 +817,20 @@ export async function createRecorderHost(options: {
       return { captureToken: captureId };
     }
     if (command === "permissions") return recorderPermissions(options.platform);
-    if (command === "requestScreenPermission")
-      return requestRecorderScreenPermission(options.platform);
+    if (command === "requestScreenPermission") return screenRecovery.request();
+    if (command === "relaunchRecorderApp") {
+      if (options.platform !== "darwin" || !options.relaunchApp)
+        throw new Error("Quit and reopen Agent-Native to finish permission setup.");
+      if (
+        active ||
+        uploadInFlight ||
+        completionState?.doneStage === "finishing" ||
+        (liveCaptureAttempted && !spooled) ||
+        (spooled && !completed)
+      )
+        throw new Error("Finish or discard the pending recording before reopening Agent-Native.");
+      return options.relaunchApp();
+    }
     if (command === "notifyFailure" && object(payload)) {
       const kind = String(payload.kind);
       if (kind !== "start" && kind !== "upload" && kind !== "save")
@@ -888,8 +903,10 @@ export async function createRecorderHost(options: {
       await Electron.shell.openExternal(`${serviceBaseUrl}/record?connectStorage=1&force=true`);
       return;
     }
-    if (command === "openPermission" && object(payload))
+    if (command === "openPermission" && object(payload)) {
+      if (options.platform === "darwin" && payload.pane === "screen") return screenRecovery.open();
       return openRecorderPermission(options.platform, payload.pane);
+    }
     if (
       command === "resize" &&
       object(payload) &&
@@ -1076,11 +1093,25 @@ export async function createRecorderHost(options: {
     }
     if (command === "discardPending") {
       if (uploadInFlight) throw new Error("An upload is already running");
+      if (liveCaptureAttempted && !spooled) {
+        if (!captureId || !retainedCaptureIdentity) throw new Error("Recording workspace changed");
+        const id = captureId;
+        const identity = retainedCaptureIdentity;
+        const assertCurrent = () => {
+          if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+            throw new Error("Recording workspace changed");
+        };
+        await liveSpool.discard(id, identity, assertCurrent);
+        assertCurrent();
+        liveCaptureAttempted = false;
+      }
       uploader.discardPending();
+      liveCaptureAttempted = false;
       spooled = false;
       captureId = undefined;
       retainedCaptureIdentity = captureIdentity;
       completed = undefined;
+      completionState = undefined;
       return;
     }
     if (command === "copyLink") {
@@ -1303,6 +1334,10 @@ export async function createRecorderHost(options: {
           if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
             throw new Error("Recording workspace changed");
         });
+        if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+        liveCaptureAttempted = false;
+        if (!spooled && completionState?.doneStage === "finishing") completionState = undefined;
       }
       return;
     }
@@ -1572,6 +1607,7 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      screenRecovery.close();
       cancelReconciliation();
       closeSettingsScope();
       restoreOperation?.controller.abort();

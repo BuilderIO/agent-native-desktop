@@ -21,7 +21,7 @@ import { Button } from "./components/ui/button.tsx";
 import {
   UPDATE_RESTART_MESSAGE,
   isPermissionFailure,
-  recorderError,
+  desktopRecorderError,
   recordingPermissionPanes,
 } from "./lib/recorder-error.ts";
 import {
@@ -97,7 +97,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         element("error").hidden = false;
       });
   };
-  const failure = recorderError(state.error);
+  const failure = desktopRecorderError(state.error);
   // Source app.tsx:5509-5555: the permission banner always renders for a capture-permission
   // message, and its pane buttons come from the capture config, not from the error text. A
   // camera-preview failure is the source's separate cameraError case (kind camera, pane camera).
@@ -270,6 +270,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                   panes={bannerPanes}
                   onRetry={retryFailure}
                   onOpenPermission={openPermission}
+                  onRelaunch={() => request("relaunchRecorderApp")}
                 />
               )
             ) : (
