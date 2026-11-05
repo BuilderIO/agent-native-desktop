@@ -1316,6 +1316,8 @@ export interface DesktopBridge {
     voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
+    /** Floating overlays report the pointer entering or leaving their card, so a click lands. */
+    reportFloatingHover: (inside: boolean) => void;
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;

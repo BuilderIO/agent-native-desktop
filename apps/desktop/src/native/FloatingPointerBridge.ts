@@ -1,0 +1,60 @@
+/**
+ * Floating-overlay pointer hover. Polling the OS cursor leaves up to a tick where a click lands on
+ * the app underneath (Steve: "I still cannot click X / Join / Take notes"), so the overlay's own
+ * renderer reports the pointer entering or leaving its card and the window flips immediately. Only
+ * windows registered here are affected, so a renderer cannot make an ordinary window click-through.
+ */
+export const FLOATING_POINTER_HOVER_CHANNEL = "desktop:floating-pointer-hover";
+
+export interface FloatingPointerWindow {
+  readonly id: number;
+  isDestroyed(): boolean;
+  setIgnoreMouseEvents(ignore: boolean, options: { forward: boolean }): void;
+}
+
+export interface FloatingPointerBridge {
+  /** Marks a window as a floating overlay; returns the unregister function. */
+  readonly register: (window: FloatingPointerWindow) => () => void;
+  /** Applies one hover report from `webContentsId`; false when that window is not an overlay. */
+  readonly report: (webContentsId: number, inside: boolean) => boolean;
+}
+
+export function createFloatingPointerBridge(options: {
+  readonly windowForWebContents: (webContentsId: number) => FloatingPointerWindow | null;
+}): FloatingPointerBridge {
+  const overlays = new Set<number>();
+  return {
+    register: (window) => {
+      overlays.add(window.id);
+      return () => overlays.delete(window.id);
+    },
+    report: (webContentsId, inside) => {
+      const window = options.windowForWebContents(webContentsId);
+      if (window === null || window.isDestroyed() || !overlays.has(window.id)) return false;
+      // `forward: true` keeps mouse-move events flowing to the renderer while it is click-through,
+      // which is what lets the next enter be reported without polling.
+      window.setIgnoreMouseEvents(!inside, { forward: true });
+      return true;
+    },
+  };
+}
+
+/** Wires the channel to the bridge; returns the bridge the windows register with. */
+export function installFloatingPointerBridge(options: {
+  readonly ipcMain: {
+    on(
+      channel: string,
+      listener: (event: { sender: { id: number } }, inside: unknown) => void,
+    ): void;
+  };
+  readonly windowForWebContents: (webContentsId: number) => FloatingPointerWindow | null;
+}): FloatingPointerBridge {
+  const bridge = createFloatingPointerBridge({
+    windowForWebContents: options.windowForWebContents,
+  });
+  options.ipcMain.on(FLOATING_POINTER_HOVER_CHANNEL, (event, inside) => {
+    if (typeof inside !== "boolean") return;
+    bridge.report(event.sender.id, inside);
+  });
+  return bridge;
+}

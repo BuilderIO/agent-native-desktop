@@ -54,10 +54,22 @@ export function qaQuarantineStatePath(execPath: string): string | null {
  * Whether this bundle must run on its own quarantined state: true for the pending relaunch marker
  * and, durably, for every launch after the first one took it. A bundle with neither is ordinary.
  */
+/** The person's own install lives here; a QA copy never does. */
+const SYSTEM_APPLICATIONS = ["/Applications", "/System/Applications"];
+
+export function isSystemApplicationsBundle(execPath: string): boolean {
+  const bundle = NodePath.dirname(NodePath.dirname(NodePath.dirname(execPath)));
+  return SYSTEM_APPLICATIONS.some((folder) => NodePath.dirname(bundle) === folder);
+}
+
 export function qaQuarantineRequired(
   execPath: string,
   existsSync: (path: string) => boolean,
 ): boolean {
+  // An app in a system applications folder is the person's own install: a leftover classification
+  // file must not hold it on an empty profile (Steve saw "No chats" and every app at sign-in after
+  // an in-place update). QA copies live under the home or a temp root, where durability stays.
+  if (isSystemApplicationsBundle(execPath)) return false;
   const state = qaQuarantineStatePath(execPath);
   if (state !== null && existsSync(state)) return true;
   return qaRelaunchMarkerExists(execPath, existsSync);

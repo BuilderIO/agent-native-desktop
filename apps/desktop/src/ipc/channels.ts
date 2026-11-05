@@ -6,6 +6,8 @@ export const NATIVE_VOICE_SETUP_EVENT_CHANNEL = "desktop:native-voice-setup-even
 export const SCOPED_BROWSER_CONTROL_GET_CHANNEL = "agent-native:scoped-browser-control:get";
 export const SCOPED_BROWSER_CONTROL_SET_CHANNEL = "agent-native:scoped-browser-control:set";
 export const NATIVE_COMPANION_WARNINGS_CHANNEL = "desktop:native-companion-warnings";
+/** One hover report from a floating overlay window; see native/FloatingPointerBridge. */
+export { FLOATING_POINTER_HOVER_CHANNEL } from "../native/FloatingPointerBridge.ts";
 export const NATIVE_VOICE_PREFERENCES_CHANNEL = "desktop:native-voice-preferences";
 export const NATIVE_VOICE_ENABLED_CHANNEL = "desktop:native-voice-enabled";
 export const NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL = "desktop:native-voice-launch-at-login";
