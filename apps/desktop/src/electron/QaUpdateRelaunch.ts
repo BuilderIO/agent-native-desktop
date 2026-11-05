@@ -38,6 +38,16 @@ export function qaRelaunchQuarantineUserData(execPath: string): string | null {
 }
 
 /**
+ * Where a relaunched QA copy keeps the rest of its state (`T3CODE_HOME`). Without this the boot
+ * would default that to the daily profile under the home directory even with userData redirected.
+ */
+export function qaRelaunchQuarantineHome(execPath: string): string | null {
+  const marker = qaRelaunchMarkerPath(execPath);
+  if (marker === null) return null;
+  return NodePath.join(NodePath.dirname(marker), "relaunch-quarantine-home");
+}
+
+/**
  * The marker is one-shot: the relaunch uses it to quarantine itself and clears it, so a later
  * start is an ordinary one instead of being quarantined again for an update that already landed.
  * Returns true when a marker was there and is now gone.

@@ -79,13 +79,20 @@ const isolated =
 // Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
 // to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
-  const { qaRelaunchMarkerExists, qaRelaunchQuarantineUserData, consumeQaRelaunchMarker } =
-    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  const {
+    qaRelaunchMarkerExists,
+    qaRelaunchQuarantineUserData,
+    qaRelaunchQuarantineHome,
+    consumeQaRelaunchMarker,
+  } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
   if (qaRelaunchMarkerExists(process.execPath, fs.existsSync)) {
     const quarantine = qaRelaunchQuarantineUserData(process.execPath);
-    if (quarantine !== null) {
+    const quarantineHome = qaRelaunchQuarantineHome(process.execPath);
+    if (quarantine !== null && quarantineHome !== null) {
       const { app } = require("electron") as typeof import("electron");
       app.setPath("userData", quarantine);
+      // T3CODE_HOME would otherwise default to the daily profile under the home directory.
+      process.env.T3CODE_HOME = quarantineHome;
       consumeQaRelaunchMarker(
         process.execPath,
         (marker) => fs.rmSync(marker, { force: true }),

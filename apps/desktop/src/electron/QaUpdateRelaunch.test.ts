@@ -4,6 +4,7 @@ import {
   consumeQaRelaunchMarker,
   qaRelaunchMarkerExists,
   qaRelaunchMarkerPath,
+  qaRelaunchQuarantineHome,
   qaRelaunchQuarantineUserData,
 } from "./QaUpdateRelaunch.ts";
 
@@ -23,6 +24,14 @@ describe("qa relaunch marker", () => {
       qaRelaunchMarkerPath("/Users/x/Agent-Native.app/Contents/Frameworks/x"),
       null,
     );
+  });
+
+  it("quarantines T3CODE_HOME beside the bundle too, never the daily profile", () => {
+    assert.strictEqual(
+      qaRelaunchQuarantineHome(qaExecutable),
+      "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-home",
+    );
+    assert.strictEqual(qaRelaunchQuarantineHome("/usr/local/bin/agent-native"), null);
   });
 
   it("quarantines userdata beside the bundle, never the daily profile", () => {
