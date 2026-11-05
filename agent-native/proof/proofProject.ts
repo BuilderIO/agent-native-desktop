@@ -32,3 +32,24 @@ export function proofProjectRoot(argv: ReadonlyArray<string>, fs: ProofProjectFs
   }
   return value;
 }
+
+/** The activation request the renderer already understands; the same shape a deep link produces. */
+export function proofProjectActivationRequest(
+  requestId: string,
+  workspaceRoot: string,
+  platform: string,
+): {
+  version: 1;
+  requestId: string;
+  type: "open-workspace";
+  workspaceRoot: string;
+  platform: string;
+} {
+  return {
+    version: 1,
+    requestId,
+    type: "open-workspace",
+    workspaceRoot,
+    platform: platform === "win32" ? "windows" : platform,
+  };
+}
