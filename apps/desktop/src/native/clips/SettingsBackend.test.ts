@@ -145,6 +145,36 @@ test("refusals do not retry or leak backend messages", async () => {
   await rejectsCode(b.getLabs(), "refused");
   NodeAssert.equal(f.calls.filter((c) => c.url.includes("/actions/")).length, 1);
 });
+test("sign-in failures carry the server's own text while actions stay sanitised", async () => {
+  const f = fixture();
+  f.setResponder(async (url) => {
+    if (url.includes("/auth/login"))
+      return Response.json({ error: "Incorrect password. Try again." }, { status: 401 });
+    if (url.includes("/actions/"))
+      return Response.json({ error: "secret denied" }, { status: 403 });
+    return { email: "steve@example.test" };
+  });
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+  });
+  // Source app.tsx:6224 surfaces the server's json.error for a rejected password.
+  await NodeAssert.rejects(
+    b.password("steve@example.test", "wrong"),
+    (e: unknown) =>
+      e instanceof SettingsError &&
+      e.code === "refused" &&
+      e.message === "Incorrect password. Try again.",
+  );
+  // Actions keep the port's deliberate sanitisation (see the refusal test above).
+  await NodeAssert.rejects(
+    b.getLabs(),
+    (e: unknown) =>
+      e instanceof SettingsError && e.code === "refused" && !e.message.includes("secret"),
+  );
+});
 test("session replacement after response invalidates transaction", async () => {
   const f = fixture(),
     other = fixture();

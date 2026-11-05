@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { recorderError } from "./recorder-error.ts";
+import { isPermissionFailure, recorderError, recordingPermissionPanes } from "./recorder-error.ts";
 describe("recorder error copy", () => {
   it("shows recovery copy without reflecting an IPC exception or backend trace", () => {
     expect(
@@ -72,5 +72,35 @@ describe("recorder error copy", () => {
         "Grant Speech Recognition and Microphone access, then try again. If you just changed access, restart Clips before retrying.",
       panes: ["speech", "microphone"],
     });
+  });
+});
+
+// Source app.tsx:5592-5602 permissionPanesForRecording: the recording-permission banner's
+// buttons come from the capture config, so a screen failure with the mic on also offers
+// Microphone and Speech, and camera mode never offers Screen.
+describe("recording permission banner panes", () => {
+  it("mirrors the source's permissionPanesForRecording", () => {
+    expect(recordingPermissionPanes("screen", false, false)).toEqual(["screen"]);
+    expect(recordingPermissionPanes("screen", true, true)).toEqual([
+      "screen",
+      "microphone",
+      "speech",
+    ]);
+    expect(recordingPermissionPanes("screen-camera", true, true)).toEqual([
+      "screen",
+      "microphone",
+      "speech",
+      "camera",
+    ]);
+    expect(recordingPermissionPanes("camera", true, false)).toEqual(["camera"]);
+    // Camera mode with the camera off has no pane button at all; the source still shows the
+    // banner (title + Try again), which is why the render no longer gates on panes.length.
+    expect(recordingPermissionPanes("camera", false, false)).toEqual([]);
+  });
+
+  it("recognises a capture-permission message", () => {
+    expect(isPermissionFailure("Screen recording permission required")).toBe(true);
+    expect(isPermissionFailure("Microphone permission denied")).toBe(true);
+    expect(isPermissionFailure("The recording was empty. Choose a capture source.")).toBe(false);
   });
 });
