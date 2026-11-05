@@ -3,7 +3,7 @@ import { SignInRoot } from "./settings/SignInRoot.tsx";
 import { Bubble } from "./overlays/bubble.tsx";
 import { RecoveryRoot } from "./RecoveryRoot.tsx";
 import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
-import { useState, useLayoutEffect, useRef } from "react";
+import { useState, useLayoutEffect, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
 import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
@@ -60,6 +60,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     resize();
     return () => observer.disconnect();
   }, []);
+  // Source app.tsx:3084-3095: Escape dismisses the popover when nothing else is open.
+  // The HTML popover (RecorderPage.ts:686) already does this; the React build needs the
+  // same listener so the account menu and the popover close on Escape either way.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('[role="menu"], [role="alertdialog"]')) return;
+      if (state.phase !== "idle") return;
+      void bridge()
+        .request("close")
+        .catch(() => {});
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [state.phase]);
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     element<HTMLInputElement>("system-audio").checked = mode !== "camera" && systemAudio;
