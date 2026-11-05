@@ -37,7 +37,7 @@ import {
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
-import { useDownloadRingPercent } from "./useDownloadRingPercent";
+import { readDownloadRing } from "./downloadRing";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
@@ -240,7 +240,7 @@ function SidebarUpdateControl() {
     isDownloading,
     showCheckIcon,
   });
-  const ringPercent = useDownloadRingPercent({
+  const ring = readDownloadRing({
     active: isDownloading,
     realPercent: state?.downloadPercent ?? null,
   });
@@ -251,7 +251,10 @@ function SidebarUpdateControl() {
     : showUpdateDetails
       ? state
         ? getDesktopUpdateButtonTooltip(
-            isDownloading ? { ...state, downloadPercent: ringPercent } : state,
+            // No percentage until real bytes arrive: "Downloading update", never a made-up "(0%)".
+            isDownloading
+              ? { ...state, downloadPercent: ring.indeterminate ? null : ring.percent }
+              : state,
           )
         : "Update available"
       : showCheckIcon

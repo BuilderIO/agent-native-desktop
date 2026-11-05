@@ -2,7 +2,7 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
-import { useDownloadRingPercent } from "./useDownloadRingPercent";
+import { readDownloadRing } from "./downloadRing";
 
 const DOWNLOAD_PROGRESS_RADIUS = 14;
 const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
@@ -50,8 +50,8 @@ function DesktopUpdateAvailableIcon() {
 }
 
 function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
-  const normalizedPercent = useDownloadRingPercent({ active: true, realPercent: percent });
-  const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
+  const ring = readDownloadRing({ active: true, realPercent: percent });
+  const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - ring.percent / 100);
 
   return (
     <span className="relative grid size-8 place-items-center">
@@ -74,11 +74,19 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
           r={DOWNLOAD_PROGRESS_RADIUS}
           fill="none"
           stroke="currentColor"
-          strokeDasharray={DOWNLOAD_PROGRESS_CIRCUMFERENCE}
-          strokeDashoffset={progressOffset}
+          strokeDasharray={
+            ring.indeterminate
+              ? `${DOWNLOAD_PROGRESS_CIRCUMFERENCE * 0.22} ${DOWNLOAD_PROGRESS_CIRCUMFERENCE}`
+              : DOWNLOAD_PROGRESS_CIRCUMFERENCE
+          }
+          strokeDashoffset={ring.indeterminate ? 0 : progressOffset}
           strokeLinecap="round"
           strokeWidth="1.5"
-          className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
+          className={
+            ring.indeterminate
+              ? "origin-center animate-spin motion-reduce:animate-none"
+              : "transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
+          }
         />
       </svg>
       <DownloadIcon className="size-4" />
