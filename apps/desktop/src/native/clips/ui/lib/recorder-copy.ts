@@ -26,6 +26,12 @@ export function recorderFinalizing(phase: string): boolean {
   return FINALIZING_PHASES.includes(phase);
 }
 
+// Source recordingReadinessPending (app.tsx 4857): while local recording mode is off the start
+// button waits for a signed-in account, so it stays disabled and shows the loading shimmer.
+export function recorderReadinessPending(localRecordingMode: string, authed: boolean): boolean {
+  return localRecordingMode === "off" && !authed;
+}
+
 // app.tsx ~4843: camera wins; otherwise local-recording mode picks between the cloud and local
 // labels (localRecordingMode is "off" | "composed" | "separate").
 function startLabelFor(mode: StartLabelMode, localRecordingMode: string): string {

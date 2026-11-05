@@ -53,6 +53,8 @@ interface RightPanelActionsInput {
   readonly diffOpen: boolean;
   readonly previewPanelOpen: boolean;
   readonly rightPanelOpen: boolean;
+  /** The chat pane sits beside an open workspace app: that layout owns no right panel. */
+  readonly chatBesideApp: boolean;
   readonly canMaximizeRightPanel: boolean;
   readonly rightPanelMaximized: boolean;
   readonly supportsPullRequests: boolean;
@@ -87,6 +89,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     diffOpen,
     previewPanelOpen,
     rightPanelOpen,
+    chatBesideApp,
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
@@ -99,7 +102,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
 
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const onToggleDiff = () => {
-    if (!isServerThread) {
+    if (!isServerThread || chatBesideApp) {
       return;
     }
     if (!diffOpen) {
@@ -111,7 +114,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const onToggleDiffStable = useStableCallback(onToggleDiff);
   const createBrowserSurface = (profileId?: string) => {
-    if (!activeThreadRef || !canOperatePreview) return;
+    if (!activeThreadRef || !canOperatePreview || chatBesideApp) return;
     void addBrowserSurface({
       threadRef: activeThreadRef,
       openPreview,
@@ -132,7 +135,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const createBrowserSurfaceStable = useStableCallback(createBrowserSurface);
   const addDiffSurface = () => {
-    if (!activeThreadRef || !isServerThread || !isGitRepo) return;
+    if (!activeThreadRef || !isServerThread || !isGitRepo || chatBesideApp) return;
     useDiffPanelStore.getState().selectGitScope(activeThreadRef, "branch");
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
@@ -143,17 +146,17 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const openChangesFromThreadPanelStable = useStableCallback(openChangesFromThreadPanel);
   const addFilesSurface = () => {
-    if (!activeThreadRef || !activeProject) return;
+    if (!activeThreadRef || !activeProject || chatBesideApp) return;
     useRightPanelStore.getState().open(activeThreadRef, "files");
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
   const addPullRequestsSurface = () => {
-    if (!activeThreadRef || !pullRequestsSurfaceAvailable) return;
+    if (!activeThreadRef || !pullRequestsSurfaceAvailable || chatBesideApp) return;
     useRightPanelStore.getState().open(activeThreadRef, "pull-requests");
   };
   const addPullRequestsSurfaceStable = useStableCallback(addPullRequestsSurface);
   const addDeviceSurface = () => {
-    if (!activeThreadRef) return;
+    if (!activeThreadRef || chatBesideApp) return;
     if (!deviceState.onboardingCompleted || deviceState.hostStatus === "disabled") {
       openDeviceSetupDialog(scopedThreadKey(activeThreadRef));
       return;
@@ -162,7 +165,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
   const openFileSurface = (relativePath: string) => {
-    if (!activeThreadRef || !activeProject) return;
+    if (!activeThreadRef || !activeProject || chatBesideApp) return;
     useRightPanelStore.getState().openFile(activeThreadRef, relativePath);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
@@ -219,7 +222,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const activateRightPanelSurfaceStable = useStableCallback(activateRightPanelSurface);
   const toggleRightPanel = () => {
-    if (!activeThreadRef) return;
+    // No right panel in the app-split layout: the shortcut stays inert there.
+    if (!activeThreadRef || chatBesideApp) return;
     if (rightPanelOpen) {
       closePreviewPanel();
       return;

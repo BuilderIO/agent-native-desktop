@@ -42,4 +42,11 @@ describe("recorder controller phase", () => {
     // Storage status unknown (not yet fetched) must not show the connect banner.
     expect(readRecorderState().storageMissing).toBe(false);
   });
+
+  it("reads the configured voice shortcut label for the Dictate hint", async () => {
+    const { readRecorderState } = await import("./controller.ts");
+    stubDocument({});
+    // Source app.tsx:5544: with no saved shortcut the Dictate hint names Fn.
+    expect(readRecorderState().voiceShortcutLabel).toBe("Fn");
+  });
 });

@@ -6,6 +6,7 @@ import * as NodeEvents from "node:events";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
+import { SettingsError } from "./SettingsBackend.ts";
 
 vi.mock("node:fs/promises", async (loadFs) => {
   const actual = await loadFs<typeof import("node:fs/promises")>();
@@ -180,6 +181,14 @@ async function fixture(
     revokeSession() {
       selectedSession = undefined;
     },
+    selectOriginalSession() {
+      selectedSession = session;
+    },
+    replaceSession(next?: Electron.Session) {
+      // A new Session object for the same signed-in identity: the shell re-resolved its app
+      // session (native-qa 11/3 14:20), which must not be mistaken for a workspace change.
+      selectedSession = next ?? ({ fetch, cookies } as unknown as Electron.Session);
+    },
     host,
     windows,
     invoke,
@@ -245,6 +254,28 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "recording", { camera: false });
     const urls = f.fetch.mock.calls.map(([url]) => String(url));
     expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
+  });
+
+  // Source authStatus (app.tsx 1263): the popover's start button waits for "authed" while
+  // local recording mode is off. The host reports the real session so the chrome can disable it.
+  it("reports the signed-in account to the popover's auth status request", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: true });
+  });
+
+  it("reports signed-out when the auth session answers 401", async () => {
+    await using f = await fixture();
+    f.fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
+  });
+
+  it("reports signed-out when the auth session cannot be reached", async () => {
+    await using f = await fixture();
+    f.fetch.mockRejectedValueOnce(new Error("offline"));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
   });
 
   it("defaults to the primary display and grants only requested system audio", async () => {
@@ -548,6 +579,218 @@ describe("recorder surfaces", () => {
     expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
     expect([...(await NodeFSP.readFile((await f.spoolFile())!))]).toEqual([1, 2, 3]);
   });
+  it("adopts a replacement session object for the same identity and keeps the pending upload", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    const result = (await f.invoke(0, "upload", {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "QA test replacement session",
+    })) as { url: string };
+    expect(result.url).toContain("/r/");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(true);
+  });
+  it("revokes capture if the replacement session changes authentication while its identity is checked", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const nextCookies = new NodeEvents.EventEmitter();
+    const next = {
+      fetch: vi.fn(() => response),
+      cookies: nextCookies,
+    } as unknown as Electron.Session;
+    f.replaceSession(next);
+    const reconciliation = f.host.reconcileSession();
+    nextCookies.emit("changed", {}, { httpOnly: true });
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(nextCookies.listenerCount("changed")).toBe(0);
+  });
+  it("does not adopt an identity response for a session that is no longer selected", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => response),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const reconciliation = f.host.reconcileSession();
+    const selected = {
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(selected);
+    await f.host.reconcileSession();
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(
+      (oldCandidate.cookies as unknown as NodeEvents.EventEmitter).listenerCount("changed"),
+    ).toBe(0);
+  });
+  it("keeps a new capture reconciliation independent of an older unresolved identity check", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let releaseOld!: (response: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      releaseOld = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => oldResponse),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const oldCheck = f.host.reconcileSession();
+    f.replaceSession({
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await f.invoke(0, "prepare");
+    let releaseNew!: (response: Response) => void;
+    const newResponse = new Promise<Response>((resolve) => {
+      releaseNew = resolve;
+    });
+    const newFetch = vi.fn(() => newResponse);
+    f.replaceSession({
+      fetch: newFetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    const newCheck = f.host.reconcileSession();
+    releaseOld(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await oldCheck;
+    await f.host.reconcileSession();
+    expect(newFetch).toHaveBeenCalledOnce();
+    releaseNew(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await newCheck;
+    await expect(f.invoke(0, "recording", { camera: false })).resolves.toBeUndefined();
+  });
+  it("cancels an old replacement check when a new recording is prepared", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    f.selectOriginalSession();
+    await f.invoke(0, "prepare");
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("cancels an outstanding replacement-session check when the host is disposed", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    expect(cookies.listenerCount("changed")).toBe(1);
+    f.host.dispose();
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("rejects an explicit refusal even when the replacement response names the same identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        email: "qa@example.invalid",
+        userId: "qa-user",
+        orgId: "qa-org",
+        approvalRequired: true,
+      }),
+    );
+    f.replaceSession({
+      fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it("does not adopt a replacement when the original workspace identity is incomplete", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async () => Response.json({ email: "qa@example.invalid" }));
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+  });
+  it("still invalidates when the replacement session answers with a different identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.fetch.mockImplementation(async () =>
+      Response.json({ email: "another@example.invalid", userId: "another-user", orgId: "x" }),
+    );
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
+  });
   it("reserves upload admission before awaiting the fallback popover", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -718,6 +961,10 @@ describe("recorder surfaces", () => {
       title: "QA test run 7",
     })) as { url: string };
     expect(f.openClip).toHaveBeenCalledOnce();
+    // Source app.tsx:3814-3816 auto-copies the share link after a successful upload, so the
+    // clipboard already holds the URL before the user asks for it explicitly.
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
     await expect(f.invoke(0, "copyLink", { url: "https://evil.invalid/r/forged" })).rejects.toThrow(
@@ -777,6 +1024,10 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "recording", { camera: false });
     const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    // The upload auto-copies the link (source app.tsx:3814-3816); count that, then isolate the
+    // explicit copy so each assertion still means "one copy per completed upload".
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledOnce();
     await f.invoke(0, "discardPending");
@@ -786,7 +1037,7 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
     await f.invoke(0, "prepare");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
-    expect(f.clipboard).toHaveBeenCalledOnce();
+    expect(f.clipboard).toHaveBeenCalledTimes(2);
   });
 
   it("rejects untrusted, non-recorder and injected local save requests before any dialog", async () => {
@@ -1041,5 +1292,25 @@ describe("recorder surfaces", () => {
     } finally {
       vi.mocked(NodeFSP.open).mockImplementation(actual.open);
     }
+  });
+  it("carries the server's sentence when a settings operation is refused", async () => {
+    const readSnapshot = vi.fn(async () => {
+      throw new SettingsError("refused", "Incorrect password. Try again.");
+    });
+    await using f = await fixture(false, {
+      services: { readSnapshot } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    // Source app.tsx:6224 surfaces the server's own text for a rejected sign-in; the host's
+    // failure result must carry it through to the renderer.
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toEqual({
+      ok: false,
+      code: "refused",
+      message: "Incorrect password. Try again.",
+    });
   });
 });

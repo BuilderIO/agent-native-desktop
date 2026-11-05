@@ -3,6 +3,7 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
+import { resolveChromeBackground } from "~/lib/chromeBackground";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -286,7 +287,17 @@ export function syncBrowserChromeTheme() {
     getComputedStyle(resolveBrowserChromeSurface()).backgroundColor,
   );
   const fallbackColor = normalizeThemeColor(getComputedStyle(document.body).backgroundColor);
-  const backgroundColor = themeChromeColor ?? surfaceColor ?? fallbackColor;
+  // An open app's surface wins: the shell adopts it (agent-native/shell/guestSurface.ts) and this sync must not
+  // repaint the chrome with the shell's own colour over it.
+  const adoptedAppSurface = normalizeThemeColor(
+    document.documentElement.getAttribute("data-guest-surface") ?? undefined,
+  );
+  const backgroundColor = resolveChromeBackground({
+    adoptedAppSurface,
+    themeChromeColor,
+    surfaceColor,
+    bodyColor: fallbackColor,
+  });
   if (!backgroundColor) return;
 
   document.documentElement.style.backgroundColor = backgroundColor;

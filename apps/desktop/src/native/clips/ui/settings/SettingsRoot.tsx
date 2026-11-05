@@ -1,7 +1,11 @@
+import { IconRefresh } from "@tabler/icons-react";
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import { Settings, type SettingsTab } from "./settings.tsx";
 import { SettingsActionButton } from "./settings-ui.tsx";
 import { updateButtonEmphasis, updateButtonLabel } from "./settings-copy.ts";
+import { settingsTabAvailable } from "./settings-tabs.ts";
+import { useUpdateStore } from "../lib/update-store.ts";
+import { updateRowCopy } from "../lib/update-status.ts";
 import { RecordingSettings } from "./recording-settings.tsx";
 import { AdvancedSettings, type KeyProvider } from "./advanced-settings.tsx";
 import { DictationSettings } from "./dictation-settings.tsx";
@@ -36,6 +40,7 @@ export function SettingsRoot({
   const [pending, setPending] = useState(false);
   const [provider, setProvider] = useState<KeyProvider | null>(null);
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
+  const updateStore = useUpdateStore();
   const alive = useRef(true);
   const sequence = useRef(0);
   const epoch = useRef(0);
@@ -150,11 +155,27 @@ export function SettingsRoot({
   ) : null;
   if (!state) return <div className="app">{viewError ?? <p role="status">Loading…</p>}</div>;
   const snapshot = state;
+  // Source app.tsx:7772-7783 resets a tab its settingsTabIsAvailable omits (the current Clips
+  // app omits "labs") to General. Derive that here so the nav highlight and the pane agree.
+  const activeSettingsTab: SettingsTab = settingsTabAvailable(tab, {
+    meetingsEnabled: snapshot.meetingsEnabled,
+    dictationEnabled: snapshot.dictationEnabled,
+  })
+    ? tab
+    : "general";
   const general = snapshot.general,
     r = snapshot.recording,
     a = snapshot.advanced,
     d = snapshot.dictation,
     w = snapshot.rewind;
+  // Source app.tsx:7736-7766: the same updater status also drives the General tab's Updates row.
+  const updateRow = updateRowCopy(updateStore.status, updateStore.supported, general.update.label);
+  const checkForUpdate = () => {
+    void bridge.updates?.check().catch(() => {});
+  };
+  const installUpdate = () => {
+    void bridge.updates?.install(updateRow.version ?? undefined).catch(() => {});
+  };
   function renderTab(selected: Exclude<SettingsTab, "general">): ReactNode {
     if (selected === "recording")
       return (
@@ -340,7 +361,7 @@ export function SettingsRoot({
     <div className="app app-settings">
       {viewError}
       <Settings
-        tab={tab}
+        tab={activeSettingsTab}
         onTabChange={setTab}
         onBack={onBack}
         meetingsEnabled={snapshot.meetingsEnabled}
@@ -357,18 +378,26 @@ export function SettingsRoot({
           onGrant: () => run({ operation: "permission.open", key: row.key }),
         }))}
         update={{
-          label: general.update.label,
-          description: general.update.description,
-          control: general.update.action ? (
+          label: updateRow.label,
+          description: updateRow.description,
+          control: updateRow.action ? (
             <SettingsActionButton
-              emphasis={updateButtonEmphasis(general.update.action)}
-              disabled={general.update.busy || pending}
-              onClick={() => run({ operation: "update", action: general.update.action! })}
+              emphasis={updateButtonEmphasis(updateRow.action)}
+              disabled={pending}
+              onClick={updateRow.action === "install" ? installUpdate : checkForUpdate}
             >
-              {updateButtonLabel(general.update.action)}
+              {updateButtonLabel(updateRow.action)}
             </SettingsActionButton>
+          ) : updateRow.busy ? (
+            // Source renderUpdateControl: a checking/downloading row shows the spinner, no button.
+            <IconRefresh
+              size={15}
+              stroke={1.9}
+              className="update-spinner text-muted-foreground"
+              aria-hidden="true"
+            />
           ) : null,
-          ...(general.update.error ? { error: general.update.error } : {}),
+          ...(updateRow.error ? { error: updateRow.error } : {}),
         }}
         renderTab={renderTab}
       />

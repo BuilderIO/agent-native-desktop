@@ -39,6 +39,8 @@ interface ComposerPrimaryActionsProps {
   isSendBusy: boolean;
   sendDisabledReason: string | null;
   isEnvironmentUnavailable: boolean;
+  /** The real reason the control cannot send, when it is not a disconnected environment. */
+  unavailableReason?: string | null;
   isPreparingWorktree: boolean;
   hasSendableContent: boolean;
   canResume?: boolean;
@@ -93,6 +95,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isSendBusy,
   sendDisabledReason,
   isEnvironmentUnavailable,
+  unavailableReason = null,
   isPreparingWorktree,
   hasSendableContent,
   canResume = false,
@@ -283,7 +286,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             ? "Steer message"
             : "Submit message";
   const submitStatus = isEnvironmentUnavailable
-    ? "Environment disconnected"
+    ? (unavailableReason ?? "Environment disconnected")
     : (sendDisabledReason ??
       (isPreparingWorktree
         ? "Preparing worktree"

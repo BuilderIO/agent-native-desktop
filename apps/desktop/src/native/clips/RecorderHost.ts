@@ -20,6 +20,7 @@ import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
+import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
@@ -495,6 +496,7 @@ export async function createRecorderHost(options: {
       stopWatching();
       ownedSession = options.session();
       ++uploadEpoch;
+      cancelReconciliation();
       const owner = ownedSession;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
         if (cookie.httpOnly) invalidate();
@@ -704,9 +706,13 @@ export async function createRecorderHost(options: {
         try {
           return { ok: true, value: await settingsHost.dispatch(payload) };
         } catch (error) {
+          // Source app.tsx:6224 surfaces the server's own sentence for a rejected sign-in or 2FA
+          // attempt. SettingsError carries it only for those endpoints; everywhere else this stays
+          // undefined so the renderer's own copy remains authoritative.
           return {
             ok: false,
             code: error instanceof SettingsError ? error.code : "operation_failed",
+            message: error instanceof SettingsError ? error.serverMessage : undefined,
           };
         }
       }
@@ -768,6 +774,7 @@ export async function createRecorderHost(options: {
       )
         throw new Error("Finish or discard the pending recording before starting another");
       const epoch = ++uploadEpoch;
+      cancelReconciliation();
       stopWatching();
       ownedSession = options.session();
       captureIdentity = undefined;
@@ -823,9 +830,43 @@ export async function createRecorderHost(options: {
         visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
       });
     }
+    // Source authStatus (app.tsx 1263): "unknown" | "authed" | "anon" | "unavailable".
+    // The popover only needs the boolean: the source disables its start button while local
+    // recording mode is off and the account is not signed in (app.tsx 4857).
+    if (command === "authStatus") {
+      try {
+        const owner = options.session();
+        const response = await owner.fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+        });
+        if (!response.ok) return { authed: false };
+        const value: unknown = await response.json().catch(() => undefined);
+        return {
+          authed: object(value) && typeof value.email === "string" && !!value.email.trim(),
+        };
+      } catch {
+        return { authed: false };
+      }
+    }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
+    }
+    // Source app.tsx:1105/1120: the popover's Dictate hint names the configured voice
+    // shortcut. The settings file lives beside the feature config in the state directory;
+    // read it here rather than widening the SettingsServices contract.
+    if (command === "preferences") {
+      const preferences = await readStoredPreferences(options.stateDir);
+      return {
+        voiceShortcut:
+          typeof preferences.voiceShortcut === "string" ? preferences.voiceShortcut : "fn",
+        voiceCustomShortcut:
+          typeof preferences.voiceCustomShortcut === "string"
+            ? preferences.voiceCustomShortcut
+            : "",
+        isMac: options.platform === "darwin",
+      };
     }
     // Source serverUrlForPendingUpload (app.tsx 564): recovery rows name the server the recorder
     // currently uploads to, not a fixed origin.
@@ -1351,6 +1392,12 @@ export async function createRecorderHost(options: {
             windows.get("controls")?.setSize(340, 161);
             publishCompletion();
           }
+          // Source app.tsx:3814-3816: after a successful upload the share link is copied to the
+          // clipboard automatically (notify: false), so the user can paste it right away. A failed
+          // copy is not an error here; the completion card still shows the URL with a Copy action.
+          try {
+            await Electron.clipboard.writeText(result.url);
+          } catch {}
           return result;
         });
       } catch (error) {
@@ -1383,12 +1430,17 @@ export async function createRecorderHost(options: {
     liveCaptureAttempted = false;
     send("popover", "release-capture");
   }
+  function cancelReconciliation() {
+    reconcilingSession?.cancel();
+    reconcilingSession = undefined;
+  }
   function invalidate() {
     const retainingActiveCapture = active || uploadInFlight || (liveCaptureAttempted && !spooled);
     stopWatching();
     stopWatching = () => {};
     restoreOperation?.controller.abort();
     uploadEpoch++;
+    cancelReconciliation();
     closeSettingsScope();
     captureIdentity = undefined;
     completed = undefined;
@@ -1398,16 +1450,129 @@ export async function createRecorderHost(options: {
     completionState = undefined;
     if (!retainingActiveCapture) releaseCapture();
   }
+  // Adopt a replacement only after verifying its account and workspace. Existing in-flight
+  // writes retain their original session and remain fenced if their outcome is uncertain.
+  let reconcilingSession: { session: Electron.Session; epoch: number; cancel(): void } | undefined;
+  async function adoptReconciledSession(next: Electron.Session, identity: string) {
+    if (reconcilingSession?.epoch === uploadEpoch) {
+      if (reconcilingSession.session !== next) invalidate();
+      return;
+    }
+    const epoch = uploadEpoch;
+    const controller = new AbortController();
+    // Watch before the auth request: its response must not outlive a cookie change.
+    const changedDuringCheck = (_event: Electron.Event, cookie: Electron.Cookie) => {
+      if (cookie.httpOnly && !disposed && uploadEpoch === epoch) invalidate();
+    };
+    const operation = {
+      session: next,
+      epoch,
+      cancel() {
+        controller.abort();
+        next.cookies.removeListener("changed", changedDuringCheck);
+      },
+    };
+    reconcilingSession = operation;
+    next.cookies.on("changed", changedDuringCheck);
+    try {
+      let value: unknown;
+      try {
+        const response = await next.fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+          signal: controller.signal,
+        });
+        value = await response.json().catch(() => undefined);
+        if (!response.ok) throw new Error("unauthenticated");
+      } catch {
+        if (!disposed && epoch === uploadEpoch) invalidate();
+        return;
+      }
+      if (disposed || epoch !== uploadEpoch) return;
+      try {
+        if (options.session() !== next) {
+          invalidate();
+          return;
+        }
+      } catch {
+        invalidate();
+        return;
+      }
+      const refused =
+        object(value) &&
+        (value.approvalRequired === true ||
+          value.approved === false ||
+          ["refused", "denied", "approval_required", "approval-required"].includes(
+            String(value.status),
+          ) ||
+          [value.error, value.errorCode].some(
+            (reason) => typeof reason === "string" && /refused|denied|approval/i.test(reason),
+          ));
+      const matches =
+        !refused &&
+        object(value) &&
+        typeof value.email === "string" &&
+        JSON.stringify([
+          value.email.trim().toLowerCase(),
+          value.userId ?? value.authUserId ?? null,
+          value.orgId ?? null,
+        ]) === identity;
+      if (!matches) {
+        invalidate();
+        return;
+      }
+      if (ownedSession === next) return;
+      stopWatching();
+      ownedSession = next;
+      const owner = next;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+    } finally {
+      next.cookies.removeListener("changed", changedDuringCheck);
+      if (reconcilingSession === operation) reconcilingSession = undefined;
+    }
+  }
   return {
     show,
     reconcileSession() {
       if (ownedSession && current()) return;
+      let next: Electron.Session | undefined;
+      try {
+        next = options.session();
+      } catch {
+        next = undefined;
+      }
+      if (!next) {
+        invalidate();
+        return;
+      }
+      const identity = captureIdentity ?? retainedCaptureIdentity;
+      if (ownedSession && identity) {
+        // The session endpoint may omit either identifier when workspace resolution fails.
+        // An email alone cannot establish that a replacement has the same workspace.
+        const parts: unknown = JSON.parse(identity);
+        if (
+          !Array.isArray(parts) ||
+          typeof parts[1] !== "string" ||
+          !parts[1].trim() ||
+          typeof parts[2] !== "string" ||
+          !parts[2].trim()
+        ) {
+          invalidate();
+          return;
+        }
+        return adoptReconciledSession(next, identity);
+      }
       invalidate();
     },
     invalidate,
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelReconciliation();
       closeSettingsScope();
       restoreOperation?.controller.abort();
       completed = undefined;

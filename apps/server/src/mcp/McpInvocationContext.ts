@@ -29,6 +29,13 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /**
+   * The workspace app this thread belongs to (`thread.originApp`), when it was started from that
+   * app's pane or chat button. App tools use it as their default, so a Mail thread's agent reaches
+   * Mail without naming it, and a thread that belongs to no app has to say which app it means
+   * rather than being guessed at.
+   */
+  readonly originApp?: string | undefined;
 }
 
 export interface McpClientCaller {

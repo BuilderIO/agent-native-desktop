@@ -2,6 +2,8 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
+import { useDownloadRingPercent } from "./useDownloadRingPercent";
+
 const DOWNLOAD_PROGRESS_RADIUS = 14;
 const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
 
@@ -12,11 +14,6 @@ export type DesktopUpdateStatusIconState =
   | "downloading"
   | "downloaded"
   | "everything";
-
-function normalizeDesktopUpdateDownloadPercent(percent: number | null): number {
-  if (percent === null || !Number.isFinite(percent)) return 0;
-  return Math.min(100, Math.max(0, percent));
-}
 
 export function shouldShowDesktopUpdateCheckIcon({
   isAnimationLatched,
@@ -53,7 +50,7 @@ function DesktopUpdateAvailableIcon() {
 }
 
 function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
-  const normalizedPercent = normalizeDesktopUpdateDownloadPercent(percent);
+  const normalizedPercent = useDownloadRingPercent({ active: true, realPercent: percent });
   const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
 
   return (

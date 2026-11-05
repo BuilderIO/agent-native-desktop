@@ -1,4 +1,12 @@
 import { useSyncExternalStore } from "react";
+import { compactVoiceShortcutLabel } from "./lib/voice-shortcut.ts";
+import { isMacPlatform } from "./lib/platform.ts";
+import {
+  getUpdateStore,
+  installUpdateStore,
+  subscribeUpdateStore,
+  type UpdatesBridge,
+} from "./lib/update-store.ts";
 
 export const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -41,19 +49,36 @@ export function readRecorderState() {
     save: !element("save").hidden,
     region: !element("region").hidden,
     localRecordingMode: featureConfig?.localRecordingMode ?? "off",
+    // Source authStatus === "authed" (app.tsx 1263). The host answers from the real session;
+    // until it does we keep the source's optimistic default so a signed-in popover does not
+    // flash a disabled start button.
+    authed,
     // Source voiceDictationEnabled: the Clips voice lab (which defaults on) plus
     // featureConfig.voiceEnabled !== false (app.tsx 1363).
     voiceDictationEnabled: featureConfig?.voiceEnabled !== false,
+    // Source app.tsx:5544: the Dictate hint names the user's configured voice shortcut.
+    voiceShortcutLabel: compactVoiceShortcutLabel(
+      voiceShortcutConfig?.voiceShortcut ?? "fn",
+      voiceShortcutConfig?.voiceCustomShortcut ?? "",
+      voiceShortcutConfig?.isMac ?? isMacPlatform(),
+    ),
     // Source StorageConnectionBanner gate (app.tsx 5518): local mode off + signed in (the popover
     // only shows when signed in) + storage not configured.
     storageMissing:
       (featureConfig?.localRecordingMode ?? "off") === "off" && storageConfigured === false,
+    // Source app.tsx:5342 renders <UpdateBanner /> in the recorder home; the shell's update
+    // state is mapped onto the source's UpdateStatus union (ui/lib/update-status.ts).
+    update: getUpdateStore().status,
   };
 }
 // The current Clips app keeps local recording mode in the local feature config (source
 // config.rs feature-config.json); the host serves it over the recorder bridge.
 let featureConfig: { localRecordingMode?: string; voiceEnabled?: boolean } | undefined;
+let voiceShortcutConfig:
+  | { voiceShortcut?: string; voiceCustomShortcut?: string; isMac?: boolean }
+  | undefined;
 let storageConfigured: boolean | undefined;
+let authed = true;
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -84,6 +109,38 @@ export function installController() {
       refresh();
     })
     .catch(() => {});
+  void bridge()
+    .request("authStatus")
+    .then((value) => {
+      if (
+        value &&
+        typeof value === "object" &&
+        typeof (value as { authed?: unknown }).authed === "boolean"
+      )
+        authed = (value as { authed: boolean }).authed;
+      refresh();
+    })
+    .catch(() => {});
+  void bridge()
+    .request("preferences")
+    .then((value) => {
+      if (value && typeof value === "object")
+        voiceShortcutConfig = value as {
+          voiceShortcut?: string;
+          voiceCustomShortcut?: string;
+          isMac?: boolean;
+        };
+      refresh();
+    })
+    .catch(() => {});
+  installUpdateStore();
+  subscribeUpdateStore(() => {
+    try {
+      refresh();
+    } catch {
+      // The popover DOM is already gone (window closing); there is nothing to repaint.
+    }
+  });
   const observer = new MutationObserver(refresh);
   observer.observe(element("popover"), {
     attributes: true,
@@ -107,5 +164,6 @@ export function useRecorder() {
 export type RecorderBridge = {
   request(command: string, payload?: unknown): Promise<unknown>;
   onCommand(listener: (command: string) => void): () => void;
+  updates?: UpdatesBridge;
 };
 export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;

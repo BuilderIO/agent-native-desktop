@@ -26,7 +26,8 @@ for (const argument of process.argv) {
     argument === "--agent-native-proof-no-shortcut" ||
     argument === "--agent-native-proof-update" ||
     argument.startsWith("--agent-native-proof-root=") ||
-    argument.startsWith("--agent-native-proof-profile=")
+    argument.startsWith("--agent-native-proof-profile=") ||
+    argument.startsWith("--agent-native-proof-project=")
   )
     continue;
   throw new Error("Malformed proof option");
@@ -63,12 +64,60 @@ if (proofRootOption !== undefined) {
   if (canonicalRoot !== proofRoot)
     throw new Error("Proof root must be an existing non-symlink path");
 }
+// An isolated proof launch may name one project folder for the app to open through its own
+// activation path, so a proof profile can reach thread-level rows without a native folder picker.
+require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
+
 const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =
   profileOption !== undefined ||
   proofRootOption !== undefined ||
   proofUpdate ||
   process.argv.includes("--agent-native-verify");
+// A QA copy relaunched by the platform installer has no proof arguments, so it must not open the
+// daily profile: keep its userdata beside its own bundle, clear the one-shot marker, and START.
+// Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
+// to start", reported after installing 0.2.269 from Settings).
+if (process.versions.electron && !isolated) {
+  const { qaQuarantineRequired, resolveQaQuarantineRoots, markQaQuarantineTaken } =
+    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
+    const roots = resolveQaQuarantineRoots(process.execPath, {
+      mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),
+      // A private root for the case where the app was installed somewhere it cannot write, which is
+      // what /Applications is for a standard user. Throwing here - as this branch used to - killed
+      // the start before any window and read as "failed to start".
+      mkdtemp: (prefix) => fs.mkdtempSync(prefix),
+      tmpdir: () => os.tmpdir(),
+      join: (...parts) => path.join(...parts),
+    });
+    if (roots === null) {
+      // Classified as a QA copy but its own roots cannot be derived: fail closed rather than fall
+      // through to the daily profile.
+      process.stderr.write(
+        "QA copy cannot place its own state; refusing to start on the daily profile\n",
+      );
+      require("electron").app.exit(1);
+    } else {
+      const { app } = require("electron") as typeof import("electron");
+      if (roots.kind === "temp")
+        process.stderr.write(
+          `QA copy cannot write beside its bundle (${roots.reason}); using ${roots.userData}\n`,
+        );
+      app.setPath("userData", roots.userData);
+      // T3CODE_HOME would otherwise default to the daily profile under the home directory.
+      process.env.T3CODE_HOME = roots.home;
+      // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
+      // second, independent flagless launch also stays off the daily profile.
+      markQaQuarantineTaken(
+        process.execPath,
+        (path, contents) => fs.writeFileSync(path, contents, { mode: 0o600 }),
+        (path) => fs.rmSync(path, { force: true }),
+        fs.existsSync,
+      );
+    }
+  }
+}
 if (process.versions.electron) {
   configureQaCdp({
     argv: process.argv,
@@ -153,7 +202,21 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: path.join(home, "tmp"),
   });
-  fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
+  // Every directory above is pointed at by an env var the providers read. Creating them here means
+  // a brand-new profile never starts with a provider that fails because its home is missing (the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
+  for (const directory of [
+    path.join(home, "tmp"),
+    process.env.T3CODE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.XDG_DATA_HOME,
+    process.env.XDG_CACHE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.PI_CODING_AGENT_DIR,
+  ])
+    if (typeof directory === "string" && directory.length > 0)
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   // Only a strictly validated QA update launch publishes its profile so the
   // source-side qaUpdater helper can re-validate and configure the cache.
   if (proofUpdate) process.env.AGENT_NATIVE_QA_UPDATE_PROFILE = profile;
