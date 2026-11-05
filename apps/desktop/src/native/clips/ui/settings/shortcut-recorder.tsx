@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SettingsActionButton, SettingsKeycap } from "./settings-ui.tsx";
-export function compactShortcutLabel(shortcut: string, isMac: boolean): string {
-  const glyphs: Record<string, string> = { Cmd: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧" };
-  const tokens = shortcut
-    .split("+")
-    .map((token) => token.trim())
-    .filter(Boolean);
-  return isMac ? tokens.map((token) => glyphs[token] ?? token).join("") : tokens.join(" ");
-}
+import { compactShortcutLabel } from "../lib/voice-shortcut.ts";
+export { compactShortcutLabel } from "../lib/voice-shortcut.ts";
 function formatShortcutKey(key: string): string {
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();

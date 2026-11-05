@@ -5,7 +5,7 @@
  * rgb(255, 255, 255) light, so the frame never matched the app beside it.
  */
 export const GUEST_SURFACE_ATTRIBUTE = "data-guest-surface";
-export const GUEST_SURFACE_VARIABLE = "--guest-surface";
+export const GUEST_SURFACE_VARIABLE = "--shell-app-surface";
 
 /** Reads the colour the guest paints its page with; never guesses when the page has no opaque canvas. */
 export const GUEST_SURFACE_PROBE =
@@ -29,22 +29,29 @@ export function parseGuestSurfaceColor(value: unknown): string | null {
 
 /** Applies (or clears) the adopted surface on the host document. One attribute + one variable, so the CSS stays the
  * single place that decides which shell surfaces use it. */
+type StylableElement = {
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  style: { setProperty(name: string, value: string): void; removeProperty(name: string): void };
+};
+
 export function applyGuestSurface(
   color: string | null,
-  documentElement: {
-    setAttribute(name: string, value: string): void;
-    removeAttribute(name: string): void;
-    style: { setProperty(name: string, value: string): void; removeProperty(name: string): void };
-  },
+  documentElement: StylableElement,
+  // apps/web/index.html paints body from an inline bootstrap <style>, so the first paint is never white-on-dark. An
+  // unlayered inline rule beats the bundled CSS, so the adopted colour has to be set on body itself as well.
+  body: StylableElement | undefined = typeof document === "undefined" ? undefined : document.body,
 ): void {
   const normalized = parseGuestSurfaceColor(color);
   if (normalized === null) {
     documentElement.removeAttribute(GUEST_SURFACE_ATTRIBUTE);
     documentElement.style.removeProperty(GUEST_SURFACE_VARIABLE);
+    body?.style.removeProperty("background-color");
     return;
   }
   documentElement.setAttribute(GUEST_SURFACE_ATTRIBUTE, normalized);
   documentElement.style.setProperty(GUEST_SURFACE_VARIABLE, normalized);
+  body?.style.setProperty("background-color", normalized);
 }
 
 /** The slice of an Electron <webview> this needs: its own cross-origin document is readable only through
@@ -65,7 +72,9 @@ export async function adoptGuestSurface(
   if (typeof executeJavaScript !== "function" || documentElement === undefined) return null;
   let value: unknown;
   try {
-    value = await executeJavaScript(GUEST_SURFACE_PROBE);
+    // Electron's webview methods are bound to their element; calling the extracted function throws
+    // "Illegal invocation" and the frame silently kept its own colour.
+    value = await guest.executeJavaScript?.(GUEST_SURFACE_PROBE);
   } catch {
     return null;
   }

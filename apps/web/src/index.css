@@ -2580,10 +2580,10 @@ code {
      rgb(33, 33, 33) dark / rgb(255, 255, 255) light. The frame therefore paints the app's colour, exactly. */
   [data-guest-surface] body,
   [data-guest-surface] #root {
-    background-color: var(--guest-surface);
+    background-color: var(--shell-app-surface);
   }
   [data-guest-surface] [data-slot="sidebar-wrapper"] {
-    background-color: var(--guest-surface);
+    background-color: var(--shell-app-surface);
   }
   [data-app-split-chat] {
     container: app-split-chat / inline-size;
