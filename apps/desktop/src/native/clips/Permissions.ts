@@ -31,15 +31,18 @@ export function recorderPermissions(platform: string) {
     inputMonitoring: null,
   };
 }
-export async function requestRecorderScreenPermission(platform: string): Promise<boolean> {
+export async function requestRecorderScreenPermission(
+  platform: string,
+  registerIfMissing = false,
+): Promise<boolean> {
   if (platform !== "darwin") return true;
   const status = Electron.systemPreferences.getMediaAccessStatus("screen");
   if (status === "granted") return true;
-  if (status === "denied" || status === "restricted") return false;
+  if (status === "restricted" || (status === "denied" && !registerIfMissing)) return false;
   try {
     await Electron.desktopCapturer.getSources({
       types: ["screen"],
-      thumbnailSize: { width: 0, height: 0 },
+      thumbnailSize: registerIfMissing ? { width: 1, height: 1 } : { width: 0, height: 0 },
     });
   } catch (error) {
     const current = Electron.systemPreferences.getMediaAccessStatus("screen");

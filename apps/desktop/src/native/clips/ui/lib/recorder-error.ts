@@ -90,3 +90,15 @@ export function recorderError(message: string): RecorderErrorCopy {
     panes: [],
   };
 }
+
+/** The desktop host owns capture access; the standalone app name is not the TCC entry. */
+export function desktopRecorderError(message: string): RecorderErrorCopy {
+  const failure = recorderError(message);
+  if (failure.kind === "recording" && failure.panes.includes("screen"))
+    return {
+      ...failure,
+      message:
+        "Allow Agent-Native in macOS Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Agent-Native.",
+    };
+  return failure;
+}

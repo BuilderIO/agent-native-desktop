@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
+  BUILDER_RUNTIME_DEPS_DIR,
   BUILDER_RUNTIME_ENTRY,
   BUILDER_RUNTIME_LAUNCHER_MARKER,
   BUILDER_RUNTIME_PACKAGE,
@@ -39,6 +40,25 @@ const makeFixtureTarball = async (root: string): Promise<Uint8Array> => {
   return new Uint8Array(await NodeFSP.readFile(archive));
 };
 
+/** A tarball shaped like jiti's published package. */
+const makeJitiTarball = async (root: string): Promise<Uint8Array> => {
+  const source = NodePath.join(root, "jiti-source/package");
+  await NodeFSP.mkdir(NodePath.join(source, "lib"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(source, "package.json"),
+    '{"name":"jiti","main":"lib/jiti.cjs"}\n',
+  );
+  await NodeFSP.writeFile(NodePath.join(source, "lib/jiti.cjs"), "module.exports = () => {};\n");
+  const archive = NodePath.join(root, "jiti.tgz");
+  const tar = NodeChildProcess.spawnSync(
+    "/usr/bin/tar",
+    ["-czf", archive, "-C", NodePath.dirname(source), "package"],
+    { encoding: "utf8" },
+  );
+  expect(tar.status).toBe(0);
+  return new Uint8Array(await NodeFSP.readFile(archive));
+};
+
 let root: string;
 beforeEach(async () => {
   root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "builder-runtime-"));
@@ -57,8 +77,18 @@ describe("the packaged Builder.io runtime", () => {
     );
     await installBuilderRuntimeFromTarball({
       tarball: await makeFixtureTarball(root),
+      jitiTarball: await makeJitiTarball(root),
       destination,
     });
+    // The bundle require()s jiti to load the desktop's TypeScript Pi extension; without it every turn exits.
+    expect(
+      JSON.parse(
+        await NodeFSP.readFile(
+          NodePath.join(destination, BUILDER_RUNTIME_DEPS_DIR, "jiti/package.json"),
+          "utf8",
+        ),
+      ).name,
+    ).toBe("jiti");
 
     expect(
       await NodeFSP.access(NodePath.join(destination, BUILDER_RUNTIME_ENTRY)).then(
@@ -105,7 +135,7 @@ describe("the packaged Builder.io runtime", () => {
     const executable = NodePath.join(root, "Agent-Native");
     await NodeFSP.writeFile(
       executable,
-      '#!/bin/sh\nprintf "run-as-node=%s\\n" "$ELECTRON_RUN_AS_NODE"\nfor argument in "$@"; do printf "arg=%s\\n" "$argument"; done\n',
+      '#!/bin/sh\nprintf "run-as-node=%s\\n" "$ELECTRON_RUN_AS_NODE"\nprintf "node-path=%s\\n" "$NODE_PATH"\nfor argument in "$@"; do printf "arg=%s\\n" "$argument"; done\n',
       { mode: 0o755 },
     );
     const entry = NodePath.join(root, "builder-runtime", BUILDER_RUNTIME_ENTRY);
@@ -125,6 +155,9 @@ describe("the packaged Builder.io runtime", () => {
     });
     expect(probe.status, probe.stderr).toBe(0);
     expect(probe.stdout).toContain("run-as-node=1");
+    expect(probe.stdout).toContain(
+      `node-path=${NodePath.join(root, "builder-runtime", BUILDER_RUNTIME_DEPS_DIR)}\n`,
+    );
     expect(probe.stdout.split("\n").filter((line) => line.startsWith("arg="))).toEqual([
       `arg=${entry}`,
       "arg=--version",

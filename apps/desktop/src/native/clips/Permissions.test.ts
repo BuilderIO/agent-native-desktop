@@ -84,6 +84,16 @@ describe("recorder permission recovery", () => {
     await expect(requestRecorderScreenPermission("win32")).resolves.toBe(true);
     expect(mocks.sources).not.toHaveBeenCalled();
   });
+  it("registers the app on an explicit recovery request when an absent row reports denied", async () => {
+    mocks.sources.mockReset().mockResolvedValue([]);
+    mocks.media.mockReturnValue("denied");
+    await expect(requestRecorderScreenPermission("darwin", true)).resolves.toBe(false);
+    expect(mocks.sources).toHaveBeenCalledOnce();
+    mocks.sources.mockClear();
+    mocks.media.mockReturnValue("restricted");
+    await expect(requestRecorderScreenPermission("darwin", true)).resolves.toBe(false);
+    expect(mocks.sources).not.toHaveBeenCalled();
+  });
   it("opens only allowlisted privacy destinations and never falls back after rejection", async () => {
     mocks.open.mockReset();
     mocks.open.mockResolvedValue(undefined);

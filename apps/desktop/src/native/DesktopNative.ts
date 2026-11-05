@@ -6,6 +6,7 @@ import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
 import { PermissionStateAdapter } from "@agent-native/native/server";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
+import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import type {
   DesktopVoiceSetupCommand,
   DesktopVoiceSetupEvent,
@@ -113,6 +114,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
+  const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+  const lifecycleContext =
+    yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
   const mainWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -773,6 +777,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
       openLibrary: () => openApp("clips", new URL("/", clipsOrigin)),
       openSettings: () => openShell("native-settings"),
+      relaunchApp: () =>
+        Effect.runPromiseWith(lifecycleContext)(lifecycle.relaunch("clips-screen-permission")),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
       onError: report,
     }),

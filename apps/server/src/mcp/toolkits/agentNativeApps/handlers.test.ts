@@ -87,6 +87,8 @@ const run = <A, E>(
   appsOverrides: {
     /** Makes the pane open fail, so the typed failure the caller sees can be asserted. */
     readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;
+    /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
+    readonly rejectsProfiles?: boolean;
     readonly call?: (
       tool: string,
       args: unknown,
@@ -165,7 +167,14 @@ const run = <A, E>(
     focusHost: () => Effect.void,
     respond: () => Effect.void,
     invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
-      const failure = appsOverrides.openFailure;
+      const failure =
+        appsOverrides.rejectsProfiles === true &&
+        (request.input as { profileId?: string }).profileId !== undefined
+          ? new OrchestratorMcpFailure({
+              code: "provider_unavailable",
+              message: "No browser profile is named that.",
+            })
+          : appsOverrides.openFailure;
       if (failure === undefined)
         return Effect.sync(() => {
           invocations.push(request);
@@ -259,6 +268,28 @@ describe("agent_native_app_open", () => {
         expect(result.isError).toBe(true);
         expect(text(result)).toContain("not on Calendar");
       }),
+    ),
+  );
+});
+
+describe("an app pane whose profile the browser pane does not list", () => {
+  // In the packaged app the pane knows only Default and Incognito, so the Slides approval page
+  // never opened and the agent fell back to pasting the link.
+  it.effect("opens the page in the pane's own profile instead", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("opened");
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]?.input).toMatchObject({ url: calendar.url, open: true });
+          expect(invocations[0]?.input).not.toHaveProperty("profileId");
+        }),
+      [],
+      undefined,
+      { rejectsProfiles: true },
     ),
   );
 });
