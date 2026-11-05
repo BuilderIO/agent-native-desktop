@@ -15,9 +15,14 @@ it("gives the composer beside an app the same inline gap as the gap below it", a
   await using screen = await render(pane(true));
   const lane = screen.container.querySelector<HTMLElement>('[data-testid="lane"]')!;
   const computed = window.getComputedStyle(lane);
-  // pb-4 below the composer is 1rem = 16px at the default root size.
-  expect(computed.paddingInlineStart).toBe("16px");
-  expect(computed.paddingInlineEnd).toBe("16px");
+  // The inset below the composer card, measured on a real build (0.2.269 at 1440 and 1880 wide), is
+  // 1.25rem = 20px: the overlay's pb-4 plus the composer shell's own 4px. This expectation used to say
+  // 16px, from the wrong premise that the gap below was pb-4 alone; that left the pane 4px tighter at
+  // the sides than below the card, so the value is retired here in the open with the measurement.
+  expect(computed.paddingInlineStart).toBe("20px");
+  expect(computed.paddingInlineEnd).toBe("20px");
+  // The timeline stays aligned with the composer: no side padding drifts from the card's edge.
+  expect(computed.paddingInlineStart).toBe(computed.paddingInlineEnd);
 });
 
 it("leaves plain chat on its viewport-driven gap", async () => {

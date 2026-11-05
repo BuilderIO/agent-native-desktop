@@ -2088,6 +2088,7 @@ export const layerWsRpc = (
                       ? {}
                       : { reuseExistingThread: input.reuseExistingThread }),
                     projectId: input.projectId,
+                    ...(input.originApp == null ? {} : { originApp: input.originApp }),
                     title: input.title,
                     ...(input.generateTitle === undefined
                       ? {}

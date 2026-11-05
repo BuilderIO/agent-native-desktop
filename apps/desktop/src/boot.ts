@@ -100,6 +100,7 @@ if (process.versions.electron && !isolated) {
       fs.mkdirSync(quarantine, { recursive: true, mode: 0o700 });
       fs.mkdirSync(quarantineHome, { recursive: true, mode: 0o700 });
       app.setPath("userData", quarantine);
+      // T3CODE_HOME would otherwise default to the daily profile under the home directory.
       process.env.T3CODE_HOME = quarantineHome;
       // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
       // second, independent flagless launch also stays off the daily profile.
