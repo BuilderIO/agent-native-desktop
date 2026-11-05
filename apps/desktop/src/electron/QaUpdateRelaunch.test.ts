@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   consumeQaRelaunchMarker,
+  resolveQaQuarantineRoots,
   markQaQuarantineTaken,
   qaQuarantineRequired,
   qaQuarantineStatePath,
@@ -159,4 +160,54 @@ it("stays classified as a quarantined QA copy across independent launches", () =
       () => false,
     ),
   );
+});
+
+describe("resolveQaQuarantineRoots", () => {
+  // A tester's "downloaded 0.2.282 and opened it from Applications, still fails to start" happens in
+  // a folder the app cannot write: the quarantine branch used to throw inside boot, before any
+  // window. It must start on a private temp root instead of dying, and never fall back to the daily
+  // profile (which is the whole reason the branch exists).
+  const fakeFs = (created: Array<string>) => ({
+    mkdir: (path: string) => {
+      created.push(path);
+    },
+    mkdtemp: (prefix: string) => `${prefix}XXXXXX`,
+    tmpdir: () => "/private/tmp",
+    join: (...parts: string[]) => parts.join("/"),
+  });
+
+  it("keeps the state beside the bundle when that folder is writable", () => {
+    const created: string[] = [];
+    const roots = resolveQaQuarantineRoots(qaExecutable, fakeFs(created));
+    assert.deepEqual(roots, {
+      kind: "bundle",
+      userData: "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-userdata",
+      home: "/Users/x/Applications/QA/update-qa231/relaunch-quarantine-home",
+    });
+    assert.equal(created.length, 2);
+  });
+
+  it("falls back to a private temp root when the bundle's folder refuses", () => {
+    const created: string[] = [];
+    const roots = resolveQaQuarantineRoots(qaExecutable, {
+      ...fakeFs(created),
+      // Only the folder beside the installed bundle refuses, as /Applications does for a standard user.
+      mkdir: (path: string) => {
+        if (path.startsWith("/Users/x/Applications")) {
+          throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+        }
+        created.push(path);
+      },
+    });
+    assert.deepEqual(roots, {
+      kind: "temp",
+      userData: "/private/tmp/agent-native-quarantine-XXXXXX/relaunch-quarantine-userdata",
+      home: "/private/tmp/agent-native-quarantine-XXXXXX/relaunch-quarantine-home",
+      reason: "EACCES: permission denied",
+    });
+  });
+
+  it("reports nothing to quarantine for a bundle with no marker location", () => {
+    assert.equal(resolveQaQuarantineRoots("/usr/local/bin/Agent-Native", fakeFs([])), null);
+  });
 });
