@@ -76,6 +76,12 @@ async function boot(
           mkdirSync: options?.mkdirSync ?? (() => {}),
           realpathSync: options?.realpathSync ?? ((path: string) => path),
         };
+      // boot validates a proof-project flag through this module before the harness loads. The
+      // sandbox has no such flag, so the faithful stub is "no project" rather than a missing export.
+      if (id.includes("proofProject")) return { proofProjectRoot: () => null };
+      // The QA relaunch quarantine reads a marker beside the bundle; the sandbox has none.
+      if (id.includes("QaUpdateRelaunch"))
+        return { qaRelaunchMarkerExists: () => false, qaRelaunchQuarantineUserData: () => null };
       if (id.includes("mainHarness"))
         return {
           installMainHarness: () => {
@@ -360,6 +366,33 @@ NodeTest.test("proof root rejects duplicate root arguments", async () => {
 function realpathFor(overrides: Record<string, string>) {
   return (path: string) => overrides[path] ?? path;
 }
+
+NodeTest.test("an isolated profile creates every provider home its own env points at", async () => {
+  // A fresh profile must not start with a provider failing because its home is missing: the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist".
+  const root = "/var/tmp/provider-homes";
+  const home = `${root}/.agent-native-desktop-proof/daily-driver`;
+  const created: string[] = [];
+  await boot([`--agent-native-proof-root=${root}`, "--agent-native-verify"], undefined, {
+    mkdirSync: (path: string) => {
+      created.push(path);
+    },
+  }).catch(() => undefined);
+  for (const expected of [
+    `${home}/.codex`,
+    `${home}/.claude`,
+    `${home}/.pi/agent`,
+    `${home}/.config`,
+    `${home}/.local/share`,
+    `${home}/.cache`,
+    `${home}/.t3-proof`,
+    `${home}/tmp`,
+  ])
+    NodeAssert.ok(
+      created.includes(expected),
+      `expected the isolated boot to create ${expected}, created: ${created.join(", ")}`,
+    );
+});
 
 NodeTest.test("symlinked explicit proof root is refused before any mkdir", async () => {
   let created = 0;
