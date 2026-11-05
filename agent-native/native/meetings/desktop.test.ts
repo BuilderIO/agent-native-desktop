@@ -115,6 +115,8 @@ function fixture(
     stop: () => Promise<void>;
   };
   let calendarOwner = "";
+  let hiddenNotices = 0;
+  let calendarHook: (() => Promise<void>) | undefined;
   const snapshots: unknown[] = [];
   let viewHook: (() => void) | undefined;
   let openHook: (() => void) | undefined;
@@ -123,6 +125,7 @@ function fixture(
     if (method === "meetings.detect.updateCalendar") {
       calendarOwner = String(params?.owner);
       snapshots.push(params?.meetings);
+      await calendarHook?.();
     }
     return { started: true };
   };
@@ -245,7 +248,9 @@ function fixture(
         showReminder: async () => {},
         showQuickChat: async () => {},
         showHotCorner: async () => {},
-        hideNotice() {},
+        hideNotice() {
+          hiddenNotices++;
+        },
         recordingStartFailed: async () => {
           calls.push("offer-retry");
         },
@@ -314,6 +319,10 @@ function fixture(
     },
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
+    hiddenNotices: () => hiddenNotices,
+    setCalendarHook: (hook: typeof calendarHook) => {
+      calendarHook = hook;
+    },
     actions: () => surfaceActions!,
     flowState: (state: import("./flow.ts").MeetingState) => flowState!(state),
     setStartHook: (hook: typeof startHook) => {
@@ -524,6 +533,7 @@ NodeTest.test("a calendar ask notice carries the meeting's time range body", asy
   const f = fixture();
   await f.desktop.enable();
   const meeting = {
+    notificationEligible: true,
     id: "range",
     title: "QA test range",
     scheduled_start: "2027-01-05T17:30:00.000Z",
@@ -630,6 +640,7 @@ NodeTest.test("stored old surface action cannot create under replacement owner",
 });
 
 const calendarRow = {
+  notificationEligible: true,
   id: "event",
   title: "Upcoming",
   startTime: "2099-01-01T00:00:00.000Z",
@@ -675,6 +686,7 @@ NodeTest.test(
     await f.desktop.enable();
     await f.desktop.updateCalendar([
       {
+        notificationEligible: true,
         id: "new",
         title: "New",
         scheduledStart: "2099-01-01T00:00:00.000Z",
@@ -1240,12 +1252,14 @@ NodeTest.test(
     await f.desktop.enable();
     await f.desktop.updateCalendar([
       {
+        notificationEligible: true,
         id: "one",
         title: "QA test allowed",
         calendarId: "a",
         scheduledStart: "2026-11-03T12:00:00Z",
       },
       {
+        notificationEligible: true,
         id: "two",
         title: "QA test other",
         calendarId: "b",
@@ -1310,7 +1324,12 @@ NodeTest.test("failed upcoming recording start retains its scheduled notice phas
   const f = fixture();
   await f.desktop.enable();
   const scheduledStart = "2027-01-05T18:00:00Z";
-  const meeting = { id: "qa-phase", title: "QA test planning", scheduledStart };
+  const meeting = {
+    notificationEligible: true,
+    id: "qa-phase",
+    title: "QA test planning",
+    scheduledStart,
+  };
   await f.desktop.updateCalendar([meeting]);
   f.helper.emit("meetings.detect.detected", {
     source: "calendar",
@@ -1527,24 +1546,28 @@ NodeTest.test(
     await f.desktop.enable();
     await f.desktop.updateCalendar([
       {
+        notificationEligible: true,
         id: "old",
         title: "Too old",
         scheduledStart: new Date(now - 16 * 60_000).toISOString(),
         scheduledEnd: new Date(now + 60_000).toISOString(),
       },
       {
+        notificationEligible: true,
         id: "active",
         title: "Active event",
         scheduledStart: new Date(now - 60_000).toISOString(),
         scheduledEnd: new Date(now + 60_000).toISOString(),
       },
       {
+        notificationEligible: true,
         id: "near",
         title: "Upcoming event",
         scheduledStart: new Date(now + 90_000).toISOString(),
         scheduledEnd: new Date(now + 300_000).toISOString(),
       },
       {
+        notificationEligible: true,
         id: "far",
         title: "Too far",
         scheduledStart: new Date(now + 90_001).toISOString(),
@@ -1684,3 +1707,122 @@ NodeTest.test("surface level failure does not suppress external observer", async
   f.setSurfaceLevelHook(undefined);
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "calendar notifications reject shared and unclassified events without hiding menu entries",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const event = {
+      scheduledStart: "2099-01-01T00:00:00.000Z",
+      scheduledEnd: "2099-01-01T01:00:00.000Z",
+    };
+    await f.desktop.updateCalendar([
+      { ...event, id: "own", title: "Own", notificationEligible: true },
+      { ...event, id: "shared", title: "Shared", notificationEligible: false },
+      { ...event, id: "unknown", title: "Unknown" },
+      { ...event, id: "malformed", title: "Malformed", notificationEligible: "true" },
+    ]);
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+      ["own"],
+    );
+    NodeAssert.deepEqual(
+      (f.views.at(-1) as { upcoming: { id: string }[] }).upcoming.map((e) => e.id),
+      ["own", "shared", "unknown", "malformed"],
+    );
+    await f.desktop.updateCalendar([
+      { ...event, id: "own", title: "Own", notificationEligible: false },
+    ]);
+    NodeAssert.deepEqual(f.snapshots.at(-1), []);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("a detected call cannot borrow a shared calendar event title", async (t) => {
+  const now = Date.UTC(2026, 10, 4, 17);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.updateCalendar([
+    {
+      id: "shared",
+      title: "Shared calendar event",
+      notificationEligible: false,
+      scheduledStart: new Date(now - 60_000).toISOString(),
+      scheduledEnd: new Date(now + 60_000).toISOString(),
+    },
+  ]);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+  await f.desktop.dispose();
+});
+
+NodeTest.test("a calendar notification disappears when its event loses eligibility", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    id: "reclassified",
+    title: "Own event",
+    notificationEligible: true,
+    scheduledStart: "2099-01-01T00:00:00Z",
+    scheduledEnd: "2099-01-01T01:00:00Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  const hides = f.hiddenNotices();
+  await f.desktop.updateCalendar([{ ...meeting, notificationEligible: false }]);
+  NodeAssert.ok(f.hiddenNotices() > hides);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.deepEqual(f.startedTitles, []);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "an older same-account calendar update cannot hide or replace a newer eligible notice",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const b = barrier<void>();
+    f.setCalendarHook(() => b.wait());
+    const old = f.desktop.updateCalendar([]);
+    await b.entered;
+    f.setCalendarHook(undefined);
+    const meeting = {
+      id: "newer",
+      title: "Newer event",
+      notificationEligible: true,
+      scheduledStart: "2099-01-01T00:00:00Z",
+      scheduledEnd: "2099-01-01T01:00:00Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    const hides = f.hiddenNotices();
+    b.resolve();
+    await old;
+    NodeAssert.equal(f.hiddenNotices(), hides);
+    NodeAssert.deepEqual(
+      (f.views.at(-1) as { upcoming: { id: string }[] }).upcoming.map((e) => e.id),
+      ["newer"],
+    );
+    await f.desktop.dispose();
+  },
+);
