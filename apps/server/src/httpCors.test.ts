@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { DESKTOP_RENDERER_ORIGINS, resolveBrowserApiCorsOptions } from "./httpCors";
+import { DESKTOP_RENDERER_ORIGINS, resolveBrowserApiCorsOptions } from "./httpCors.ts";
 
 /**
  * QA-zero first-hour blocker: a packaged desktop build runs its renderer on an app scheme, so every

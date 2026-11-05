@@ -39,7 +39,23 @@ const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
 // One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
-const REQUEST_TIMEOUT_MS = 10_000;
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/**
+ * A stalled or refused app must say what happened in words a person can read. Node's own abort
+ * message ("The operation was aborted due to timeout") names neither the app nor the wait, and the
+ * agent turned that into "temporary error" for Steve (M5), so the wait is spelled out here.
+ */
+export function unreachableMessage(cause: unknown): string {
+  const name =
+    typeof cause === "object" && cause !== null && "name" in cause ? String(cause.name) : "";
+  if (name === "TimeoutError")
+    return `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (name === "AbortError")
+    return `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (cause instanceof Error && cause.message.length > 0) return cause.message;
+  return "The app could not be reached.";
+}
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 
 export function mcpUrlFor(appUrl: string): string {

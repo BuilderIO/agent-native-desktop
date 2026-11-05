@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   AgentNativeAppError,
+  unreachableMessage,
   callAppTool,
   describeApp,
   mcpUrlFor,
@@ -110,10 +111,7 @@ const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 const toAppError = (cause: unknown) =>
   isAgentNativeAppError(cause)
     ? cause
-    : new AgentNativeAppError({
-        kind: "unavailable",
-        message: cause instanceof Error ? cause.message : "The app could not be reached.",
-      });
+    : new AgentNativeAppError({ kind: "unavailable", message: unreachableMessage(cause) });
 
 const request = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: toAppError });
 

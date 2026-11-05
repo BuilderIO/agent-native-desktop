@@ -1,4 +1,5 @@
 import type { PreferenceKey, Preferences, NativeOperation } from "../../SettingsBackend.ts";
+import type { UpdatesBridge } from "../lib/update-store.ts";
 import type { RecordingSettingsProps } from "./recording-settings.tsx";
 import type { AdvancedSettingsProps } from "./advanced-settings.tsx";
 import type { DictationSettingsProps } from "./dictation-settings.tsx";
@@ -86,6 +87,8 @@ export type SettingsOperation =
 export interface SettingsBridge {
   request(command: "settings", payload: SettingsOperation): Promise<unknown>;
   request(command: "settingsResize", payload: { height: number }): Promise<unknown>;
+  /** Source renderUpdateControl: the Updates row checks and installs over the update channels. */
+  updates?: UpdatesBridge;
 }
 export function settingsBridge(): SettingsBridge {
   return (window as unknown as { recorder: SettingsBridge }).recorder;

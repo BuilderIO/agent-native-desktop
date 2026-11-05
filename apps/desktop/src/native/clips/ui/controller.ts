@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { compactVoiceShortcutLabel } from "./lib/voice-shortcut.ts";
 import { isMacPlatform } from "./lib/platform.ts";
+import {
+  getUpdateStore,
+  installUpdateStore,
+  subscribeUpdateStore,
+  type UpdatesBridge,
+} from "./lib/update-store.ts";
 
 export const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -60,6 +66,9 @@ export function readRecorderState() {
     // only shows when signed in) + storage not configured.
     storageMissing:
       (featureConfig?.localRecordingMode ?? "off") === "off" && storageConfigured === false,
+    // Source app.tsx:5342 renders <UpdateBanner /> in the recorder home; the shell's update
+    // state is mapped onto the source's UpdateStatus union (ui/lib/update-status.ts).
+    update: getUpdateStore().status,
   };
 }
 // The current Clips app keeps local recording mode in the local feature config (source
@@ -124,6 +133,14 @@ export function installController() {
       refresh();
     })
     .catch(() => {});
+  installUpdateStore();
+  subscribeUpdateStore(() => {
+    try {
+      refresh();
+    } catch {
+      // The popover DOM is already gone (window closing); there is nothing to repaint.
+    }
+  });
   const observer = new MutationObserver(refresh);
   observer.observe(element("popover"), {
     attributes: true,
@@ -147,5 +164,6 @@ export function useRecorder() {
 export type RecorderBridge = {
   request(command: string, payload?: unknown): Promise<unknown>;
   onCommand(listener: (command: string) => void): () => void;
+  updates?: UpdatesBridge;
 };
 export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;
