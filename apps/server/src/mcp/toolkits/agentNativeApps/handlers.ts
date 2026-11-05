@@ -1,4 +1,5 @@
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
@@ -60,6 +61,47 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   return true;
 });
 
+/** The app ranks its own tools; this only normalizes whatever shape it returns so the desktop
+ * never invents a second ranking. Unknown shapes fall back to the names-plus-summary list. */
+/** The app chose its own shape; anything unparseable just means "no ranked matches". */
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** A fan-out search must not outlive the caller's budget. */
+const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
+
+const normalizeToolMatches = (
+  raw: unknown,
+): Array<{ name: string; description?: string; inputSchema?: unknown }> => {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "object" && raw !== null && Array.isArray((raw as { tools?: unknown }).tools)
+      ? ((raw as { tools: unknown[] }).tools ?? [])
+      : typeof raw === "object" &&
+          raw !== null &&
+          Array.isArray((raw as { matches?: unknown }).matches)
+        ? ((raw as { matches: unknown[] }).matches ?? [])
+        : [];
+  return list.flatMap((candidate) => {
+    if (typeof candidate === "string") return [{ name: candidate }];
+    if (typeof candidate !== "object" || candidate === null) return [];
+    const record = candidate as { name?: unknown; description?: unknown; inputSchema?: unknown };
+    if (typeof record.name !== "string" || record.name.length === 0) return [];
+    return [
+      {
+        name: record.name,
+        ...(typeof record.description === "string" ? { description: record.description } : {}),
+        ...(record.inputSchema === undefined ? {} : { inputSchema: record.inputSchema }),
+      },
+    ];
+  });
+};
+
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
@@ -75,8 +117,8 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (app: 
         status: "needs_approval" as const,
         verificationUrl: outcome.verificationUrl,
         message: outcome.opened
-          ? `Ask the user to sign in to ${entry.name} and approve access in the pane that just opened, then call this again.`
-          : `Ask the user to open ${outcome.verificationUrl}, sign in to ${entry.name} and approve access, then call this again.`,
+          ? `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`
+          : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
   return { apps, entry, connection: outcome.connection };
@@ -100,10 +142,35 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, tools }) =>
+  agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, query, tools }) =>
     Effect.gen(function* () {
       const state = yield* connected(app);
       if (state.approval) return state.approval;
+      if (query !== undefined && query.trim().length > 0) {
+        const scope = yield* callerScope;
+        const searched = yield* state.apps
+          .call(state.entry, state.connection, "tool-search", { query })
+          .pipe(Effect.mapError(failure));
+        const matches = searched.isError
+          ? []
+          : normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (matches.length > 0) {
+          for (const tool of matches) state.apps.markRead(scope, state.entry, tool.name);
+          return { status: "connected" as const, tools: matches };
+        }
+        // The app found nothing: say so and hand back its closest candidates, never an empty list.
+        const fallback = yield* state.apps
+          .describe(state.entry, state.connection)
+          .pipe(Effect.mapError(failure));
+        return {
+          status: "connected" as const,
+          instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
+          tools: fallback.tools.map((tool) => ({
+            name: tool.name,
+            summary: summarizeDescription(tool.description),
+          })),
+        };
+      }
       const described = yield* state.apps
         .describe(state.entry, state.connection)
         .pipe(Effect.mapError(failure));
@@ -129,6 +196,43 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
         })),
         ...(unknownTools.length === 0 ? {} : { unknownTools }),
+      };
+    }),
+  ),
+  agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
+        entry: AgentNativeApps.AgentNativeAppEntry,
+      ) {
+        const state = yield* connected(entry.app);
+        if (state.approval) return [];
+        const searched = yield* state.apps
+          .call(state.entry, state.connection, "tool-search", { query })
+          .pipe(Effect.mapError(failure));
+        if (searched.isError) return [];
+        return normalizeToolMatches(searched.structured ?? parseJson(searched.text)).map(
+          (tool) => ({
+            app: entry.app,
+            ...tool,
+          }),
+        );
+      });
+      const entries: Array<AgentNativeApps.AgentNativeAppEntry> = [];
+      for (const entry of apps.list()) if (yield* apps.isConnected(entry)) entries.push(entry);
+      const results = yield* Effect.forEach(
+        entries,
+        (entry) => searchOne(entry).pipe(Effect.orElseSucceed(() => [])),
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
+        Effect.orElseSucceed(() => []),
+      );
+      const flat = results.flat();
+      if (flat.length > 0) return { results: flat };
+      return {
+        results: [],
+        note: `No connected app matched: ${query}. Ask the user which app they mean, or list the apps with agent_native_apps.`,
       };
     }),
   ),

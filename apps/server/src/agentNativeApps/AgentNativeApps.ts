@@ -40,7 +40,9 @@ export type ConnectOutcome =
       readonly opened: boolean;
     };
 
-const APPROVAL_WAIT_MS = 90_000;
+// Kept well under the calling harness's ~30s exec-cell budget: an unapproved app must return its
+// sign-in link promptly instead of hanging the agent until the cell gives up (M5: a 91s call).
+const APPROVAL_WAIT_MS = 8_000;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
 const secretName = (app: string) => `agent-native-app-${app}`;
 
@@ -217,7 +219,8 @@ const make = Effect.gen(function* () {
     if (current === undefined)
       return yield* new AgentNativeAppError({
         kind: "unavailable",
-        message: "The approval request expired. Call again to retry.",
+        message:
+          "The approval request expired. Report this to the user and call this tool again to retry.",
       });
     return {
       status: "needs_approval",

@@ -1,12 +1,15 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { type ComponentProps, useId, useRef, useState } from "react";
+
+import { ensureLocalApi } from "../../localApi";
+import { useQuietThreadShells } from "../../state/entities";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
-import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
@@ -16,7 +19,6 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
-  getDesktopUpdateInstallConfirmationMessage,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
@@ -191,6 +193,7 @@ export function SidebarUpdatePill() {
 }
 
 function SidebarUpdateControl() {
+  const threads = useQuietThreadShells();
   const state = useDesktopUpdateState();
   const [isActionPending, setIsActionPending] = useState(false);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
@@ -290,25 +293,17 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-        );
-      } catch (error) {
-        setIsActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not confirm update",
-            description: error instanceof Error ? error.message : "Update confirmation failed.",
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setIsActionPending(false);
-        return;
+      // One click starts the update, with no confirmation step to click through. The one thing
+      // that must not be silent is a working turn: installing stops the backends, which kills a
+      // turn mid-flight (M5: an in-flight app-tool call died with a 503 when the app updated).
+      if (threads.some((thread) => isThreadWorking(thread))) {
+        const stopIt = await ensureLocalApi()
+          .dialogs.confirm("A turn is still running. Stop it and start the update now?")
+          .catch(() => false);
+        if (!stopIt) {
+          setIsActionPending(false);
+          return;
+        }
       }
       void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
       return;
