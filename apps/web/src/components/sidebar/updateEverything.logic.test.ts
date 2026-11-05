@@ -2,6 +2,7 @@ import { EnvironmentId, type ServerSelfUpdateCapability } from "@t3tools/contrac
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  waitUntilNoTurnsRunning,
   collectChannelSwitchTargets,
   collectRestartingMachines,
   localSwitchBlockReason,
@@ -340,5 +341,56 @@ describe("describeUpdateCapsule", () => {
     expect(describeUpdateCapsule({ ...run, trackSwitch: true }, [failed], null, 0).action).toBe(
       "dismiss",
     );
+  });
+});
+
+describe("waitUntilNoTurnsRunning", () => {
+  // Steve 11/4 15:13: clicking update starts it, with no "Update N machines?" dialog. The safety the
+  // dialog carried — never restart a machine mid-turn — moves here, into the run itself.
+  it("returns immediately when nothing is running", async () => {
+    const sleeps: number[] = [];
+    const idle = await waitUntilNoTurnsRunning({
+      runningCount: () => 0,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      now: () => 0,
+      deadlineMs: 10_000,
+    });
+    expect(idle).toBe(true);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("waits for the turns to finish, then reports idle", async () => {
+    let count = 2;
+    let clock = 0;
+    let polls = 0;
+    const idle = await waitUntilNoTurnsRunning({
+      runningCount: () => count,
+      sleep: async (ms) => {
+        clock += ms;
+        polls += 1;
+        if (polls === 3) count = 0;
+      },
+      now: () => clock,
+      deadlineMs: 10_000,
+    });
+    expect(idle).toBe(true);
+    expect(polls).toBe(3);
+  });
+
+  it("gives up at the deadline instead of waiting forever", async () => {
+    let clock = 0;
+    const idle = await waitUntilNoTurnsRunning({
+      runningCount: () => 1,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      now: () => clock,
+      deadlineMs: 2_500,
+      pollMs: 1_000,
+    });
+    expect(idle).toBe(false);
+    expect(clock).toBeGreaterThanOrEqual(2_500);
   });
 });

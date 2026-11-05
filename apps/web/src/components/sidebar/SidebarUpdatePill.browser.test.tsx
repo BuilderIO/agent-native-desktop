@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   return {
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
+    run: vi.fn(async () => undefined),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -41,6 +42,7 @@ vi.mock("./useUpdateEverything", () => ({
     providerCount: 0,
     rows: [],
     restarts: [],
+    run: mocks.run,
   }),
 }));
 
@@ -117,27 +119,29 @@ describe("SidebarUpdatePill release notes", () => {
 });
 
 describe("SidebarUpdatePill update everything", () => {
-  it("does not refocus the update button after a pointer cancel", async () => {
+  // Retired in the open: these cases asserted the "Update N machines?" dialog (Cancel visible,
+  // Escape closes it) that Steve asked to remove on 11/4 15:13. Its safety - no restart under a
+  // running turn - now lives in the run (waitUntilNoTurnsRunning).
+  it("starts the update on the first click instead of asking", async () => {
+    mocks.run.mockClear();
     setup(null, { hasUpdates: true });
     await using screen = await render(<SidebarUpdatePill />);
     const button = screen.getByRole("button", { name: "Update everything" });
     await userEvent.click(button);
-    const cancel = page.getByRole("button", { name: "Cancel" });
-    await expect.element(cancel).toBeVisible();
 
-    await userEvent.click(cancel);
-    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
-    expect(document.activeElement).not.toBe(button.element());
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(page.getByRole("button", { name: "Cancel" }).query()).toBeNull();
   });
 
-  it("returns focus to the update button after Escape", async () => {
+  it("keeps focus on the update button, since there is no dialog to return from", async () => {
+    mocks.run.mockClear();
     setup(null, { hasUpdates: true });
     await using screen = await render(<SidebarUpdatePill />);
     const button = screen.getByRole("button", { name: "Update everything" });
     await userEvent.click(button);
-    await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
 
-    await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(document.activeElement).toBe(button.element()));
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
+    expect(document.activeElement).toBe(button.element());
   });
 });
