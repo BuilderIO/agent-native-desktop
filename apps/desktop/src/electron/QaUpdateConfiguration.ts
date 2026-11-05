@@ -96,8 +96,8 @@ export function configureQaUpdater(input: QaUpdaterInput): QaUpdaterResult {
   ])
     if (!argv.includes(required)) refuse();
 
-  // An explicit operator opt-out must never be overridden by the QA path.
-  const operatorSetting = env.T3CODE_DISABLE_AUTO_UPDATE;
+  // An explicit operator opt-out must never be overridden by the QA path; both names count, ours first.
+  const operatorSetting = env.AGENT_NATIVE_DISABLE_AUTO_UPDATE ?? env.T3CODE_DISABLE_AUTO_UPDATE;
   if (operatorSetting !== undefined && operatorSetting !== "0" && operatorSetting !== "false")
     refuse();
 

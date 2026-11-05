@@ -41,9 +41,33 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("honours our own opt-out name, and says so in the reason users read", () => {
+    const harness = makeHarness({ env: { AGENT_NATIVE_DISABLE_AUTO_UPDATE: "true" } });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const state = yield* updates.getState;
+        assert.equal(state.enabled, false);
+        assert.equal(
+          state.message,
+          "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.",
+        );
+        assert.equal(
+          /T3CODE_/.test(state.message ?? ""),
+          false,
+          "a user-visible reason must not name the pre-rename setting",
+        );
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
+    // The reason text names OUR setting now (brand rule: user-visible copy must not show another project's identifier).
+    // This case keeps using the pre-rename variable on purpose, so the fallback stays covered by the same assertion.
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
-    const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    const reason =
+      "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.";
 
     return Effect.scoped(
       Effect.gen(function* () {
