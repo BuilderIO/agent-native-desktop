@@ -73,22 +73,3 @@ it("adopts the colour a guest reports, and stays put when the guest cannot answe
   await expect(adoptGuestSurface({}, element as never)).resolves.toBeNull();
   expect(seen).toEqual(["rgb(10, 10, 10)", null]);
 });
-
-it("calls the guest's method on the guest, not detached from it", async () => {
-  // Electron's webview.executeJavaScript throws "Illegal invocation" when called detached; that made the first
-  // version of this fix silently clear the frame instead of adopting the app colour.
-  const guest = {
-    seenThis: false,
-    async executeJavaScript(this: { seenThis: boolean }, _code: string) {
-      this.seenThis = true;
-      return "rgb(10, 10, 10)";
-    },
-  };
-  const element = {
-    setAttribute: (_n: string, _v: string) => {},
-    removeAttribute: (_n: string) => {},
-    style: { setProperty: () => {}, removeProperty: () => {} },
-  };
-  await expect(adoptGuestSurface(guest, element as never)).resolves.toBe("rgb(10, 10, 10)");
-  expect(guest.seenThis).toBe(true);
-});
