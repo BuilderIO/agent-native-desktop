@@ -41,6 +41,10 @@ export function readRecorderState() {
     save: !element("save").hidden,
     region: !element("region").hidden,
     localRecordingMode: featureConfig?.localRecordingMode ?? "off",
+    // Source authStatus === "authed" (app.tsx 1263). The host answers from the real session;
+    // until it does we keep the source's optimistic default so a signed-in popover does not
+    // flash a disabled start button.
+    authed,
     // Source voiceDictationEnabled: the Clips voice lab (which defaults on) plus
     // featureConfig.voiceEnabled !== false (app.tsx 1363).
     voiceDictationEnabled: featureConfig?.voiceEnabled !== false,
@@ -54,6 +58,7 @@ export function readRecorderState() {
 // config.rs feature-config.json); the host serves it over the recorder bridge.
 let featureConfig: { localRecordingMode?: string; voiceEnabled?: boolean } | undefined;
 let storageConfigured: boolean | undefined;
+let authed = true;
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -81,6 +86,18 @@ export function installController() {
     .then((value) => {
       if (value && typeof value === "object")
         storageConfigured = (value as { configured?: boolean }).configured === true;
+      refresh();
+    })
+    .catch(() => {});
+  void bridge()
+    .request("authStatus")
+    .then((value) => {
+      if (
+        value &&
+        typeof value === "object" &&
+        typeof (value as { authed?: unknown }).authed === "boolean"
+      )
+        authed = (value as { authed: boolean }).authed;
       refresh();
     })
     .catch(() => {});
