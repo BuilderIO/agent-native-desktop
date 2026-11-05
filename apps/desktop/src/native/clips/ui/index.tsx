@@ -10,14 +10,17 @@ import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
 import { BottomHint } from "./components/BottomHint.tsx";
-import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
-import { recorderError } from "./lib/recorder-error.ts";
+import {
+  isPermissionFailure,
+  recorderError,
+  recordingPermissionPanes,
+} from "./lib/recorder-error.ts";
 import {
   recorderFinalizing,
   recorderReadinessPending,
@@ -43,7 +46,6 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
 function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const state = useRecorder();
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
-  const [readinessOpen, setReadinessOpen] = useState(true);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
   const [systemAudio, setSystemAudio] = useState(true);
   const appRef = useRef<HTMLDivElement>(null);
@@ -92,6 +94,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       });
   };
   const failure = recorderError(state.error);
+  // Source app.tsx:5509-5555: the permission banner always renders for a capture-permission
+  // message, and its pane buttons come from the capture config, not from the error text. A
+  // camera-preview failure is the source's separate cameraError case (kind camera, pane camera).
+  const permissionRecording = failure.kind === "recording" && isPermissionFailure(state.error);
+  const bannerKind: "recording" | "speech" | "camera" =
+    state.retry === "camera" && permissionRecording
+      ? "camera"
+      : failure.kind === "speech"
+        ? "speech"
+        : "recording";
+  const bannerPanes: MacosPrivacyPane[] = permissionRecording
+    ? state.retry === "camera"
+      ? ["camera"]
+      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+    : failure.panes;
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
@@ -216,11 +233,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               <SessionExpiredBanner onReconnect={() => request("idle")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
-            ) : failure.panes.length ? (
+            ) : permissionRecording || failure.kind === "speech" ? (
               <PermissionRecoveryBanner
-                kind={failure.kind}
+                kind={bannerKind}
                 message={failure.message}
-                panes={failure.panes}
+                panes={bannerPanes}
                 onRetry={retryFailure}
                 onOpenPermission={openPermission}
               />
@@ -232,23 +249,13 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 </Button>
               </div>
             )}
-            {failure.panes.length ? (
-              <ReadinessPanel
-                mode={captureMode}
-                cameraOn={state.camera}
-                micOn={state.mic}
-                includeFnMonitoring={false}
-                includeVoicePaste={false}
-                open={readinessOpen}
-                onOpenChange={setReadinessOpen}
-                onOpenPermission={openPermission}
-              />
-            ) : null}
           </>
         ) : null}
       </div>
       {recoveryEntry}
-      {state.storageMissing ? (
+      {/* Source app.tsx:5537-5542: the standalone storage banner shows only when there is no
+          capture error, the account is signed in, and local recording mode is off. */}
+      {!state.error && state.authed && state.storageMissing ? (
         <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
       ) : null}
       <div className="bottom-row">
