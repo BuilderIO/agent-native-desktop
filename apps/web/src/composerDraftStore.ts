@@ -1506,17 +1506,15 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
-  // A project change clears the app origin. An app draft is never moved to a different app, but a
-  // plain draft is adopted by the app the user opens the chat from - otherwise an empty plain draft
-  // would be reused as an app chat, which Steve ruled out.
-  const requestedOriginApp = options?.originApp ?? null;
-  const existingOriginApp = projectChanged ? null : (existingThread?.originApp ?? null);
+  // A draft is not a chat yet: it has no messages, so it follows whichever app the pane is showing.
+  // Only a thread that was actually created keeps its app for good (that is enforced server-side, at
+  // creation), which is what stops an app from reusing someone else's chat.
   const nextOriginApp =
     options?.originApp === undefined
-      ? existingOriginApp
-      : existingOriginApp !== null && existingOriginApp !== requestedOriginApp
-        ? existingOriginApp
-        : requestedOriginApp;
+      ? projectChanged
+        ? null
+        : (existingThread?.originApp ?? null)
+      : (options.originApp ?? null);
   return {
     threadId,
     environmentId: projectRef.environmentId,
