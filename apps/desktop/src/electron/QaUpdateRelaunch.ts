@@ -36,3 +36,19 @@ export function qaRelaunchQuarantineUserData(execPath: string): string | null {
   if (marker === null) return null;
   return NodePath.join(NodePath.dirname(marker), "relaunch-quarantine-userdata");
 }
+
+/**
+ * The marker is one-shot: the relaunch uses it to quarantine itself and clears it, so a later
+ * start is an ordinary one instead of being quarantined again for an update that already landed.
+ * Returns true when a marker was there and is now gone.
+ */
+export function consumeQaRelaunchMarker(
+  execPath: string,
+  remove: (path: string) => void,
+  existsSync: (path: string) => boolean,
+): boolean {
+  const marker = qaRelaunchMarkerPath(execPath);
+  if (marker === null || !existsSync(marker)) return false;
+  remove(marker);
+  return true;
+}

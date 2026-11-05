@@ -74,18 +74,23 @@ const isolated =
   proofRootOption !== undefined ||
   proofUpdate ||
   process.argv.includes("--agent-native-verify");
-// A QA copy relaunched by the platform installer starts with no proof arguments, which would
-// open the daily profile. Quarantine it instead: keep its userdata beside its own bundle and
-// stop before any window or daily-profile write.
+// A QA copy relaunched by the platform installer has no proof arguments, so it must not open the
+// daily profile: keep its userdata beside its own bundle, clear the one-shot marker, and START.
+// Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
+// to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
-  const { qaRelaunchMarkerExists, qaRelaunchQuarantineUserData } =
+  const { qaRelaunchMarkerExists, qaRelaunchQuarantineUserData, consumeQaRelaunchMarker } =
     require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
   if (qaRelaunchMarkerExists(process.execPath, fs.existsSync)) {
     const quarantine = qaRelaunchQuarantineUserData(process.execPath);
     if (quarantine !== null) {
       const { app } = require("electron") as typeof import("electron");
       app.setPath("userData", quarantine);
-      app.exit(0);
+      consumeQaRelaunchMarker(
+        process.execPath,
+        (marker) => fs.rmSync(marker, { force: true }),
+        fs.existsSync,
+      );
     }
   }
 }
