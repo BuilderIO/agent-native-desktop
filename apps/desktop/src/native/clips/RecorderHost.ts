@@ -819,6 +819,25 @@ export async function createRecorderHost(options: {
         visible: !!popover && !popover.isDestroyed() && popover.isVisible(),
       });
     }
+    // Source authStatus (app.tsx 1263): "unknown" | "authed" | "anon" | "unavailable".
+    // The popover only needs the boolean: the source disables its start button while local
+    // recording mode is off and the account is not signed in (app.tsx 4857).
+    if (command === "authStatus") {
+      try {
+        const owner = options.session();
+        const response = await owner.fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+        });
+        if (!response.ok) return { authed: false };
+        const value: unknown = await response.json().catch(() => undefined);
+        return {
+          authed: object(value) && typeof value.email === "string" && !!value.email.trim(),
+        };
+      } catch {
+        return { authed: false };
+      }
+    }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());

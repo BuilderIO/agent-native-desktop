@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   recorderFinalizing,
+  recorderReadinessPending,
   recorderRecordingInFlight,
   recorderStartLabel,
   recorderStartPending,
@@ -50,6 +51,20 @@ describe("recorder start button copy", () => {
     expect(recorderStartLabel("Recording…", "camera", "stopping")).toBe(
       "Finishing last recording…",
     );
+  });
+});
+
+// Source recordingReadinessPending (app.tsx 4857): the popover start button waits for a
+// signed-in account only while local recording mode is off.
+describe("recorder start readiness", () => {
+  it("waits for sign-in when the source records to the cloud", () => {
+    expect(recorderReadinessPending("off", false)).toBe(true);
+    expect(recorderReadinessPending("off", true)).toBe(false);
+  });
+
+  it("never waits for sign-in in local recording mode", () => {
+    expect(recorderReadinessPending("composed", false)).toBe(false);
+    expect(recorderReadinessPending("separate", false)).toBe(false);
   });
 });
 
