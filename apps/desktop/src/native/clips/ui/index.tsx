@@ -19,7 +19,7 @@ import { UpdateBanner } from "./components/UpdateBanner.tsx";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
-  UPDATE_RESTART_MESSAGE,
+  desktopUpdateRestartMessage,
   isPermissionFailure,
   desktopRecorderError,
   recordingPermissionPanes,
@@ -260,7 +260,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             ) : permissionRecording || failure.kind === "speech" ? (
               pendingUpdateVersion !== undefined && permissionRecording ? (
                 <UpdateRestartBanner
-                  message={UPDATE_RESTART_MESSAGE}
+                  message={desktopUpdateRestartMessage}
                   onRestart={() => installUpdate(pendingUpdateVersion)}
                 />
               ) : (
