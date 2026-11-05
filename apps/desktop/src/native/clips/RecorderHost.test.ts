@@ -885,6 +885,10 @@ describe("recorder surfaces", () => {
       title: "QA test run 7",
     })) as { url: string };
     expect(f.openClip).toHaveBeenCalledOnce();
+    // Source app.tsx:3814-3816 auto-copies the share link after a successful upload, so the
+    // clipboard already holds the URL before the user asks for it explicitly.
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
     await expect(f.invoke(0, "copyLink", { url: "https://evil.invalid/r/forged" })).rejects.toThrow(
@@ -944,6 +948,10 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "recording", { camera: false });
     const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    // The upload auto-copies the link (source app.tsx:3814-3816); count that, then isolate the
+    // explicit copy so each assertion still means "one copy per completed upload".
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledOnce();
     await f.invoke(0, "discardPending");
@@ -953,7 +961,7 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
     await f.invoke(0, "prepare");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
-    expect(f.clipboard).toHaveBeenCalledOnce();
+    expect(f.clipboard).toHaveBeenCalledTimes(2);
   });
 
   it("rejects untrusted, non-recorder and injected local save requests before any dialog", async () => {
