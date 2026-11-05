@@ -1,8 +1,8 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
-import { type AnimationEventHandler, useEffect, useRef, useState } from "react";
+import type { AnimationEventHandler } from "react";
 
-import { resolveDownloadRingPercent } from "./desktopUpdateRing";
+import { useDownloadRingPercent } from "./useDownloadRingPercent";
 
 const DOWNLOAD_PROGRESS_RADIUS = 14;
 const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
@@ -49,30 +49,8 @@ function DesktopUpdateAvailableIcon() {
   );
 }
 
-/** Ticks while a download runs so the ring acknowledges the click before the first event. */
-function useDownloadRingPercent(realPercent: number | null): number {
-  const startedAt = useRef<number | null>(null);
-  const [shown, setShown] = useState(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this keeps the ring in step with a 120ms timer while the download runs, so the click is acknowledged before the first event arrives
-  useEffect(() => {
-    if (startedAt.current === null) startedAt.current = Date.now();
-    const tick = () =>
-      setShown((previous) =>
-        resolveDownloadRingPercent({
-          elapsedMs: Date.now() - (startedAt.current ?? Date.now()),
-          realPercent,
-          previous,
-        }),
-      );
-    tick();
-    const timer = window.setInterval(tick, 120);
-    return () => window.clearInterval(timer);
-  }, [realPercent]);
-  return shown;
-}
-
 function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
-  const normalizedPercent = useDownloadRingPercent(percent);
+  const normalizedPercent = useDownloadRingPercent({ active: true, realPercent: percent });
   const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
 
   return (
