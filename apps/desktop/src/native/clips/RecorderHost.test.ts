@@ -180,10 +180,13 @@ async function fixture(
     revokeSession() {
       selectedSession = undefined;
     },
-    replaceSession() {
+    selectOriginalSession() {
+      selectedSession = session;
+    },
+    replaceSession(next?: Electron.Session) {
       // A new Session object for the same signed-in identity: the shell re-resolved its app
       // session (native-qa 11/3 14:20), which must not be mistaken for a workspace change.
-      selectedSession = { fetch, cookies } as unknown as Electron.Session;
+      selectedSession = next ?? ({ fetch, cookies } as unknown as Electron.Session);
     },
     host,
     windows,
@@ -517,6 +520,159 @@ describe("recorder surfaces", () => {
     })) as { url: string };
     expect(result.url).toContain("/r/");
     expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(true);
+  });
+  it("revokes capture if the replacement session changes authentication while its identity is checked", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const nextCookies = new NodeEvents.EventEmitter();
+    const next = {
+      fetch: vi.fn(() => response),
+      cookies: nextCookies,
+    } as unknown as Electron.Session;
+    f.replaceSession(next);
+    const reconciliation = f.host.reconcileSession();
+    nextCookies.emit("changed", {}, { httpOnly: true });
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(nextCookies.listenerCount("changed")).toBe(0);
+  });
+  it("does not adopt an identity response for a session that is no longer selected", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => response),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const reconciliation = f.host.reconcileSession();
+    const selected = {
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(selected);
+    await f.host.reconcileSession();
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(
+      (oldCandidate.cookies as unknown as NodeEvents.EventEmitter).listenerCount("changed"),
+    ).toBe(0);
+  });
+  it("keeps a new capture reconciliation independent of an older unresolved identity check", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let releaseOld!: (response: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      releaseOld = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => oldResponse),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const oldCheck = f.host.reconcileSession();
+    f.replaceSession({
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await f.invoke(0, "prepare");
+    let releaseNew!: (response: Response) => void;
+    const newResponse = new Promise<Response>((resolve) => {
+      releaseNew = resolve;
+    });
+    const newFetch = vi.fn(() => newResponse);
+    f.replaceSession({
+      fetch: newFetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    const newCheck = f.host.reconcileSession();
+    releaseOld(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await oldCheck;
+    await f.host.reconcileSession();
+    expect(newFetch).toHaveBeenCalledOnce();
+    releaseNew(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await newCheck;
+    await expect(f.invoke(0, "recording", { camera: false })).resolves.toBeUndefined();
+  });
+  it("cancels an old replacement check when a new recording is prepared", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    f.selectOriginalSession();
+    await f.invoke(0, "prepare");
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("cancels an outstanding replacement-session check when the host is disposed", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    expect(cookies.listenerCount("changed")).toBe(1);
+    f.host.dispose();
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("rejects an explicit refusal even when the replacement response names the same identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        email: "qa@example.invalid",
+        userId: "qa-user",
+        orgId: "qa-org",
+        approvalRequired: true,
+      }),
+    );
+    f.replaceSession({
+      fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it("does not adopt a replacement when the original workspace identity is incomplete", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async () => Response.json({ email: "qa@example.invalid" }));
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
   });
   it("still invalidates when the replacement session answers with a different identity", async () => {
     await using f = await fixture();
