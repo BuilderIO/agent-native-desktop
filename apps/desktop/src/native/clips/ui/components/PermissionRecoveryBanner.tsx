@@ -20,12 +20,14 @@ export function PermissionRecoveryBanner({
   panes,
   onRetry,
   onOpenPermission,
+  onRelaunch,
 }: {
   kind: "recording" | "speech" | "camera";
   message: string;
   panes: MacosPrivacyPane[];
   onRetry: () => void;
   onOpenPermission: (pane: MacosPrivacyPane) => void;
+  onRelaunch?: () => void;
 }) {
   const title =
     kind === "speech"
@@ -61,6 +63,17 @@ export function PermissionRecoveryBanner({
                 </Button>
               ))
             : null}
+          {isMacPlatform() && uniquePanes.includes("screen") && onRelaunch ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="permission-action h-7 px-2 text-xs"
+              onClick={onRelaunch}
+            >
+              Quit and reopen
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="destructive"

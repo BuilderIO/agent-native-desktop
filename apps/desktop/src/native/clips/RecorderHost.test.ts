@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   dialog: vi.fn(),
   media: vi.fn(),
   askMedia: vi.fn(),
+  relaunch: vi.fn(),
 }));
 vi.mock("electron", () => ({
   BrowserWindow: function BrowserWindow(options: unknown) {
@@ -140,6 +141,7 @@ async function fixture(
     openClip,
     openLibrary,
     openSettings,
+    relaunchApp: mocks.relaunch,
     registerWindow: registered,
     onError,
     ...(settings ? { settings } : {}),
@@ -373,6 +375,17 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "recording", { camera: false });
     await expect(f.invoke(1, "requestScreenPermission")).rejects.toThrow("unavailable");
     expect(mocks.sources).toHaveBeenCalledOnce();
+  });
+  it("relaunches only from the trusted idle recorder and protects pending capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    await expect(f.invoke(1, "relaunchRecorderApp")).rejects.toThrow("unavailable");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
   });
   it("anchors at the tray and clamps on a negative-coordinate display", () => {
     expect(
