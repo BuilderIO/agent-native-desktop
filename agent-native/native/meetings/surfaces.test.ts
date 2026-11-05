@@ -1579,3 +1579,70 @@ NodeTest.test("late consent mutation completion cannot revive a revoked widget",
   );
   f.surfaces.dispose();
 });
+
+NodeTest.test("floating cards report pointer entry before the cursor poll", async () => {
+  for (const kind of ["notice", "offer", "dock"]) {
+    const f = fixture(false, undefined, undefined, undefined, kind === "offer");
+    if (kind === "dock") await f.surfaces.update({ upcoming: [], recording: true });
+    else await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+    const w = f.windows[0]!;
+    const script = w.scripts.filter((value) => value.includes("reportFloatingHover")).at(-1);
+    NodeAssert.ok(script, `${kind} must install the renderer pointer bridge`);
+    const reports: boolean[] = [];
+    const listeners = new Map<string, () => void>();
+    let hovered = false;
+    const card = {
+      isConnected: true,
+      matches: () => hovered,
+      addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+      removeEventListener: (name: string) => listeners.delete(name),
+    };
+    const initialVersion = /data-meter-version="([^"]+)"/.exec(
+      decodeURIComponent(w.loads.at(-1)!),
+    )![1]!;
+    const body = { dataset: { meterVersion: initialVersion } };
+    const pageListeners = new Map<string, () => void>();
+    const document = { body, querySelector: () => card };
+    const context = {
+      document,
+      window: {
+        desktopBridge: {
+          native: { reportFloatingHover: (inside: boolean) => reports.push(inside) },
+        },
+        addEventListener: (name: string, fn: () => void) => pageListeners.set(name, fn),
+        removeEventListener: (name: string) => pageListeners.delete(name),
+      },
+    };
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
+    NodeAssert.deepEqual(reports, [false]);
+    hovered = true;
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.at(-1), true);
+    hovered = false;
+    listeners.get("pointerleave")!();
+    NodeAssert.equal(reports.at(-1), false);
+    // A retained consent document installs again without accumulating callbacks.
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
+    NodeAssert.equal(listeners.size, 2);
+    hovered = true;
+    NodeAssert.equal(reports.at(-1), false);
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.at(-1), true);
+    const beforeStale = reports.length;
+    body.dataset.meterVersion = `${kind}:stale`;
+    listeners.get("pointerleave")!();
+    NodeAssert.equal(reports.length, beforeStale);
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), false);
+    body.dataset.meterVersion = initialVersion;
+    card.isConnected = false;
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.length, beforeStale);
+    card.isConnected = true;
+    pageListeners.get("pagehide")!();
+    NodeAssert.equal(reports.at(-1), false);
+    NodeAssert.equal(listeners.size, 0);
+    NodeAssert.equal(pageListeners.size, 0);
+    NodeAssert.equal(NodeVM.runInNewContext(script, { document, window: {} }), false);
+    f.surfaces.dispose();
+  }
+});

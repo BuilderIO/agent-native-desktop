@@ -78,6 +78,7 @@ NodeTest.test(
         destroyed++;
       }
     }
+    let floatingWindows = 0;
     const windows: Window[] = [];
     const screenEvents = new NodeEvents.EventEmitter();
     let displayWidth = 1000;
@@ -142,6 +143,10 @@ NodeTest.test(
     };
     const desktop = bootMeetingDesktopElectron({
       electron,
+      createFloatingWindow: () => {
+        floatingWindows++;
+        return new Window();
+      },
       trayIcon: "fixture-icon",
       onState(state) {
         observedStates.push(state);
@@ -196,6 +201,9 @@ NodeTest.test(
       (window) => window.html.includes("Meeting detected") && !window.hidden,
     );
     NodeAssert.ok(notice);
+    await t.test("notice creation uses the registered floating-window factory", () => {
+      NodeAssert.equal(floatingWindows, 1);
+    });
     const startHref = /href="([^"]*\/start)"/.exec(notice.html)?.[1];
     NodeAssert.ok(startHref);
     notice.navigate!({ preventDefault() {} }, startHref);

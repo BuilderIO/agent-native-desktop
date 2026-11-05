@@ -654,6 +654,48 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           }
           if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
         }
+        if (
+          (kind === "notice" || kind === "offer" || kind === "dock") &&
+          w.webContents.executeJavaScript
+        ) {
+          // The preload reports card transitions immediately; cursor sampling remains
+          // responsible for initial placement and product hover timers.
+          await w.webContents.executeJavaScript(`(() => {
+            const report = globalThis.window?.desktopBridge?.native?.reportFloatingHover;
+            const expected = ${JSON.stringify(`${kind}:${version}`)};
+            if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
+            const card = document.querySelector(${JSON.stringify(kind === "notice" ? ".notice-card" : kind === "offer" ? ".offer-card" : ".recording-pill,.recording-panel")});
+            if (!card) return false;
+            card.__meetingPointerCleanup?.();
+            const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
+            const enter = () => { if (current()) report(true); };
+            const leave = () => { if (current()) report(false); };
+            const cleanup = () => {
+              card.removeEventListener('pointerenter', enter);
+              card.removeEventListener('pointerleave', leave);
+              window.removeEventListener('pagehide', hide);
+              delete card.__meetingPointerCleanup;
+            };
+            const hide = () => { leave(); cleanup(); };
+            card.addEventListener('pointerenter', enter);
+            card.addEventListener('pointerleave', leave);
+            window.addEventListener('pagehide', hide);
+            card.__meetingPointerCleanup = cleanup;
+            report(card.matches(':hover'));
+            return true;
+          })()`);
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (
+            epoch !== generation ||
+            versions.get(kind) !== version ||
+            windowRoles.get(w) !== kind ||
+            w.isDestroyed()
+          )
+            return;
+        }
         if (kind === "notice" && w.webContents.executeJavaScript) {
           // Read only our local component's hit region. The rest of this transparent
           // window must let clicks reach the application underneath it.
