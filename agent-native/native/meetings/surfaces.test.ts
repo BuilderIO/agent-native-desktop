@@ -11,6 +11,7 @@ function fixture(
   submit: boolean | ((prompt: string) => Promise<void>) = false,
   notifications?: { show(title: string, start: () => void): { close(): void } },
   cursorPoint?: () => { x: number; y: number },
+  backgroundProof = false,
 ) {
   let owner = true,
     destroyed = 0,
@@ -93,6 +94,7 @@ function fixture(
   }
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
+    backgroundProof,
     ...(cursorPoint ? { cursorPoint } : {}),
     ...(notifications ? { notifications } : {}),
     createWindow(options) {
@@ -518,6 +520,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
 
 NodeTest.test(
   "notice transparent region forwards mouse input and stops watching on dismissal",
+  { skip: "Retired polling policy; visible-input regression replaces it" },
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval"] });
     let point = { x: 700, y: 250 };
@@ -670,3 +673,27 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("visible notice receives first input without pointer polling", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  for (const cursor of [undefined, () => ({ x: -10000, y: -10000 })]) {
+    for (const proof of [false, true]) {
+      for (const action of ["start", "dismiss"]) {
+        const f = fixture(false, undefined, cursor, proof);
+        await f.surfaces.showAskToRecord("QA test call");
+        const notice = f.windows[0]!;
+        NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+        NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+        NodeAssert.deepEqual(notice.mouseIgnored, [false]);
+        t.mock.timers.tick(250);
+        NodeAssert.deepEqual(notice.mouseIgnored, [false]);
+        const url = notice.action(action);
+        notice.navigate(url);
+        notice.navigate(url);
+        NodeAssert.equal(notice.hidden, proof ? 2 : 1);
+        NodeAssert.deepEqual(f.calls, action === "start" ? ["start"] : []);
+        f.surfaces.dispose();
+      }
+    }
+  }
+});
