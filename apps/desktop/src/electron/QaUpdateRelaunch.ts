@@ -76,11 +76,17 @@ export function qaQuarantineRequired(
 }
 
 export type QaQuarantineRoots =
-  | { readonly kind: "bundle"; readonly userData: string; readonly home: string }
+  | {
+      readonly kind: "bundle";
+      readonly userData: string;
+      readonly home: string;
+      readonly profileRoot: string;
+    }
   | {
       readonly kind: "temp";
       readonly userData: string;
       readonly home: string;
+      readonly profileRoot: string;
       readonly reason: string;
     };
 
@@ -104,7 +110,7 @@ export function resolveQaQuarantineRoots(
   try {
     io.mkdir(userData);
     io.mkdir(home);
-    return { kind: "bundle", userData, home };
+    return { kind: "bundle", userData, home, profileRoot: io.join(userData, "..") };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     const root = io.mkdtemp(io.join(io.tmpdir(), "agent-native-quarantine-"));
@@ -112,7 +118,7 @@ export function resolveQaQuarantineRoots(
     const tempHome = io.join(root, "relaunch-quarantine-home");
     io.mkdir(tempUserData);
     io.mkdir(tempHome);
-    return { kind: "temp", userData: tempUserData, home: tempHome, reason };
+    return { kind: "temp", userData: tempUserData, home: tempHome, profileRoot: root, reason };
   }
 }
 
