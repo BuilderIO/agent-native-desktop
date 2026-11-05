@@ -552,9 +552,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         const w = getWindow(kind);
         const [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
         const bounds = positionSurface(kind, w, width, height);
-        if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
+        if (kind === "notice") {
           stopPointerWatch("notice");
-          w.setIgnoreMouseEvents?.(true, { forward: true });
+          w.setIgnoreMouseEvents?.(false);
         }
         active.set(kind, {
           version,
@@ -654,17 +654,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           }
           if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
         }
-        if (
-          (kind === "notice" || kind === "offer" || kind === "dock") &&
-          w.webContents.executeJavaScript
-        ) {
+        if ((kind === "offer" || kind === "dock") && w.webContents.executeJavaScript) {
           // The preload reports card transitions immediately; cursor sampling remains
           // responsible for initial placement and product hover timers.
           await w.webContents.executeJavaScript(`(() => {
             const report = globalThis.window?.desktopBridge?.native?.reportFloatingHover;
             const expected = ${JSON.stringify(`${kind}:${version}`)};
             if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
-            const card = document.querySelector(${JSON.stringify(kind === "notice" ? ".notice-card" : kind === "offer" ? ".offer-card" : ".recording-pill,.recording-panel")});
+            const card = document.querySelector(${JSON.stringify(kind === "offer" ? ".offer-card" : ".recording-pill,.recording-panel")});
             if (!card) return false;
             card.__meetingPointerCleanup?.();
             const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
@@ -697,8 +694,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             return;
         }
         if (kind === "notice" && w.webContents.executeJavaScript) {
-          // Read only our local component's hit region. The rest of this transparent
-          // window must let clicks reach the application underneath it.
+          // Measure the card for its small window, independently of its entrance transform.
+          // The visible notice accepts input without waiting for a cursor sample.
           const value = await w.webContents.executeJavaScript(
             "(()=>{const e=document.querySelector('.notice-card');return e?{x:e.offsetLeft,y:e.offsetTop,width:e.offsetWidth,height:e.offsetHeight}:null})()",
           );
@@ -721,36 +718,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             Math.ceil(rect.height) + 24,
           );
           w.setBounds(bounds);
-          let ignored = true;
-          const sample = () => {
-            if (!current()) {
-              revoke();
-              return;
-            }
-            if (versions.get(kind) !== version || w.isDestroyed()) {
-              stopPointerWatch("notice");
-              return;
-            }
-            const point = options.cursorPoint!();
-            const x = point.x - bounds.x,
-              y = point.y - bounds.y;
-            const next = !(
-              x >= rect.x &&
-              x < rect.x + rect.width &&
-              y >= rect.y &&
-              y < rect.y + rect.height
-            );
-            if (next !== ignored) {
-              ignored = next;
-              w.setIgnoreMouseEvents?.(next, { forward: true });
-            }
-          };
-          if (options.cursorPoint) sample();
-          if (options.cursorPoint && !options.backgroundProof) {
-            const timer = setInterval(sample, 50);
-            timer.unref();
-            pointerTimers.set("notice", timer);
-          }
         }
         if (kind === "offer" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("offer");

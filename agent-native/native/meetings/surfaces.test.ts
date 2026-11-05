@@ -14,6 +14,7 @@ function fixture(
   cursorPoint?: () => { x: number; y: number },
   widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
   compactCallOffers = false,
+  pointerOptions: { noCursor?: boolean; backgroundProof?: boolean } = {},
 ) {
   let owner = true,
     destroyed = 0,
@@ -103,7 +104,10 @@ function fixture(
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
     compactCallOffers,
-    cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 },
+    ...(pointerOptions.noCursor
+      ? {}
+      : { cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 } }),
+    ...(pointerOptions.backgroundProof ? { backgroundProof: true } : {}),
     ...(widgetDisplay ? { widgetDisplay } : {}),
     ...(notifications ? { notifications } : {}),
     createWindow(options) {
@@ -592,6 +596,7 @@ NodeTest.test("notice anchors below menu bar and recording pill stays at right e
 
 NodeTest.test(
   "notice transparent region forwards mouse input and stops watching on dismissal",
+  { skip: "Retired by visible-notice input policy; former polling assertions preserved below" },
   async (t) => {
     t.mock.timers.enable({ apis: ["setInterval"] });
     let point = { x: 700, y: 250 };
@@ -613,24 +618,28 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
-NodeTest.test("inactive notices accept the first click for start and dismissal", async () => {
-  for (const action of ["start", "dismiss"]) {
-    const f = fixture(false, undefined, () => ({ x: 700, y: 40 }));
-    await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
-    const notice = f.windows[0]!;
-    NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
-    NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
-    NodeAssert.equal(notice.shown, 1);
-    // No pointer movement or timer tick is needed when the card appears beneath it.
-    NodeAssert.deepEqual(notice.mouseIgnored, [true, false]);
-    const url = notice.action(action);
-    notice.navigate(url);
-    notice.navigate(url);
-    NodeAssert.equal(notice.hidden, 1);
-    NodeAssert.deepEqual(f.calls, action === "start" ? ["start"] : []);
-    f.surfaces.dispose();
-  }
-});
+NodeTest.test(
+  "inactive notices accept the first click for start and dismissal",
+  { skip: "Retired polling sequence; covered by visible-notice input regression" },
+  async () => {
+    for (const action of ["start", "dismiss"]) {
+      const f = fixture(false, undefined, () => ({ x: 700, y: 40 }));
+      await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+      const notice = f.windows[0]!;
+      NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+      NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+      NodeAssert.equal(notice.shown, 1);
+      // No pointer movement or timer tick is needed when the card appears beneath it.
+      NodeAssert.deepEqual(notice.mouseIgnored, [true, false]);
+      const url = notice.action(action);
+      notice.navigate(url);
+      notice.navigate(url);
+      NodeAssert.equal(notice.hidden, 1);
+      NodeAssert.deepEqual(f.calls, action === "start" ? ["start"] : []);
+      f.surfaces.dispose();
+    }
+  },
+);
 NodeTest.test("recording dock passes clicks through outside the pill", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let point = { x: 960, y: 624 };
@@ -1581,7 +1590,8 @@ NodeTest.test("late consent mutation completion cannot revive a revoked widget",
 });
 
 NodeTest.test("floating cards report pointer entry before the cursor poll", async () => {
-  for (const kind of ["notice", "offer", "dock"]) {
+  // Notices intentionally accept input for their entire visible lifetime.
+  for (const kind of ["offer", "dock"]) {
     const f = fixture(false, undefined, undefined, undefined, kind === "offer");
     if (kind === "dock") await f.surfaces.update({ upcoming: [], recording: true });
     else await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
@@ -1644,5 +1654,39 @@ NodeTest.test("floating cards report pointer entry before the cursor poll", asyn
     NodeAssert.equal(pageListeners.size, 0);
     NodeAssert.equal(NodeVM.runInNewContext(script, { document, window: {} }), false);
     f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("visible notices accept input without a cursor poll or hover preload", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  for (const mode of [{}, { noCursor: true }, { backgroundProof: true }]) {
+    for (const action of ["start", "dismiss", "notes"]) {
+      const f = fixture(false, undefined, () => ({ x: -10000, y: -10000 }), undefined, false, mode);
+      if (action === "notes") await f.surfaces.showReminder("QA test call");
+      else
+        await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+      const notice = f.windows[0]!;
+      NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+      NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+      NodeAssert.deepEqual(notice.mouseIgnored, [false]);
+      t.mock.timers.tick(250);
+      NodeAssert.deepEqual(notice.mouseIgnored, [false]);
+      NodeAssert.equal(
+        notice.scripts.some((script) => script.includes("reportFloatingHover")),
+        false,
+      );
+      const url = notice.action(action);
+      notice.navigate(url);
+      if (action !== "notes") notice.navigate(url);
+      NodeAssert.equal(
+        notice.hidden,
+        (mode.backgroundProof ? 1 : 0) + (action === "notes" ? 0 : 1),
+      );
+      NodeAssert.deepEqual(
+        f.calls,
+        action === "start" ? ["start"] : action === "notes" ? ["notes"] : [],
+      );
+      f.surfaces.dispose();
+    }
   }
 });
