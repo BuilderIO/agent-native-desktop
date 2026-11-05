@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  OrchestratorMcpFailure,
+  PreviewAutomationError,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
@@ -78,6 +84,8 @@ const run = <A, E>(
   invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
   invocationScope: unknown = undefined,
   appsOverrides: {
+    /** Makes the pane open fail, so the typed failure the caller sees can be asserted. */
+    readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;
     readonly call?: (
       tool: string,
       args: unknown,
@@ -122,11 +130,15 @@ const run = <A, E>(
     connect: () => Effect.die("connect not used"),
     focusHost: () => Effect.void,
     respond: () => Effect.void,
-    invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
-      Effect.sync(() => {
-        invocations.push(request);
-        return undefined;
-      })) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
+    invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      const failure = appsOverrides.openFailure;
+      if (failure === undefined)
+        return Effect.sync(() => {
+          invocations.push(request);
+          return undefined;
+        });
+      return Effect.fail(failure);
+    }) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
   });
   const call = (name: string, args: Record<string, unknown>) =>
     McpServer.McpServer.pipe(
@@ -213,6 +225,34 @@ describe("agent_native_app_open", () => {
         expect(result.isError).toBe(true);
         expect(text(result)).toContain("not on Calendar");
       }),
+    ),
+  );
+});
+
+describe("an app pane that cannot open", () => {
+  // The report that started this work was "open the calendar app" answering "unavailable". The typed
+  // failure came back without saying which app it was about, so it now carries the app and address.
+  it.effect("names the app and keeps the pane's own reason", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(true);
+          const payload = JSON.parse(text(result)) as { code: string; message: string };
+          expect(payload.code).toBe("provider_unavailable");
+          expect(payload.message).toBe(
+            "Calendar (https://labs.agent-native.com/calendar-2): The preview broker refused to open a pane.",
+          );
+        }),
+      [],
+      undefined,
+      {
+        openFailure: new OrchestratorMcpFailure({
+          code: "provider_unavailable",
+          message: "The preview broker refused to open a pane.",
+        }),
+      },
     ),
   );
 });
