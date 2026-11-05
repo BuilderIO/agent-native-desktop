@@ -19,7 +19,7 @@ import { UpdateBanner } from "./components/UpdateBanner.tsx";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
-  UPDATE_RESTART_MESSAGE,
+  desktopUpdateRestartMessage,
   isPermissionFailure,
   desktopRecorderError,
   recordingPermissionPanes,
@@ -31,7 +31,16 @@ import {
   recorderStartLabel,
   recorderStartPending,
 } from "./lib/recorder-copy.ts";
-import { requestOrOpenPermission, type MacosPrivacyPane } from "./lib/permission-status.ts";
+import {
+  permissionStatusForPane,
+  readPermissionStatuses,
+  requestOrOpenPermission,
+  type MacosPrivacyPane,
+} from "./lib/permission-status.ts";
+import {
+  screenAllowedButBlocked,
+  screenAllowedButBlockedMessage,
+} from "./lib/permission-banner.ts";
 import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
@@ -52,6 +61,10 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
   const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
   const [systemAudio, setSystemAudio] = useState(true);
+  const [screenAccess, setScreenAccess] = useState<{
+    error: string;
+    granted: boolean | null;
+  } | null>(null);
   const appRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = appRef.current;
@@ -113,6 +126,27 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ? ["camera"]
       : recordingPermissionPanes(captureMode, state.camera, state.mic)
     : failure.panes;
+  const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
+  // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
+  // read the host's real status once per error.
+  useEffect(() => {
+    if (!screenPaneBlocked) return;
+    let alive = true;
+    void readPermissionStatuses().then((statuses) => {
+      if (alive)
+        setScreenAccess({
+          error: state.error,
+          granted: permissionStatusForPane("screen", statuses),
+        });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [screenPaneBlocked, state.error]);
+  const screenStatus =
+    screenPaneBlocked && screenAccess?.error === state.error ? screenAccess.granted : null;
+  const grantedButBlocked = screenAllowedButBlocked(permissionRecording, bannerPanes, screenStatus);
+  const bannerMessage = grantedButBlocked ? screenAllowedButBlockedMessage : failure.message;
   // Source app.tsx:4473/5485: a hard capture-permission failure while an update is waiting for a
   // restart shows UpdateRestartBanner instead of the permission banner.
   const pendingUpdateVersion =
@@ -130,6 +164,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     state.localRecordingMode,
   );
   const retryFailure = () => {
+    // macOS already reports screen access allowed: retrying the capture is the only useful action.
+    if (grantedButBlocked) {
+      click("start");
+      return;
+    }
     const target = retryTarget({
       retry: state.retry,
       permissionRecording,
@@ -260,14 +299,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             ) : permissionRecording || failure.kind === "speech" ? (
               pendingUpdateVersion !== undefined && permissionRecording ? (
                 <UpdateRestartBanner
-                  message={UPDATE_RESTART_MESSAGE}
+                  message={desktopUpdateRestartMessage}
                   onRestart={() => installUpdate(pendingUpdateVersion)}
                 />
               ) : (
                 <PermissionRecoveryBanner
                   kind={bannerKind}
-                  message={failure.message}
+                  message={bannerMessage}
                   panes={bannerPanes}
+                  grantAlreadyAllowed={grantedButBlocked}
                   onRetry={retryFailure}
                   onOpenPermission={openPermission}
                   onRelaunch={() => request("relaunchRecorderApp")}
