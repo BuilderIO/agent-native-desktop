@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   IDLE_UPDATE_STATUS,
   updateBannerView,
+  updateRowCopy,
   updateStatusFromDesktop,
   updateWantsAutoDownload,
 } from "./update-status.ts";
@@ -133,5 +134,73 @@ describe("update banner visibility", () => {
     });
     // Source UpdateBanner: dismissedErrorMessage === status.message hides that banner.
     expect(updateBannerView(status, "net::ERR_CONNECTION")).toEqual({ kind: "hidden" });
+  });
+});
+
+// Source app.tsx:7736-7766 and renderUpdateControl: the General tab's Updates row is derived
+// from the same status, with the original's exact labels, descriptions and control choice.
+describe("settings updates row", () => {
+  const label = "Version 0.2.9";
+
+  it("shows only the plain version when the build cannot check for updates", () => {
+    expect(updateRowCopy(IDLE_UPDATE_STATUS, false, label)).toEqual({
+      label,
+      description: undefined,
+      action: null,
+      busy: false,
+      version: null,
+      error: null,
+    });
+  });
+
+  it("idles with the scheduled-check description and a Check now action", () => {
+    expect(updateRowCopy(IDLE_UPDATE_STATUS, true, label)).toEqual({
+      label,
+      description: "Checks after launch, every hour, and when you come back",
+      action: "check",
+      busy: false,
+      version: null,
+      error: null,
+    });
+    expect(updateRowCopy({ state: "not-available" }, true, label).label).toBe(label);
+  });
+
+  it("shows the spinner while checking", () => {
+    const row = updateRowCopy({ state: "checking" }, true, label);
+    expect(row.label).toBe("Checking for updates");
+    expect(row.busy).toBe(true);
+    expect(row.action).toBeNull();
+  });
+
+  it("names the offered version and keeps a Check now action", () => {
+    const row = updateRowCopy({ state: "available", version: "0.3.1" }, true, label);
+    expect(row.label).toBe("Version 0.3.1 found");
+    expect(row.description).toBe("Downloading in the background, so keep recording");
+    expect(row.action).toBe("check");
+    expect(row.version).toBe("0.3.1");
+  });
+
+  it("shows download progress with the middle-dot label and no button", () => {
+    const row = updateRowCopy({ state: "downloading", version: "0.3.1", percent: 42 }, true, label);
+    expect(row.label).toBe("Downloading 0.3.1 · 42%");
+    expect(row.description).toBe("Downloading in the background, so keep recording");
+    expect(row.busy).toBe(true);
+    expect(row.action).toBeNull();
+  });
+
+  it("offers Restart to install once the download is ready", () => {
+    const row = updateRowCopy({ state: "downloaded", version: "0.3.1" }, true, label);
+    expect(row.label).toBe("Version 0.3.1 ready");
+    expect(row.description).toBe("Restart when you like. Nothing in progress is lost.");
+    expect(row.action).toBe("install");
+    expect(row.version).toBe("0.3.1");
+  });
+
+  it("carries the shell's error text under the retry description", () => {
+    const row = updateRowCopy({ state: "error", message: "net::ERR_CONNECTION" }, true, label);
+    expect(row.label).toBe("Couldn't check for updates");
+    expect(row.description).toBe("Clips retries after launch and every hour");
+    expect(row.action).toBe("check");
+    expect(row.error).toBe("net::ERR_CONNECTION");
   });
 });

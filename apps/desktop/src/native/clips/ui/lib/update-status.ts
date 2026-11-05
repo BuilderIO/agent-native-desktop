@@ -86,3 +86,66 @@ export function updateBannerView(
   }
   return { kind: "ready", version: status.version };
 }
+
+export type UpdateRow = {
+  label: string;
+  description: string | undefined;
+  action: "check" | "install" | null;
+  busy: boolean;
+  version: string | null;
+  error: string | null;
+};
+
+// Source app.tsx:7736-7766 + renderUpdateControl: the same updater status also drives the
+// General tab's Updates row (label, description, control and inline error).
+export function updateRowCopy(
+  status: UpdateStatus,
+  supported: boolean,
+  versionLabel: string,
+): UpdateRow {
+  if (!supported) {
+    // Source: !updateChecksSupported shows the plain version, no description, no control.
+    return {
+      label: versionLabel,
+      description: undefined,
+      action: null,
+      busy: false,
+      version: null,
+      error: null,
+    };
+  }
+  const busy = status.state === "checking" || status.state === "downloading";
+  const label =
+    status.state === "downloaded"
+      ? `Version ${status.version} ready`
+      : status.state === "downloading"
+        ? `Downloading ${status.version} · ${status.percent}%`
+        : status.state === "available"
+          ? `Version ${status.version} found`
+          : status.state === "checking"
+            ? "Checking for updates"
+            : status.state === "error"
+              ? "Couldn't check for updates"
+              : versionLabel;
+  const description =
+    status.state === "downloaded"
+      ? "Restart when you like. Nothing in progress is lost."
+      : status.state === "downloading" || status.state === "available"
+        ? "Downloading in the background, so keep recording"
+        : status.state === "error"
+          ? "Clips retries after launch and every hour"
+          : "Checks after launch, every hour, and when you come back";
+  return {
+    label,
+    description,
+    action: status.state === "downloaded" ? "install" : busy ? null : "check",
+    busy,
+    version:
+      status.state === "available" ||
+      status.state === "downloading" ||
+      status.state === "downloaded"
+        ? status.version
+        : null,
+    error: status.state === "error" ? status.message : null,
+  };
+}

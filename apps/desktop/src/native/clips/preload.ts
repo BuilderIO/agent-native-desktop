@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld("recorder", {
     getState: () => ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATE_CHANNEL),
     check: () => ipcRenderer.invoke(IpcChannels.UPDATE_CHECK_CHANNEL),
     download: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD_CHANNEL),
-    install: (version: string) => ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, version),
+    install: (version?: string) => ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, version),
     onState(listener: (state: unknown) => void) {
       const receive = (_event: unknown, state: unknown) => {
         if (typeof state === "object" && state !== null) listener(state);
