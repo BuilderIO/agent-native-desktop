@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -93,7 +94,7 @@ const run = <A, E>(
           readonly inputSchema?: unknown;
         }>;
       },
-      never
+      AgentNativeAppError
     >;
     readonly isConnected?: () => Effect.Effect<boolean>;
     readonly list?: () => ReadonlyArray<typeof calendar>;
@@ -306,6 +307,61 @@ describe("app tool discovery", () => {
               ? { tools: [] }
               : { tools: [{ name: "list-events", description: "List events" }] },
           }),
+      },
+    ),
+  );
+});
+
+describe("an app that cannot answer", () => {
+  // M5: an unreachable app surfaced as one vague line and the agent invented a cause. A failure has
+  // to say WHICH app and WHERE, so the agent (and the person) can act on it.
+  it.effect("names the app and its address instead of one anonymous line", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", { app: "calendar" });
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("Calendar");
+          expect(text(result)).toContain("https://labs.agent-native.com/calendar-2");
+          expect(text(result)).toContain("did not answer within 10s");
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.fail(
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The calendar app did not answer within 10s.",
+            }),
+          ),
+      },
+    ),
+  );
+
+  it.effect("puts the app and address in front of the app's own words, once", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", { app: "calendar" });
+          const payload = JSON.parse(text(result)) as { code: string; message: string };
+          expect(payload.code).toBe("provider_unavailable");
+          expect(payload.message).toBe(
+            "Calendar (https://labs.agent-native.com/calendar-2): The app returned HTTP 502.",
+          );
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.fail(
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The app returned HTTP 502.",
+            }),
+          ),
       },
     ),
   );
