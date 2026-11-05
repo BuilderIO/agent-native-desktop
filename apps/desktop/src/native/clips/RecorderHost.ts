@@ -821,7 +821,13 @@ export async function createRecorderHost(options: {
     if (command === "relaunchRecorderApp") {
       if (options.platform !== "darwin" || !options.relaunchApp)
         throw new Error("Quit and reopen Agent-Native to finish permission setup.");
-      if (active || uploadInFlight || (spooled && !completed))
+      if (
+        active ||
+        uploadInFlight ||
+        completionState?.doneStage === "finishing" ||
+        (liveCaptureAttempted && !spooled) ||
+        (spooled && !completed)
+      )
         throw new Error("Finish or discard the pending recording before reopening Agent-Native.");
       return options.relaunchApp();
     }
@@ -1087,11 +1093,25 @@ export async function createRecorderHost(options: {
     }
     if (command === "discardPending") {
       if (uploadInFlight) throw new Error("An upload is already running");
+      if (liveCaptureAttempted && !spooled) {
+        if (!captureId || !retainedCaptureIdentity) throw new Error("Recording workspace changed");
+        const id = captureId;
+        const identity = retainedCaptureIdentity;
+        const assertCurrent = () => {
+          if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+            throw new Error("Recording workspace changed");
+        };
+        await liveSpool.discard(id, identity, assertCurrent);
+        assertCurrent();
+        liveCaptureAttempted = false;
+      }
       uploader.discardPending();
+      liveCaptureAttempted = false;
       spooled = false;
       captureId = undefined;
       retainedCaptureIdentity = captureIdentity;
       completed = undefined;
+      completionState = undefined;
       return;
     }
     if (command === "copyLink") {
@@ -1314,6 +1334,10 @@ export async function createRecorderHost(options: {
           if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
             throw new Error("Recording workspace changed");
         });
+        if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
+          throw new Error("Recording workspace changed");
+        liveCaptureAttempted = false;
+        if (!spooled && completionState?.doneStage === "finishing") completionState = undefined;
       }
       return;
     }

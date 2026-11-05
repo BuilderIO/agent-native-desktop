@@ -387,6 +387,111 @@ describe("recorder surfaces", () => {
     await expect(f.invoke(1, "relaunchRecorderApp")).rejects.toThrow("unavailable");
     expect(mocks.relaunch).toHaveBeenCalledOnce();
   });
+  it("does not relaunch while a stopped recording is still finishing", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+  it("protects retained live capture after the session is invalidated", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    f.host.invalidate();
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+  it("allows relaunch after an empty preparation is stopped", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "idle");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows relaunch after captured bytes are discarded", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    await f.invoke(0, "discardCapture");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows relaunch after discarding pending captured bytes", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "idle");
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows pending discard after a live capture was uploaded", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    await f.invoke(0, "appendCapture", {
+      bytes,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
   it("anchors at the tray and clamps on a negative-coordinate display", () => {
     expect(
       recorderPosition(
