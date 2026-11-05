@@ -80,22 +80,34 @@ const isolated =
 // to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
   const {
-    qaRelaunchMarkerExists,
+    qaQuarantineRequired,
     qaRelaunchQuarantineUserData,
     qaRelaunchQuarantineHome,
-    consumeQaRelaunchMarker,
+    markQaQuarantineTaken,
   } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
-  if (qaRelaunchMarkerExists(process.execPath, fs.existsSync)) {
+  if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
     const quarantine = qaRelaunchQuarantineUserData(process.execPath);
     const quarantineHome = qaRelaunchQuarantineHome(process.execPath);
-    if (quarantine !== null && quarantineHome !== null) {
+    if (quarantine === null || quarantineHome === null) {
+      // Classified as a QA copy but its own roots cannot be derived: fail closed rather than fall
+      // through to the daily profile.
+      process.stderr.write(
+        "QA copy cannot place its own state; refusing to start on the daily profile\n",
+      );
+      require("electron").app.exit(1);
+    } else {
       const { app } = require("electron") as typeof import("electron");
+      fs.mkdirSync(quarantine, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(quarantineHome, { recursive: true, mode: 0o700 });
       app.setPath("userData", quarantine);
       // T3CODE_HOME would otherwise default to the daily profile under the home directory.
       process.env.T3CODE_HOME = quarantineHome;
-      consumeQaRelaunchMarker(
+      // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
+      // second, independent flagless launch also stays off the daily profile.
+      markQaQuarantineTaken(
         process.execPath,
-        (marker) => fs.rmSync(marker, { force: true }),
+        (path, contents) => fs.writeFileSync(path, contents, { mode: 0o600 }),
+        (path) => fs.rmSync(path, { force: true }),
         fs.existsSync,
       );
     }
