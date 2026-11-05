@@ -234,7 +234,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         ) : null}
       </div>
       {recoveryEntry}
-      {state.storageMissing ? (
+      {/* Source app.tsx:5537-5542: the standalone storage banner shows only when there is no
+          capture error, the account is signed in, and local recording mode is off. */}
+      {!state.error && state.authed && state.storageMissing ? (
         <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
       ) : null}
       <div className="bottom-row">
