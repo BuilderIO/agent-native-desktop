@@ -92,13 +92,24 @@ export function recorderError(message: string): RecorderErrorCopy {
 }
 
 /** The desktop host owns capture access; the standalone app name is not the TCC entry. */
+const DESKTOP_PRODUCT_NAME = "Agent-Native";
+
+/** No user-facing recovery copy may send someone looking for the standalone product in macOS
+ *  Settings or ask them to restart it: the bundle macOS lists, and the process they restart, is
+ *  Agent-Native. Only the product name is replaced, never the rest of a source sentence. */
+export function agentNativeNaming(message: string): string {
+  return message.replace(/\bClips\b/g, DESKTOP_PRODUCT_NAME);
+}
+
+/** The source's update-restart sentence with the desktop host named. */
+export const desktopUpdateRestartMessage = agentNativeNaming(UPDATE_RESTART_MESSAGE);
+
 export function desktopRecorderError(message: string): RecorderErrorCopy {
   const failure = recorderError(message);
   if (failure.kind === "recording" && failure.panes.includes("screen"))
     return {
       ...failure,
-      message:
-        "Allow Agent-Native in macOS Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Agent-Native.",
+      message: `Allow ${DESKTOP_PRODUCT_NAME} in macOS Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen ${DESKTOP_PRODUCT_NAME}.`,
     };
-  return failure;
+  return { ...failure, message: agentNativeNaming(failure.message) };
 }
