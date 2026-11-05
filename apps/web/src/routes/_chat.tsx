@@ -66,33 +66,42 @@ function ChatRouteLayout() {
   const workspaceAppCache = useWorkspaceAppCache();
   const appMode = useWorkspaceAppMode();
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
-  // Per-app chats (Steve 11/4): the app pane's chat button reopens that app's thread when it was
+  // Per-app chats (Steve 11/4): opening the chat for an app reopens that app's thread when it was
   // active inside the window, otherwise it starts a new thread tied to this app. It never falls back
   // to a plain chat or another app's thread.
+  const chooseChatForApp = useEffectEvent((appKey: string) => {
+    const match = resolveAppChatThread({
+      appId: appKey,
+      threads: readThreadShells().map((shell) => ({
+        id: shell.id,
+        environmentId: shell.environmentId,
+        originApp: shell.originApp ?? null,
+        latestUserAuthoredMessageAt: shell.latestUserAuthoredMessageAt ?? null,
+      })),
+      nowMs: Date.now(),
+    });
+    if (match) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: match.environmentId, threadId: match.id },
+      });
+      return;
+    }
+    if (defaultProjectRef) void handleNewThread(defaultProjectRef, { originApp: appKey });
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the shell's chat button tied to this route's thread actions
   useEffect(() => {
-    setOpenAppChatHandler((appKey) => {
-      const match = resolveAppChatThread({
-        appId: appKey,
-        threads: readThreadShells().map((shell) => ({
-          id: shell.id,
-          environmentId: shell.environmentId,
-          originApp: shell.originApp ?? null,
-          latestUserAuthoredMessageAt: shell.latestUserAuthoredMessageAt ?? null,
-        })),
-        nowMs: Date.now(),
-      });
-      if (match) {
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId: match.environmentId, threadId: match.id },
-        });
-        return;
-      }
-      if (defaultProjectRef) void handleNewThread(defaultProjectRef, { originApp: appKey });
-    });
+    setOpenAppChatHandler((appKey) => chooseChatForApp(appKey));
     return () => setOpenAppChatHandler(null);
-  }, [defaultProjectRef, handleNewThread, navigate]);
+  }, []);
+  // Switching apps with the chat open follows that app's chat too: the pane is sticky, its thread is
+  // per app (Steve 11/4 addendum). Only runs while the split layout is showing.
+  const openAppKey = workspaceApp ? shellAppKey(workspaceApp) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the open app so the sticky chat shows that app's thread
+  useEffect(() => {
+    if (appMode !== "panel" || openAppKey === null) return;
+    chooseChatForApp(openAppKey);
+  }, [appMode, openAppKey]);
   const workspaceAppError = useWorkspaceAppError();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
 

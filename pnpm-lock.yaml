@@ -428,6 +428,9 @@ importers:
 
   agent-native/native:
     dependencies:
+      '@agent-native/workspaces':
+        specifier: workspace:*
+        version: link:../workspaces
       '@tabler/icons-react':
         specifier: 3.50.0
         version: 3.50.0(react@19.3.1)

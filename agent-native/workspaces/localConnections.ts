@@ -21,6 +21,9 @@ export class LocalConnections implements ManifestSource {
   constructor(storage: AtomicStorage) {
     this.storage = storage;
   }
+  folders(): readonly string[] {
+    return [...this.locals.keys()];
+  }
   current(c: Connection): Result<Identity> {
     for (const local of this.locals.values()) {
       const result = local.current(c);

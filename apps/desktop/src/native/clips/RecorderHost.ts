@@ -491,6 +491,7 @@ export async function createRecorderHost(options: {
       stopWatching();
       ownedSession = options.session();
       ++uploadEpoch;
+      cancelReconciliation();
       const owner = ownedSession;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
         if (cookie.httpOnly) invalidate();
@@ -764,6 +765,7 @@ export async function createRecorderHost(options: {
       )
         throw new Error("Finish or discard the pending recording before starting another");
       const epoch = ++uploadEpoch;
+      cancelReconciliation();
       stopWatching();
       ownedSession = options.session();
       captureIdentity = undefined;
@@ -1362,12 +1364,17 @@ export async function createRecorderHost(options: {
     liveCaptureAttempted = false;
     send("popover", "release-capture");
   }
+  function cancelReconciliation() {
+    reconcilingSession?.cancel();
+    reconcilingSession = undefined;
+  }
   function invalidate() {
     const retainingActiveCapture = active || uploadInFlight || (liveCaptureAttempted && !spooled);
     stopWatching();
     stopWatching = () => {};
     restoreOperation?.controller.abort();
     uploadEpoch++;
+    cancelReconciliation();
     closeSettingsScope();
     captureIdentity = undefined;
     completed = undefined;
@@ -1377,16 +1384,129 @@ export async function createRecorderHost(options: {
     completionState = undefined;
     if (!retainingActiveCapture) releaseCapture();
   }
+  // Adopt a replacement only after verifying its account and workspace. Existing in-flight
+  // writes retain their original session and remain fenced if their outcome is uncertain.
+  let reconcilingSession: { session: Electron.Session; epoch: number; cancel(): void } | undefined;
+  async function adoptReconciledSession(next: Electron.Session, identity: string) {
+    if (reconcilingSession?.epoch === uploadEpoch) {
+      if (reconcilingSession.session !== next) invalidate();
+      return;
+    }
+    const epoch = uploadEpoch;
+    const controller = new AbortController();
+    // Watch before the auth request: its response must not outlive a cookie change.
+    const changedDuringCheck = (_event: Electron.Event, cookie: Electron.Cookie) => {
+      if (cookie.httpOnly && !disposed && uploadEpoch === epoch) invalidate();
+    };
+    const operation = {
+      session: next,
+      epoch,
+      cancel() {
+        controller.abort();
+        next.cookies.removeListener("changed", changedDuringCheck);
+      },
+    };
+    reconcilingSession = operation;
+    next.cookies.on("changed", changedDuringCheck);
+    try {
+      let value: unknown;
+      try {
+        const response = await next.fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+          signal: controller.signal,
+        });
+        value = await response.json().catch(() => undefined);
+        if (!response.ok) throw new Error("unauthenticated");
+      } catch {
+        if (!disposed && epoch === uploadEpoch) invalidate();
+        return;
+      }
+      if (disposed || epoch !== uploadEpoch) return;
+      try {
+        if (options.session() !== next) {
+          invalidate();
+          return;
+        }
+      } catch {
+        invalidate();
+        return;
+      }
+      const refused =
+        object(value) &&
+        (value.approvalRequired === true ||
+          value.approved === false ||
+          ["refused", "denied", "approval_required", "approval-required"].includes(
+            String(value.status),
+          ) ||
+          [value.error, value.errorCode].some(
+            (reason) => typeof reason === "string" && /refused|denied|approval/i.test(reason),
+          ));
+      const matches =
+        !refused &&
+        object(value) &&
+        typeof value.email === "string" &&
+        JSON.stringify([
+          value.email.trim().toLowerCase(),
+          value.userId ?? value.authUserId ?? null,
+          value.orgId ?? null,
+        ]) === identity;
+      if (!matches) {
+        invalidate();
+        return;
+      }
+      if (ownedSession === next) return;
+      stopWatching();
+      ownedSession = next;
+      const owner = next;
+      const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
+        if (cookie.httpOnly) invalidate();
+      };
+      owner.cookies.on("changed", changed);
+      stopWatching = () => owner.cookies.removeListener("changed", changed);
+    } finally {
+      next.cookies.removeListener("changed", changedDuringCheck);
+      if (reconcilingSession === operation) reconcilingSession = undefined;
+    }
+  }
   return {
     show,
     reconcileSession() {
       if (ownedSession && current()) return;
+      let next: Electron.Session | undefined;
+      try {
+        next = options.session();
+      } catch {
+        next = undefined;
+      }
+      if (!next) {
+        invalidate();
+        return;
+      }
+      const identity = captureIdentity ?? retainedCaptureIdentity;
+      if (ownedSession && identity) {
+        // The session endpoint may omit either identifier when workspace resolution fails.
+        // An email alone cannot establish that a replacement has the same workspace.
+        const parts: unknown = JSON.parse(identity);
+        if (
+          !Array.isArray(parts) ||
+          typeof parts[1] !== "string" ||
+          !parts[1].trim() ||
+          typeof parts[2] !== "string" ||
+          !parts[2].trim()
+        ) {
+          invalidate();
+          return;
+        }
+        return adoptReconciledSession(next, identity);
+      }
       invalidate();
     },
     invalidate,
     dispose() {
       if (disposed) return;
       disposed = true;
+      cancelReconciliation();
       closeSettingsScope();
       restoreOperation?.controller.abort();
       completed = undefined;

@@ -14,6 +14,8 @@ import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
+import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
 import {
@@ -191,6 +193,10 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           <>
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+            ) : failure.kind === "session-expired" ? (
+              <SessionExpiredBanner onReconnect={() => request("idle")} />
+            ) : failure.kind === "server-unavailable" ? (
+              <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : failure.panes.length ? (
               <PermissionRecoveryBanner
                 kind={failure.kind}
