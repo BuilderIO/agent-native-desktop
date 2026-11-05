@@ -1589,11 +1589,26 @@ html[data-theme-id] [data-app-sidebar] {
   --sidebar-row-selected: var(--app-theme-sidebar-row-selected);
   --sidebar-border: var(--app-theme-sidebar-border);
   --sidebar-stage-fade: var(--app-theme-sidebar);
-  border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 10%, transparent);
+  /* Steve 11/5: this default used to composite over `transparent`, so every border that relied on it was drawn partly
+     over the window background rather than over the sidebar. With the shell adopting an open app's dark surface that
+     turned the sidebar's own edge into a hard black line in light mode (measured: rgb(20 20 20) between a 247 sidebar
+     and a 255 chat). Composite over the sidebar surface instead, so the hairline is always the sidebar's own colour. */
+  border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 10%, var(--sidebar));
 
   @variant dark {
-    border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 8%, transparent);
+    border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 8%, var(--sidebar));
   }
+}
+
+/* Steve 11/5: "the divider between the left sidebar or side chat and an open app pane is a hard black line ... use the
+   theme's border token so it matches the light chrome". The divider was a 10%-alpha foreground line drawn on a
+   transparent container, so it composited over the window background rather than over the sidebar; with the shell
+   adopting an open app's dark surface, that column measured rgb(20 20 20) between a 247 sidebar and a 255 chat.
+   The boundary is painted with the opaque sidebar border token, so it matches the chrome in both modes. */
+html[data-theme-id] [data-slot="sidebar-container"],
+html[data-theme-id] [data-slot="sidebar-container"]:is(.dark, .dark *) {
+  /* The divider between the sidebar and the chat is the chrome's border, not a tinted edge: the border token, opaque. */
+  border-color: var(--sidebar-border);
 }
 
 /* T3 Chat's panel divider is deliberately pink, and its resize affordance
@@ -2619,6 +2634,35 @@ code {
      lines up, not just the last one. */
   gap: 1px;
   padding-bottom: var(--collapsed-rail-footer-reserve, 2.25rem);
+}
+
+/* Steve 11/5: "when left sidebar is collapsed the traffic lights look a bit funky ... make the top bar go to the edge
+   in this format so there isn't a divider breaking up the traffic lights". The rail's own right border used to run the
+   full window height, so the traffic lights sat in a narrow column walled off from the title bar, and the rail's
+   sidebar fill met the bar's background with a step at 48px. In this layout the title-bar row is one bar from the
+   window's left edge to the app pane: the strip is painted in the bar's background, the divider begins below it, and
+   nothing vertical crosses the row the window controls live in. */
+[data-slot="collapsed-app-rail"] {
+  position: relative;
+  border-right-width: 0;
+}
+[data-slot="collapsed-app-rail"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--workspace-topbar-height);
+  background: var(--background);
+  pointer-events: none;
+}
+[data-slot="collapsed-app-rail"]::after {
+  content: "";
+  position: absolute;
+  top: var(--workspace-topbar-height);
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--sidebar-border);
+  pointer-events: none;
 }
 
 /* A workspace area with no control of its own takes F6 focus itself; keep that visible. */

@@ -31,7 +31,8 @@ import {
   recorderStartLabel,
   recorderStartPending,
 } from "./lib/recorder-copy.ts";
-import type { MacosPrivacyPane } from "./lib/permission-status.ts";
+import { requestOrOpenPermission, type MacosPrivacyPane } from "./lib/permission-status.ts";
+import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
 import "./tailwind.css";
@@ -129,23 +130,18 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     state.localRecordingMode,
   );
   const retryFailure = () => {
-    if (state.retry === "settings") {
-      openPermission(lastPermissionPane.current);
+    const target = retryTarget({
+      retry: state.retry,
+      permissionRecording,
+      failureKind: failure.kind,
+      bannerPanes,
+      lastPane: lastPermissionPane.current,
+    });
+    if (target.action === "open-permission") {
+      openPermission(target.pane);
       return;
     }
-    if (state.retry === "upload") {
-      click("retry");
-      return;
-    }
-    click(
-      state.retry === "camera"
-        ? "camera"
-        : state.retry === "microphone"
-          ? "mic"
-          : state.retry === "recording"
-            ? "start"
-            : "refresh",
-    );
+    click(target.id);
   };
   // Source lib/updater.ts retryUpdateCheck / installAndRestart, over the recorder bridge.
   const retryUpdate = () => {
@@ -160,13 +156,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   };
   const openPermission = (pane: MacosPrivacyPane) => {
     lastPermissionPane.current = pane;
-    void bridge()
-      .request("openPermission", { pane })
-      .catch(() => {
-        element("error").setAttribute("data-retry", "settings");
-        element("error").textContent = "System Settings could not open. Try again.";
-        element("error").hidden = false;
-      });
+    // Source lib/permission-status.ts requestOrOpenPermission: on macOS the screen pane asks the
+    // OS for access first and only opens System Settings when the request is denied or unavailable.
+    void requestOrOpenPermission(pane, {
+      onOpenSettings: (next) => {
+        lastPermissionPane.current = next;
+        void bridge()
+          .request("openPermission", { pane: next })
+          .catch(() => {
+            element("error").setAttribute("data-retry", "settings");
+            element("error").textContent = "System Settings could not open. Try again.";
+            element("error").hidden = false;
+          });
+      },
+      onRecheck: () => click("refresh"),
+    });
   };
   return (
     <div className="app app-recorder" ref={appRef}>
