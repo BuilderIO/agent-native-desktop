@@ -72,14 +72,45 @@ const run = <A, E>(
   ) => Effect.Effect<A, E, McpServer.McpServer>,
   invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
   invocationScope: unknown = undefined,
+  appsOverrides: {
+    readonly call?: (
+      tool: string,
+      args: unknown,
+    ) => Effect.Effect<
+      { readonly isError: boolean; readonly text: string; readonly structured?: unknown },
+      never
+    >;
+    readonly describe?: () => Effect.Effect<
+      {
+        readonly instructions: string;
+        readonly tools: ReadonlyArray<{
+          readonly name: string;
+          readonly description?: string;
+          readonly inputSchema?: unknown;
+        }>;
+      },
+      never
+    >;
+    readonly isConnected?: () => Effect.Effect<boolean>;
+    readonly list?: () => ReadonlyArray<typeof calendar>;
+  } = {},
 ) => {
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
-    list: () => [calendar],
+    list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (app === calendar.app ? calendar : undefined),
-    isConnected: () => Effect.succeed(true),
-    connect: () => Effect.die("connect not used by app_open"),
-    describe: () => Effect.die("describe not used by app_open"),
-    call: () => Effect.die("call not used by app_open"),
+    isConnected: appsOverrides.isConnected ?? (() => Effect.succeed(true)),
+    connect: () => Effect.succeed({ status: "connected", connection: {} } as never),
+    describe:
+      appsOverrides.describe ??
+      (() =>
+        Effect.succeed({
+          instructions: "Calendar app",
+          tools: [{ name: "list-events", description: "List events" }],
+        })),
+    call: (_entry, _connection, tool, args) =>
+      appsOverrides.call === undefined
+        ? Effect.die("call not used")
+        : appsOverrides.call(tool, args),
     markRead: () => true,
   });
   const layerBroker = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
@@ -177,6 +208,101 @@ describe("agent_native_app_open", () => {
         expect(result.isError).toBe(true);
         expect(text(result)).toContain("not on Calendar");
       }),
+    ),
+  );
+});
+
+describe("app tool discovery", () => {
+  it.effect("ranks an app's own tools for a query instead of guessing names", () => {
+    const calls: Array<{ tool: string; args: unknown }> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "view and edit my auto archive rules",
+          });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("manage-auto-archive-rule");
+          expect(text(result)).toContain("Given schema");
+        }),
+      [],
+      undefined,
+      {
+        call: (tool, args) =>
+          Effect.sync(() => {
+            calls.push({ tool, args });
+            return {
+              isError: false,
+              text: "",
+              structured: {
+                tools: [
+                  {
+                    name: "manage-auto-archive-rule",
+                    description: "Manage one rule",
+                    inputSchema: { title: "Given schema" },
+                  },
+                ],
+              },
+            };
+          }),
+      },
+    ).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          expect(calls).toEqual([
+            { tool: "tool-search", args: { query: "view and edit my auto archive rules" } },
+          ]);
+        }),
+      ),
+    );
+  });
+
+  it.effect("says so and returns the closest candidates when nothing matches", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "nothing",
+          });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("found no match");
+          expect(text(result)).toContain("list-events");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.succeed({ isError: false, text: "", structured: { tools: [] } }),
+      },
+    ),
+  );
+
+  it.effect("fans a query out across connected apps and reports no match rather than nothing", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const hit = yield* call("agent_native_tool_search", { query: "auto archive" });
+          expect(hit.isError).toBe(false);
+          expect(text(hit)).toContain("list-events");
+          const miss = yield* call("agent_native_tool_search", { query: "nothing at all" });
+          expect(text(miss)).toContain("No connected app matched");
+        }),
+      [],
+      undefined,
+      {
+        call: (_tool, args) =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            structured: JSON.stringify(args).includes("nothing at all")
+              ? { tools: [] }
+              : { tools: [{ name: "list-events", description: "List events" }] },
+          }),
+      },
     ),
   );
 });

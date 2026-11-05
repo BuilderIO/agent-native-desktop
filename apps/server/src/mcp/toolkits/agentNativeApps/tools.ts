@@ -51,9 +51,15 @@ const AppsTool = Tool.make("agent_native_apps", {
 const AppToolsTool = Tool.make("agent_native_app_tools", {
   ...shared,
   description:
-    "Connect to an Agent-Native app and read its instructions and tools. Without `tools`, returns the app's instructions and every tool name with a one-line summary. Pass `tools` with exact names to get their full descriptions and input schemas before calling them. The first use of an app asks the user to approve access in the app pane and waits for them; if it returns needs_approval, tell the user to approve, then call it again.",
+    "Connect to an Agent-Native app and read its instructions and tools. Pass `query` with what the user wants to do and the app ranks its own tools for it, returning the closest ones with their full descriptions and input schemas - use that instead of guessing names when the app has many tools. Without `query`, returns the app's instructions and every tool name with a one-line summary, and you should call again with `query` before deciding. Pass `tools` with exact names to get those described in full. The first use of an app asks the user to approve access in the app pane and waits for them; if it returns needs_approval, tell the user to approve, then call it again.",
   parameters: Schema.Struct({
     app: AppName,
+    query: Schema.optional(
+      Schema.String.annotate({
+        description:
+          "What the user wants to do, in their words. The app ranks its own tools for this and returns the closest ones in full, which is how you find the right tool when an app has many.",
+      }),
+    ),
     tools: Schema.optional(
       Schema.Array(Schema.String).annotate({
         description: "Exact tool names to describe in full.",
@@ -128,9 +134,36 @@ const AppOpenTool = Tool.make("agent_native_app_open", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true);
 
+const ToolSearchTool = Tool.make("agent_native_tool_search", {
+  ...shared,
+  description:
+    "Find the right app tool without knowing which app owns it: pass what the user wants to do and every connected app ranks its own tools, returning app+tool pairs. Use this when the request could belong to more than one app or when you do not know the tool's name.",
+  parameters: Schema.Struct({
+    query: Schema.String.annotate({
+      description: "What the user wants to do, in their words.",
+    }),
+  }),
+  success: Schema.Struct({
+    results: Schema.Array(
+      Schema.Struct({
+        app: Schema.String,
+        name: Schema.String,
+        description: Schema.optional(Schema.String),
+        inputSchema: Schema.optional(Schema.Unknown),
+      }),
+    ),
+    note: Schema.optional(Schema.String),
+  }),
+})
+  .annotate(Tool.Title, "Search Agent-Native app tools")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true);
+
 export const AgentNativeAppsToolkit = Toolkit.make(
   AppsTool,
   AppToolsTool,
+  ToolSearchTool,
   AppCallTool,
   AppOpenTool,
 );
