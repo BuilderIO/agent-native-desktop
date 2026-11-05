@@ -37,6 +37,7 @@ import {
 } from "./DesktopUpdateStatusIcon";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
+import { useDownloadRingPercent } from "./useDownloadRingPercent";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
@@ -241,13 +242,19 @@ function SidebarUpdateControl() {
     isDownloading,
     showCheckIcon,
   });
+  const ringPercent = useDownloadRingPercent({
+    active: isDownloading,
+    realPercent: state?.downloadPercent ?? null,
+  });
   const idleTooltip =
     !showUpdateDetails && !showCheckIcon ? getDesktopUpdateIdleTooltip(state) : null;
   const tooltip = runsEverything
     ? everything.summary
     : showUpdateDetails
       ? state
-        ? getDesktopUpdateButtonTooltip(state)
+        ? getDesktopUpdateButtonTooltip(
+            isDownloading ? { ...state, downloadPercent: ringPercent } : state,
+          )
         : "Update available"
       : showCheckIcon
         ? "Checking for updates…"

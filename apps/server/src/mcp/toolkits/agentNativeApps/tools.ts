@@ -22,6 +22,12 @@ const AppName = Schema.String.annotate({
   description: "App id from agent_native_apps, such as `slides`.",
 });
 
+/** Omitted means the app this thread belongs to; a thread that belongs to none must say which. */
+const OptionalAppName = Schema.optional(AppName).annotate({
+  description:
+    "App id from agent_native_apps, such as `slides`. Omit it in a thread that belongs to an app: it defaults to that app. In a thread that belongs to no app, pass it.",
+});
+
 const NeedsApproval = Schema.Struct({
   status: Schema.Literal("needs_approval"),
   verificationUrl: Schema.String,
@@ -53,7 +59,7 @@ const AppToolsTool = Tool.make("agent_native_app_tools", {
   description:
     "Connect to an Agent-Native app and read its instructions and tools. Pass `query` with what the user wants to do and the app ranks its own tools for it, returning the closest ones with their full descriptions and input schemas - use that instead of guessing names when the app has many tools. Without `query`, returns the app's instructions and every tool name with a one-line summary, and you should call again with `query` before deciding. Pass `tools` with exact names to get those described in full. The first use of an app asks the user to approve access in the app pane and waits for them; if it returns needs_approval, tell the user to approve, then call it again.",
   parameters: Schema.Struct({
-    app: AppName,
+    app: OptionalAppName,
     query: Schema.optional(
       Schema.String.annotate({
         description:
@@ -93,7 +99,7 @@ const AppCallTool = Tool.make("agent_native_app_call", {
   description:
     "Call one tool of an Agent-Native app with arguments that match its input schema from agent_native_app_tools. If you have not read a writing tool with agent_native_app_tools, the first call returns its description and schema instead of running; follow them and call again. Writes land in the user's real app, for example create-deck saves a deck in Slides. Read errors as corrective feedback and retry with fixed arguments. After creating something, open it for the user with agent_native_app_open and share the link the app returned.",
   parameters: Schema.Struct({
-    app: AppName,
+    app: OptionalAppName,
     tool: Schema.String.annotate({ description: "Exact tool name." }),
     arguments: Schema.optional(
       Schema.Record(Schema.String, Schema.Unknown).annotate({
@@ -119,7 +125,7 @@ const AppOpenTool = Tool.make("agent_native_app_open", {
   description:
     "Show an Agent-Native app to the user in the browser pane beside this chat, signed in as them. Pass `url` with a link the app returned (such as a deck link) or omit it to open the app's home.",
   parameters: Schema.Struct({
-    app: AppName,
+    app: OptionalAppName,
     url: Schema.optional(
       Schema.String.annotate({ description: "A link on this app's origin to open." }),
     ),
