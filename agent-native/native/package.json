@@ -5,6 +5,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./audio": "./audio/owner.ts",
+    "./local": "./local/client.ts",
+    "./local-host": "./local/host.ts",
     "./server": "./server.ts",
     "./voice": "./dictation/index.ts",
     "./calendar": "./calendar/session.ts",
@@ -19,7 +22,11 @@
     "./meeting-desktop-electron": "./meetings/electron.ts"
   },
   "scripts": {
-    "build:voice": "node dictation/local-helper/build.ts"
+    "build:voice": "node dictation/local-helper/build.ts",
+    "test": "node --test local/*.test.ts audio/*.test.ts"
+  },
+  "dependencies": {
+    "@agent-native/workspaces": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:"

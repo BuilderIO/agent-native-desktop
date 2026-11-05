@@ -427,6 +427,10 @@ importers:
         version: 24.12.4
 
   agent-native/native:
+    dependencies:
+      '@agent-native/workspaces':
+        specifier: workspace:*
+        version: link:../workspaces
     devDependencies:
       '@types/node':
         specifier: 24.12.4
