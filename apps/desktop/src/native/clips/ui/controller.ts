@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { compactVoiceShortcutLabel } from "./lib/voice-shortcut.ts";
 import { isMacPlatform } from "./lib/platform.ts";
+import {
+  IDLE_UPDATE_STATUS,
+  updateStatusFromDesktop,
+  updateWantsAutoDownload,
+  type UpdateStatus,
+} from "./lib/update-status.ts";
 
 export const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -60,6 +66,9 @@ export function readRecorderState() {
     // only shows when signed in) + storage not configured.
     storageMissing:
       (featureConfig?.localRecordingMode ?? "off") === "off" && storageConfigured === false,
+    // Source app.tsx:5342 renders <UpdateBanner /> in the recorder home; the shell's update
+    // state is mapped onto the source's UpdateStatus union (ui/lib/update-status.ts).
+    update: updateStatus,
   };
 }
 // The current Clips app keeps local recording mode in the local feature config (source
@@ -70,6 +79,23 @@ let voiceShortcutConfig:
   | undefined;
 let storageConfigured: boolean | undefined;
 let authed = true;
+let updateStatus: UpdateStatus = IDLE_UPDATE_STATUS;
+// Source lib/updater.ts runCheckAttempt: an offered update downloads immediately. The shell
+// runs with autoDownload(false) and has no other update UI, so the popover starts it once.
+function applyUpdateState(raw: unknown) {
+  const next = updateStatusFromDesktop(raw);
+  const startDownload = updateWantsAutoDownload(next) && !updateWantsAutoDownload(updateStatus);
+  updateStatus = next;
+  if (startDownload)
+    void bridge()
+      .updates?.download()
+      .catch(() => {});
+  try {
+    refresh();
+  } catch {
+    // The popover DOM is already gone (window closing); there is nothing to repaint.
+  }
+}
 type RecorderState = ReturnType<typeof readRecorderState>;
 let snapshot: RecorderState;
 let key = "";
@@ -124,6 +150,15 @@ export function installController() {
       refresh();
     })
     .catch(() => {});
+  const updates = bridge().updates;
+  if (updates) {
+    void updates
+      .getState()
+      .then(applyUpdateState)
+      .catch(() => {});
+    const stopUpdates = updates.onState(applyUpdateState);
+    window.addEventListener("unload", () => stopUpdates(), { once: true });
+  }
   const observer = new MutationObserver(refresh);
   observer.observe(element("popover"), {
     attributes: true,
@@ -144,8 +179,17 @@ export function useRecorder() {
     () => snapshot,
   );
 }
+// Source lib/updater.ts: the recorder window reuses the shell's update channels.
+export type RecorderUpdatesBridge = {
+  getState(): Promise<unknown>;
+  check(): Promise<unknown>;
+  download(): Promise<unknown>;
+  install(version: string): Promise<unknown>;
+  onState(listener: (state: unknown) => void): () => void;
+};
 export type RecorderBridge = {
   request(command: string, payload?: unknown): Promise<unknown>;
   onCommand(listener: (command: string) => void): () => void;
+  updates?: RecorderUpdatesBridge;
 };
 export const bridge = () => (window as unknown as { recorder: RecorderBridge }).recorder;
