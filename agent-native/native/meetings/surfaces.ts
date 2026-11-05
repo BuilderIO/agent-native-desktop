@@ -238,6 +238,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
+      ...(kind === "notice" && options.platform === "darwin" ? { acceptFirstMouse: true } : {}),
       width,
       height,
       show: false,
@@ -392,9 +393,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           height,
         };
         w.setBounds(bounds);
-        if (kind === "notice" && options.cursorPoint && w.webContents.executeJavaScript) {
+        if (kind === "notice") {
           stopPointerWatch("notice");
-          w.setIgnoreMouseEvents?.(true, { forward: true });
+          w.setIgnoreMouseEvents?.(false);
         }
         active.set(kind, {
           version,
@@ -425,8 +426,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
         if (kind === "notice" && w.webContents.executeJavaScript) {
-          // Read only our local component's hit region. The rest of this transparent
-          // window must let clicks reach the application underneath it.
+          // Measure the small notice independently of its entrance transform.
+          // Its visible window accepts input without a cursor sampling delay.
           const value = await w.webContents.executeJavaScript(
             "(()=>{const r=document.querySelector('.notice-card')?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
           );
@@ -446,36 +447,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             throw new Error("Invalid meeting notice bounds");
           bounds.height = Math.min(Math.max(1, area.height - 4), Math.ceil(rect.height) + 24);
           w.setBounds(bounds);
-          let ignored = true;
-          const sample = () => {
-            if (!current()) {
-              revoke();
-              return;
-            }
-            if (versions.get(kind) !== version || w.isDestroyed()) {
-              stopPointerWatch("notice");
-              return;
-            }
-            const point = options.cursorPoint!();
-            const x = point.x - bounds.x,
-              y = point.y - bounds.y;
-            const next = !(
-              x >= rect.x &&
-              x < rect.x + rect.width &&
-              y >= rect.y &&
-              y < rect.y + rect.height
-            );
-            if (next !== ignored) {
-              ignored = next;
-              w.setIgnoreMouseEvents?.(next, { forward: true });
-            }
-          };
-          if (options.cursorPoint) sample();
-          if (options.cursorPoint && !options.backgroundProof) {
-            const timer = setInterval(sample, 50);
-            timer.unref();
-            pointerTimers.set("notice", timer);
-          }
         }
         // The original dock window is larger than the pill (main:57185
         // `{ width: 42, height: IRe() }`), so the pill's ring and shadow are not clipped.
