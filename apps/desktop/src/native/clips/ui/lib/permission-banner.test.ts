@@ -32,9 +32,10 @@ describe("panesWithoutScreen", () => {
 });
 
 describe("screenAllowedButBlockedMessage", () => {
-  it("states the permission is allowed and offers a retry instead of a grant instruction", () => {
+  it("states the permission is allowed, names the relaunch macOS needs, and offers a retry", () => {
     expect(screenAllowedButBlockedMessage).toContain("already allowed");
-    expect(screenAllowedButBlockedMessage).toContain("Try again");
+    expect(screenAllowedButBlockedMessage).toContain("Quit and reopen Agent-Native");
+    expect(screenAllowedButBlockedMessage).toContain("try again");
     expect(screenAllowedButBlockedMessage.toLowerCase()).not.toContain("allow agent-native in");
   });
 });

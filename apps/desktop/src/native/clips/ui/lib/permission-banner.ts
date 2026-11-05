@@ -13,7 +13,7 @@ export function screenAllowedButBlocked(
 
 /** Plain sentence shown instead of a grant instruction macOS would not honour. */
 export const screenAllowedButBlockedMessage =
-  "Screen recording is already allowed in macOS Settings, but the capture did not start. Try again.";
+  "Screen recording is already allowed in macOS Settings. Quit and reopen Agent-Native to apply it, or try again.";
 
 /** Panes the banner may still offer when Screen is already allowed: the others can be missing. */
 export function panesWithoutScreen(panes: readonly MacosPrivacyPane[]): MacosPrivacyPane[] {

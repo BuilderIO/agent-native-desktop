@@ -38,7 +38,6 @@ import {
   type MacosPrivacyPane,
 } from "./lib/permission-status.ts";
 import {
-  panesWithoutScreen,
   screenAllowedButBlocked,
   screenAllowedButBlockedMessage,
 } from "./lib/permission-banner.ts";
@@ -148,7 +147,6 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     screenPaneBlocked && screenAccess?.error === state.error ? screenAccess.granted : null;
   const grantedButBlocked = screenAllowedButBlocked(permissionRecording, bannerPanes, screenStatus);
   const bannerMessage = grantedButBlocked ? screenAllowedButBlockedMessage : failure.message;
-  const shownPanes = grantedButBlocked ? panesWithoutScreen(bannerPanes) : bannerPanes;
   // Source app.tsx:4473/5485: a hard capture-permission failure while an update is waiting for a
   // restart shows UpdateRestartBanner instead of the permission banner.
   const pendingUpdateVersion =
@@ -308,7 +306,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 <PermissionRecoveryBanner
                   kind={bannerKind}
                   message={bannerMessage}
-                  panes={shownPanes}
+                  panes={bannerPanes}
+                  grantAlreadyAllowed={grantedButBlocked}
                   onRetry={retryFailure}
                   onOpenPermission={openPermission}
                   onRelaunch={() => request("relaunchRecorderApp")}
