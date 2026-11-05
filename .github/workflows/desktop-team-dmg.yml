@@ -195,6 +195,11 @@ jobs:
           codesign -d --entitlements - "$app" | grep -q com.apple.security.device.audio-input
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
+          # What a teammate receives must name nobody else. Scanning the built bundle, not the source: in 0.2.297 this
+          # found another project's URLs and product name that only exist once the server bundle is generated, and
+          # 0.2.302 was the first merged-main build to report zero. An unreadable path exits 2, so a moved asar fails
+          # this step instead of silently passing it.
+          node scripts/brand-url-guard.mjs "$app/Contents/Resources/app.asar"
           hdiutil detach "$mount"
 
       # Connecting Builder.io must need nothing installed, so the app carries the runtime and the

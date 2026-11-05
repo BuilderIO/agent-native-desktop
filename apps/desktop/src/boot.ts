@@ -127,6 +127,11 @@ if (process.versions.electron && !isolated) {
       app.setPath("userData", roots.userData);
       // T3CODE_HOME would otherwise default to the daily profile under the home directory.
       process.env.T3CODE_HOME = roots.home;
+      // DesktopApp derives app data from the profile root and sets userData from it again, which
+      // silently undid the line above: a quarantined launch ended up with Chromium on the daily
+      // profile while its server ran on the temp home, and on 0.2.302 that combination quit within
+      // seconds. Both roots now agree.
+      process.env.AGENT_NATIVE_PROFILE_ROOT = roots.profileRoot;
       // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
       // second, independent flagless launch also stays off the daily profile. A failed write must not
       // stop the start: this launch is already classified, the marker stays for the next one, and an
