@@ -22,8 +22,13 @@ import bundledManifestJson from "./model-manifest.json" with { type: "json" };
 import { ProviderCompatibilityPolicy } from "./providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
+/**
+ * Our own release channel. This build must never take its model list from another project's repository: the bundled
+ * manifest wins by default, and a remote copy can only replace it when we published a newer one ourselves.
+ */
 const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
+  process.env.AGENT_NATIVE_MODEL_MANIFEST_URL?.trim() ||
+  "https://raw.githubusercontent.com/BuilderIO/agent-native-desktop-releases/main/model-manifest.json";
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 
