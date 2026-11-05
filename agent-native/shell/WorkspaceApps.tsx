@@ -52,6 +52,11 @@ export function WorkspaceAppTooltipProvider({
 /** Beyond this many open apps the least recently used hidden guest is closed. */
 export const APP_CACHE_LIMIT = 6;
 
+/** How many times to re-read the guest's canvas colour after readiness, and how far apart: a guest may repaint its
+ * own theme after it reports ready, and a stale adoption leaves the frame on the wrong colour. */
+const SURFACE_REFRESH_ATTEMPTS = 6;
+const SURFACE_REFRESH_MS = 600;
+
 /**
  * A guest that reports dom-ready but never paints stays behind the overlay until
  * this deadline, then gets a visible Retry instead of a blank pane forever.
@@ -820,8 +825,16 @@ export function WorkspaceAppSurface({
         if (status === "painted") {
           readyKeyRef.current = key;
           setReadyKey((ready) => (ready === key ? ready : key));
-          // The shell adopts the guest's own canvas colour so the frame equals the app beside it.
+          // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
+          // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
+          // a bounded number of times and keep whichever colour the guest actually settles on.
           void adoptGuestSurface(guest as SurfaceGuest);
+          for (let attempt = 1; attempt <= SURFACE_REFRESH_ATTEMPTS; attempt += 1) {
+            window.setTimeout(() => {
+              if (!isCurrentAttempt(id) || disposed) return;
+              void adoptGuestSurface(guest as SurfaceGuest);
+            }, attempt * SURFACE_REFRESH_MS);
+          }
           return;
         }
         if (status === "stale") return;

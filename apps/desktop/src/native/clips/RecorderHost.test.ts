@@ -6,6 +6,7 @@ import * as NodeEvents from "node:events";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
+import { SettingsError } from "./SettingsBackend.ts";
 
 vi.mock("node:fs/promises", async (loadFs) => {
   const actual = await loadFs<typeof import("node:fs/promises")>();
@@ -1216,5 +1217,25 @@ describe("recorder surfaces", () => {
     } finally {
       vi.mocked(NodeFSP.open).mockImplementation(actual.open);
     }
+  });
+  it("carries the server's sentence when a settings operation is refused", async () => {
+    const readSnapshot = vi.fn(async () => {
+      throw new SettingsError("refused", "Incorrect password. Try again.");
+    });
+    await using f = await fixture(false, {
+      services: { readSnapshot } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    // Source app.tsx:6224 surfaces the server's own text for a rejected sign-in; the host's
+    // failure result must carry it through to the renderer.
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toEqual({
+      ok: false,
+      code: "refused",
+      message: "Incorrect password. Try again.",
+    });
   });
 });

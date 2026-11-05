@@ -702,9 +702,13 @@ export async function createRecorderHost(options: {
         try {
           return { ok: true, value: await settingsHost.dispatch(payload) };
         } catch (error) {
+          // Source app.tsx:6224 surfaces the server's own sentence for a rejected sign-in or 2FA
+          // attempt. SettingsError carries it only for those endpoints; everywhere else this stays
+          // undefined so the renderer's own copy remains authoritative.
           return {
             ok: false,
             code: error instanceof SettingsError ? error.code : "operation_failed",
+            message: error instanceof SettingsError ? error.serverMessage : undefined,
           };
         }
       }
