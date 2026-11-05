@@ -16,7 +16,11 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
-import { recorderError } from "./lib/recorder-error.ts";
+import {
+  isPermissionFailure,
+  recorderError,
+  recordingPermissionPanes,
+} from "./lib/recorder-error.ts";
 import {
   recorderFinalizing,
   recorderReadinessPending,
@@ -90,6 +94,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       });
   };
   const failure = recorderError(state.error);
+  // Source app.tsx:5509-5555: the permission banner always renders for a capture-permission
+  // message, and its pane buttons come from the capture config, not from the error text. A
+  // camera-preview failure is the source's separate cameraError case (kind camera, pane camera).
+  const permissionRecording = failure.kind === "recording" && isPermissionFailure(state.error);
+  const bannerKind: "recording" | "speech" | "camera" =
+    state.retry === "camera" && permissionRecording
+      ? "camera"
+      : failure.kind === "speech"
+        ? "speech"
+        : "recording";
+  const bannerPanes: MacosPrivacyPane[] = permissionRecording
+    ? state.retry === "camera"
+      ? ["camera"]
+      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+    : failure.panes;
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
@@ -214,11 +233,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               <SessionExpiredBanner onReconnect={() => request("idle")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
-            ) : failure.panes.length ? (
+            ) : permissionRecording || failure.kind === "speech" ? (
               <PermissionRecoveryBanner
-                kind={failure.kind}
+                kind={bannerKind}
                 message={failure.message}
-                panes={failure.panes}
+                panes={bannerPanes}
                 onRetry={retryFailure}
                 onOpenPermission={openPermission}
               />

@@ -14,6 +14,24 @@ const STORAGE_SETUP_FAILURE =
   /video storage is not connected|no video storage configured|file upload provider|storage provider|(?:connect|use) builder|s3-compatible/i;
 const UNSAFE_ERROR_DETAIL =
   /error invoking remote method|remote method|\bat .*\(.*:\d+:\d+\)|\/Users\/|[A-Za-z]:\\\\|\.(?:ts|tsx|js|mjs|cjs|rs):\d+|node_modules|\belectron\b/i;
+const PERMISSION_FAILURE = /permission|notallowed|not allowed|access denied/i;
+
+/** Source app.tsx:5592-5602 `permissionPanesForRecording`: the recording-permission banner's
+ *  open-settings buttons come from the current capture config, never from the error text. */
+export function recordingPermissionPanes(
+  mode: "screen" | "screen-camera" | "camera",
+  cameraOn: boolean,
+  micOn: boolean,
+): MacosPrivacyPane[] {
+  const panes: MacosPrivacyPane[] = [];
+  if (mode !== "camera") panes.push("screen");
+  if (micOn) panes.push("microphone", "speech");
+  if (mode !== "screen" && cameraOn) panes.push("camera");
+  return Array.from(new Set(panes));
+}
+
+/** Whether a recorder message is a capture-permission failure (the source's banner condition). */
+export const isPermissionFailure = (message: string): boolean => PERMISSION_FAILURE.test(message);
 
 export function recorderError(message: string): RecorderErrorCopy {
   // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with its
@@ -25,7 +43,7 @@ export function recorderError(message: string): RecorderErrorCopy {
         "Grant Speech Recognition and Microphone access, then try again. If you just changed access, restart Clips before retrying.",
       panes: ["speech", "microphone"],
     };
-  if (/permission|notallowed|not allowed|access denied/i.test(message)) {
+  if (PERMISSION_FAILURE.test(message)) {
     const panes: MacosPrivacyPane[] = /camera/i.test(message)
       ? ["camera"]
       : /microphone/i.test(message)
