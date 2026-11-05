@@ -31,6 +31,23 @@ export function recorderPermissions(platform: string) {
     inputMonitoring: null,
   };
 }
+export async function requestRecorderScreenPermission(platform: string): Promise<boolean> {
+  if (platform !== "darwin") return true;
+  const status = Electron.systemPreferences.getMediaAccessStatus("screen");
+  if (status === "granted") return true;
+  if (status === "denied" || status === "restricted") return false;
+  try {
+    await Electron.desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: 0, height: 0 },
+    });
+  } catch (error) {
+    const current = Electron.systemPreferences.getMediaAccessStatus("screen");
+    if (current === "denied" || current === "restricted") return false;
+    throw error;
+  }
+  return Electron.systemPreferences.getMediaAccessStatus("screen") === "granted";
+}
 export async function openRecorderPermission(platform: string, pane: unknown) {
   if (typeof pane !== "string" || !Object.hasOwn(macPanes, pane))
     throw new Error("Unknown permission settings");

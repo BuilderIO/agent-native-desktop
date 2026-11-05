@@ -7,7 +7,11 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
-import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
+import {
+  recorderPermissions,
+  openRecorderPermission,
+  requestRecorderScreenPermission,
+} from "./Permissions.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
 import { SettingsError } from "./SettingsBackend.ts";
@@ -810,6 +814,8 @@ export async function createRecorderHost(options: {
       return { captureToken: captureId };
     }
     if (command === "permissions") return recorderPermissions(options.platform);
+    if (command === "requestScreenPermission")
+      return requestRecorderScreenPermission(options.platform);
     if (command === "notifyFailure" && object(payload)) {
       const kind = String(payload.kind);
       if (kind !== "start" && kind !== "upload" && kind !== "save")
@@ -916,17 +922,32 @@ export async function createRecorderHost(options: {
       object(payload) &&
       ["screen", "window"].includes(String(payload.kind))
     ) {
+      const permissionError = () =>
+        new Error(
+          "Screen recording permission required: open System Settings > Privacy & Security > Screen & System Audio Recording and enable Agent-Native, then restart it.",
+        );
+      if (options.platform === "darwin") {
+        const status = Electron.systemPreferences.getMediaAccessStatus("screen");
+        if (status === "denied" || status === "restricted") throw permissionError();
+      }
+      const sources = await Electron.desktopCapturer
+        .getSources({
+          types: [payload.kind as "screen" | "window"],
+          thumbnailSize: { width: 0, height: 0 },
+        })
+        .catch((error: unknown) => {
+          if (
+            options.platform === "darwin" &&
+            Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
+          )
+            throw permissionError();
+          throw error;
+        });
       if (
         options.platform === "darwin" &&
         Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
       )
-        throw new Error(
-          "Screen recording permission required: open System Settings > Privacy & Security > Screen & System Audio Recording and enable Agent-Native, then restart it.",
-        );
-      const sources = await Electron.desktopCapturer.getSources({
-        types: [payload.kind as "screen" | "window"],
-        thumbnailSize: { width: 0, height: 0 },
-      });
+        throw permissionError();
       if (payload.kind === "screen") {
         const primary = String(Electron.screen.getPrimaryDisplay().id);
         sources.sort((a, b) => Number(b.display_id === primary) - Number(a.display_id === primary));
