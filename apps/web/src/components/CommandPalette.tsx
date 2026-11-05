@@ -201,6 +201,7 @@ import {
   groupIsScratchOnly,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
+import { SCRATCH_PROJECT_TITLE } from "./settings/ProjectSettingsPanel.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent } from "./CommandPaletteContent";
 import {
@@ -1617,7 +1618,7 @@ function OpenCommandPaletteDialog(props: {
       : null) ?? null;
   if (
     currentProjectGroup &&
-    !groupIsScratchOnly(currentProjectGroup, isScratchEntry) &&
+    !groupIsScratchOnly(currentProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE) &&
     canPinProjectGroup(currentProjectGroup)
   ) {
     actionItems.push({
@@ -1635,7 +1636,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
-  if (contextualProjectGroup && !groupIsScratchOnly(contextualProjectGroup, isScratchEntry)) {
+  if (
+    contextualProjectGroup &&
+    !groupIsScratchOnly(contextualProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE)
+  ) {
     actionItems.push({
       kind: "action",
       value: "action:project-settings",
