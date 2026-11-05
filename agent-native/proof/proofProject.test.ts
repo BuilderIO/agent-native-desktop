@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { proofProjectRoot } from "./proofProject";
+import { proofProjectActivationRequest, proofProjectRoot } from "./proofProject";
 
 const dir = "/tmp/qa-project";
 const fs = {
@@ -52,5 +52,21 @@ describe("proofProjectRoot", () => {
     expect(() => proofProjectRoot([`--agent-native-proof-project=${dir}`], symlink)).toThrow(
       "non-symlink",
     );
+  });
+});
+
+describe("proofProjectActivationRequest", () => {
+  it("builds the open-workspace request the renderer already handles", () => {
+    expect(proofProjectActivationRequest("proof-project-0", "/tmp/project", "darwin")).toEqual({
+      version: 1,
+      requestId: "proof-project-0",
+      type: "open-workspace",
+      workspaceRoot: "/tmp/project",
+      platform: "darwin",
+    });
+  });
+
+  it("names the windows platform the way the request schema does", () => {
+    expect(proofProjectActivationRequest("id", "/tmp/project", "win32").platform).toBe("windows");
   });
 });
