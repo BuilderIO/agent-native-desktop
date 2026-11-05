@@ -29,13 +29,32 @@ const openFailure = (error: PreviewAutomationError | OrchestratorMcpFailure) =>
         message: error.message,
       });
 
-const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string) {
+/** The app this thread belongs to, when it was started from one (never a guess). */
+const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map((invocation) => invocation.thread?.originApp),
+);
+
+/**
+ * Resolves the app a tool call means. A call that names no app uses the app this thread belongs
+ * to; a thread that belongs to no app is told to name one instead of being guessed at, because
+ * picking an app for the caller is the guess that produced "temporary error" reports.
+ */
+const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string | undefined) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
-  const entry = apps.find(app);
+  const named = app ?? (yield* threadOriginApp);
+  if (named === undefined || named.length === 0)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Say which app you mean: this thread does not belong to one. Apps: ${apps
+        .list()
+        .map((candidate) => candidate.app)
+        .join(", ")}.`,
+    });
+  const entry = apps.find(named);
   if (entry === undefined)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
-      message: `No Agent-Native app named "${app}". Apps: ${apps
+      message: `No Agent-Native app named "${named}". Apps: ${apps
         .list()
         .map((candidate) => candidate.app)
         .join(", ")}.`,
@@ -106,7 +125,9 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
 
-const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (app: string) {
+const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
+  app: string | undefined,
+) {
   const { apps, entry } = yield* findApp(app);
   const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failure));
   if (outcome.status === "needs_approval")
