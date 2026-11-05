@@ -509,6 +509,11 @@ export async function openWorkspaceAppSettings(
  * Consumes the armed request exactly once. Called by the pane it targets (and by the pane's
  * expiry path), so no other mount can pick the same request up later.
  */
+/** Reports a reason to the host error line, for a caller whose request cannot be honoured here. */
+export function reportWorkspaceAppError(message: string | null): void {
+  setCacheError(message);
+}
+
 export function consumeWorkspaceAppSettingsRequest(token: number): void {
   if (settingsRequest?.token !== token) return;
   settingsRequest = null;
