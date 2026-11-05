@@ -157,6 +157,8 @@ interface StartThreadBootstrap {
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
+    /** The workspace app this draft was started beside, carried onto the thread it launches. */
+    readonly originApp?: string | null;
   };
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
@@ -720,6 +722,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       ...(bootstrap === undefined ? { reuseExistingThread: true } : {}),
       projectId: thread.projectId,
+      ...(bootstrap?.originApp == null ? {} : { originApp: bootstrap.originApp }),
       title: input.titleSeed ?? thread.title,
       generateTitle: input.titleSeed !== undefined,
       modelSelection: input.modelSelection ?? thread.modelSelection,
