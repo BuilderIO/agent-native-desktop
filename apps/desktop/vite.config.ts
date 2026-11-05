@@ -162,6 +162,16 @@ export default defineConfig({
       entry: ["src/native/display-capture-preload.ts"],
     },
     {
+      // Floating meeting surfaces are sandboxed renderers that need exactly one bridge: the pointer
+      // report. A separate preload keeps every other bridge out of a click-through window.
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/native/floating-pointer-preload.ts"],
+    },
+    {
       format: "cjs",
       outDir: "dist-electron/clips",
       dts: false,

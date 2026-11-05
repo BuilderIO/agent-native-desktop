@@ -425,6 +425,45 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        if (kind === "dock" && w.webContents.executeJavaScript) {
+          // The preload reports card transitions immediately; cursor sampling remains
+          // responsible for initial placement and product hover timers.
+          await w.webContents.executeJavaScript(`(() => {
+            const report = globalThis.window?.desktopBridge?.native?.reportFloatingHover;
+            const expected = ${JSON.stringify(`${kind}:${version}`)};
+            if (typeof report !== 'function' || document.body.dataset.meetingPointerVersion !== expected) return false;
+            const card = document.querySelector(".recording-pill,.recording-panel");
+            if (!card) return false;
+            card.__meetingPointerCleanup?.();
+            const current = () => card.isConnected && document.body.dataset.meetingPointerVersion === expected;
+            const enter = () => { if (current()) report(true); };
+            const leave = () => { if (current()) report(false); };
+            const cleanup = () => {
+              card.removeEventListener('pointerenter', enter);
+              card.removeEventListener('pointerleave', leave);
+              window.removeEventListener('pagehide', hide);
+              delete card.__meetingPointerCleanup;
+            };
+            const hide = () => { leave(); cleanup(); };
+            card.addEventListener('pointerenter', enter);
+            card.addEventListener('pointerleave', leave);
+            window.addEventListener('pagehide', hide);
+            card.__meetingPointerCleanup = cleanup;
+            report(card.matches(':hover'));
+            return true;
+          })()`);
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (
+            epoch !== generation ||
+            versions.get(kind) !== version ||
+            windows.get(kind) !== w ||
+            w.isDestroyed()
+          )
+            return;
+        }
         if (kind === "notice" && w.webContents.executeJavaScript) {
           // Measure the small notice independently of its entrance transform.
           // Its visible window accepts input without a cursor sampling delay.
