@@ -79,8 +79,28 @@ const isolated =
 // Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
 // to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
-  const { qaQuarantineRequired, resolveQaQuarantineRoots, markQaQuarantineTaken } =
-    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  const {
+    qaQuarantineRequired,
+    resolveQaQuarantineRoots,
+    markQaQuarantineTaken,
+    isSystemApplicationsBundle,
+    qaQuarantineStatePath,
+    qaRelaunchMarkerPath,
+  } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  // One line, so a leftover file beside the person's own install is visible instead of looking like
+  // a fresh profile (Steve: after an in-place update, "No chats" and every app at sign-in).
+  if (isSystemApplicationsBundle(process.execPath)) {
+    const leftovers = [
+      qaQuarantineStatePath(process.execPath),
+      qaRelaunchMarkerPath(process.execPath),
+    ]
+      .filter((candidate): candidate is string => candidate !== null)
+      .filter((candidate) => fs.existsSync(candidate));
+    for (const leftover of leftovers)
+      process.stderr.write(
+        `Ignoring ${leftover} beside an app installed in a system folder; starting on the normal profile\n`,
+      );
+  }
   if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
     const roots = resolveQaQuarantineRoots(process.execPath, {
       mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),

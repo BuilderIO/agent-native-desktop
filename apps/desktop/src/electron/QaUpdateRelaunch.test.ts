@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   consumeQaRelaunchMarker,
+  isSystemApplicationsBundle,
   resolveQaQuarantineRoots,
   markQaQuarantineTaken,
   qaQuarantineRequired,
@@ -209,5 +210,35 @@ describe("resolveQaQuarantineRoots", () => {
 
   it("reports nothing to quarantine for a bundle with no marker location", () => {
     assert.equal(resolveQaQuarantineRoots("/usr/local/bin/Agent-Native", fakeFs([])), null);
+  });
+});
+
+describe("an app the person installed in /Applications", () => {
+  // Steve, 11/5 07:43: after an in-place update his app opened with "No chats" and every app on its
+  // sign-in page - an empty profile. A leftover classification file beside an app in a system
+  // applications folder must not keep the person's own install on an empty profile (or, for a
+  // standard user, kill it at startup). QA copies live elsewhere; /Applications is the person's app.
+  const installed = "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native";
+  const systemInstalled = "/System/Applications/Agent-Native.app/Contents/MacOS/Agent-Native";
+
+  it("recognises the system applications folders", () => {
+    assert.isTrue(isSystemApplicationsBundle(installed));
+    assert.isTrue(isSystemApplicationsBundle(systemInstalled));
+    assert.isFalse(isSystemApplicationsBundle(qaExecutable));
+  });
+
+  it("ignores a leftover classification file there, so the real profile opens", () => {
+    const files = new Set([qaQuarantineStatePath(installed)!]);
+    assert.isFalse(qaQuarantineRequired(installed, (path) => files.has(path)));
+  });
+
+  it("ignores a leftover one-shot marker there too", () => {
+    const files = new Set([qaRelaunchMarkerPath(installed)!]);
+    assert.isFalse(qaQuarantineRequired(installed, (path) => files.has(path)));
+  });
+
+  it("still quarantines a QA copy under the person's home", () => {
+    const files = new Set([qaQuarantineStatePath(qaExecutable)!]);
+    assert.isTrue(qaQuarantineRequired(qaExecutable, (path) => files.has(path)));
   });
 });
