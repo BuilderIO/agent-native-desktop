@@ -15,6 +15,10 @@ const STORAGE_SETUP_FAILURE =
 const UNSAFE_ERROR_DETAIL =
   /error invoking remote method|remote method|\bat .*\(.*:\d+:\d+\)|\/Users\/|[A-Za-z]:\\\\|\.(?:ts|tsx|js|mjs|cjs|rs):\d+|node_modules|\belectron\b/i;
 const PERMISSION_FAILURE = /permission|notallowed|not allowed|access denied/i;
+/** Source lib/permissions.ts MACOS_UPDATE_RESTART_MESSAGE: shown instead of a permission
+ *  banner when a capture permission failure happens while an update waits for a restart. */
+export const UPDATE_RESTART_MESSAGE =
+  "An update was downloaded and needs a restart to finish installing. Restart Clips, then record again.";
 
 /** Source app.tsx:5592-5602 `permissionPanesForRecording`: the recording-permission banner's
  *  open-settings buttons come from the current capture config, never from the error text. */
