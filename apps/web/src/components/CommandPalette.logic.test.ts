@@ -992,4 +992,18 @@ describe("groupIsScratchOnly", () => {
   it("does not call an empty group scratch", () => {
     expect(groupIsScratchOnly({ memberProjectRefs: [] }, isScratch)).toBe(false);
   });
+
+  it("treats a group that merely carries the scratch title as scratch", () => {
+    // Measured on 0.2.321: this group arrives with no scratch member, and the pin/settings entries survived because of it.
+    expect(
+      groupIsScratchOnly(
+        { memberProjectRefs: [], displayName: "No project" },
+        isScratch,
+        "No project",
+      ),
+    ).toBe(true);
+    expect(
+      groupIsScratchOnly({ memberProjectRefs: [], displayName: "acme" }, isScratch, "No project"),
+    ).toBe(false);
+  });
 });

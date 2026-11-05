@@ -912,8 +912,13 @@ export function newThreadNoProjectIndex(
  * read "No project" in a fresh profile, which is the copy the instruction removed everywhere else.
  */
 export function groupIsScratchOnly<Member>(
-  group: { readonly memberProjectRefs: ReadonlyArray<Member> },
+  group: { readonly memberProjectRefs: ReadonlyArray<Member>; readonly displayName?: string },
   isScratch: (member: Member) => boolean,
+  scratchTitle?: string,
 ): boolean {
+  // Measured on 0.2.321: the member-based check removed "New thread in No project" but the pin and settings entries still
+  // rendered, because that group arrives without the scratch project in memberProjectRefs. The title is the same signal
+  // the sidebar uses for the same decision, so it is honoured here too.
+  if (scratchTitle !== undefined && group.displayName === scratchTitle) return true;
   return group.memberProjectRefs.length > 0 && group.memberProjectRefs.every(isScratch);
 }
