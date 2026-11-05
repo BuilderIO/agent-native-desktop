@@ -1351,6 +1351,12 @@ export async function createRecorderHost(options: {
             windows.get("controls")?.setSize(340, 161);
             publishCompletion();
           }
+          // Source app.tsx:3814-3816: after a successful upload the share link is copied to the
+          // clipboard automatically (notify: false), so the user can paste it right away. A failed
+          // copy is not an error here; the completion card still shows the URL with a Copy action.
+          try {
+            await Electron.clipboard.writeText(result.url);
+          } catch {}
           return result;
         });
       } catch (error) {
