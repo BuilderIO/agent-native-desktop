@@ -10,6 +10,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ModelCreatorIcon, NeutralModelIcon } from "./ModelCreatorIcon";
+import { isCreatorlessModel, resolveModelCreatorFamily } from "./modelCreatorFamily";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
@@ -39,6 +41,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
     name: props.name,
     subProvider: props.subProvider,
   };
+  const creatorFamily = resolveModelCreatorFamily(model);
+  const creatorless = creatorFamily === null && isCreatorlessModel(model);
 
   const row = (
     <ComboboxItem
@@ -53,19 +57,37 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
-      <ProviderInstanceIcon
-        driverKind={props.driverKind}
-        displayName={props.providerDisplayName}
-        accentColor={props.providerAccentColor}
-        acpRegistryAgentId={props.acpRegistryAgentId}
-        acpRegistryIconUrl={props.acpRegistryIconUrl}
-        showBadge={props.showInstanceBadge}
-        className="size-4"
-        iconClassName="size-4"
-        indicatorBackground="var(--popover)"
-        badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
-      />
+      {/* Steve 11/5: the row shows the model creator's mark, not the reseller's - an aggregator sells several
+          creators' models, so its logo in front of every row said nothing about the model. Route rows that belong to no
+          creator (Auto, Pi default) keep a neutral glyph; anything unrecognised keeps its provider mark. */}
+      {creatorFamily ? (
+        <span
+          data-model-creator-icon={creatorFamily}
+          className="flex size-4 shrink-0 items-center justify-center"
+        >
+          <ModelCreatorIcon family={creatorFamily} className="size-4" />
+        </span>
+      ) : creatorless ? (
+        <span
+          data-model-creator-icon="neutral"
+          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+        >
+          <NeutralModelIcon className="size-4" />
+        </span>
+      ) : (
+        <ProviderInstanceIcon
+          driverKind={props.driverKind}
+          displayName={props.providerDisplayName}
+          accentColor={props.providerAccentColor}
+          acpRegistryAgentId={props.acpRegistryAgentId}
+          acpRegistryIconUrl={props.acpRegistryIconUrl}
+          showBadge={props.showInstanceBadge}
+          className="size-4"
+          iconClassName="size-4"
+          indicatorBackground="var(--popover)"
+          badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
+        />
+      )}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div
           className="min-w-0 truncate text-sm font-normal leading-snug"
