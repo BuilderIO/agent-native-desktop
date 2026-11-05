@@ -1,3 +1,4 @@
+import * as NodeVM from "node:vm";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import {
@@ -26,10 +27,12 @@ function fixture(
     hidden = 0;
     destroyed = false;
     loads: string[] = [];
+    scripts: string[] = [];
     gate?: Promise<void>;
     onLoad?: () => void;
     webContents = {
-      executeJavaScript: async () => {
+      executeJavaScript: async (script: string) => {
+        this.scripts.push(script);
         await this.measurementGate;
         return { x: 12, y: 12, width: 380, height: 66 };
       },
@@ -695,5 +698,72 @@ NodeTest.test("visible notice receives first input without pointer polling", asy
         f.surfaces.dispose();
       }
     }
+  }
+});
+
+NodeTest.test("floating cards report pointer entry before the cursor poll", async () => {
+  for (const kind of ["dock"]) {
+    const f = fixture();
+    if (kind === "dock") await f.surfaces.update({ upcoming: [], recording: true });
+    else await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+    const w = f.windows[0]!;
+    const script = w.scripts.filter((value) => value.includes("reportFloatingHover")).at(-1);
+    NodeAssert.ok(script, `${kind} must install the renderer pointer bridge`);
+    const reports: boolean[] = [];
+    const listeners = new Map<string, () => void>();
+    let hovered = false;
+    const card = {
+      isConnected: true,
+      matches: () => hovered,
+      addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+      removeEventListener: (name: string) => listeners.delete(name),
+    };
+    const initialVersion = /data-meeting-pointer-version="([^"]+)"/.exec(
+      decodeURIComponent(w.loads.at(-1)!),
+    )![1]!;
+    const body = { dataset: { meetingPointerVersion: initialVersion } };
+    const pageListeners = new Map<string, () => void>();
+    const document = { body, querySelector: () => card };
+    const context = {
+      document,
+      window: {
+        desktopBridge: {
+          native: { reportFloatingHover: (inside: boolean) => reports.push(inside) },
+        },
+        addEventListener: (name: string, fn: () => void) => pageListeners.set(name, fn),
+        removeEventListener: (name: string) => pageListeners.delete(name),
+      },
+    };
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
+    NodeAssert.deepEqual(reports, [false]);
+    hovered = true;
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.at(-1), true);
+    hovered = false;
+    listeners.get("pointerleave")!();
+    NodeAssert.equal(reports.at(-1), false);
+    // A retained consent document installs again without accumulating callbacks.
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), true);
+    NodeAssert.equal(listeners.size, 2);
+    hovered = true;
+    NodeAssert.equal(reports.at(-1), false);
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.at(-1), true);
+    const beforeStale = reports.length;
+    body.dataset.meetingPointerVersion = `${kind}:stale`;
+    listeners.get("pointerleave")!();
+    NodeAssert.equal(reports.length, beforeStale);
+    NodeAssert.equal(NodeVM.runInNewContext(script, context), false);
+    body.dataset.meetingPointerVersion = initialVersion;
+    card.isConnected = false;
+    listeners.get("pointerenter")!();
+    NodeAssert.equal(reports.length, beforeStale);
+    card.isConnected = true;
+    pageListeners.get("pagehide")!();
+    NodeAssert.equal(reports.at(-1), false);
+    NodeAssert.equal(listeners.size, 0);
+    NodeAssert.equal(pageListeners.size, 0);
+    NodeAssert.equal(NodeVM.runInNewContext(script, { document, window: {} }), false);
+    f.surfaces.dispose();
   }
 });

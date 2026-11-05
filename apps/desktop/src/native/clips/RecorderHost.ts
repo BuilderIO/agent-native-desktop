@@ -489,6 +489,9 @@ export async function createRecorderHost(options: {
     const position = recorderPosition(target, area);
     window.setPosition(position.x, position.y);
     window.showInactive();
+    // Storage, local recording mode and the session can all change while this window is hidden
+    // (Connect storage in the browser, a Settings change, signing in), so ask for a re-read.
+    window.webContents.send(commandChannel, "refreshState");
   }
   const publishCompletion = () => {
     if (completionState) send("controls", JSON.stringify(completionState));
