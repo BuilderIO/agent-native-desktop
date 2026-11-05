@@ -79,8 +79,28 @@ const isolated =
 // Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
 // to start", reported after installing 0.2.269 from Settings).
 if (process.versions.electron && !isolated) {
-  const { qaQuarantineRequired, resolveQaQuarantineRoots, markQaQuarantineTaken } =
-    require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  const {
+    qaQuarantineRequired,
+    resolveQaQuarantineRoots,
+    markQaQuarantineTaken,
+    isSystemApplicationsBundle,
+    qaQuarantineStatePath,
+    qaRelaunchMarkerPath,
+  } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  // One line, so a leftover file beside the person's own install is visible instead of looking like
+  // a fresh profile (Steve: after an in-place update, "No chats" and every app at sign-in).
+  if (isSystemApplicationsBundle(process.execPath)) {
+    const leftovers = [
+      qaQuarantineStatePath(process.execPath),
+      qaRelaunchMarkerPath(process.execPath),
+    ]
+      .filter((candidate): candidate is string => candidate !== null)
+      .filter((candidate) => fs.existsSync(candidate));
+    for (const leftover of leftovers)
+      process.stderr.write(
+        `Ignoring ${leftover} beside an app installed in a system folder; starting on the normal profile\n`,
+      );
+  }
   if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
     const roots = resolveQaQuarantineRoots(process.execPath, {
       mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),
@@ -108,13 +128,21 @@ if (process.versions.electron && !isolated) {
       // T3CODE_HOME would otherwise default to the daily profile under the home directory.
       process.env.T3CODE_HOME = roots.home;
       // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
-      // second, independent flagless launch also stays off the daily profile.
-      markQaQuarantineTaken(
-        process.execPath,
-        (path, contents) => fs.writeFileSync(path, contents, { mode: 0o600 }),
-        (path) => fs.rmSync(path, { force: true }),
-        fs.existsSync,
-      );
+      // second, independent flagless launch also stays off the daily profile. A failed write must not
+      // stop the start: this launch is already classified, the marker stays for the next one, and an
+      // unguarded throw here left the process alive with no window at all (no dialog, no log line).
+      try {
+        markQaQuarantineTaken(
+          process.execPath,
+          (path, contents) => fs.writeFileSync(path, contents, { mode: 0o600 }),
+          (path) => fs.rmSync(path, { force: true }),
+          fs.existsSync,
+        );
+      } catch (error) {
+        process.stderr.write(
+          `QA copy could not record its classification beside the bundle (${error instanceof Error ? error.message : String(error)}); staying quarantined for this launch\n`,
+        );
+      }
     }
   }
 }
