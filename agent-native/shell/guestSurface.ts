@@ -6,6 +6,10 @@
  */
 export const GUEST_SURFACE_ATTRIBUTE = "data-guest-surface";
 export const GUEST_SURFACE_VARIABLE = "--shell-app-surface";
+/** Text and hairline for shell chrome that sits directly ON the adopted surface; set here, consumed by index.css. */
+export const GUEST_SURFACE_ON_SURFACE_VARIABLE = "--shell-app-on-surface";
+export const GUEST_SURFACE_ON_SURFACE_MUTED_VARIABLE = "--shell-app-on-surface-muted";
+export const GUEST_SURFACE_HAIRLINE_VARIABLE = "--shell-app-hairline";
 
 /** Reads the colour the guest paints its page with; never guesses when the page has no opaque canvas. */
 export const GUEST_SURFACE_PROBE =
@@ -27,6 +31,35 @@ export function parseGuestSurfaceColor(value: unknown): string | null {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+/** The polarity of an adopted surface, so chrome sitting on it stays readable (0.179 luminance, as themePalette.ts). */
+export function guestSurfaceTone(color: string | null): "dark" | "light" | null {
+  const normalized = parseGuestSurfaceColor(color);
+  if (normalized === null) return null;
+  const match = OPAQUE_RGB.exec(normalized);
+  if (match === null) return null;
+  const channel = (value: string) => {
+    const c = Number(value) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const luminance =
+    0.2126 * channel(match[1]) + 0.7152 * channel(match[2]) + 0.0722 * channel(match[3]);
+  return luminance < 0.179 ? "dark" : "light";
+}
+
+/** The on-surface values each polarity needs; the light side mirrors the shell's own light chrome. */
+const ON_SURFACE: Readonly<Record<"dark" | "light", Readonly<Record<string, string>>>> = {
+  dark: {
+    [GUEST_SURFACE_ON_SURFACE_VARIABLE]: "rgb(245 245 245)",
+    [GUEST_SURFACE_ON_SURFACE_MUTED_VARIABLE]: "rgb(163 163 163)",
+    [GUEST_SURFACE_HAIRLINE_VARIABLE]: "rgb(255 255 255 / 14%)",
+  },
+  light: {
+    [GUEST_SURFACE_ON_SURFACE_VARIABLE]: "rgb(38 38 38)",
+    [GUEST_SURFACE_ON_SURFACE_MUTED_VARIABLE]: "rgb(115 115 115)",
+    [GUEST_SURFACE_HAIRLINE_VARIABLE]: "rgb(0 0 0 / 10%)",
+  },
+};
+
 /** Applies (or clears) the adopted surface on the host document. One attribute + one variable, so the CSS stays the
  * single place that decides which shell surfaces use it. */
 type StylableElement = {
@@ -43,14 +76,24 @@ export function applyGuestSurface(
   body: StylableElement | undefined = typeof document === "undefined" ? undefined : document.body,
 ): void {
   const normalized = parseGuestSurfaceColor(color);
+  const clearOnSurface = () => {
+    for (const name of Object.keys(ON_SURFACE.dark)) documentElement.style.removeProperty(name);
+  };
   if (normalized === null) {
     documentElement.removeAttribute(GUEST_SURFACE_ATTRIBUTE);
     documentElement.style.removeProperty(GUEST_SURFACE_VARIABLE);
+    clearOnSurface();
     body?.style.removeProperty("background-color");
     return;
   }
   documentElement.setAttribute(GUEST_SURFACE_ATTRIBUTE, normalized);
   documentElement.style.setProperty(GUEST_SURFACE_VARIABLE, normalized);
+  const tone = guestSurfaceTone(normalized);
+  if (tone === null) clearOnSurface();
+  else {
+    for (const [name, value] of Object.entries(ON_SURFACE[tone]))
+      documentElement.style.setProperty(name, value);
+  }
   body?.style.setProperty("background-color", normalized);
 }
 

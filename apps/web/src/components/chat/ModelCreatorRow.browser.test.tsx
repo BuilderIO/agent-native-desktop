@@ -91,4 +91,16 @@ it("a model row carries its creator's mark, and a route that belongs to nobody s
     .querySelector("[data-chat-provider-model-picker-icon] [data-model-creator-icon]")
     ?.getAttribute("data-model-creator-icon");
   expect(triggerMark, "the trigger names Anthropic for a Claude model").toBe("anthropic");
+
+  // Steve kept the reseller's mark where it does belong: "the builder B on the leftmost tab in that one spot works".
+  // The provider tab strip must still name the provider, so this pins the boundary between the two rules.
+  const providerTab = document.querySelector('[aria-pressed][aria-label="Aggregator"]');
+  expect(providerTab, "the provider tab is still rendered").not.toBeNull();
+  expect(
+    providerTab?.querySelector("[data-provider-package-icon], svg, img") ?? null,
+  ).not.toBeNull();
+  expect(
+    providerTab?.querySelector("[data-model-creator-icon]") ?? null,
+    "the provider tab must not wear a model creator's mark",
+  ).toBeNull();
 });
