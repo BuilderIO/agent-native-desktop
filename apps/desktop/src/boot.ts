@@ -164,7 +164,9 @@ if (process.versions.electron) {
 }
 const userHome = os.userInfo().homedir;
 // Explicit operator opt-out survives the isolation scrub; never overridden.
-const operatorUpdateSetting = process.env.T3CODE_DISABLE_AUTO_UPDATE;
+// Both names: ours is what the app now documents, the pre-rename one is still honoured for existing setups.
+const operatorUpdateSetting =
+  process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE ?? process.env.T3CODE_DISABLE_AUTO_UPDATE;
 // Strict isolated QA update acceptance: validate every precondition before any
 // mkdir or env mutation, so a malformed request cannot touch the filesystem.
 if (proofUpdate) {
@@ -256,7 +258,7 @@ if (isolated) {
   // The scrub above drops non-allowlisted keys (including any prior opt-out);
   // a QA-update launch must preserve an explicit operator opt-out untouched.
   if (proofUpdate && operatorUpdateSetting !== undefined) {
-    process.env.T3CODE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
+    process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
   }
 } else {
   const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
@@ -282,7 +284,7 @@ Object.assign(process.env, {
 });
 // Proof/verify launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
-if (!proofUpdate && isolated) process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
+if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 if (isolated) require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 require("./compileCache.cjs");
 require("./main.cjs");

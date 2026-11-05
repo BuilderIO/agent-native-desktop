@@ -85,11 +85,14 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  yield* broker.invoke({
-    scope,
-    operation: "open",
-    input: { url, profileId, open: true, show: true, reuseExistingTab: true },
-  });
+  const open = (input: { readonly profileId?: string }) =>
+    broker.invoke({
+      scope,
+      operation: "open",
+      input: { url, ...input, open: true, show: true, reuseExistingTab: true },
+    });
+  // The browser pane lists only its own profiles, never app sessions; the user signs in there instead.
+  yield* open({ profileId }).pipe(Effect.catch(() => open({})));
   return true;
 });
 

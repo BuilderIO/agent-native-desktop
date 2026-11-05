@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isPermissionFailure, recorderError, recordingPermissionPanes } from "./recorder-error.ts";
+import {
+  agentNativeNaming,
+  desktopRecorderError,
+  desktopUpdateRestartMessage,
+  isPermissionFailure,
+  recorderError,
+  recordingPermissionPanes,
+} from "./recorder-error.ts";
 describe("recorder error copy", () => {
   it("shows recovery copy without reflecting an IPC exception or backend trace", () => {
     expect(
@@ -102,5 +109,48 @@ describe("recording permission banner panes", () => {
     expect(isPermissionFailure("Screen recording permission required")).toBe(true);
     expect(isPermissionFailure("Microphone permission denied")).toBe(true);
     expect(isPermissionFailure("The recording was empty. Choose a capture source.")).toBe(false);
+  });
+});
+
+// The desktop host is Agent-Native, so recovery copy must never name the standalone product:
+// macOS Settings lists the bundle (Agent-Native) and a restart restarts that app. Only the
+// product name changes; the rest of each source sentence is untouched.
+describe("desktop recovery copy names the host app", () => {
+  const productNameHits = (text: string) => text.match(/\bClips\b/g) ?? [];
+  const everyRecoveryMessage = [
+    desktopRecorderError("Screen recording permission required").message,
+    desktopRecorderError("Speech recognition permission required").message,
+    desktopRecorderError("Microphone permission denied").message,
+    desktopRecorderError("Camera permission denied").message,
+    desktopRecorderError('{"error":"No video storage configured"}').message,
+    desktopUpdateRestartMessage,
+  ];
+
+  it("never leaves the standalone product name in a recovery sentence", () => {
+    for (const message of everyRecoveryMessage) expect(productNameHits(message)).toEqual([]);
+  });
+
+  it("keeps each source sentence around the replaced name", () => {
+    expect(desktopRecorderError("Speech recognition permission required").message).toBe(
+      "Grant Speech Recognition and Microphone access, then try again. If you just changed access, restart Agent-Native before retrying.",
+    );
+    expect(desktopRecorderError("Microphone permission denied").message).toBe(
+      "Grant the required macOS permissions below, then try again. If you just changed access, restart Agent-Native before retrying.",
+    );
+    expect(desktopUpdateRestartMessage).toBe(
+      "An update was downloaded and needs a restart to finish installing. Restart Agent-Native, then record again.",
+    );
+    // The storage sentence keeps its content noun ("your clips") and only renames the product.
+    expect(desktopRecorderError("No video storage configured").message).toBe(
+      "Agent-Native is 100% free and open source, so you need to hook up a way to store your clips. Connect storage with Builder.io for free-tier storage and AI, or use S3-compatible object storage and your own LLM keys.",
+    );
+  });
+
+  it("leaves the source-exact mapping alone", () => {
+    // recorderError stays the source's own wording; the desktop adapter is where naming happens.
+    expect(recorderError("Speech recognition permission required").message).toContain(
+      "restart Clips",
+    );
+    expect(agentNativeNaming("no product name here")).toBe("no product name here");
   });
 });

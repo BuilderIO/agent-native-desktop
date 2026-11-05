@@ -4,8 +4,8 @@ import { Alert, AlertDescription, AlertTitle } from "./ui/alert.tsx";
 import { Button } from "./ui/button.tsx";
 
 // Source app.tsx UpdateRestartBanner: a capture permission failure while an update is waiting
-// for a restart shows this instead of the permission banner. Same classes, icon, title, copy
-// and single "Restart Clips" action.
+// for a restart shows this instead of the permission banner. Same classes, icon, title and copy;
+// the action is named for the app the user actually restarts (the desktop host is Agent-Native).
 export function UpdateRestartBanner({
   message,
   onRestart,
@@ -31,7 +31,7 @@ export function UpdateRestartBanner({
             className="permission-action permission-retry h-7 px-2 text-xs"
             onClick={onRestart}
           >
-            Restart Clips
+            Restart Agent-Native
           </Button>
         </div>
       </div>

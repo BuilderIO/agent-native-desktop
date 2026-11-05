@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
+  BUILDER_RUNTIME_DEPS_DIR,
   BUILDER_RUNTIME_ENTRY,
   BUILDER_RUNTIME_PACKAGE,
   BUILDER_RUNTIME_RESOURCE_DIR,
@@ -22,6 +23,11 @@ export {
 /** Registry integrity of the pinned tarball; a mismatch fails the build instead of shipping a substitute. */
 export const BUILDER_RUNTIME_INTEGRITY =
   "sha512-xNDZ5kqowO6Z03FS2gwAkPEGk1ssxVcYKQ6qZId84mFEvwACvvyc2l0vAMOS+c5zvxLRMLBE9r4y44IGYkMJaQ==";
+/** The runtime's `jiti` dependency, which its bundle leaves out; the version its package.json pins. */
+export const BUILDER_RUNTIME_JITI_VERSION = "2.7.0";
+export const BUILDER_RUNTIME_JITI_INTEGRITY =
+  "sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==";
+const BUILDER_RUNTIME_JITI_TARBALL_URL = `https://registry.npmjs.org/jiti/-/jiti-${BUILDER_RUNTIME_JITI_VERSION}.tgz`;
 export const BUILDER_RUNTIME_TARBALL_URL = `https://registry.npmjs.org/${BUILDER_RUNTIME_PACKAGE}/-/${BUILDER_RUNTIME_PACKAGE.split("/").pop()}-${BUILDER_RUNTIME_VERSION}.tgz`;
 
 export const BUILDER_RUNTIME_PROD_RESOURCE_PATH = `apps/desktop/prod-resources/${BUILDER_RUNTIME_RESOURCE_DIR}`;
@@ -56,19 +62,42 @@ export const assertBuilderRuntimeDestination = (destination: string): void => {
     );
 };
 
-const downloadTarball = async (): Promise<Uint8Array> => {
-  const response = await fetch(BUILDER_RUNTIME_TARBALL_URL);
-  if (!response.ok)
-    throw new Error(
-      `Could not download ${BUILDER_RUNTIME_PACKAGE}@${BUILDER_RUNTIME_VERSION} (HTTP ${response.status})`,
-    );
+const downloadTarball = async (
+  url: string,
+  integrity: string,
+  label: string,
+): Promise<Uint8Array> => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not download ${label} (HTTP ${response.status})`);
   const body = new Uint8Array(await response.arrayBuffer());
-  if (sha512Base64(body) !== BUILDER_RUNTIME_INTEGRITY)
-    throw new Error(
-      `Downloaded ${BUILDER_RUNTIME_PACKAGE}@${BUILDER_RUNTIME_VERSION} does not match the pinned integrity`,
-    );
+  if (sha512Base64(body) !== integrity)
+    throw new Error(`Downloaded ${label} does not match the pinned integrity`);
   return body;
 };
+
+const untar = (
+  archive: string,
+  destination: string,
+  args: ReadonlyArray<string>,
+  label: string,
+) => {
+  const result = NodeChildProcess.spawnSync(
+    "/usr/bin/tar",
+    ["-xzf", archive, "-C", destination, ...args],
+    {
+      encoding: "utf8",
+      timeout: 120_000,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0) throw new Error(`Could not unpack ${label}: ${result.stderr.trim()}`);
+};
+
+const exists = (path: string) =>
+  NodeFSP.access(path).then(
+    () => true,
+    () => false,
+  );
 
 /**
  * Lays out the runtime tree from an already verified tarball, ready to be copied into the app's
@@ -76,6 +105,7 @@ const downloadTarball = async (): Promise<Uint8Array> => {
  */
 export async function installBuilderRuntimeFromTarball(input: {
   readonly tarball: Uint8Array;
+  readonly jitiTarball: Uint8Array;
   readonly destination: string;
   readonly verbose?: boolean;
 }): Promise<void> {
@@ -84,23 +114,24 @@ export async function installBuilderRuntimeFromTarball(input: {
   const work = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "builder-runtime-"));
   try {
     const archive = NodePath.join(work, `${BUILDER_RUNTIME_VERSION}.tgz`);
+    const jitiArchive = NodePath.join(work, `jiti-${BUILDER_RUNTIME_JITI_VERSION}.tgz`);
     await NodeFSP.writeFile(archive, input.tarball, { mode: 0o600 });
+    await NodeFSP.writeFile(jitiArchive, input.jitiTarball, { mode: 0o600 });
     await NodeFSP.rm(destination, { recursive: true, force: true });
     await NodeFSP.mkdir(destination, { recursive: true });
-    const untar = NodeChildProcess.spawnSync(
-      "/usr/bin/tar",
-      ["-xzf", archive, "-C", destination, "package/package.json", "package/dist/bundle"],
-      { encoding: "utf8", timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+    untar(
+      archive,
+      destination,
+      ["package/package.json", "package/dist/bundle"],
+      BUILDER_RUNTIME_PACKAGE,
     );
-    if (untar.status !== 0)
-      throw new Error(`Could not unpack ${BUILDER_RUNTIME_PACKAGE}: ${untar.stderr.trim()}`);
-    if (
-      !(await NodeFSP.access(NodePath.join(destination, BUILDER_RUNTIME_ENTRY)).then(
-        () => true,
-        () => false,
-      ))
-    )
+    const jiti = NodePath.join(destination, BUILDER_RUNTIME_DEPS_DIR, "jiti");
+    await NodeFSP.mkdir(jiti, { recursive: true });
+    untar(jitiArchive, jiti, ["--strip-components=1", "package"], "jiti");
+    if (!(await exists(NodePath.join(destination, BUILDER_RUNTIME_ENTRY))))
       throw new Error("Staged Builder.io runtime is missing its CLI entry");
+    if (!(await exists(NodePath.join(jiti, "package.json"))))
+      throw new Error("Staged Builder.io runtime is missing jiti");
   } finally {
     await NodeFSP.rm(work, { recursive: true, force: true });
   }
@@ -111,9 +142,21 @@ export async function stageBuilderRuntime(input: {
   readonly destination: string;
   readonly verbose?: boolean;
 }): Promise<void> {
-  const tarball = await downloadTarball();
+  const [tarball, jitiTarball] = await Promise.all([
+    downloadTarball(
+      BUILDER_RUNTIME_TARBALL_URL,
+      BUILDER_RUNTIME_INTEGRITY,
+      `${BUILDER_RUNTIME_PACKAGE}@${BUILDER_RUNTIME_VERSION}`,
+    ),
+    downloadTarball(
+      BUILDER_RUNTIME_JITI_TARBALL_URL,
+      BUILDER_RUNTIME_JITI_INTEGRITY,
+      `jiti@${BUILDER_RUNTIME_JITI_VERSION}`,
+    ),
+  ]);
   await installBuilderRuntimeFromTarball({
     tarball,
+    jitiTarball,
     destination: input.destination,
     ...(input.verbose === undefined ? {} : { verbose: input.verbose }),
   });
