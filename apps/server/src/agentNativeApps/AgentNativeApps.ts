@@ -80,6 +80,10 @@ export class AgentNativeApps extends Context.Service<
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
+    /** Read an existing connection only; never start or wait for an approval flow. */
+    readonly storedConnection: (
+      entry: AgentNativeAppEntry,
+    ) => Effect.Effect<Option.Option<AgentNativeAppConnection>, AgentNativeAppError>;
     /** `openApproval` shows the app's approval page to the user and reports whether it could. */
     readonly connect: <E, R>(
       entry: AgentNativeAppEntry,
@@ -235,6 +239,22 @@ const make = Effect.gen(function* () {
     },
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));
+    }),
+    storedConnection: Effect.fn("AgentNativeApps.storedConnection")(function* (entry) {
+      const bytes = yield* store.get(secretName(entry.app)).pipe(
+        Effect.mapError(
+          () =>
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "Could not read the app connection.",
+            }),
+        ),
+      );
+      return Option.flatMap(bytes, (value) =>
+        decodeStoredConnection(decoder.decode(value)).pipe(
+          Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
+        ),
+      );
     }),
     connect,
     describe: Effect.fn("AgentNativeApps.describe")(function* (entry, connection) {
