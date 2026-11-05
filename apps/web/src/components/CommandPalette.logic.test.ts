@@ -3,6 +3,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  groupIsScratchOnly,
   newThreadNoProjectIndex,
   buildNestedSearchItems,
   resolveCommandPaletteProject,
@@ -959,5 +960,36 @@ describe("newThreadNoProjectIndex", () => {
   it("keeps a pinned or current scratch project in its own place", () => {
     expect(newThreadNoProjectIndex([entry(false, true, true), entry()])).toBe(0);
     expect(newThreadNoProjectIndex([entry(true), entry(true, false, true), entry()])).toBe(1);
+  });
+});
+
+describe("groupIsScratchOnly", () => {
+  const ref = (environmentId: string, projectId: string) => ({ environmentId, projectId });
+  const isScratch = (candidate: { projectId: string }) => candidate.projectId === "scratch";
+
+  it("treats a group made only of the scratch project as scratch", () => {
+    expect(groupIsScratchOnly({ memberProjectRefs: [ref("env", "scratch")] }, isScratch)).toBe(
+      true,
+    );
+    expect(
+      groupIsScratchOnly(
+        { memberProjectRefs: [ref("env", "scratch"), ref("env", "scratch")] },
+        isScratch,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps a real project's own actions, and a mixed group's", () => {
+    expect(groupIsScratchOnly({ memberProjectRefs: [ref("env", "acme")] }, isScratch)).toBe(false);
+    expect(
+      groupIsScratchOnly(
+        { memberProjectRefs: [ref("env", "scratch"), ref("env", "acme")] },
+        isScratch,
+      ),
+    ).toBe(false);
+  });
+
+  it("does not call an empty group scratch", () => {
+    expect(groupIsScratchOnly({ memberProjectRefs: [] }, isScratch)).toBe(false);
   });
 });
