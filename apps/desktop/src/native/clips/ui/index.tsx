@@ -20,6 +20,7 @@ import { Button } from "./components/ui/button.tsx";
 import { recorderError } from "./lib/recorder-error.ts";
 import {
   recorderFinalizing,
+  recorderReadinessPending,
   recorderRecordingInFlight,
   recorderStartLabel,
   recorderStartPending,
@@ -79,6 +80,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
+  // Source app.tsx 4857/4860: readiness blocks the start button and shows its shimmer.
+  const readinessPending = recorderReadinessPending(state.localRecordingMode, state.authed);
+  const startButtonLoading = (readinessPending || startPending) && !finalizing;
   const startLabel = recorderStartLabel(
     state.label,
     captureMode,
@@ -177,15 +181,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         </div>
         <button
           data-recovery-focus-fallback
-          className={startPending ? "primary start start-loading" : "primary start"}
-          disabled={state.disabled || finalizing}
-          aria-busy={state.disabled || finalizing}
-          aria-label={finalizing ? startLabel : undefined}
+          className={startButtonLoading ? "primary start start-loading" : "primary start"}
+          disabled={state.disabled || finalizing || readinessPending || startPending}
+          aria-busy={state.disabled || finalizing || readinessPending || startPending}
+          aria-label={finalizing || readinessPending ? startLabel : undefined}
           onClick={() => click("start")}
         >
           <span className="rec-dot" aria-hidden="true" />
           <span className="start-label">{startLabel}</span>
-          {startPending ? (
+          {startButtonLoading ? (
             <span aria-hidden="true" className="start-loading-shimmer skeleton-shimmer" />
           ) : null}
         </button>
