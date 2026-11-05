@@ -116,3 +116,22 @@ describe("canCheckForUpdate", () => {
     ).toBe(true);
   });
 });
+
+describe("the downloading tooltip", () => {
+  // Steve, 11/5 11:40: the bar promised speed it could not keep. The tooltip must not quote a made-up
+  // percentage either, so an indeterminate download reads as a sentence with no number.
+  it("has no percentage before the updater reports received bytes", () => {
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: null }),
+    ).toBe("Downloading update");
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: 0 }),
+    ).toBe("Downloading update (0%)");
+  });
+
+  it("quotes the real percentage once bytes arrive", () => {
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: 12.7 }),
+    ).toBe("Downloading update (12%)");
+  });
+});
