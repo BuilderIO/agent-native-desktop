@@ -259,7 +259,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
       ) : null}
       <div className="bottom-row">
-        {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
+        {state.voiceDictationEnabled ? (
+          <BottomHint label="Dictate" shortcut={state.voiceShortcutLabel} />
+        ) : null}
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
         <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
       </div>
