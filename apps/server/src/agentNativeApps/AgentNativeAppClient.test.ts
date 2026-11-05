@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  REQUEST_TIMEOUT_MS,
   callAppTool,
   describeApp,
   mcpUrlFor,
   pollDeviceAuthorization,
   startDeviceAuthorization,
+  unreachableMessage,
 } from "./AgentNativeAppClient.ts";
 
 const MCP = "https://beta.slides.agent-native.com/mcp";
@@ -114,5 +116,37 @@ describe("app calls", () => {
       ),
     );
     expect(failed).toEqual({ isError: true, text: "title: expected string" });
+  });
+});
+
+describe("unreachableMessage", () => {
+  // Node's own abort text ("The operation was aborted due to timeout") names neither the app nor the
+  // wait, and the agent turned that into "temporary error" for Steve (M5). The wait is the part a
+  // person can act on, so it is spelled out.
+  it("says how long a stalled app was given", () => {
+    const timeout = new Error("The operation was aborted due to timeout");
+    timeout.name = "TimeoutError";
+    expect(unreachableMessage(timeout)).toBe(
+      `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`,
+    );
+  });
+
+  it("says a cancelled request was cancelled", () => {
+    const aborted = new Error("This operation was aborted");
+    aborted.name = "AbortError";
+    expect(unreachableMessage(aborted)).toBe(
+      `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`,
+    );
+  });
+
+  it("keeps a real cause's own words", () => {
+    expect(unreachableMessage(new Error("connect ECONNREFUSED 127.0.0.1:443"))).toBe(
+      "connect ECONNREFUSED 127.0.0.1:443",
+    );
+  });
+
+  it("still says something true when the cause is not an error at all", () => {
+    expect(unreachableMessage(undefined)).toBe("The app could not be reached.");
+    expect(unreachableMessage("boom")).toBe("The app could not be reached.");
   });
 });

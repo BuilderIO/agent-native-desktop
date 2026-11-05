@@ -12,8 +12,17 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { AgentNativeAppsToolkit } from "./tools.ts";
 
-const failure = (error: AgentNativeAppError) =>
-  new OrchestratorMcpFailure({ code: "provider_unavailable", message: error.message });
+/**
+ * An app failure names the app and its address. M5 showed why: one anonymous line ("The Mail
+ * connector returned a temporary error") left the agent free to invent a cause, and the person
+ * could not tell which app was even involved.
+ */
+const failureFor =
+  (entry: { readonly name: string; readonly url: string }) => (error: AgentNativeAppError) =>
+    new OrchestratorMcpFailure({
+      code: "provider_unavailable",
+      message: `${entry.name} (${entry.url}): ${error.message}`,
+    });
 
 /** A pane that cannot open is a typed failure the caller can act on, never a silent false. The
  * missing-preview-capability case keeps its own code so a no-preview context is legible, and a
@@ -129,7 +138,7 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
 ) {
   const { apps, entry } = yield* findApp(app);
-  const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failure));
+  const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failureFor(entry)));
   if (outcome.status === "needs_approval")
     return {
       apps,
@@ -171,7 +180,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const scope = yield* callerScope;
         const searched = yield* state.apps
           .call(state.entry, state.connection, "tool-search", { query })
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.mapError(failureFor(state.entry)));
         const matches = searched.isError
           ? []
           : normalizeToolMatches(searched.structured ?? parseJson(searched.text));
@@ -182,7 +191,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         // The app found nothing: say so and hand back its closest candidates, never an empty list.
         const fallback = yield* state.apps
           .describe(state.entry, state.connection)
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.mapError(failureFor(state.entry)));
         return {
           status: "connected" as const,
           instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
@@ -194,7 +203,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       }
       const described = yield* state.apps
         .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       if (tools === undefined || tools.length === 0)
         return {
           status: "connected" as const,
@@ -230,7 +239,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         if (state.approval) return [];
         const searched = yield* state.apps
           .call(state.entry, state.connection, "tool-search", { query })
-          .pipe(Effect.mapError(failure));
+          .pipe(Effect.mapError(failureFor(state.entry)));
         if (searched.isError) return [];
         return normalizeToolMatches(searched.structured ?? parseJson(searched.text)).map(
           (tool) => ({
@@ -263,7 +272,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (state.approval) return state.approval;
       const described = yield* state.apps
         .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       const definition = described.tools.find((candidate) => candidate.name === tool);
       // Write tools carry the app's authoring rules (canvas size, required markup) in their
       // descriptions; a model that guesses arguments from the summary never sees them.
@@ -279,7 +288,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       const result = yield* state.apps
         .call(state.entry, state.connection, tool, args ?? {})
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       return {
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,
