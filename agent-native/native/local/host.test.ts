@@ -112,6 +112,15 @@ NodeTest.test(
       await NodeAssert.rejects(localAudioInput(root, "mic", "status"), /ENOENT/);
       await host.attach(root, true);
       NodeAssert.equal(approvals, 1);
+      const firstBridge = await NodeFSP.readFile(
+        NodePath.join(root, ".agent-native/native-bridge.json"),
+        "utf8",
+      );
+      await host.attach(root);
+      NodeAssert.equal(
+        await NodeFSP.readFile(NodePath.join(root, ".agent-native/native-bridge.json"), "utf8"),
+        firstBridge,
+      );
       NodeAssert.equal(
         (await NodeFSP.stat(NodePath.join(root, ".agent-native/native-bridge.json"))).mode & 0o777,
         0o600,

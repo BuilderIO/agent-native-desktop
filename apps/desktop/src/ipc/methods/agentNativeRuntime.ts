@@ -201,14 +201,7 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
             (host) => Effect.promise(() => host.close()),
           )
         : undefined;
-    if (localNative) {
-      yield* Effect.forEach(locals.folders(), (folder) =>
-        Effect.tryPromise(() => localNative.attach(folder)).pipe(
-          Effect.catch((error) => Effect.logError("Local native workspace unavailable", error)),
-        ),
-      );
-    }
-    const updateOrigins = () =>
+    const updateOrigins = () => {
       registerLocalAppOrigins(
         workspaces.list().flatMap((metadata) => {
           if (metadata.connection.kind !== "local-private") return [];
@@ -220,6 +213,8 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
             : [];
         }),
       );
+      localNative?.reconnect(locals.folders());
+    };
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         updateOrigins();

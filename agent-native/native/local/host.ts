@@ -223,6 +223,16 @@ export class LocalNativeHost {
         const verified = await local.refresh();
         if (verified.status !== "ok" || verified.identity.epoch !== connection.identity.epoch)
           throw new Error("Local workspace changed during approval");
+        const previous = this.attachments.get(folder);
+        if (
+          previous &&
+          previous.epoch === connection.identity.epoch &&
+          previous.grants.length === grants.length &&
+          previous.grants.every((item) => grants.some((grant) => sameGrant(item, grant)))
+        ) {
+          local.dispose();
+          return;
+        }
         if (grants.length === 0) {
           local.dispose();
           return;

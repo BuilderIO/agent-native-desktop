@@ -90,6 +90,9 @@ export async function bootLocalNative(options: { stateDir: string; resourcesPath
   });
   await host.start();
   return {
+    reconnect(folders: readonly string[]) {
+      for (const folder of folders) void host.attach(folder).catch(report);
+    },
     async attach(folder: string, ask = false) {
       try {
         await host.attach(folder, ask);
