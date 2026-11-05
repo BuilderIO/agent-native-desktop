@@ -1,9 +1,10 @@
 import { IconExternalLink, IconUpload } from "@tabler/icons-react";
+import { agentNativeNaming } from "../lib/recorder-error.ts";
 
-// Current Clips app StorageConnectionBanner + STORAGE_SETUP_HELP_TEXT (app.tsx 5690/499): shown in
-// the popover while storage is not configured and local recording mode is off.
-const HELP_TEXT =
-  "Clips is 100% free and open source, so you need to hook up a way to store your clips. Connect storage with Builder.io for free-tier storage and AI, or use S3-compatible object storage and your own LLM keys.";
+// The source's storage setup help (app.tsx 499); only the product name is renamed for the host.
+const HELP_TEXT = agentNativeNaming(
+  "Clips is 100% free and open source, so you need to hook up a way to store your clips. Connect storage with Builder.io for free-tier storage and AI, or use S3-compatible object storage and your own LLM keys.",
+);
 
 export function StorageConnectionBanner({ onConnect }: { onConnect: () => void }) {
   return (
