@@ -17,12 +17,12 @@ const request = {
 };
 
 describe("TimelineAppApprovalCard", () => {
-  it("names the app, says it is waiting on the person, and opens the link", async () => {
+  it("names the app, says it needs approval (not a transient failure) and opens the link", async () => {
     await using _screen = await render(<TimelineAppApprovalCard request={request} />);
     await expect.element(page.getByText("Sign in to Mail to let the agent use it")).toBeVisible();
     // The point of the card: it must not read as a transient failure.
     await expect
-      .element(page.getByText(/Waiting for you - this is not a temporary error/))
+      .element(page.getByText(/Approval needed - this is not a temporary error/))
       .toBeVisible();
     await expect.element(page.getByText(request.url)).toBeVisible();
     const button = page.getByRole("button", { name: "Open the Mail approval link" });
