@@ -57,6 +57,8 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
+import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -130,6 +132,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
     },
   };
+  // A floating surface's own renderer says when the pointer is on its card, so the click that
+  // follows lands on the button instead of the app underneath. Only registered overlays flip.
+  const floatingPointer = installFloatingPointerBridge({
+    ipcMain: Electron.ipcMain,
+    windowForWebContents: (id) => {
+      const contents = Electron.webContents.fromId(id);
+      return contents === null || contents === undefined
+        ? null
+        : (Electron.BrowserWindow.fromWebContents(contents) ?? null);
+    },
+  });
+  const floatingPreload = path.join(
+    path.dirname(environment.preloadPath),
+    "floating-pointer-preload.cjs",
+  );
   const resources = path.join(environment.resourcesPath, "native");
   const inputHelper = path.join(resources, "agent-native-input-helper");
   const captureHelper = path.join(resources, "agent-native-capture-helper");
@@ -802,6 +819,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     >[0]["electron"],
     trayIcon,
     trayFeed: menuBar.meetingTray,
+    createFloatingWindow: (config) =>
+      openFloatingSurfaceWindow(
+        {
+          preload: floatingPreload,
+          pointer: floatingPointer,
+          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+        },
+        config,
+      ),
     calendarPolling: false,
     platform: environment.platform,
     executable: captureHelper,
