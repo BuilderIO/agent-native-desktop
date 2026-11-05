@@ -44,7 +44,15 @@ import {
 } from "./lib/permission-banner.ts";
 import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
-import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
+import {
+  bridge,
+  change,
+  click,
+  element,
+  installController,
+  refreshHostState,
+  useRecorder,
+} from "./controller.ts";
 import "./tailwind.css";
 import "./adapter.css";
 
@@ -66,6 +74,16 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     error: string;
     granted: boolean | null;
   } | null>(null);
+  // The host owns storage, the local recording mode and the session; it can change them while this
+  // window is hidden (Connect storage in the browser, a Settings change, signing in). The host asks
+  // for a re-read every time it shows the popover, instead of leaving what was true at load.
+  useEffect(
+    () =>
+      bridge().onCommand?.((command) => {
+        if (command === "refreshState") refreshHostState(false);
+      }) ?? (() => {}),
+    [],
+  );
   const appRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = appRef.current;

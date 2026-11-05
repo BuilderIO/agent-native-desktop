@@ -91,8 +91,11 @@ function refresh() {
   snapshot = next;
   for (const listener of listeners) listener();
 }
-export function installController() {
-  refresh();
+// Host-owned values the popover renders (local recording mode/voice, storage, session); re-read on
+// show because the host can change them while this window is hidden. `trustUnauthed` is true only
+// for the first read: a later false may be a network hiccup, and the engine already refuses a start
+// with a session-expired banner, so a refresh must not disable the start control on one.
+export function refreshHostState(trustUnauthed: boolean) {
   void bridge()
     .request("featureConfig")
     .then((value) => {
@@ -112,12 +115,9 @@ export function installController() {
   void bridge()
     .request("authStatus")
     .then((value) => {
-      if (
-        value &&
-        typeof value === "object" &&
-        typeof (value as { authed?: unknown }).authed === "boolean"
-      )
-        authed = (value as { authed: boolean }).authed;
+      const reported =
+        value && typeof value === "object" ? (value as { authed?: unknown }).authed : undefined;
+      if (reported === true || (reported === false && trustUnauthed)) authed = reported;
       refresh();
     })
     .catch(() => {});
@@ -133,6 +133,11 @@ export function installController() {
       refresh();
     })
     .catch(() => {});
+}
+
+export function installController() {
+  refresh();
+  refreshHostState(true);
   installUpdateStore();
   subscribeUpdateStore(() => {
     try {
