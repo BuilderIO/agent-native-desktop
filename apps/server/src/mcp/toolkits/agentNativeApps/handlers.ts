@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import {
@@ -106,32 +107,44 @@ const parseJson = (text: string): unknown => {
 /** A fan-out search must not outlive the caller's budget. */
 const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
 
-const normalizeToolMatches = (
-  raw: unknown,
-): Array<{ name: string; description?: string; inputSchema?: unknown }> => {
+type SearchTool = { name: string; description?: string; inputSchema?: unknown };
+
+const normalizeToolMatches = (raw: unknown): Array<SearchTool> | undefined => {
   const list = Array.isArray(raw)
     ? raw
     : typeof raw === "object" && raw !== null && Array.isArray((raw as { tools?: unknown }).tools)
-      ? ((raw as { tools: unknown[] }).tools ?? [])
+      ? (raw as { tools: unknown[] }).tools
       : typeof raw === "object" &&
           raw !== null &&
           Array.isArray((raw as { matches?: unknown }).matches)
-        ? ((raw as { matches: unknown[] }).matches ?? [])
-        : [];
-  return list.flatMap((candidate) => {
-    if (typeof candidate === "string") return [{ name: candidate }];
-    if (typeof candidate !== "object" || candidate === null) return [];
+        ? (raw as { matches: unknown[] }).matches
+        : undefined;
+  if (list === undefined) return undefined;
+  const result: Array<SearchTool> = [];
+  for (const candidate of list) {
+    if (typeof candidate === "string" && candidate.length > 0) {
+      result.push({ name: candidate });
+      continue;
+    }
+    if (typeof candidate !== "object" || candidate === null) return undefined;
     const record = candidate as { name?: unknown; description?: unknown; inputSchema?: unknown };
-    if (typeof record.name !== "string" || record.name.length === 0) return [];
-    return [
-      {
-        name: record.name,
-        ...(typeof record.description === "string" ? { description: record.description } : {}),
-        ...(record.inputSchema === undefined ? {} : { inputSchema: record.inputSchema }),
-      },
-    ];
-  });
+    if (typeof record.name !== "string" || record.name.length === 0) return undefined;
+    result.push({
+      name: record.name,
+      ...(typeof record.description === "string" ? { description: record.description } : {}),
+      ...(record.inputSchema === undefined ? {} : { inputSchema: record.inputSchema }),
+    });
+  }
+  return result;
 };
+
+// A writing tool is readable only after its actual description and schema reached the caller.
+const hasToolDetails = (tool: SearchTool): boolean =>
+  typeof tool.description === "string" &&
+  tool.description.length > 0 &&
+  typeof tool.inputSchema === "object" &&
+  tool.inputSchema !== null &&
+  !Array.isArray(tool.inputSchema);
 
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
@@ -184,11 +197,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const searched = yield* state.apps
           .call(state.entry, state.connection, "tool-search", { query })
           .pipe(Effect.mapError(failureFor(state.entry)));
-        const matches = searched.isError
-          ? []
-          : normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (searched.isError)
+          return yield* new OrchestratorMcpFailure({
+            code: "provider_unavailable",
+            message: `${state.entry.name} (${state.entry.url}): app tool search returned an error.`,
+          });
+        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (matches === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "provider_unavailable",
+            message: `${state.entry.name} (${state.entry.url}): app tool search returned an invalid response.`,
+          });
         if (matches.length > 0) {
-          for (const tool of matches) state.apps.markRead(scope, state.entry, tool.name);
+          for (const tool of matches)
+            if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
           return { status: "connected" as const, tools: matches };
         }
         // The app found nothing: say so and hand back its closest candidates, never an empty list.
@@ -235,37 +257,99 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
+      const scope = yield* callerScope;
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
-        const state = yield* connected(entry.app);
-        if (state.approval) return [];
-        const searched = yield* state.apps
-          .call(state.entry, state.connection, "tool-search", { query })
-          .pipe(Effect.mapError(failureFor(state.entry)));
-        if (searched.isError) return [];
-        return normalizeToolMatches(searched.structured ?? parseJson(searched.text)).map(
-          (tool) => ({
-            app: entry.app,
-            ...tool,
-          }),
-        );
+        const connection = yield* apps.storedConnection(entry);
+        if (Option.isNone(connection))
+          return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
+        const searched = yield* apps.call(entry, connection.value, "tool-search", { query });
+        if (searched.isError)
+          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
+        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (matches === undefined)
+          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
+        if (matches.length > 0)
+          return {
+            matches: matches.map((tool) => ({ app: entry.app, ...tool })),
+            candidates: [],
+            unavailable: undefined,
+            approval: undefined,
+          };
+        // Preserve the app's own tool ordering. These are suggestions, not a second ranking.
+        const described = yield* apps.describe(entry, connection.value);
+        const candidates = described.tools.slice(0, 5).map((tool) => ({
+          app: entry.app,
+          name: tool.name,
+          ...(tool.description === undefined ? {} : { description: tool.description }),
+          ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
+        }));
+        return { matches: [], candidates, unavailable: undefined, approval: undefined };
       });
-      const entries: Array<AgentNativeApps.AgentNativeAppEntry> = [];
-      for (const entry of apps.list()) if (yield* apps.isConnected(entry)) entries.push(entry);
+      // An unavailable credential store is not the same thing as a disconnected app.
+      const checks = yield* Effect.forEach(
+        apps.list(),
+        (entry) =>
+          apps.storedConnection(entry).pipe(
+            Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
+            Effect.match({
+              onFailure: () => ({ entry, connected: false, unavailable: entry.name }),
+              onSuccess: (connection) => ({
+                entry,
+                connected: Option.isSome(connection),
+                unavailable: undefined,
+              }),
+            }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const entries = checks.filter((check) => check.connected).map((check) => check.entry);
       const results = yield* Effect.forEach(
         entries,
-        (entry) => searchOne(entry).pipe(Effect.orElseSucceed(() => [])),
+        (entry) =>
+          searchOne(entry).pipe(
+            Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
+            Effect.orElseSucceed((error) => ({
+              matches: [],
+              candidates: [],
+              unavailable:
+                "kind" in error && error.kind === "unauthorized" ? undefined : entry.name,
+              approval: "kind" in error && error.kind === "unauthorized" ? entry.name : undefined,
+            })),
+          ),
         { concurrency: "unbounded" },
-      ).pipe(
-        Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
-        Effect.orElseSucceed(() => []),
       );
-      const flat = results.flat();
-      if (flat.length > 0) return { results: flat };
+      const flat = results.flatMap((result) => result.matches);
+      const selected = flat.length > 0 ? flat : results.flatMap((result) => result.candidates);
+      // Do not unlock a write tool whose details were omitted or whose suggestion was discarded.
+      for (const tool of selected) {
+        const entry = entries.find((candidate) => candidate.app === tool.app);
+        if (entry !== undefined && hasToolDetails(tool)) apps.markRead(scope, entry, tool.name);
+      }
+      const unavailable = [
+        ...checks.flatMap((check) => (check.unavailable ? [check.unavailable] : [])),
+        ...results.flatMap((result) => (result.unavailable ? [result.unavailable] : [])),
+      ];
+      const approval = results.flatMap((result) => (result.approval ? [result.approval] : []));
+      const notices = [
+        ...(unavailable.length ? [`${unavailable.join(", ")} could not be searched.`] : []),
+        ...(approval.length
+          ? [
+              `${approval.join(", ")} needs approval. Call agent_native_app_tools for that app and show its approval request.`,
+            ]
+          : []),
+      ];
+      if (flat.length > 0)
+        return {
+          results: selected,
+          ...(notices.length ? { note: notices.join(" ") } : {}),
+        };
       return {
-        results: [],
-        note: `No connected app matched: ${query}. Ask the user which app they mean, or list the apps with agent_native_apps.`,
+        results: selected,
+        note: notices.length
+          ? `${notices.join(" ")} Available suggestions are not ranked matches.`
+          : `No connected app matched: ${query}. Available suggestions are listed in each app's own order, not ranked matches.`,
       };
     }),
   ),
