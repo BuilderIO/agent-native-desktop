@@ -255,6 +255,28 @@ describe("recorder surfaces", () => {
     expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
   });
 
+  // Source authStatus (app.tsx 1263): the popover's start button waits for "authed" while
+  // local recording mode is off. The host reports the real session so the chrome can disable it.
+  it("reports the signed-in account to the popover's auth status request", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: true });
+  });
+
+  it("reports signed-out when the auth session answers 401", async () => {
+    await using f = await fixture();
+    f.fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
+  });
+
+  it("reports signed-out when the auth session cannot be reached", async () => {
+    await using f = await fixture();
+    f.fetch.mockRejectedValueOnce(new Error("offline"));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
+  });
+
   it("defaults to the primary display and grants only requested system audio", async () => {
     await using f = await fixture();
     await f.host.show();
