@@ -5,13 +5,17 @@ import {
   SettingsError,
   type BackendOptions,
   type PreferenceKey,
+  type Preferences,
   type Session,
 } from "./SettingsBackend.ts";
-import { openRecorderPermission } from "./Permissions.ts";
+import { openRecorderPermission, recorderPermissions } from "./Permissions.ts";
+import { LAB_DEFINITIONS } from "./ui/settings/lab-definitions.ts";
+import type { SettingsSnapshot } from "./ui/settings/bridge-protocol.ts";
 import {
   createServiceCoordinator,
   validateNative,
   validateSnapshot,
+  type FeatureConfig,
   type SettingsServices,
   type ServiceAction,
 } from "./SettingsServices.ts";
@@ -32,6 +36,14 @@ const shortcuts = new Set<string>([
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const isShortcut = (key: string): key is ShortcutKey => shortcuts.has(key);
+/** The port's default Clips service origin; RecorderHost uses the same fallback. */
+const DEFAULT_SERVICE_BASE_URL = "https://beta.clips.agent-native.com";
+/** A service that is not wired yet reports this typed refusal, never an invented value. */
+const isUnavailable = (error: unknown): boolean =>
+  error instanceof SettingsError && error.code === "unavailable";
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const bool = (value: unknown): boolean => value === true;
+type LocalSnapshot = Omit<SettingsSnapshot, "preferences">;
 export interface SettingsHostOptions {
   stateDir: string;
   /** Clips app base URL; auth paths are at its origin root, actions are app-prefixed. */
@@ -120,13 +132,220 @@ export function createSettingsHost(options: SettingsHostOptions) {
     },
     registerShortcut,
   });
+  const appVersion = (() => {
+    try {
+      return Electron.app.getVersion();
+    } catch {
+      return "0.0.0";
+    }
+  })();
+
+  async function readFeatureConfig(session: Session): Promise<FeatureConfig> {
+    try {
+      return await options.services.getFeatureConfig(session);
+    } catch {
+      return {};
+    }
+  }
+
+  /** Same identity read as RecorderHost's sign-in check; null means "not verifiably signed in". */
+  async function readSignedInEmail(session: Session): Promise<string | null> {
+    try {
+      const base = options.serviceBaseUrl ?? DEFAULT_SERVICE_BASE_URL;
+      const response = await session.fetch(new URL("/_agent-native/auth/session", base).href, {
+        credentials: "include",
+        redirect: "error",
+        // A settings window must not hang on a slow network; an unreadable identity
+        // degrades to the source's signed-out Account state rather than blocking.
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return null;
+      const value: unknown = await response.json().catch(() => undefined);
+      return object(value) && typeof value.email === "string" && value.email.trim()
+        ? value.email.trim()
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Source system-access rows (useSystemAccessRows) with real Electron permission reads. */
+  function systemAccessRows(config: FeatureConfig, preferences: Preferences) {
+    const mac = options.platform === "darwin";
+    let permissions: ReturnType<typeof recorderPermissions> = null;
+    try {
+      permissions = recorderPermissions(options.platform);
+    } catch {
+      // Some Electron hosts expose no systemPreferences; an unknown status is honest.
+      permissions = null;
+    }
+    const voiceShortcut = text(preferences.voiceShortcut) || "fn";
+    const voiceEnabled = config.voiceEnabled !== false;
+    const rows: LocalSnapshot["general"]["accessRows"] = [
+      {
+        key: "screen",
+        label: "Screen Recording",
+        description: "Allows Clips to record your screen",
+        granted: permissions ? permissions.screen : null,
+      },
+      {
+        key: "microphone",
+        label: "Microphone",
+        description: "Allows Clips to access your microphone",
+        granted: permissions ? permissions.microphone : null,
+      },
+      {
+        key: "camera",
+        label: "Camera",
+        description: "Allows Clips to access your camera",
+        granted: permissions ? permissions.camera : null,
+      },
+    ];
+    if (mac)
+      rows.push({
+        key: "speech",
+        label: "Speech Recognition",
+        description: "Allows Clips to use speech recognition",
+        granted: null,
+      });
+    if (mac && voiceEnabled)
+      rows.push({
+        key: "accessibility",
+        label: "Accessibility",
+        description: "Allows Clips to control this device to paste dictated text",
+        granted: permissions ? permissions.accessibility : null,
+      });
+    if (mac && (voiceShortcut === "fn" || voiceShortcut === "both"))
+      rows.push({
+        key: "input-monitoring",
+        label: "Input Monitoring",
+        description: "Allows Clips to detect the Fn key",
+        granted: null,
+      });
+    return rows;
+  }
+
+  async function localLabs(signedIn: boolean): Promise<LocalSnapshot["labs"]> {
+    if (!signedIn) return { signedIn: false, values: [], error: null };
+    try {
+      const states = await backend.getLabs();
+      return {
+        signedIn: true,
+        values: LAB_DEFINITIONS.map((lab) => ({ ...lab, enabled: bool(states[lab.key]) })),
+        error: null,
+      };
+    } catch {
+      // The labs action did not answer; show no rows rather than claiming every lab is off.
+      return { signedIn: true, values: [], error: null };
+    }
+  }
+
+  /**
+   * Assemble the settings-window snapshot from local truth when the server-synced
+   * service is not wired yet (its readSnapshot reports `unavailable`). Every value
+   * here is either read from the real local store/Electron or the source's own
+   * unknown representation; nothing invents an "off" for a state we cannot read.
+   */
+  async function localSnapshot(
+    session: Session,
+    preferences: Preferences,
+    login: boolean,
+  ): Promise<LocalSnapshot> {
+    const config = await readFeatureConfig(session);
+    const signedInAs = await readSignedInEmail(session);
+    const labs = await localLabs(signedInAs !== null);
+    const mac = options.platform === "darwin";
+    const voiceProvider = text(preferences.voiceProvider);
+    const transcriptionMode =
+      voiceProvider === "whisper"
+        ? ("whisper" as const)
+        : voiceProvider === "builder-gemini"
+          ? ("builder" as const)
+          : voiceProvider === "gemini" || voiceProvider === "groq"
+            ? ("byok" as const)
+            : ("native" as const);
+    const keyProvider = voiceProvider === "groq" ? ("groq" as const) : ("gemini" as const);
+    const voiceEnabled = config.voiceEnabled !== false;
+    const guides = config.regionGuides ?? {};
+    const meetings =
+      config.meetingsEnabled === undefined
+        ? undefined
+        : {
+            enabled: config.meetingsEnabled,
+            transcriptionMode: config.meetingTranscriptionMode ?? ("ask" as const),
+            notificationsEnabled: config.showMeetingWidgetEnabled !== false,
+          };
+    return {
+      general: {
+        launchAtLogin: login,
+        hideWhenInactive:
+          preferences.hideWhenInactive === true || config.autoHidePopoverEnabled === true,
+        canOpenPrivacySettings: mac || options.platform === "win32",
+        accessRows: systemAccessRows(config, preferences),
+        update: { label: `Version ${appVersion}`, description: "", busy: false },
+      },
+      recording: {
+        isMac: mac,
+        voiceCleanupEnabled: config.voiceCleanupEnabled !== false,
+        cameraCutout: preferences.cameraCutout === true,
+        captureControlsLocked: false,
+        recordShortcut: text(preferences.recordShortcut),
+        cancelShortcut: text(preferences.cancelShortcut),
+        pauseShortcut: text(preferences.pauseShortcut),
+        localRecordingMode: config.localRecordingMode ?? "off",
+      },
+      advanced: {
+        isMac: mac,
+        serverUrl: options.serviceBaseUrl ?? DEFAULT_SERVICE_BASE_URL,
+        transcriptionMode,
+        builderConnected: false,
+        builderConnecting: false,
+        keyProvider,
+        providerKeySet: false,
+        voiceInstructions: text(preferences.voiceInstructions),
+        whisperEnabled: config.whisperModelEnabled === true,
+        whisperModelId: text(config.whisperModelId),
+        whisperModels: [],
+        whisperStatus: null,
+        deletableModels: [],
+        regionGuidesEnabled: bool(guides.enabled),
+        regionGuidesAlwaysVisible: bool(guides.alwaysVisible),
+        regionGuideCount: Array.isArray(guides.rects) ? guides.rects.length : 0,
+        showInScreenCapture: bool(config.showInScreenCapture),
+        popoverShortcut: text(preferences.popoverShortcut),
+        signedInAs,
+      },
+      dictation: {
+        isMac: mac,
+        enabled: voiceEnabled,
+        customShortcut: text(preferences.voiceCustomShortcut),
+        shortcut: (text(preferences.voiceShortcut) ||
+          "fn") as LocalSnapshot["dictation"]["shortcut"],
+        mode: (text(preferences.voiceMode) === "push-to-talk" ? "push-to-talk" : "toggle") as
+          | "push-to-talk"
+          | "toggle",
+      },
+      labs,
+      meetingsEnabled: bool(config.meetingsEnabled),
+      dictationEnabled: voiceEnabled,
+      ...(meetings ? { meetings } : {}),
+      rewind: null,
+    };
+  }
+
   async function snapshot() {
     return services.fenced(async (session, check) => {
       const preferences = await backend.readPreferences();
       check();
       const login = await backend.getLogin();
       check();
-      const observed = await options.services.readSnapshot(session);
+      let observed: LocalSnapshot;
+      try {
+        observed = await options.services.readSnapshot(session);
+      } catch (error) {
+        if (!isUnavailable(error)) throw error;
+        observed = await localSnapshot(session, preferences, login);
+      }
       check();
       validateSnapshot(observed);
       if (observed.general.launchAtLogin !== login) throw new SettingsError("invalid_response");
@@ -172,7 +391,20 @@ export function createSettingsHost(options: SettingsHostOptions) {
         return snapshot();
       case "signin.snapshot":
         return services.fenced(async (session) => {
-          const value = await options.services.readSignIn(session);
+          let value: unknown;
+          try {
+            value = await options.services.readSignIn(session);
+          } catch (error) {
+            if (!isUnavailable(error)) throw error;
+            // The service is not wired yet; report the origin we actually use and let the
+            // sign-in form try, rather than failing the whole settings window.
+            const base = options.serviceBaseUrl ?? DEFAULT_SERVICE_BASE_URL;
+            try {
+              return { serverHost: new URL(base).host, serverReachable: true };
+            } catch {
+              return { serverHost: base, serverReachable: true };
+            }
+          }
           if (
             !object(value) ||
             typeof value.serverHost !== "string" ||

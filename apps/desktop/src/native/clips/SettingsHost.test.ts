@@ -241,3 +241,97 @@ test("shortcut callbacks cannot act after session change or disposal", async () 
     }
   }
 });
+
+test("settings snapshot falls back to local truth when the settings service is unavailable", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(dir, "clips-recorder", "settings.json"),
+    JSON.stringify({ hideWhenInactive: true, recordShortcut: "Cmd+R", voiceShortcut: "both" }),
+  );
+  const session = {
+    cookies: { on() {}, removeListener() {} },
+    fetch: async () => {
+      throw Error("offline");
+    },
+  } as unknown as Session;
+  const services = {
+    readSnapshot: async () => {
+      throw new SettingsError("unavailable");
+    },
+    getFeatureConfig: async () => ({ voiceEnabled: false, localRecordingMode: "composed" }),
+  } as unknown as SettingsServices;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services,
+    login: { get: () => true, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  });
+  try {
+    const snapshot = (await host.dispatch({ operation: "snapshot" })) as {
+      general: {
+        launchAtLogin: boolean;
+        hideWhenInactive: boolean;
+        accessRows: Array<{ key: string; granted: boolean | null }>;
+      };
+      recording: { localRecordingMode: string; recordShortcut: string };
+      advanced: { signedInAs: string | null };
+      dictation: { enabled: boolean; shortcut: string };
+      labs: { signedIn: boolean; values: unknown[] };
+      preferences: { hideWhenInactive?: boolean; recordShortcut?: string };
+    };
+    expect(snapshot.general.launchAtLogin).toBe(true);
+    expect(snapshot.general.hideWhenInactive).toBe(true);
+    expect(snapshot.recording.localRecordingMode).toBe("composed");
+    expect(snapshot.recording.recordShortcut).toBe("Cmd+R");
+    expect(snapshot.dictation.enabled).toBe(false);
+    expect(snapshot.dictation.shortcut).toBe("both");
+    expect(snapshot.advanced.signedInAs).toBeNull();
+    expect(snapshot.labs.signedIn).toBe(false);
+    expect(snapshot.preferences.hideWhenInactive).toBe(true);
+    expect(snapshot.general.accessRows.map((row) => row.key)).toEqual([
+      "screen",
+      "microphone",
+      "camera",
+      "speech",
+      "input-monitoring",
+    ]);
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("sign-in snapshot reports the service origin when its service is unavailable", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  const services = {
+    readSignIn: async () => {
+      throw new SettingsError("unavailable");
+    },
+  } as unknown as SettingsServices;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    serviceBaseUrl: "https://labs.agent-native.com/clips",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services,
+    login: { get: () => false, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  });
+  try {
+    await expect(host.dispatch({ operation: "signin.snapshot" })).resolves.toEqual({
+      serverHost: "labs.agent-native.com",
+      serverReachable: true,
+    });
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
