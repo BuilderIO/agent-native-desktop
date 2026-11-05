@@ -167,6 +167,7 @@ function setup(
     camera?: Stream;
     copyLink?: () => Promise<void>;
     saveLocal?: () => Promise<{ status: string } | undefined>;
+    finishing?: () => Promise<void>;
     nativeUi?: boolean;
     appendCapture?: (payload?: Record<string, unknown>) => Promise<unknown>;
     countdown?: Promise<boolean> | boolean;
@@ -379,6 +380,7 @@ function setup(
           if (command === "recording") return options.recording;
           if (command === "copyLink") return options.copyLink?.();
           if (command === "saveLocal") return options.saveLocal?.();
+          if (command === "finishing") return options.finishing?.();
           return undefined;
         },
         onCommand(listener: (command: string) => void) {
@@ -890,6 +892,40 @@ describe("recorder page lifecycle", () => {
     f.confirmStart();
     await f.requested("recording", 2);
     expect(f.node("copy").hidden).toBe(true);
+  });
+  it("leaves no error banner after a successful stop and upload", async () => {
+    const f = setup({ nativeUi: true });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    // The port's stop path asks the host to show the finalizing overlay first.
+    expect(f.requests.filter((request) => request.command === "finishing")).toHaveLength(1);
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.node("error").textContent).toBe("");
+  });
+  it("keeps no error banner when the stop transition request fails but the upload succeeds", async () => {
+    // The 'finishing' request is the port's own UI-transition round-trip to the host;
+    // it has no source equivalent and the capture/upload path reports its own failures.
+    const f = setup({
+      nativeUi: true,
+      finishing: async () => {
+        throw new Error(
+          "Error invoking remote method 'desktop:clips-recorder': Error: Recorder workspace changed",
+        );
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.requests.filter((request) => request.command === "finishing")).toHaveLength(1);
+    // A failed transition request must not leave its message in the error surface once
+    // the upload that follows it succeeds (gaps.md 10a: spurious banner after a save).
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.node("error").textContent).toBe("");
   });
   it("hides the copy link when the workspace is revoked", async () => {
     for (const nativeUi of [false, true]) {
