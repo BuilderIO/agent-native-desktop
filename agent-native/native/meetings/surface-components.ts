@@ -278,7 +278,14 @@ export function renderMeetingSurface(props: Props): string {
           }),
           h("style", null, surfaceStyles),
         ),
-        h("body", { className: `${props.kind}${props.expanded ? " expanded" : ""}` }, component),
+        h(
+          "body",
+          {
+            className: `${props.kind}${props.expanded ? " expanded" : ""}`,
+            "data-meeting-pointer-version": `${props.kind}:${props.version}`,
+          },
+          component,
+        ),
       ),
     )
   );
