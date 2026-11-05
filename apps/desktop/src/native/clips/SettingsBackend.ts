@@ -29,8 +29,10 @@ const messages: Record<Failure, string> = {
 };
 export class SettingsError extends Error {
   readonly code: Failure;
-  constructor(code: Failure) {
-    super(messages[code]);
+  constructor(code: Failure, message?: string) {
+    // Source app.tsx:6176-6185/6224 shows the server's own error text for a rejected
+    // sign-in or 2FA attempt, falling back to its own sentence only when the body has none.
+    super(message || messages[code]);
     this.code = code;
     this.name = "SettingsError";
   }
@@ -391,6 +393,10 @@ export function createSettingsBackend(options: BackendOptions) {
     init: RequestInit = {},
     mutating = false,
     signedOutOn401 = false,
+    // Source app.tsx:6176-6185/6224 shows the server's own text for a rejected sign-in or 2FA
+    // attempt. Other actions deliberately sanitise backend text (see the refusal test), so only
+    // the auth endpoints opt in.
+    showServerError = false,
   ): Promise<unknown> {
     current(s);
     let res: Response;
@@ -423,10 +429,16 @@ export function createSettingsBackend(options: BackendOptions) {
       if (mutating) throw new SettingsError("outcome_uncertain");
       throw error;
     }
-    if ([403, 409].includes(res.status) || refused(value)) throw new SettingsError("refused");
-    if (signedOutOn401 && res.status === 401) throw new SettingsError("unauthenticated");
-    if (res.status === 401) throw new SettingsError("refused");
-    if (!res.ok) throw new SettingsError("operation_failed");
+    const serverError =
+      showServerError && record(value) && typeof value.error === "string" && value.error.trim()
+        ? value.error.trim()
+        : undefined;
+    if ([403, 409].includes(res.status) || refused(value))
+      throw new SettingsError("refused", serverError);
+    if (signedOutOn401 && res.status === 401)
+      throw new SettingsError("unauthenticated", serverError);
+    if (res.status === 401) throw new SettingsError("refused", serverError);
+    if (!res.ok) throw new SettingsError("operation_failed", serverError);
     if (!record(value)) throw new SettingsError("invalid_response");
     return value;
   }
@@ -726,11 +738,18 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const response = await request(s, auth("/_agent-native/auth/login"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password: passwordValue }),
-    });
+    const response = await request(
+      s,
+      auth("/_agent-native/auth/login"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password: passwordValue }),
+      },
+      false,
+      false,
+      true,
+    );
     current(s);
     checkFlow();
     if (record(response) && response.twoFactorRedirect === true) return "two-factor";
@@ -750,11 +769,18 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const value = await request(s, auth("/_agent-native/auth/two-factor/verify"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password: passwordValue, code }),
-    });
+    const value = await request(
+      s,
+      auth("/_agent-native/auth/two-factor/verify"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password: passwordValue, code }),
+      },
+      false,
+      false,
+      true,
+    );
     checkFlow();
     if (!record(value) || value.ok !== true || typeof value.token !== "string")
       throw new SettingsError("invalid_response");
