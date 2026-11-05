@@ -198,6 +198,7 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  groupIsScratchOnly,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -1209,6 +1210,10 @@ function OpenCommandPaletteDialog(props: {
     if (firstOption) startNewProject(firstOption.environmentId, null);
   };
 
+  // The scratch project is not a project: no name to show, no project-scoped actions to offer for it.
+  const isScratchEntry = (project: { readonly environmentId: EnvironmentId }) =>
+    isScratchProject(project as never, scratchWorkspaceRootFor(project.environmentId));
+
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
@@ -1217,7 +1222,14 @@ function OpenCommandPaletteDialog(props: {
       currentProject?.title ??
       null;
 
-    if (activeProjectTitle) {
+    const preferredEntry = projectPickerEntries.find((entry) => entry.isPreferred);
+    const preferredProject = preferredEntry?.targetProject;
+    const activeProjectIsScratch =
+      preferredProject !== undefined
+        ? isScratchEntry(preferredProject)
+        : currentProject !== undefined && isScratchEntry(currentProject);
+
+    if (activeProjectTitle && !activeProjectIsScratch) {
       actionItems.push({
         kind: "action",
         value: "action:new-thread",
@@ -1603,7 +1615,11 @@ function OpenCommandPaletteDialog(props: {
           ),
         )
       : null) ?? null;
-  if (currentProjectGroup && canPinProjectGroup(currentProjectGroup)) {
+  if (
+    currentProjectGroup &&
+    !groupIsScratchOnly(currentProjectGroup, isScratchEntry) &&
+    canPinProjectGroup(currentProjectGroup)
+  ) {
     actionItems.push({
       kind: "action",
       value: "action:project-pin",
@@ -1619,7 +1635,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
-  if (contextualProjectGroup) {
+  if (contextualProjectGroup && !groupIsScratchOnly(contextualProjectGroup, isScratchEntry)) {
     actionItems.push({
       kind: "action",
       value: "action:project-settings",
