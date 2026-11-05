@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, useRef, type ReactNode } from "react"
 import { Settings, type SettingsTab } from "./settings.tsx";
 import { SettingsActionButton } from "./settings-ui.tsx";
 import { updateButtonEmphasis, updateButtonLabel } from "./settings-copy.ts";
+import { settingsTabAvailable } from "./settings-tabs.ts";
 import { useUpdateStore } from "../lib/update-store.ts";
 import { updateRowCopy } from "../lib/update-status.ts";
 import { RecordingSettings } from "./recording-settings.tsx";
@@ -154,6 +155,14 @@ export function SettingsRoot({
   ) : null;
   if (!state) return <div className="app">{viewError ?? <p role="status">Loading…</p>}</div>;
   const snapshot = state;
+  // Source app.tsx:7772-7783 resets a tab its settingsTabIsAvailable omits (the current Clips
+  // app omits "labs") to General. Derive that here so the nav highlight and the pane agree.
+  const activeSettingsTab: SettingsTab = settingsTabAvailable(tab, {
+    meetingsEnabled: snapshot.meetingsEnabled,
+    dictationEnabled: snapshot.dictationEnabled,
+  })
+    ? tab
+    : "general";
   const general = snapshot.general,
     r = snapshot.recording,
     a = snapshot.advanced,
@@ -352,7 +361,7 @@ export function SettingsRoot({
     <div className="app app-settings">
       {viewError}
       <Settings
-        tab={tab}
+        tab={activeSettingsTab}
         onTabChange={setTab}
         onBack={onBack}
         meetingsEnabled={snapshot.meetingsEnabled}
