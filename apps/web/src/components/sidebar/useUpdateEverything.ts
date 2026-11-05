@@ -6,6 +6,7 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
+import { readRunningThreadCount } from "./updateEverythingRunningThreads";
 import { environmentUpdateStatesAtom } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
@@ -20,6 +21,7 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   runUpdateEverything,
+  waitUntilNoTurnsRunning,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -33,6 +35,8 @@ import {
 } from "./updateEverythingRun";
 
 const UPDATE_RESTART_DELAY_MS = 5_000;
+/** How long the run waits for running turns before it gives up and says so. */
+const UPDATE_IDLE_DEADLINE_MS = 15 * 60_000;
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(
@@ -182,6 +186,19 @@ export function useUpdateEverything(
             return outcomes;
           },
           updateServers: async () => {
+            // Never restart a machine under a running turn. The dialog used to ask; the run now
+            // waits, and says so instead of restarting into a turn (Steve 11/4 15:13 + 15:40 A).
+            if (
+              !(await waitUntilNoTurnsRunning({
+                runningCount: () => readRunningThreadCount(environmentIds),
+                sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                now: () => Date.now(),
+                deadlineMs: UPDATE_IDLE_DEADLINE_MS,
+              }))
+            )
+              throw new Error(
+                `Threads were still running after ${Math.round(UPDATE_IDLE_DEADLINE_MS / 60_000)} minutes, so nothing was restarted. Start the update again once they finish.`,
+              );
             const runs = servers.map(async (server) => {
               const serverOutcome = await updateServer(server, { quiet: true });
               settleUpdateRunMachine(

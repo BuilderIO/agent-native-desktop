@@ -38,7 +38,6 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { useDownloadRingPercent } from "./useDownloadRingPercent";
-import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
@@ -197,7 +196,6 @@ function SidebarUpdateControl() {
   const threads = useQuietThreadShells();
   const state = useDesktopUpdateState();
   const [isActionPending, setIsActionPending] = useState(false);
-  const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
   const suppressReleaseNotesFocusOpen = useRef(false);
@@ -285,7 +283,9 @@ function SidebarUpdateControl() {
     if (isInteractionDisabled) return;
 
     if (runsEverything) {
-      setIsConfirmingEverything(true);
+      // Steve 11/4 15:13: the "Update N machines?" dialog is unnecessary - the click starts the
+      // update. The run itself waits for running turns before it restarts anything.
+      void runEverything();
       return;
     }
 
@@ -347,7 +347,6 @@ function SidebarUpdateControl() {
 
   const runEverything = async () => {
     const bridge = window.desktopBridge;
-    setIsConfirmingEverything(false);
     setIsActionPending(true);
     const result = await settlePromise(() =>
       everything.run({
@@ -395,17 +394,6 @@ function SidebarUpdateControl() {
       status={iconStatus}
     />
   );
-  const confirmDialog = (
-    <UpdateEverythingDialog
-      open={isConfirmingEverything}
-      onOpenChange={setIsConfirmingEverything}
-      version={everything.version}
-      providerCount={everything.providerCount}
-      rows={everything.rows}
-      restarts={everything.restarts}
-      onConfirm={() => void runEverything()}
-    />
-  );
 
   if (run !== null) {
     const local: UpdateRunLocalState =
@@ -437,7 +425,6 @@ function SidebarUpdateControl() {
               }
             : {})}
         />
-        {confirmDialog}
       </SidebarMenuItem>
     );
   }
@@ -566,7 +553,6 @@ function SidebarUpdateControl() {
           </PopoverPopup>
         ) : null}
       </Popover>
-      {confirmDialog}
     </SidebarMenuItem>
   );
 }
