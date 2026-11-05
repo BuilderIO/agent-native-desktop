@@ -42,7 +42,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
         <span className="inline-flex items-center gap-1 text-warning">
           <ShieldIcon aria-hidden className="size-3 shrink-0" />
-          Waiting for you - this is not a temporary error
+          Approval needed - this is not a temporary error
         </span>
         {request.message ? (
           <span className="text-muted-foreground select-text wrap-anywhere">{request.message}</span>
