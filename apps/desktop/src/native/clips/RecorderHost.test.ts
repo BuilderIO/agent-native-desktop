@@ -299,6 +299,81 @@ describe("recorder surfaces", () => {
     grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
     expect(callback).toHaveBeenLastCalledWith({ video: primary });
   });
+  it.each(["not-determined", "unknown"])(
+    "requests screen access before listing sources when status is %s",
+    async (initialStatus) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue(initialStatus);
+      mocks.sources.mockImplementation(async () => {
+        mocks.media.mockReturnValue("granted");
+        return [{ id: "screen:primary", name: "Primary", display_id: "1" }];
+      });
+      await expect(f.invoke(0, "sources", { kind: "screen" })).resolves.toEqual([
+        { id: "screen:primary", name: "Primary" },
+      ]);
+      expect(mocks.sources).toHaveBeenCalledOnce();
+    },
+  );
+  it.each(["denied", "restricted"])(
+    "does not enumerate sources after screen access was %s",
+    async (status) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue(status);
+      await expect(f.invoke(0, "sources", { kind: "window" })).rejects.toThrow(
+        "Screen recording permission required",
+      );
+      expect(mocks.sources).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["not-determined", "denied"])(
+    "keeps an ungranted screen request visible when enumeration leaves status %s",
+    async (status) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue("not-determined");
+      mocks.sources.mockImplementation(async () => {
+        mocks.media.mockReturnValue(status);
+        return [{ id: "screen:primary", name: "Primary", display_id: "1" }];
+      });
+      await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+        "Screen recording permission required",
+      );
+      expect(mocks.sources).toHaveBeenCalledOnce();
+    },
+  );
+  it("classifies a rejected OS request as a permission failure, preserving granted capture errors", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    mocks.media.mockReturnValue("not-determined");
+    mocks.sources.mockImplementation(async () => {
+      mocks.media.mockReturnValue("denied");
+      throw new Error("Failed to get sources.");
+    });
+    await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+      "Screen recording permission required",
+    );
+    mocks.media.mockReturnValue("granted");
+    mocks.sources.mockRejectedValue(new Error("Capture service unavailable"));
+    await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+      "Capture service unavailable",
+    );
+  });
+  it("requests screen permission only from the trusted recorder popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    mocks.media.mockReturnValue("not-determined");
+    mocks.sources.mockImplementation(async () => {
+      mocks.media.mockReturnValue("granted");
+      return [];
+    });
+    await expect(f.invoke(0, "requestScreenPermission")).resolves.toBe(true);
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "requestScreenPermission")).rejects.toThrow("unavailable");
+    expect(mocks.sources).toHaveBeenCalledOnce();
+  });
   it("anchors at the tray and clamps on a negative-coordinate display", () => {
     expect(
       recorderPosition(
