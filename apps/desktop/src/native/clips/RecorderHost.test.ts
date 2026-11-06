@@ -666,6 +666,24 @@ describe("recorder surfaces", () => {
 
   // Orchestrator 11/6: the recording lifetime is observable through the controls window's overlayState, and the
   // page's status command - the only thing that knows a recording paused - drives those transitions.
+  it.each(["recording", "paused", "finishing"])(
+    "ignores repeated recording admission while %s",
+    async (phase) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      const controls = f.windows[1]!;
+      if (phase === "paused") await f.invoke(0, "status", { phase: "paused", elapsedMs: 1000 });
+      if (phase === "finishing") await f.invoke(0, "finishing", { durationMs: 1000 });
+      const positions = controls.setPosition.mock.calls.length;
+      const requests = f.fetch.mock.calls.length;
+      await f.invoke(0, "recording", { camera: false });
+      expect(controls.setPosition).toHaveBeenCalledTimes(positions);
+      expect(f.fetch).toHaveBeenCalledTimes(requests);
+      expect((await f.invoke(1, "overlayState")).lifetime).toBe(phase);
+    },
+  );
   it("publishes the recording lifetime and follows the page's pause and resume", async () => {
     await using f = await fixture();
     await f.host.show();

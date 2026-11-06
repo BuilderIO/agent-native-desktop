@@ -1201,7 +1201,7 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
-      lifetime.send("recording");
+      if (lifetime.send("recording") === null) return;
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
