@@ -14,6 +14,9 @@ import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
+import * as DesktopServerExposure from "./DesktopServerExposure.ts";
+import * as DesktopBackendPortSelection from "./DesktopBackendPortSelection.ts";
+import * as NetService from "@t3tools/shared/Net";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -104,6 +107,8 @@ export const layer = Layer.effect(
   DesktopBackendPool,
   Effect.gen(function* () {
     const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+    const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+    const net = yield* NetService.NetService;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -153,6 +158,24 @@ export const layer = Layer.effect(
       },
     );
 
+    // A start that lost a port race can never succeed on the port it lost: ask for a fresh one
+    // before the retry. Never fails the exit path - the restart has to happen regardless.
+    const reselectPrimaryPort = Effect.fn("desktop.backendPool.reselectPrimaryPort")(function* () {
+      const current = yield* serverExposure.backendConfig;
+      const free = yield* DesktopBackendPortSelection.findFreeBackendPort().pipe(
+        Effect.provideService(NetService.NetService, net),
+      );
+      if (Option.isNone(free) || free.value === current.port) return;
+      yield* serverExposure.configureFromSettings({ port: free.value });
+      yield* logBackendPoolWarning(
+        "moved the primary backend to a free port after a failed start",
+        {
+          from: current.port,
+          to: free.value,
+        },
+      );
+    });
+
     const primary = yield* DesktopBackendManager.makeBackendInstance({
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
       // Resolve lazily: startup loads persisted settings after pool initialization.
@@ -173,6 +196,9 @@ export const layer = Layer.effect(
         SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", ...failure }),
       onShutdown: () => desktopWindow.handleBackendNotReady,
       onPreflightFailed: handlePrimaryPreflightFailure,
+      // A start that lost a port race can never succeed on the port it lost: ask for a fresh one
+      // before the retry. Never fails the exit path - the restart has to happen regardless.
+      onExitBeforeReady: reselectPrimaryPort,
       onStateDirOwned: () =>
         electronDialog
           .showErrorBox(
