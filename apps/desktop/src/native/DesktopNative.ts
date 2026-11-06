@@ -228,6 +228,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let disposed = false;
   let state = "Voice disabled";
   let meetingState = "Meeting capture idle";
+  let meetingCapturing = false;
   let meetingRecordingNoteId: string | undefined;
   let enabled = false;
   let voiceLocked = false;
@@ -465,6 +466,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
     },
   });
+  // Lifecycle reasons for the meeting surfaces. They go to the main-process log so a widget that
+  // disappears, pauses or revokes always leaves a line saying why.
+  const logMeeting = (line: string) => {
+    // Main-process stderr lands in the desktop log; the surfaces' reasons belong there.
+    process.stderr.write(`[meeting-notes] ${line}\n`);
+  };
   const report = (failure: unknown) => {
     error = {
       source: "other",
@@ -753,8 +760,41 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
+  // Watch the primary window's focus for the meeting pill. The window is created by the shell, so
+  // this attaches to whatever window exists and re-attaches if the shell replaces it.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const main = mainWindow();
+    if (main && !main.isDestroyed()) {
+      main.on("focus", () => {
+        meetingWindowFocused = true;
+        publishMeetingFocus();
+      });
+      main.on("blur", () => {
+        meetingWindowFocused = false;
+        publishMeetingFocus();
+      });
+      break;
+    }
+    yield* Effect.sleep("250 millis");
+  }
   const pendingPaths = new Map<string, string>();
-  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", requested: URL) => {
+  // The floating pill belongs to the call, not to the app window: the reference hides it while the
+  // primary window is focused and lets it return when the window loses focus (index.js 166041-166043).
+  let meetingWindowFocused = false;
+  const publishMeetingFocus = () => {
+    try {
+      meeting?.setAppFocused(meetingWindowFocused);
+    } catch (failure) {
+      logMeeting(
+        `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
+      );
+    }
+  };
+  const openApp = (
+    appId: "calendar" | "voice" | "meeting-notes" | "clips",
+    requested: URL,
+    choice: { reveal?: boolean } = {},
+  ) => {
     const target = routes.route(requested, appId);
     const nativeOrigin = routes.appUrl(appId);
     const main = mainWindow();
@@ -763,7 +803,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (activationOnly) pendingPaths.delete(nativeOrigin);
     else pendingPaths.set(nativeOrigin, target.href);
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
-    main.showInactive();
+    // Starting to take notes from the widget navigates the window without revealing it, so the call
+    // keeps the screen. Everything the user actually pressed still reveals the app.
+    if (choice.reveal !== false) main.showInactive();
     if (activationOnly) return;
     for (const contents of Electron.webContents.getAllWebContents()) {
       if (
@@ -823,6 +865,40 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const meetingPermissionGranted = async () =>
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
+    log: logMeeting,
+    // Notice times read the way the rest of the app reads them (app locale, not the process locale).
+    locale: () => {
+      try {
+        return nativeElectron.app?.getLocale?.();
+      } catch {
+        return undefined;
+      }
+    },
+    // Pressing the widget's join control opens the meeting link in the system browser or its app,
+    // then the note starts. The original does the same in its notice `click` case; ours opened the
+    // note and never launched the meeting, which is the bug Steve reported on 11/6.
+    openJoinUrl: (url) => {
+      let host = "unparseable link";
+      try {
+        const target = new URL(url);
+        if (target.protocol !== "https:" || target.username || target.password) {
+          logMeeting("notice: refusing to open a meeting link that is not https");
+          return;
+        }
+        host = target.host;
+        void Electron.shell.openExternal(target.href).then(
+          () => logMeeting(`notice: opened the meeting link (${host})`),
+          (failure) =>
+            logMeeting(
+              `notice: opening the meeting link failed (${host}): ${
+                failure instanceof Error ? failure.message : "unknown"
+              }`,
+            ),
+        );
+      } catch {
+        logMeeting("notice: refusing to open a meeting link that does not parse");
+      }
+    },
     electron: nativeElectron as unknown as Parameters<
       typeof bootMeetingDesktopElectron
     >[0]["electron"],
@@ -878,15 +954,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           },
         }
       : {}),
-    openNote: (id) => {
+    openNote: (id, choice) => {
       const target = new URL(`/meeting/${encodeURIComponent(id)}`, meetingOrigin);
-      openApp("meeting-notes", target);
+      openApp("meeting-notes", target, choice);
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => openShell("native-settings"),
     onError: report,
     onState(value) {
       meetingState = `Meeting ${value}`;
+      meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
       void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
@@ -992,6 +1069,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       };
     },
     capturePermissions: () => captureStatuses(),
+    recording: () => meetingCapturing,
+    // A permission flap mid-recording only re-applies content protection; the surfaces and the
+    // recording stay. Nothing to reprogram yet beyond marking the surfaces current.
+    onPermissionsChanged: () => {
+      meetingHost?.refreshOwner?.();
+      logMeeting("permissions changed during a recording; keeping the surfaces and the recording");
+    },
     permissions: async () => captureStatuses(),
     async openPermissionSettings(kind, isCurrent) {
       if (!isCurrent()) return;

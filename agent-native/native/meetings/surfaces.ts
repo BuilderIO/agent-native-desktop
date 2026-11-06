@@ -131,6 +131,10 @@ export interface MeetingSurfacesOptions {
     bounds: { x: number; y: number; width: number; height: number };
   };
   cursorPoint?(): { x: number; y: number };
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
+  /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
+  openJoinUrl?(url: string): void;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -140,6 +144,13 @@ export interface MeetingSurfacesOptions {
 export interface MeetingSurfaces {
   setAudioLevels?(levels: MeetingAudioLevels | null): void;
   refreshGeometry?(): void;
+  /**
+   * The app's main window took or lost focus. The reference hides the floating pill while its main
+   * window is focused, even mid-recording (main index.js 166041-166043: `u.on('focus', () =>
+   * { T9(), Uk() || Jk(), hD() })`, where `Uk()` is only the offer, the assistant and the off-record
+   * prompt - not the recording). The recording itself keeps running; only the pill goes away.
+   */
+  setAppFocused?(focused: boolean): void;
   update(state: {
     upcoming: MeetingItem[];
     recording: boolean;
@@ -154,6 +165,7 @@ export interface MeetingSurfaces {
     calendar?: boolean,
     callTitle?: string,
     joinApp?: string,
+    joinUrl?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -210,11 +222,23 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
+  let appFocused = false;
   let noticeJoinApp: string | undefined;
+  // The notice's primary action opens the meeting link and then starts the note, which is what the
+  // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
+  // newDocument. Ours started the note and never opened the meeting.
+  let noticeJoinUrl: string | undefined;
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
+  function joinHost(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "unparseable link";
+    }
+  }
   function noticeLinks(): [string, string][] {
     return [
       ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
@@ -339,10 +363,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     transcript: () => {
       expanded = !expanded;
       hoverSuppressed = !expanded;
-      if (lastState) void update(lastState).catch(() => {});
+      if (lastState) return update({ ...lastState });
     },
   };
   function hide(kind: Kind) {
+    if (kind === "dock") options.log?.("widget: hiding the recording dock");
     if (kind === "notice") {
       clearNativeNotice();
       stopPointerWatch("notice");
@@ -485,8 +510,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         return;
       }
       const match = /^([a-z]+)\/?$/.exec(target);
-      if (match && capability.actions.has(match[1]!) && Object.hasOwn(actions, match[1]!))
-        actions[match[1]!]!();
+      if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
+        return;
+      // Pressing the notice's primary control joins the meeting and starts the note, in that order.
+      if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
+        options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);
+        options.openJoinUrl(noticeJoinUrl);
+      }
+      actions[match[1]!]!();
     });
     assignWindowRole(w, kind);
     return w;
@@ -554,6 +585,22 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
     surfaceBounds.set(kind, positioned);
     return positioned;
+  }
+  function setAppFocused(focused: boolean) {
+    if (appFocused === focused) return;
+    appFocused = focused;
+    if (focused) {
+      options.log?.("widget: the main window took focus; hiding the recording widget");
+      stopDockMeter();
+      stopPointerWatch("dock");
+      clearHoverClose();
+      expanded = false;
+      hoverSuppressed = false;
+      hide("dock");
+      return;
+    }
+    options.log?.("widget: the main window lost focus; the recording widget may return");
+    if (lastState) void update(lastState).catch(() => {});
   }
   function refreshGeometry() {
     if (!current()) return;
@@ -876,7 +923,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             }
           }
         }
-        if (options.backgroundProof) w.hide();
+        if (options.backgroundProof || (appFocused && (kind === "dock" || kind === "transcript")))
+          w.hide();
         else w.showInactive();
         if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
         else if (kind === "dock" && w.webContents.executeJavaScript) startDockMeter(w, version);
@@ -991,6 +1039,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    options.log?.("widget: revoking every surface");
     clearHoverClose();
     stopDockMeter();
     disposed = true;
@@ -1079,13 +1128,24 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     update,
     setAudioLevels,
     refreshGeometry,
-    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle, joinApp) {
+    setAppFocused,
+    async showAskToRecord(
+      title,
+      phase = "started",
+      startsAt,
+      body,
+      calendar,
+      callTitle,
+      joinApp,
+      joinUrl,
+    ) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
       noticeBody = body;
       noticeCalendar = calendar;
       noticeJoinApp = joinApp;
+      noticeJoinUrl = joinUrl;
       const token = noticeToken;
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
@@ -1106,15 +1166,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
       await render("notice", title, noticeLinks());
       if (current() && token === noticeToken && recordingOffer) {
+        // A calendar notice hides four minutes after the meeting starts, not four minutes after it
+        // appeared: for a meeting 5-55 s away the old cap hid it up to 55 s early (oracle row, the
+        // original's own scheduler).
         const lifetime =
           calendar === false
             ? 120_000
-            : Math.min(
-                240_000,
-                startsAt === undefined || !Number.isFinite(startsAt)
-                  ? 240_000
-                  : Math.max(0, startsAt + 240_000 - Date.now()),
-              );
+            : startsAt === undefined || !Number.isFinite(startsAt)
+              ? 240_000
+              : Math.max(0, startsAt + 240_000 - Date.now());
         noticeExpiry = setTimeout(() => {
           if (current() && token === noticeToken) hide("notice");
         }, lifetime);
