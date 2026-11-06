@@ -79,9 +79,10 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       cameraOn: mode !== "screen",
       micOn: state.mic,
       mode,
+      systemAudio: mode === "camera" ? systemAudio : systemAudio,
     });
   };
-  const [systemAudio, setSystemAudio] = useState(true);
+  const [systemAudio, setSystemAudio] = useState(restoredSetup.systemAudio);
   const [screenAccess, setScreenAccess] = useState<{
     error: string;
     granted: boolean | null;
@@ -127,10 +128,14 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   }, [state.phase]);
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
-    element<HTMLInputElement>("system-audio").checked = mode !== "camera" && systemAudio;
     change("mode", mode === "camera" ? "camera" : "screen");
     if (state.camera !== (mode !== "screen")) click("camera");
   };
+  // The hidden checkbox is what the recorder reads at start, and the page markup ships it checked, so it is
+  // synced from state on mount and on every change - that is what makes a stored "off" take effect.
+  useEffect(() => {
+    element<HTMLInputElement>("system-audio").checked = captureMode !== "camera" && systemAudio;
+  }, [captureMode, systemAudio]);
   // A restored camera mode has to reach the engine too (the source seeds the mode and cameraOn together).
   // The ref keeps this to one pass, so it needs no state and no effect churn.
   const restoredSetupApplied = useRef(false);
@@ -321,6 +326,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 cameraOn: captureMode !== "screen",
                 micOn: !state.mic,
                 mode: captureMode,
+                systemAudio,
               });
               click("mic");
             }}
@@ -329,6 +335,12 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
               element<HTMLInputElement>("system-audio").checked = enabled;
+              saveCaptureSetup(window.localStorage, {
+                cameraOn: captureMode !== "screen",
+                micOn: state.mic,
+                mode: captureMode,
+                systemAudio: enabled,
+              });
             }}
             meterActive={!recordingInFlight}
           />
