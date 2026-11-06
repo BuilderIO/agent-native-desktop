@@ -3,7 +3,6 @@ import type { UpdatesBridge } from "../lib/update-store.ts";
 import type { RecordingSettingsProps } from "./recording-settings.tsx";
 import type { AdvancedSettingsProps } from "./advanced-settings.tsx";
 import type { DictationSettingsProps } from "./dictation-settings.tsx";
-import type { RewindSettingsProps } from "./rewind-settings.tsx";
 import type { LabOption } from "./labs-settings.tsx";
 
 type FunctionKeys<T> = {
@@ -28,17 +27,12 @@ export interface SettingsSnapshot {
   recording: SnapshotPart<RecordingSettingsProps>;
   advanced: Omit<SnapshotPart<AdvancedSettingsProps>, "builderConnectControl">;
   dictation: SnapshotPart<DictationSettingsProps>;
-  rewind:
-    | (Omit<SnapshotPart<RewindSettingsProps>, "rewindEgressEvents"> & {
-        rewindEgressEvents: Array<{
-          requestId: string;
-          state: string;
-          occurredAt: string | number;
-          displayTime: string;
-          evidenceCount: number;
-        }>;
-      })
-    | null;
+  /**
+   * The Rewind tab and pane were removed (orchestrator 11/6: a control Clips cannot back is removed,
+   * not shown locked): Clips has no screen-memory service, so this stays an explicit null rather than a
+   * shape nothing can fill. Re-adding the pane means filling this part for real.
+   */
+  rewind: null;
   labs: { signedIn: boolean; values: LabOption[]; error: string | null };
   meetingsEnabled: boolean;
   dictationEnabled: boolean;
@@ -78,10 +72,6 @@ export type SettingsOperation =
   | { operation: "auth.browser" }
   | { operation: "auth.identity" }
   | { operation: "auth.signout" }
-  | { operation: "rewind.docs" }
-  | { operation: "rewind.prompt.copy" }
-  | { operation: "rewind.open" }
-  | { operation: "rewind.excluded.remove"; bundleIds: string[] }
   | { operation: "drafts.open" }
   | { operation: "logs.open" };
 export interface SettingsBridge {

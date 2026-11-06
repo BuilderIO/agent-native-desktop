@@ -120,7 +120,7 @@ export function createVoiceModelStore(options: {
   const prepare = async (modelId: string, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
     const artifact = (options.artifacts ?? voiceModelArtifacts).find((item) => item.id === modelId);
-    if (!artifact) throw new Error("This local speech model is not available in this build");
+    if (!artifact) throw new Error("This local speech model is not available in this build"); // placeholder-row: UB-desktop-1 owner=t3-integrate eta=11/07 - unbundled model id is a real limit, not a removed feature
     if (
       !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
       !Number.isSafeInteger(artifact.bytes) ||
