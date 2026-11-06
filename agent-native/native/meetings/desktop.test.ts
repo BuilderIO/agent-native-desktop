@@ -35,8 +35,10 @@ NodeTest.test(
     f.emitAudioLevels({ ...levels, documentId: "other-note" });
     f.emitAudioLevels({ ...levels, clientRecordingId: "other-recording" });
     NodeAssert.equal(observed.length, 0);
+    f.surfaceLevels.length = 0;
     f.emitAudioLevels(levels);
     NodeAssert.deepEqual(observed, [levels]);
+    NodeAssert.deepEqual(f.surfaceLevels, [levels]);
     f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "other-recording" });
     NodeAssert.deepEqual(observed, [levels]);
     f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: recordingId });
@@ -99,6 +101,7 @@ function fixture(
     testRecordingId?: () => string;
     testOrigin?: string;
   } = {},
+  productionNoticeTiming = false,
 ) {
   const { testRecordingId, testOrigin, ...options } = input;
   let account = "one",
@@ -127,14 +130,19 @@ function fixture(
     return { started: true };
   };
   helper.stop = async () => {};
+  const surfaceLevels: (MeetingAudioLevels | null)[] = [];
+  let surfaceLevelHook: (() => void) | undefined;
   const calls: string[] = [],
     notices: string[] = [],
     noticeBodies: (string | undefined)[] = [],
-    noticeCalendars: (boolean | undefined)[] = [];
+    noticeCalendars: (boolean | undefined)[] = [],
+    noticeCallTitles: (string | undefined)[] = [],
+    startedTitles: string[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
     | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
+  let noticeHook: (() => Promise<void>) | undefined;
   const session = {
     fetch: async (url: string, init?: RequestInit) => {
       const response = fetchHook?.(url, init);
@@ -156,6 +164,8 @@ function fixture(
   const prompts: string[] = [];
   const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
+    // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
+    ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0, callNoticeCooldownMs: 0 }),
     ...options,
     executable: "fixture",
     calendarPolling: false,
@@ -181,7 +191,8 @@ function fixture(
             options.onRecordingSession?.({ documentId: id, clientRecordingId: testRecordingId() });
           options.onState("recording");
         },
-        startNew: async () => {
+        startNew: async (title) => {
+          startedTitles.push(title);
           calls.push("start");
           await startHook?.();
           options.onRecordingNote?.("qa-recording");
@@ -208,6 +219,10 @@ function fixture(
       ownerCheck = options.isOwnerCurrent;
       surfaceActions = options.actions;
       return {
+        setAudioLevels: (levels) => {
+          surfaceLevelHook?.();
+          surfaceLevels.push(levels);
+        },
         update: async (view) => {
           views.push(view);
           viewHook?.();
@@ -218,11 +233,14 @@ function fixture(
           _startsAt?: number,
           body?: string,
           calendar?: boolean,
+          callTitle?: string,
         ) => {
+          await noticeHook?.();
           notices.push(title);
           noticePhases.push(phase);
           noticeBodies.push(body);
           noticeCalendars.push(calendar);
+          noticeCallTitles.push(callTitle);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -232,6 +250,9 @@ function fixture(
         showHotCorner: async () => {},
         hideNotice() {
           hiddenNotices++;
+        },
+        recordingStartFailed: async () => {
+          calls.push("offer-retry");
         },
         revoke() {
           calls.push("revoke");
@@ -264,14 +285,23 @@ function fixture(
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
     },
+    setNoticeHook: (hook: typeof noticeHook) => {
+      noticeHook = hook;
+    },
     setPermissionHook: (hook: typeof permissionHook) => {
       permissionHook = hook;
     },
     calls,
+    surfaceLevels,
+    setSurfaceLevelHook: (hook: (() => void) | undefined) => {
+      surfaceLevelHook = hook;
+    },
     notices,
     noticePhases,
     noticeBodies,
     noticeCalendars,
+    noticeCallTitles,
+    startedTitles,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -309,7 +339,9 @@ function fixture(
     },
   };
 }
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call detection asks first and matching end prompts once after explicit start",
   async () => {
     const f = fixture();
@@ -472,12 +504,13 @@ NodeTest.test("ended notice cannot start after its authorization was delayed", a
   await f.desktop.dispose();
 });
 
-NodeTest.test("scheduled calendar end prompts for its active recording", async (t) => {
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip("scheduled calendar end prompts for its active recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
   await f.desktop.enable();
   const meeting = {
-    notificationEligible: true,
     id: "m",
     title: "Meeting",
     scheduled_start: "1999-12-31T23:00:00.000Z",
@@ -556,7 +589,9 @@ NodeTest.test("dispose keeps the recording spool instead of discarding it", asyn
   NodeAssert.equal(f.calls.includes("cancel"), false);
 });
 
-NodeTest.test("browser and native signals on same platform do not end each other", async () => {
+// Retired contract from 6571b2f41: matching call exit alone is not a finish decision.
+// Assertions retained; the source-aligned case below keeps cross-source safety.
+NodeTest.skip("browser and native signals on same platform do not end each other", async () => {
   const f = fixture();
   await f.desktop.enable();
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
@@ -687,7 +722,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call ending during recording startup still prompts after capture starts",
   async () => {
     const f = fixture();
@@ -1350,6 +1387,328 @@ NodeTest.test(
 );
 
 NodeTest.test(
+  "a detected call ending alone does not invent a finish confirmation or stop",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "other" });
+    await tick();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "calendar time alone cannot create a finish prompt while the recording continues",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      id: "calendar-end",
+      title: "Meeting",
+      scheduled_start: "1999-12-31T23:00:00.000Z",
+      scheduled_end: "2000-01-01T00:00:00.000Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    await f.desktop.startRecording();
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("call exit during startup does not enqueue an unsupported prompt", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  const b = barrier<void>();
+  f.setStartHook(() => b.wait());
+  const starting = f.desktop.startRecording();
+  await b.entered;
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await tick();
+  b.resolve();
+  await starting;
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), false);
+  NodeAssert.equal(f.desktop.recordingState().recording, true);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "browser and native exits preserve recording without an authoritative end decision",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "browser", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the production call notice waits two seconds before presenting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture({}, true);
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1999);
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1);
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+NodeTest.test("a short call or revoked owner cannot present a delayed call notice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const reason of ["ended", "revoked"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    t.mock.timers.tick(500);
+    if (reason === "ended") {
+      f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+      await tick();
+    } else await f.desktop.revoke();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "delayed notice authorization cannot show after an account replacement",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    const b = barrier<Response>();
+    f.setFetchHook((url) => (url.includes("auth/session") ? b.wait() : undefined));
+    t.mock.timers.tick(2000);
+    await b.entered;
+    await f.desktop.revoke();
+    f.setFetchHook(undefined);
+    f.switchAccount();
+    await f.desktop.enable();
+    b.resolve(auth());
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.ownerCheck(), true);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offers use the last nearby calendar event and carry its title into the new note",
+  async (t) => {
+    const now = Date.UTC(2026, 10, 4, 17);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        notificationEligible: true,
+        id: "old",
+        title: "Too old",
+        scheduledStart: new Date(now - 16 * 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "active",
+        title: "Active event",
+        scheduledStart: new Date(now - 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "near",
+        title: "Upcoming event",
+        scheduledStart: new Date(now + 90_000).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "far",
+        title: "Too far",
+        scheduledStart: new Date(now + 90_001).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+    ]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "Upcoming event");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(f.startedTitles, ["Upcoming event"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offer without a nearby event carries an empty title for the Start variant",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "offer start preflight failure restores the offer without starting a capture",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    f.setPermissionHook(async () => false);
+    f.actions().startRecording();
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    NodeAssert.equal(f.calls.filter((call) => call === "offer-retry").length, 1);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "production call offers enforce the global cooldown after presentation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const browser = { source: "browser", platform: "zoom" };
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", native);
+    await tick();
+    f.helper.emit("meetings.detect.detected", browser);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", browser);
+    await tick();
+    t.mock.timers.tick(118_000);
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 2);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("failed or stale offer presentation does not consume cooldown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (const mode of ["failed", "stale"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const b = barrier<void>();
+    f.setNoticeHook(
+      mode === "failed"
+        ? async () => {
+            throw new Error("failed");
+          }
+        : () => b.wait(),
+    );
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    if (mode === "stale") {
+      await b.entered;
+      await f.desktop.revoke();
+      b.resolve();
+      await tick();
+      f.switchAccount();
+      await f.desktop.enable();
+    } else {
+      await tick();
+      f.helper.emit("meetings.detect.ended", native);
+      await tick();
+    }
+    f.setNoticeHook(undefined);
+    const before = f.notices.length;
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, before + 1, mode);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test("surface level failure does not suppress external observer", async () => {
+  const observed: (MeetingAudioLevels | null)[] = [];
+  const f = fixture({ testRecordingId: () => "r", onAudioLevels: (level) => observed.push(level) });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setSurfaceLevelHook(() => {
+    throw new Error("surface unavailable");
+  });
+  const levels: MeetingAudioLevels = {
+    documentId: "qa-recording",
+    clientRecordingId: "r",
+    microphone: 0.5,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  };
+  f.emitAudioLevels(levels);
+  NodeAssert.deepEqual(observed.at(-1), levels);
+  f.setSurfaceLevelHook(undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
   "calendar notifications reject shared and unclassified events without hiding menu entries",
   async () => {
     const f = fixture();
@@ -1379,6 +1738,26 @@ NodeTest.test(
     await f.desktop.dispose();
   },
 );
+NodeTest.test("a detected call cannot borrow a shared calendar event title", async (t) => {
+  const now = Date.UTC(2026, 10, 4, 17);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.updateCalendar([
+    {
+      id: "shared",
+      title: "Shared calendar event",
+      notificationEligible: false,
+      scheduledStart: new Date(now - 60_000).toISOString(),
+      scheduledEnd: new Date(now + 60_000).toISOString(),
+    },
+  ]);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+  await f.desktop.dispose();
+});
+
 NodeTest.test("a calendar notification disappears when its event loses eligibility", async () => {
   const f = fixture();
   await f.desktop.enable();
@@ -1407,7 +1786,7 @@ NodeTest.test("a calendar notification disappears when its event loses eligibili
   });
   await tick();
   NodeAssert.equal(f.notices.length, 1);
-  NodeAssert.equal(f.calls.includes("start"), false);
+  NodeAssert.deepEqual(f.startedTitles, []);
   await f.desktop.dispose();
 });
 

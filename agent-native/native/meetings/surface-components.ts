@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   IconNotes,
   IconX,
-  IconChevronLeft,
   IconChevronRight,
   IconPlayerStop,
   IconRotateClockwise,
@@ -13,7 +12,7 @@ import {
 import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
-export type SurfaceKind = "dock" | "notice" | "quick" | "corner";
+export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 type Action = [string, string];
 type Props = {
   kind: SurfaceKind;
@@ -27,6 +26,7 @@ type Props = {
   expanded: boolean;
   recording: boolean;
   pendingFinish: boolean;
+  offerConsent?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
   noticeCalendar?: boolean | undefined;
@@ -78,16 +78,107 @@ function Transcript({
       : h("p", { className: "empty", role: "status" }, message),
   );
 }
+function TranscriptBubbles({ note }: { note?: LiveMeetingNote | undefined }) {
+  return h(
+    "div",
+    { className: "bubble-viewport", role: "log", "aria-label": "Live transcript" },
+    note?.phase === "ready" && note.segments.length
+      ? note.segments.map((segment, index) =>
+          h(
+            "div",
+            {
+              className: `bubble-row ${segment.source === "microphone" ? "self" : "other"}`,
+              key: index,
+            },
+            segment.speaker ? h("span", { className: "bubble-speaker" }, segment.speaker) : null,
+            h("p", { className: "speech-bubble" }, segment.content),
+          ),
+        )
+      : h(
+          "div",
+          { className: "bubble-empty", role: "status" },
+          h(
+            "p",
+            null,
+            note?.phase === "unavailable"
+              ? "Transcript unavailable. Open the note or wait for retry."
+              : note?.phase === "loading"
+                ? "Transcript starting…"
+                : "Transcript on…",
+          ),
+          note?.phase === "ready"
+            ? h("p", { className: "sample" }, "Try saying “Hello Meeting Notes”")
+            : null,
+        ),
+  );
+}
+function MeetingOffer(props: Props & { prefix: string }) {
+  const title = props.title.trim();
+  const start = props.links.find(([id]) => id === "start");
+  const dismiss = props.links.find(([id]) => id === "dismiss");
+  const label = title ? "Take notes" : "Start";
+  return h(
+    "section",
+    {
+      className: `offer-card${title ? " titled" : ""}${props.offerConsent ? " consenting" : ""}`,
+      "aria-label": title || "Take notes",
+    },
+    h(
+      "div",
+      { className: "offer-mark", "aria-hidden": true },
+      h(IconNotes, { size: 16, stroke: 1.7 }),
+    ),
+    h(
+      "div",
+      {
+        className: "offer-details",
+        inert: props.offerConsent,
+        "aria-hidden": !!props.offerConsent,
+      },
+      h("p", { className: "offer-title", title: title || undefined }, title || "Take notes"),
+      h(
+        "div",
+        { className: "offer-actions" },
+        start
+          ? h(ActionLink, { action: start, prefix: props.prefix, className: "offer-start" }, label)
+          : h("span", { className: "offer-start" }, label),
+        dismiss
+          ? h(
+              ActionLink,
+              { action: dismiss, prefix: props.prefix, className: "offer-dismiss" },
+              "Not now",
+            )
+          : h("span", { className: "offer-dismiss" }, "Not now"),
+      ),
+    ),
+    h(
+      "div",
+      {
+        className: "offer-consent",
+        role: "status",
+        inert: !props.offerConsent,
+        "aria-hidden": !props.offerConsent,
+      },
+      h(
+        "span",
+        { className: "consent-bars", "aria-hidden": true },
+        ...[0, 1].map((half) =>
+          h(
+            "span",
+            { className: "consent-half", key: half },
+            ...[0, 1, 2].map((bar) => h("i", { "data-consent-bar": "", key: bar })),
+          ),
+        ),
+      ),
+      h("p", null, "Always get consent when transcribing others"),
+    ),
+  );
+}
 function MeetingNotice(props: Props & { prefix: string }) {
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
-  // The original's notice body is the meeting's time range, not a status word:
-  // notification chunk main:157803/162782/163102 use `timeOnly(start) - timeOnly(end)`.
-  // The phase stays for the timer and label; the body is the caller's range when known.
   const body = props.noticeBody ?? phase;
-  // The original shows the calendar colour rail for a calendar event and a dashed
-  // hairline rail otherwise (notification chunk 1130-1139).
   const mark = props.noticeCalendar === false ? "notice-mark dashed" : "notice-mark";
   const primaryAction = props.links[0]!;
   const label =
@@ -96,17 +187,11 @@ function MeetingNotice(props: Props & { prefix: string }) {
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
-  // The original's primary is a two-line action: the verb and "& open <app>"
-  // (notification chunk main:1124-1145). Ours opens the note; a finish has no second line.
-  // The original hides the second line for a mic-app (impromptu) notice:
-  // `M && !e?.isTriggeredFromMicApps` (notification chunk 1183).
   const sublabel =
     primaryAction[0] === "stop" || props.noticeCalendar === false ? null : "& open note";
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
-    // The original's notice card leads with a thin calendar-colour rail, not a logo tile
-    // (notification chunk main:1088: `mr-2.5 h-9 w-1 rounded-full`, dashed when no calendar).
     h("span", { className: mark, "aria-hidden": true }),
     h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
     h(
@@ -129,24 +214,64 @@ function MeetingNotice(props: Props & { prefix: string }) {
 }
 function RecordingPill(props: Props & { prefix: string }) {
   const toggle = props.links.find(([id]) => id === "transcript");
+  const openNote = props.links.find(([id]) => id === "notes");
   const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
     : props.recording
       ? "Recording"
       : "Meeting Notes";
-  if (!props.expanded)
+  if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
       { className: "recording-pill", "aria-label": status },
-      toggle
+      openNote
         ? h(
             ActionLink,
-            { action: toggle, prefix: props.prefix, className: "pill-open" },
-            h(IconChevronLeft, { size: 14 }),
-            props.pendingFinish
-              ? h(IconRotateClockwise, { size: 13 })
-              : h("span", { className: "recording-dot", "aria-hidden": true }),
+            { action: openNote, prefix: props.prefix, className: "pill-note" },
+            h(IconNotes, { size: 16, stroke: 1.5 }),
+          )
+        : null,
+      openNote
+        ? h(
+            ActionLink,
+            { action: openNote, prefix: props.prefix, className: "pill-transcript" },
+            h(
+              "span",
+              { className: "live-meter", "aria-hidden": true },
+              ...[0, 1].map((half) =>
+                h(
+                  "span",
+                  { className: "meter-half", key: half },
+                  ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                ),
+              ),
+            ),
+          )
+        : null,
+    );
+  if (props.kind === "dock")
+    return h(
+      "nav",
+      { className: "recording-pill recovery", "aria-label": status },
+      toggle
+        ? h(
+            "div",
+            { className: "pill-open" },
+            openNote
+              ? h(
+                  ActionLink,
+                  { action: openNote, prefix: props.prefix, className: "pill-note" },
+                  h(IconNotes, { size: 16, stroke: 1.5 }),
+                )
+              : null,
+            h(
+              ActionLink,
+              { action: toggle, prefix: props.prefix, className: "pill-transcript" },
+              props.pendingFinish
+                ? h(IconRotateClockwise, { size: 13 })
+                : h("span", { className: "recording-dot", "aria-hidden": true }),
+            ),
           )
         : h(
             ActionLink,
@@ -168,9 +293,15 @@ function RecordingPill(props: Props & { prefix: string }) {
         ),
       ),
     );
+  if (!props.pendingFinish)
+    return h(
+      "section",
+      { className: "recording-panel bubble-panel", "aria-label": "Live transcript" },
+      h(TranscriptBubbles, { note: props.liveNote }),
+    );
   return h(
     "section",
-    { className: "recording-panel", "aria-label": status },
+    { className: "recording-panel", "aria-label": "Live transcript" },
     h(
       "header",
       null,
@@ -186,7 +317,6 @@ function RecordingPill(props: Props & { prefix: string }) {
           )
         : null,
     ),
-    h("p", { className: "transcript-label" }, "Live transcript"),
     h(Transcript, { note: props.liveNote, pendingFinish: props.pendingFinish }),
     h(
       "footer",
@@ -212,8 +342,6 @@ function QuickChat(props: Props & { prefix: string }) {
       ? h(
           "form",
           { className: "quick-form", method: "get", action: props.prefix + "chat" },
-          // The original quick chat is a dark pill: a logo circle, a transparent
-          // input ("Ask anything...") and a round send icon button (quick-chat chunk 130-137).
           h("div", { className: "quick-mark", "aria-hidden": true }, h(IconNotes, { size: 18 })),
           h(
             "div",
@@ -240,28 +368,28 @@ function QuickChat(props: Props & { prefix: string }) {
 export function renderMeetingSurface(props: Props): string {
   const full = { ...props, prefix: `meeting-action://${props.kind}/${props.version}/` };
   const component =
-    props.kind === "notice"
-      ? h(MeetingNotice, full)
-      : props.kind === "dock"
-        ? h(RecordingPill, full)
-        : props.kind === "quick"
-          ? h(QuickChat, full)
-          : h(
-              "section",
-              { className: "corner-panel" },
-              // The original hot corner is a 220x220 panel anchored bottom-left with a
-              // 64px mark over a pill action (hot-corner chunk 43-71).
-              h(
-                "div",
-                { className: "corner-body" },
-                h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
+    props.kind === "offer"
+      ? h(MeetingOffer, full)
+      : props.kind === "notice"
+        ? h(MeetingNotice, full)
+        : props.kind === "dock" || props.kind === "transcript"
+          ? h(RecordingPill, full)
+          : props.kind === "quick"
+            ? h(QuickChat, full)
+            : h(
+                "section",
+                { className: "corner-panel" },
                 h(
-                  ActionLink,
-                  { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
-                  props.links[0]![1],
+                  "div",
+                  { className: "corner-body" },
+                  h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
+                  h(
+                    ActionLink,
+                    { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
+                    props.links[0]![1],
+                  ),
                 ),
-              ),
-            );
+              );
   return (
     "<!doctype html>" +
     renderToStaticMarkup(
@@ -282,7 +410,7 @@ export function renderMeetingSurface(props: Props): string {
           "body",
           {
             className: `${props.kind}${props.expanded ? " expanded" : ""}`,
-            "data-meeting-pointer-version": `${props.kind}:${props.version}`,
+            "data-meter-version": `${props.kind}:${props.version}`,
           },
           component,
         ),
