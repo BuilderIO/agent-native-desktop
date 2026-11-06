@@ -82,6 +82,26 @@ const callAppNames: Record<string, string> = {
 };
 
 /**
+ * The notice labels its primary button `Join <conference>` when the event carries a join link
+ * (notification chunk 986/2228). The original reads that name from the calendar event's
+ * `conferenceSolutionName`; our calendar rows carry the join URL instead, so the app is resolved
+ * from the URL. Unrecognised hosts fall back to the source's "Take notes".
+ */
+function joinAppName(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+    if (url.hostname === "meet.google.com") return "Meet";
+    if (url.hostname === "teams.microsoft.com") return "Microsoft Teams";
+    if (url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us")) return "Zoom";
+    if (url.hostname.endsWith(".webex.com")) return "Webex";
+  } catch {
+    return;
+  }
+}
+
+/**
  * Guarded settings seam for the desktop host. `read` returns the persisted
  * preferences; `update` refuses a write that outlived its owner (checked
  * before and after the await); `openCalendars` only routes while current.
@@ -501,6 +521,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               scheduled_start?: unknown;
               scheduledEnd?: unknown;
               scheduled_end?: unknown;
+              joinUrl?: unknown;
+              join_url?: unknown;
             }
           | undefined;
         if (notice.event.source !== "calendar" && meeting) callMeetings.set(notice, { ...meeting });
@@ -519,6 +541,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               (typeof platform === "string" ? callAppNames[platform] : undefined),
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
+            joinAppName(meeting?.joinUrl ?? meeting?.join_url),
           )
           .then(() => {
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
@@ -633,7 +656,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             assertCurrent(run);
             pendingNotice = notice;
             const meeting = (notice.event.meeting ?? callMeetings.get(notice)) as
-              | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
+              | {
+                  title?: unknown;
+                  scheduledStart?: unknown;
+                  scheduled_start?: unknown;
+                  joinUrl?: unknown;
+                  join_url?: unknown;
+                }
               | undefined;
             const rawStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
             const startsAt = typeof rawStart === "string" ? Date.parse(rawStart) : undefined;
@@ -646,6 +675,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               undefined,
               notice.event.source === "calendar",
               typeof meeting?.title === "string" ? meeting.title.trim() : "",
+              joinAppName(meeting?.joinUrl ?? meeting?.join_url),
             );
           } catch {
             /* An ended or revoked notice must not return. */

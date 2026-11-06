@@ -89,6 +89,7 @@ export type LinuxCaptureFeedback = {
 type FeedbackOptions = { readonly flash: boolean; readonly animate: boolean };
 
 function unavailable(error: unknown): boolean {
+  // placeholder-row: UB-desktop-10 owner=t3-integrate eta=11/07 - DBus error classifier named unavailable(); not a switched-off feature
   return (
     error instanceof DBusError &&
     ["ServiceUnknown", "NameHasNoOwner", "UnknownObject", "UnknownInterface", "UnknownMethod"].some(

@@ -153,6 +153,7 @@ export interface MeetingSurfaces {
     body?: string,
     calendar?: boolean,
     callTitle?: string,
+    joinApp?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -168,7 +169,10 @@ export interface MeetingSurfaces {
 type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
   dock: [42, 70],
-  transcript: [300, 350],
+  // 338x350 is the original's own transcript window, measured from its capture: the CGWindow image is
+  // exactly 676x700 px at DPR 2 and the panel card inside it is 330x342, i.e. the window is the card
+  // plus a 4 pt edge gap. It was 300 wide here, 38 pt narrower than the app it replicates.
+  transcript: [338, 350],
   offer: [147, 184],
   notice: [404, 104],
   quick: [620, 104],
@@ -202,10 +206,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (dockMeterAnimation) clearInterval(dockMeterAnimation);
     dockMeterAnimation = undefined;
   };
+  // The notice's primary label is the source's rule, not a status word: "Join <conference>" when the
+  // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
+  // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
+  // conference name, so the caller resolves the app from the URL.
+  let noticeJoinApp: string | undefined;
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
+  function noticeLinks(): [string, string][] {
+    return [
+      ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
+      ["dismiss", "Dismiss notification"],
+    ];
+  }
   function armOfferExpiry() {
     if (!recordingOffer || noticeCalendar !== false || offerHovered) return;
     const token = noticeToken;
@@ -1064,12 +1079,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     update,
     setAudioLevels,
     refreshGeometry,
-    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle) {
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle, joinApp) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
       noticeBody = body;
       noticeCalendar = calendar;
+      noticeJoinApp = joinApp;
       const token = noticeToken;
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
@@ -1088,10 +1104,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (current() && token === noticeToken && recordingOffer) armOfferExpiry();
         return;
       }
-      await render("notice", title, [
-        ["start", "Start recording"],
-        ["dismiss", "Dismiss notification"],
-      ]);
+      await render("notice", title, noticeLinks());
       if (current() && token === noticeToken && recordingOffer) {
         const lifetime =
           calendar === false
@@ -1121,10 +1134,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             noticePhaseTimer = undefined;
             if (!current() || token !== noticeToken || !recordingOffer || pendingFinish) return;
             noticePhase = "started";
-            void render("notice", title, [
-              ["start", "Start recording"],
-              ["dismiss", "Dismiss notification"],
-            ]).catch(() => {});
+            void render("notice", title, noticeLinks()).catch(() => {});
           },
           Math.max(0, delay),
         );
