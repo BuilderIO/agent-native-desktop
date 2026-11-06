@@ -650,6 +650,18 @@ export async function createRecorderHost(options: {
       object(payload)
     )
       return overlays.complete(mode, payload.result);
+    // Source app.tsx 4517-4533 + record.tsx 3775-3798: a restart during the countdown cancels the
+    // current attempt and starts a new one. The popover asks for the cancel so it can order its own
+    // restart decision after this overlay resolves, instead of racing two messages.
+    if (
+      command === "control" &&
+      mode === "popover" &&
+      object(payload) &&
+      payload.action === "cancel-countdown"
+    ) {
+      overlays.cancel();
+      return;
+    }
     if (
       command === "overlayLayout" &&
       mode === "controls" &&
@@ -1475,8 +1487,14 @@ export async function createRecorderHost(options: {
   function pauseRecordingAction() {
     if (active) send("popover", "toggle-pause");
   }
+  // Source record.tsx 3775-3798: a restart during the countdown cancels that attempt and starts a new
+  // one with the same options; once a recording runs it goes through the confirmed restart instead.
   function restartRecordingAction() {
-    if (active) send("controls", "confirm-restart");
+    if (active) {
+      send("controls", "confirm-restart");
+      return;
+    }
+    send("popover", "restart-countdown");
   }
   // Restart has no settings row in the source, so it is registered with its default only.
   type ShortcutPreference =

@@ -614,6 +614,31 @@ describe("recorder surfaces", () => {
     );
   });
 
+  // Source record.tsx 3775-3798: during the countdown the restart accelerator asks the popover to
+  // restart this attempt (it cancels the overlay itself, after setting its restart flag), and nothing
+  // is discarded because nothing has been recorded.
+  it("asks the popover to restart the countdown from the restart accelerator", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+R")?.[1];
+    press!();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "restart-countdown",
+    );
+    // The countdown stays open until the popover asks for the cancel, so no restart can be lost.
+    let settled = false;
+    void overlay.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await f.invoke(0, "control", { action: "cancel-countdown" });
+    await expect(overlay).resolves.toBe(false);
+  });
+
   // Once a recording is running the same accelerator asks before discarding what is on disk.
   it("asks to discard when the cancel accelerator is pressed while recording", async () => {
     await using f = await fixture();
