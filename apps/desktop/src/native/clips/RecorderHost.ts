@@ -144,6 +144,7 @@ export async function createRecorderHost(options: {
           // ends there), so the guides reconcile here like config.rs:388 does after a save.
           setFeatureConfig: async (owner: never, config: never) => {
             await settingsSource.services.setFeatureConfig(owner, config);
+            await reapplyCaptureExclusion();
             await reconcileGuides();
           },
         },
@@ -307,6 +308,23 @@ export async function createRecorderHost(options: {
       ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
     });
   });
+  // Source util.rs:340-356 reapply_capture_exclusion_to_overlays: the guides and the region border are
+  // always capture-excluded, every other recorder window is excluded unless "Show Clips in screen
+  // captures" is on, and that setting takes effect the moment it changes (config.rs:383-388).
+  const privateWindow = (mode: Mode) =>
+    mode === "guides" || mode === "guides-editor" || mode === "border";
+  async function captureExclusionVisible() {
+    const config = await featureConfigForEditor();
+    return object(config) && (config as Record<string, unknown>).showInScreenCapture === true;
+  }
+  function applyCaptureExclusion(mode: Mode, window: Electron.BrowserWindow, visible: boolean) {
+    window.setContentProtection(privateWindow(mode) || !visible);
+  }
+  async function reapplyCaptureExclusion() {
+    const visible = await captureExclusionVisible();
+    for (const [mode, window] of windows)
+      if (!window.isDestroyed()) applyCaptureExclusion(mode, window, visible);
+  }
   // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording, the outlines stay on
   // screen only when the person asked to keep them visible; every feature-config save re-runs this.
   async function reconcileGuides() {
@@ -462,7 +480,7 @@ export async function createRecorderHost(options: {
       });
       options.registerWindow(window);
       windows.set(mode, window);
-      if (mode !== "popover") window.setContentProtection(true);
+      applyCaptureExclusion(mode, window, await captureExclusionVisible());
       window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
