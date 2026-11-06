@@ -12,6 +12,7 @@
     "test": "vp test run --passWithNoTests --project unit --project browser"
   },
   "dependencies": {
+    "@agent-native/shell": "workspace:*",
     "@base-ui/react": "^1.9.0",
     "@betteroffice/docx": "0.4.3",
     "@betteroffice/fonts": "0.4.0",
@@ -90,8 +91,7 @@
     "unified": "catalog:",
     "use-sync-external-store": "^1.6.0",
     "vfile": "^6.0.3",
-    "zustand": "^5.0.11",
-    "@agent-native/shell": "workspace:*"
+    "zustand": "^5.0.11"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

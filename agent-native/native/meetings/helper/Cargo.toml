@@ -21,6 +21,12 @@ core-graphics = "0.25"
 objc2-core-audio = { version = "0.3.2", features = ["AudioHardware"] }
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3.2", features = ["NSProcessInfo", "NSBundle", "NSDictionary", "NSArray", "NSString"] }
+objc2-foundation = { version = "0.3.2", features = [
+  "NSProcessInfo",
+  "NSBundle",
+  "NSDictionary",
+  "NSArray",
+  "NSString",
+] }
 # The shared Clips modules use this API and its locked version.
 screencapturekit = { version = "=2.0.0", features = ["async", "macos_15_0"] }
