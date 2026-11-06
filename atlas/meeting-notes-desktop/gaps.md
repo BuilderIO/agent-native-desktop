@@ -46,3 +46,28 @@ Source and fixture evidence do not establish installed behavior or visual accept
 The main note and provider connection flows still require direct, embedded and installed day walks. Native hardware testing remains with its dedicated QA owner. Signing, notarization and installation remain with the team CI and installation owner.
 
 Research details and historical evidence are preserved in the private lane notes and in repository history, outside this product gap list.
+
+### The notice's "Join <app>" label is a data gap, not a rendering one (11/6 08:15)
+
+Correcting the earlier note in this file that described the join variant as needing "host actions and
+join/recap state". Reading the notice renderer's label derivation exactly
+(`notification--*.js`, the card's pre-render block):
+
+```js
+A = e.isTriggeredFromMicApps,
+j = e.vcMetadata,
+M = j?.joinURI,
+P = j?.conferenceSolutionName === `Google Meet` ? `Meet` : j?.conferenceSolutionName,
+te = M ? `Join ${P ?? `Meeting`}` : `Take notes`,
+```
+
+so the primary's text is `Join <app>` **only when the notification carries `vcMetadata.joinURI`**, with
+`conferenceSolutionName` as the app name and a hard-coded `Google Meet` → `Meet` shortening; otherwise it
+is `Take notes`. The primary's `onClick` is the same `sendNotificationAction(id, "click")` either way, so
+the label is pure presentation over data.
+
+Our notice payload has no `vcMetadata` at all: detection `platform` + `callTitle` give us the app name for
+the body, and the calendar event gives `joinUrl`, but neither is the VCAM metadata pair. Filling the label
+from the calendar `joinUrl` would be wrong in a visible way (a calendar join link is not the mic-app's
+conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
+(`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
