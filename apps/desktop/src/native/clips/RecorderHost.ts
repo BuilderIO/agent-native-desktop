@@ -133,8 +133,20 @@ export async function createRecorderHost(options: {
       closeSettingsScope();
       const owner = options.session();
       settingsSession = owner;
+      const settingsSource = options.settings;
       settingsHost = createSettingsHost({
-        ...options.settings,
+        ...settingsSource,
+        // Source config.rs:388 runs reconcile_region_guides after every feature-config save, which is how
+        // "keep guides visible" takes effect the moment it is toggled.
+        services: {
+          ...settingsSource.services,
+          // Every feature-config write goes through setFeatureConfig (the service coordinator's patch
+          // ends there), so the guides reconcile here like config.rs:388 does after a save.
+          setFeatureConfig: async (owner: never, config: never) => {
+            await settingsSource.services.setFeatureConfig(owner, config);
+            await reconcileGuides();
+          },
+        },
         stateDir: options.stateDir,
         serviceBaseUrl,
         platform: options.platform,
@@ -295,6 +307,16 @@ export async function createRecorderHost(options: {
       ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
     });
   });
+  // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording, the outlines stay on
+  // screen only when the person asked to keep them visible; every feature-config save re-runs this.
+  async function reconcileGuides() {
+    if (active) return;
+    const config = await featureConfigForEditor();
+    const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+    const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
+    const show = guides?.alwaysVisible === true && guides?.enabled !== false && rects.length > 0;
+    await overlays.showGuides(show ? rects : []);
+  }
   async function featureConfigForEditor() {
     if (!options.settings) return undefined;
     try {
@@ -494,6 +516,7 @@ export async function createRecorderHost(options: {
   function idle() {
     active = false;
     overlays.clear();
+    void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
@@ -548,6 +571,9 @@ export async function createRecorderHost(options: {
     // Storage, local recording mode and the session can all change while this window is hidden
     // (Connect storage in the browser, a Settings change, signing in), so ask for a re-read.
     window.webContents.send(commandChannel, "refreshState");
+    // Source lib.rs:486 reconciles the guides at startup; showing the recorder is the same moment for a
+    // person who asked to keep the outlines visible between recordings.
+    void reconcileGuides();
   }
   const publishCompletion = () => {
     if (completionState) send("controls", JSON.stringify(completionState));
@@ -708,6 +734,7 @@ export async function createRecorderHost(options: {
           ...currentConfig,
           regionGuides: { ...previousGuides, rects },
         } as never);
+        await reconcileGuides();
         // The editor closes itself once this save resolves (closeRegionGuideEditor); destroying the sender
         // inside its own invoke would leave that page's promise pending forever.
         return;
