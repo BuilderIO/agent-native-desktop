@@ -227,7 +227,7 @@ NodeTest.test("transcript is a separate panel and idle clears every call surface
   NodeAssert.equal(f.windows.length, 2);
   NodeAssert.deepEqual(pill.bounds, pillBounds);
   const panel = f.windows[1]!;
-  NodeAssert.equal(panel.bounds?.width, 300);
+  NodeAssert.equal(panel.bounds?.width, 338);
   NodeAssert.equal(panel.bounds?.height, 350);
   NodeAssert.equal(f.optionsSeen[1]!.focusable, true);
   const old = pill.action("notes");
@@ -252,7 +252,9 @@ NodeTest.test(
     // Drain the owned render queue without changing the recording or its controls.
     await f.surfaces.update({ upcoming: [], recording: true });
     const panel = f.windows[1]!;
-    NodeAssert.deepEqual(panel.bounds, { x: 662, y: 404, width: 300, height: 350 });
+    // 338x350 is the original transcript window measured from its CGWindow capture (676x700 px at
+    // DPR 2, panel card 330x342); this expectation read 300x350 before that measurement.
+    NodeAssert.deepEqual(panel.bounds, { x: 624, y: 404, width: 338, height: 350 });
     NodeAssert.deepEqual(pill.bounds, { x: 958, y: 604, width: 42, height: 70 });
     const hidden = panel.hidden;
     point = { x: 800, y: 500 };
@@ -917,11 +919,11 @@ NodeTest.test(
     NodeAssert.deepEqual(pill.bounds, { x: 2158, y: 674, width: 42, height: 70 });
     await f.hover(state);
     await f.surfaces.update(state);
-    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1862, y: 474, width: 300, height: 350 });
+    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1824, y: 474, width: 338, height: 350 });
     displayWidth = 1000;
     f.surfaces.refreshGeometry?.();
     NodeAssert.deepEqual(pill.bounds, { x: 1958, y: 674, width: 42, height: 70 });
-    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1662, y: 474, width: 300, height: 350 });
+    NodeAssert.deepEqual(f.windows[1]!.bounds, { x: 1624, y: 474, width: 338, height: 350 });
     point = { x: 1974, y: 690 };
     t.mock.timers.tick(50);
     NodeAssert.equal(pill.mouseIgnored.at(-1), false);
@@ -1824,4 +1826,28 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
   NodeAssert.equal(noticePrimary(html), "Join Zoom");
   f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "the hover transcript card fills its window with the original's 4 pt edge gap",
+  () => {
+    // The original's transcript window is 338x350 with a 330x342 card inside it: a 4 pt gap on every side
+    // (its own capture, 676x700 px at DPR 2, panel card x8-667 y8-691). At our previous 8 px the card
+    // would have come out 8 pt smaller in both directions.
+    NodeAssert.match(surfaceStyles, /body\.dock\.expanded\{padding:4px\}/);
+  },
+);
+
+NodeTest.test("the transcript bubbles carry the source's own type and bubble box", () => {
+  // nub chunk 2054-2086: the utterance column is `px-4 py-1.5 first:pt-0 last:pb-0`, the bubble is
+  // `max-w-[88%] rounded-lg px-2.5 py-1.5 text-[15px] leading-5`, and the speaker label is
+  // `px-1 text-xs leading-4 font-medium`. Ours was 13 px text in a full-width bubble with 8 px sides.
+  NodeAssert.match(
+    surfaceStyles,
+    /\.bubble-row\{[^}]*padding:6px 16px[^}]*font-size:15px;line-height:20px/,
+  );
+  NodeAssert.match(surfaceStyles, /\.bubble-row:first-child\{padding-top:0\}/);
+  NodeAssert.match(surfaceStyles, /\.bubble-row:last-child\{padding-bottom:0\}/);
+  NodeAssert.match(surfaceStyles, /\.speech-bubble\{[^}]*max-width:88%[^}]*padding:6px 10px/);
+  NodeAssert.match(surfaceStyles, /\.bubble-speaker\{[^}]*font-size:12px;line-height:16px/);
 });
