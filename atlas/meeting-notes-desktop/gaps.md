@@ -71,3 +71,41 @@ the body, and the calendar event gives `joinUrl`, but neither is the VCAM metada
 from the calendar `joinUrl` would be wrong in a visible way (a calendar join link is not the mic-app's
 conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
 (`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
+
+## Notice action is a split button in the original (recorded, not built)
+
+Measured 11/6 against the real notice capture (`granola-states/2-call-detected/real-notice-zoom-1104/`):
+the original's action row is a **segmented control** — a primary segment (icon + label + second line)
+and a disclosure segment with a chevron, separated by a hairline, inside one `rounded-xl` group.
+Opening the chevron shows a menu with `Join Meeting` (only when the event has a join link and the
+notice was not triggered by a mic app), `Cancel` (only while auto-start is counting), `Open Granola`,
+`Turn off notifications for <app>`, and `Change Notification Settings`; the source renders the split
+button and its `menuItems` at notification chunk 1154-1265 (group `flex shrink-0 rounded-xl shadow-xs`,
+disclosure `h-12 rounded-l-none border-l-0 p-1.5`, menu items at 1208-1265).
+
+Ours is a single button with no disclosure and no menu, so three of those four actions have no control.
+Not built here on purpose: it needs a popover inside a 104 pt-tall transparent panel window, a window
+resize path while the menu is open, and three new notice actions wired through the surface action
+allowlist. That is a flow restructure, not a style change. The action's height already matches the
+source's 48 px (`a93d219e2`), so the card geometry is correct without it.
+
+## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
+
+Read from the original's tray builder (main `T7`, index.js 162862-163005). In order, its menu is: meeting
+rows, separator, `Open Granola` → open app, `New Note` → new document from the tray, `Settings` →
+settings on the calendar page, the version row (disabled), update rows (`Check for updates`,
+`Downloading v… (%)`, `Install Latest Version (v…)`, `Latest version`), a `Troubleshooting` submenu
+(`Record Performance Trace (10s)`), `Quit`, and — when more than one window is open —
+`Don't show events in the menu bar`, `Quit Completely`, `Restart Granola`, `Quit Options`.
+
+Ours carries `Open Agent-Native` (the neutral name for `Open Granola`), `New Note`, `Settings`, the
+version row, `Voice` (the shared shell's section), `Quit`, `Updates managed by your team`, and three
+entries the original does not have: `Stop recording`, `Retry finishing` and
+`Some calendars unavailable — Retry`. The tray `Stop recording` came from an orchestrator request
+(11/4 05:15) whose premise was "where the original's tray/notice has it"; the original's tray has no
+stop entry at all, and stopping lives on the recording pill and the note page. Removing it is a
+product call for the menu-bar owner, not a silent edit here, so it is recorded rather than deleted.
+
+Not built, missing on our side: `Don't show events in the menu bar` (needs a persisted preference and a
+tray rebuild), the `Troubleshooting` trace submenu, and the multi-window quit options submenu. The
+menu bar is shared code that this lane does not own; this is the itemised diff for whoever does.
