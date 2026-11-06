@@ -1837,3 +1837,17 @@ NodeTest.test(
     NodeAssert.match(surfaceStyles, /body\.dock\.expanded\{padding:4px\}/);
   },
 );
+
+NodeTest.test("the transcript bubbles carry the source's own type and bubble box", () => {
+  // nub chunk 2054-2086: the utterance column is `px-4 py-1.5 first:pt-0 last:pb-0`, the bubble is
+  // `max-w-[88%] rounded-lg px-2.5 py-1.5 text-[15px] leading-5`, and the speaker label is
+  // `px-1 text-xs leading-4 font-medium`. Ours was 13 px text in a full-width bubble with 8 px sides.
+  NodeAssert.match(
+    surfaceStyles,
+    /\.bubble-row\{[^}]*padding:6px 16px[^}]*font-size:15px;line-height:20px/,
+  );
+  NodeAssert.match(surfaceStyles, /\.bubble-row:first-child\{padding-top:0\}/);
+  NodeAssert.match(surfaceStyles, /\.bubble-row:last-child\{padding-bottom:0\}/);
+  NodeAssert.match(surfaceStyles, /\.speech-bubble\{[^}]*max-width:88%[^}]*padding:6px 10px/);
+  NodeAssert.match(surfaceStyles, /\.bubble-speaker\{[^}]*font-size:12px;line-height:16px/);
+});
