@@ -19,4 +19,13 @@ body.transcript .recording-panel a:hover{background:rgba(217,217,217,.1)}
 body.transcript .bubble-panel{padding:0;gap:0}.bubble-viewport{display:flex;flex:1;min-height:0;flex-direction:column;overflow:auto;padding:4px 0;color:#fcfcf8;scrollbar-width:thin}.bubble-row{display:flex;flex-direction:column;margin:0;padding:6px 16px;font-size:15px;line-height:20px}.bubble-row:first-child{padding-top:0}.bubble-row:last-child{padding-bottom:0}.bubble-row.other{align-items:flex-start}.bubble-row.self{align-items:flex-end}.speech-bubble{max-width:88%;overflow-wrap:anywhere;white-space:pre-wrap;border-radius:8px;padding:6px 10px;background:#4e4d4b}.self .speech-bubble{background:#363635}.bubble-speaker{margin-bottom:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;font-size:12px;line-height:16px;font-weight:500;color:#acada8}.bubble-empty{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;font-size:13px;line-height:16px;color:#acada8;padding:8px}.bubble-empty .sample{font-size:16px;line-height:20px}
 @keyframes transcript-in{from{transform:scale(.98);opacity:0}to{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){body.transcript .recording-panel{animation:none}}
+/* The capture row enters 0 to 30 px over 200 ms (easeInOut), growing the pill downward from its fixed top; its hover tint is an inset overlay, not the whole row. */
+@keyframes capture-in{from{height:0;opacity:0}to{height:30px;opacity:1}}
+.recording-pill:not(.recovery){height:auto}
+.recording-pill:not(.recovery) .pill-transcript{position:relative;overflow:hidden;animation:capture-in .2s ease-in-out}
+.recording-pill:not(.recovery) a.pill-transcript:hover{background:transparent}
+.capture-tint{pointer-events:none;position:absolute;top:0;right:2px;bottom:2px;left:2px;border-radius:2px 2px 16px 16px}
+.recording-pill:not(.recovery) .pill-transcript:hover .capture-tint{background:rgba(217,217,217,.1)}
+.recording-pill:not(.recovery) .live-meter{position:relative}
+@media(prefers-reduced-motion:reduce){.recording-pill:not(.recovery) .pill-transcript{animation:none}}
 `;

@@ -2043,3 +2043,35 @@ NodeTest.test("surfaces other than the pill and its transcript always reload", a
   NodeAssert.ok(offer.loads.length >= 2);
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "the recording pill's capture row enters over 200 ms and tints inset on hover",
+  async () => {
+    // Source: the capture row animates height 0 to 30 and opacity 0 to 1, easeInOut over 0.2 s, and its hover
+    // tint is an absolutely positioned overlay (2 px side and bottom inset, 2 px top / 16 px bottom radius).
+    NodeAssert.match(
+      surfaceStyles,
+      /@keyframes capture-in\{from\{height:0;opacity:0\}to\{height:30px;opacity:1\}\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.recording-pill:not\(\.recovery\) \.pill-transcript\{[^}]*animation:capture-in \.2s ease-in-out\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.capture-tint\{[^}]*top:0;right:2px;bottom:2px;left:2px;border-radius:2px 2px 16px 16px\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /prefers-reduced-motion:reduce\)\{\.recording-pill:not\(\.recovery\) \.pill-transcript\{animation:none\}/,
+    );
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const html = decodeURIComponent(f.windows[0]!.loads[0]!);
+    NodeAssert.match(
+      html,
+      /class="pill-transcript"[^>]*><span class="capture-tint" aria-hidden="true"><\/span><span class="live-meter"/,
+    );
+    f.surfaces.dispose();
+  },
+);

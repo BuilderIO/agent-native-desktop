@@ -236,6 +236,7 @@ function RecordingPill(props: Props & { prefix: string }) {
         ? h(
             ActionLink,
             { action: openNote, prefix: props.prefix, className: "pill-transcript" },
+            h("span", { className: "capture-tint", "aria-hidden": true }),
             h(
               "span",
               { className: "live-meter", "aria-hidden": true },
