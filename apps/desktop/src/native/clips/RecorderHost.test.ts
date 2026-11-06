@@ -74,7 +74,7 @@ async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
-  preferences?: Record<string, string>,
+  preferences?: Record<string, unknown>,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -711,6 +711,25 @@ describe("recorder surfaces", () => {
       }),
     ).resolves.toMatchObject({ ok: true });
     await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
+  // Source lib.rs:107-160 schedule_popover_dismissal + config.rs:161-163: a blur hides the popover only
+  // while "Hide when inactive" is on (the source default), so turning that row off must keep it open.
+  it("respects Hide when inactive when the popover loses focus", async () => {
+    const cases: { preferences?: Record<string, unknown>; hides: boolean }[] = [
+      { hides: true },
+      { preferences: { hideWhenInactive: false }, hides: false },
+      { preferences: { hideWhenInactive: true }, hides: true },
+    ];
+    for (const { preferences, hides } of cases) {
+      await using f = await fixture(false, undefined, undefined, preferences);
+      await f.host.show();
+      const popover = f.windows[0]!;
+      popover.hide.mockClear();
+      popover.emit("blur");
+      if (hides) expect(popover.hide).toHaveBeenCalled();
+      else expect(popover.hide).not.toHaveBeenCalled();
+    }
   });
 
   // Source util.rs:340-356 reapply_capture_exclusion_to_overlays + config.rs:383-388: every recorder
