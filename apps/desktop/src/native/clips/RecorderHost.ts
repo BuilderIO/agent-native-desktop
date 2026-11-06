@@ -979,7 +979,6 @@ export async function createRecorderHost(options: {
       return overlays.open(command === "countdown" ? "countdown" : "region");
     }
     if (command === "prepare") {
-      lifetime.send("prepare");
       if (
         active() ||
         uploadInFlight ||
@@ -1021,6 +1020,7 @@ export async function createRecorderHost(options: {
         value.orgId ?? null,
       ]);
       retainedCaptureIdentity = captureIdentity;
+      lifetime.send("prepare");
       completionState = undefined;
       windows.get("controls")?.destroy();
       windows.delete("controls");
@@ -1594,6 +1594,7 @@ export async function createRecorderHost(options: {
           const window = await windowFor("popover");
           window.showInactive();
         } else {
+          lifetime.send("uploading");
           completionState = { ...completionState, doneStage: "uploading" };
           publishCompletion();
         }
@@ -1635,6 +1636,7 @@ export async function createRecorderHost(options: {
           if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
           completed = { id: result.id, url: result.url, epoch };
           if (completionState) {
+            lifetime.send("complete");
             completionState = { ...completionState, doneStage: "uploaded", viewUrl: result.url };
             windows.get("controls")?.setSize(340, 161);
             publishCompletion();
@@ -1649,6 +1651,7 @@ export async function createRecorderHost(options: {
         });
       } catch (error) {
         if (completionState && epoch === uploadEpoch) {
+          lifetime.send("failed");
           completionState = { ...completionState, doneStage: "failed" };
           publishCompletion();
         }
