@@ -87,6 +87,14 @@ export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
       }),
     [],
   );
+  // Source shortcuts.rs record_start_stop_shortcuts: the start/stop accelerator stops a live
+  // recording, which the host delivers as this command (the Stop button's own action).
+  useEffect(() => {
+    if (mode !== "controls") return;
+    return bridge().onCommand((command) => {
+      if (command === "stop") void bridge().request("control", { action: "stop" }).catch(failed);
+    });
+  }, [mode, failed]);
   if (mode === "countdown")
     return (
       <Countdown

@@ -9,6 +9,8 @@ import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
+import { recordingShortcuts } from "./RecordingShortcuts.ts";
+import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
 import { SettingsError } from "./SettingsBackend.ts";
@@ -17,7 +19,6 @@ import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
-import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
@@ -133,6 +134,24 @@ export async function createRecorderHost(options: {
         platform: options.platform,
         session: () => owner,
         isCurrent: () => settingsSession === owner && settingsCurrent(),
+        // Source app.tsx set_custom_shortcuts: the recorder's own shortcuts are saved through this
+        // host and act through the recorder. Voice dictation belongs to the shell's Voice app, so
+        // that key is refused here rather than registered as a dead accelerator.
+        handlesShortcut: (key) => key !== "voiceCustomShortcut",
+        shortcutAction: (key) => {
+          if (key === "popoverShortcut") {
+            void show().catch(options.onError);
+            return;
+          }
+          if (key === "recordShortcut") {
+            if (active) send("controls", "stop");
+            else void show().catch(options.onError);
+            return;
+          }
+          if (!active) return;
+          if (key === "pauseShortcut") send("popover", "toggle-pause");
+          if (key === "cancelShortcut") send("controls", "confirm-delete");
+        },
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -998,10 +1017,14 @@ export async function createRecorderHost(options: {
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
+      // Source app.tsx set_custom_shortcuts: pause and cancel come from the person's saved preferences.
+      const shortcuts = recordingShortcuts(
+        await readStoredPreferences(options.stateDir).catch(() => ({})),
+      );
       for (const [shortcut, command] of [
-        ["Alt+Shift+P", "toggle-pause"],
-        ["Alt+Shift+R", "confirm-restart"],
-        ["Alt+Shift+C", "confirm-delete"],
+        [shortcuts.pause, "toggle-pause"],
+        [shortcuts.restart, "confirm-restart"],
+        [shortcuts.cancel, "confirm-delete"],
       ] as const) {
         if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
           continue;
@@ -1452,10 +1475,17 @@ export async function createRecorderHost(options: {
     throw new Error("Invalid recorder operation");
   };
   Electron.ipcMain.handle(channel, handler);
+  // Source shortcuts.rs record_start_stop_shortcuts: this accelerator is the START/STOP shortcut (not
+  // the popover one, whose default is empty). While a recording runs it stops it; otherwise it opens
+  // the recorder, which is what the source does when it will not start straight from a shortcut.
   const shortcut = "CommandOrControl+Shift+L";
   const registered =
     !Electron.globalShortcut.isRegistered(shortcut) &&
     Electron.globalShortcut.register(shortcut, () => {
+      if (active) {
+        send("controls", "stop");
+        return;
+      }
       void show().catch(options.onError);
     });
   if (!registered) options.onError(new Error("Clips shortcut is already in use"));
