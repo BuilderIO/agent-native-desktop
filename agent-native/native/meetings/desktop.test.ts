@@ -140,6 +140,7 @@ function fixture(
     noticeCalendars: (boolean | undefined)[] = [],
     noticeCallTitles: (string | undefined)[] = [],
     noticeJoinApps: (string | undefined)[] = [],
+    noticeJoinUrls: (string | undefined)[] = [],
     startedTitles: string[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
@@ -240,6 +241,7 @@ function fixture(
           calendar?: boolean,
           callTitle?: string,
           joinApp?: string,
+          joinUrl?: string,
         ) => {
           await noticeHook?.();
           notices.push(title);
@@ -248,6 +250,7 @@ function fixture(
           noticeCalendars.push(calendar);
           noticeCallTitles.push(callTitle);
           noticeJoinApps.push(joinApp);
+          noticeJoinUrls.push(joinUrl);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -310,6 +313,7 @@ function fixture(
     noticeCalendars,
     noticeCallTitles,
     noticeJoinApps,
+    noticeJoinUrls,
     openReveals,
     startedTitles,
     prompts,
@@ -1904,5 +1908,31 @@ NodeTest.test("taking notes does not reveal the main window", async () => {
   await tick();
   await tick();
   NodeAssert.deepEqual(f.openReveals, [true]);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("a joinnable notice hands the surface the meeting link itself", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "joinlink",
+    title: "QA test join link",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+    joinUrl: "https://us02web.zoom.us/j/1234567890",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  // The label says "Join Zoom", so the action has to be able to join: the surface gets the link, and
+  // a link that is not https is refused rather than opened.
+  NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
+  NodeAssert.equal(f.noticeJoinUrls[0], "https://us02web.zoom.us/j/1234567890");
   await f.desktop.dispose();
 });

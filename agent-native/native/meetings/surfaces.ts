@@ -133,6 +133,8 @@ export interface MeetingSurfacesOptions {
   cursorPoint?(): { x: number; y: number };
   /** One line per lifecycle decision, so a vanished widget always says why. */
   log?(line: string): void;
+  /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
+  openJoinUrl?(url: string): void;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -156,6 +158,7 @@ export interface MeetingSurfaces {
     calendar?: boolean,
     callTitle?: string,
     joinApp?: string,
+    joinUrl?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -213,10 +216,21 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
   let noticeJoinApp: string | undefined;
+  // The notice's primary action opens the meeting link and then starts the note, which is what the
+  // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
+  // newDocument. Ours started the note and never opened the meeting.
+  let noticeJoinUrl: string | undefined;
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
+  function joinHost(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "unparseable link";
+    }
+  }
   function noticeLinks(): [string, string][] {
     return [
       ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
@@ -488,8 +502,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         return;
       }
       const match = /^([a-z]+)\/?$/.exec(target);
-      if (match && capability.actions.has(match[1]!) && Object.hasOwn(actions, match[1]!))
-        actions[match[1]!]!();
+      if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
+        return;
+      // Pressing the notice's primary control joins the meeting and starts the note, in that order.
+      if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
+        options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);
+        options.openJoinUrl(noticeJoinUrl);
+      }
+      actions[match[1]!]!();
     });
     assignWindowRole(w, kind);
     return w;
@@ -1083,13 +1103,23 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     update,
     setAudioLevels,
     refreshGeometry,
-    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle, joinApp) {
+    async showAskToRecord(
+      title,
+      phase = "started",
+      startsAt,
+      body,
+      calendar,
+      callTitle,
+      joinApp,
+      joinUrl,
+    ) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
       noticeBody = body;
       noticeCalendar = calendar;
       noticeJoinApp = joinApp;
+      noticeJoinUrl = joinUrl;
       const token = noticeToken;
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {

@@ -61,6 +61,8 @@ export function bootMeetingDesktopElectron(
     backgroundProof?: boolean;
     platform?: string;
     log?(line: string): void;
+    /** Opens the meeting link a notice offers to join. */
+    openJoinUrl?(url: string): void;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -117,6 +119,7 @@ export function bootMeetingDesktopElectron(
       const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         ...(options.log === undefined ? {} : { log: options.log }),
+        ...(options.openJoinUrl === undefined ? {} : { openJoinUrl: options.openJoinUrl }),
         createWindow: (config) =>
           options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,

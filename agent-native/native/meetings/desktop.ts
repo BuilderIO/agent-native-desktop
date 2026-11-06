@@ -89,6 +89,17 @@ const callAppNames: Record<string, string> = {
  * `conferenceSolutionName`; our calendar rows carry the join URL instead, so the app is resolved
  * from the URL. Unrecognised hosts fall back to the source's "Take notes".
  */
+/** The meeting link itself, if it is one we are willing to open: https, no credentials. */
+function joinLink(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+    return url.href;
+  } catch {
+    return;
+  }
+}
 function joinAppName(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return;
   try {
@@ -548,6 +559,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
             joinAppName(meeting?.joinUrl ?? meeting?.join_url),
+            joinLink(meeting?.joinUrl ?? meeting?.join_url),
           )
           .then(() => {
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
@@ -682,6 +694,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               notice.event.source === "calendar",
               typeof meeting?.title === "string" ? meeting.title.trim() : "",
               joinAppName(meeting?.joinUrl ?? meeting?.join_url),
+              joinLink(meeting?.joinUrl ?? meeting?.join_url),
             );
           } catch {
             /* An ended or revoked notice must not return. */

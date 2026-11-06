@@ -22,6 +22,8 @@ function fixture(
     menu: MenuEntry[] = [],
     title = "";
   const calls: string[] = [],
+    joinOpens: string[] = [],
+    logLines: string[] = [],
     windows: FakeWindow[] = [],
     optionsSeen: SurfaceWindowOptions[] = [];
   class FakeWindow implements SurfaceWindow {
@@ -138,6 +140,8 @@ function fixture(
     workArea: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
     displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 900 }),
     isOwnerCurrent: () => owner,
+    log: (line) => logLines.push(line),
+    openJoinUrl: (url) => joinOpens.push(url),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -158,6 +162,8 @@ function fixture(
   });
   return {
     surfaces,
+    joinOpens,
+    logLines,
     // Exercise the real pointer path; normal pill clicks open the note.
     hover: async (state: Parameters<typeof surfaces.update>[0]) => {
       const bounds = windows[0]!.bounds!;
@@ -1850,4 +1856,48 @@ NodeTest.test("the transcript bubbles carry the source's own type and bubble box
   NodeAssert.match(surfaceStyles, /\.bubble-row:last-child\{padding-bottom:0\}/);
   NodeAssert.match(surfaceStyles, /\.speech-bubble\{[^}]*max-width:88%[^}]*padding:6px 10px/);
   NodeAssert.match(surfaceStyles, /\.bubble-speaker\{[^}]*font-size:12px;line-height:16px/);
+});
+
+NodeTest.test(
+  "the notice's join control opens the meeting link before the note starts",
+  async () => {
+    // The original's notice `click` case opens the join URI and only then creates the document
+    // (main index.js 162786-162800). Ours started the note and never opened the meeting, which is the
+    // "clicking the widget to join doesn't launch the meeting" bug.
+    const f = fixture();
+    const token = "https://us02web.zoom.us/j/1234567890?pwd=private-join-token";
+    await f.surfaces.showAskToRecord(
+      "QA join",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      token,
+    );
+    const notice = f.windows[0]!;
+    NodeAssert.match(decodeURIComponent(notice.loads.at(-1)!), /Join Zoom/);
+    notice.navigate(notice.action("start"));
+    NodeAssert.deepEqual(f.joinOpens, [token], "the meeting link is opened");
+    NodeAssert.deepEqual(f.calls, ["start"], "and the note starts exactly once");
+    // The log names the host only: a join link can carry a meeting token.
+    NodeAssert.deepEqual(f.logLines, ["notice: opening the meeting link (us02web.zoom.us)"]);
+    NodeAssert.equal(
+      f.logLines.some((line) => line.includes("private-join-token")),
+      false,
+      "the join token never reaches the log",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a notice without a join link opens no link", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA no join", "started", undefined, "Zoom", true);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  NodeAssert.deepEqual(f.joinOpens, []);
+  NodeAssert.deepEqual(f.calls, ["start"]);
+  f.surfaces.dispose();
 });
