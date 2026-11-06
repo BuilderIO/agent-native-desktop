@@ -67,9 +67,7 @@ export const meetingPanelOptions = (platform?: string) =>
     backgroundColor: "#00000000",
   }) as const;
 
-/** Which surfaces may take keyboard focus: the clickable cards, plus a Quick Chat that can submit. A
- *  window that cannot become key never hands a real click to its renderer (0.2.341 HID receipt), and the
- *  original sets no `focusable` at all (main:157476-157521). */
+/** Which surfaces may take keyboard focus: the clickable cards, plus a Quick Chat that can submit. */
 function meetingSurfaceFocusable(
   kind: Kind,
   options: { platform?: string; actions: { submitQuickChat?: unknown } },
@@ -359,8 +357,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
-      // Both clickable cards take the FIRST click: without this the click that activates the app is consumed
-      // and the person has to click twice (Steve's report is that the first click did nothing at all).
+      // The clickable cards take the first press: the compact call offer ("Take notes" / "Not now") is the
+      // same kind of card as the notice, and without acceptFirstMouse the press that activates the app is
+      // swallowed.
       ...((kind === "notice" || kind === "offer") && options.platform === "darwin"
         ? { acceptFirstMouse: true }
         : {}),
@@ -369,6 +368,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       show: false,
       frame: false,
       transparent: true,
+      // A macOS window that cannot become key never receives the click at all: the panel has to be
+      // focusable for its buttons to work on the first press. It is still shown with showInactive and
+      // created as a non-activating panel, so appearing does not steal focus from the call app.
       focusable: meetingSurfaceFocusable(kind, options),
       resizable: false,
       skipTaskbar: true,
