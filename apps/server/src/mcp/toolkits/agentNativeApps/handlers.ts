@@ -21,7 +21,7 @@ import { AgentNativeAppsToolkit } from "./tools.ts";
 const failureFor =
   (entry: { readonly name: string; readonly url: string }) => (error: AgentNativeAppError) =>
     new OrchestratorMcpFailure({
-      code: "provider_unavailable",
+      code: error.kind === "forbidden" ? "capability_denied" : "provider_unavailable",
       message: `${entry.name} (${entry.url}): ${error.message}`,
     });
 
@@ -317,8 +317,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               matches: [],
               candidates: [],
               unavailable:
-                "kind" in error && error.kind === "unauthorized" ? undefined : entry.name,
+                "kind" in error && (error.kind === "unauthorized" || error.kind === "forbidden")
+                  ? undefined
+                  : entry.name,
               approval: "kind" in error && error.kind === "unauthorized" ? entry.name : undefined,
+              denied: "kind" in error && error.kind === "forbidden" ? entry.name : undefined,
             })),
           ),
         { concurrency: "unbounded" },
@@ -335,8 +338,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...results.flatMap((result) => (result.unavailable ? [result.unavailable] : [])),
       ];
       const approval = results.flatMap((result) => (result.approval ? [result.approval] : []));
+      const denied = results.flatMap((result) =>
+        "denied" in result && result.denied ? [result.denied] : [],
+      );
       const notices = [
         ...(unavailable.length ? [`${unavailable.join(", ")} could not be searched.`] : []),
+        ...(denied.length
+          ? [`${denied.join(", ")} denied access (HTTP 403). Do not retry this action.`]
+          : []),
         ...(approval.length
           ? [
               `${approval.join(", ")} needs approval. Call agent_native_app_tools for that app and show its approval request.`,
