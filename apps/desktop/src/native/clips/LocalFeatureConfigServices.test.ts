@@ -65,3 +65,26 @@ test("remote services report typed unavailable", async () => {
     new SettingsError("unavailable"),
   );
 });
+
+test("readStoredPreferences reads settings.json and defaults to empty", async () => {
+  const dir = await stateDir();
+  await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(dir, "clips-recorder", "settings.json"),
+    JSON.stringify({ voiceShortcut: "both", voiceCustomShortcut: "" }),
+  );
+  const { readStoredPreferences } = await import("./LocalFeatureConfigServices.ts");
+  expect(await readStoredPreferences(dir)).toEqual({
+    voiceShortcut: "both",
+    voiceCustomShortcut: "",
+  });
+});
+
+test("readStoredPreferences defaults to empty when settings.json is absent or corrupt", async () => {
+  const { readStoredPreferences } = await import("./LocalFeatureConfigServices.ts");
+  expect(await readStoredPreferences(await stateDir())).toEqual({});
+  const dir = await stateDir();
+  await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, "clips-recorder", "settings.json"), "{ nope");
+  expect(await readStoredPreferences(dir)).toEqual({});
+});

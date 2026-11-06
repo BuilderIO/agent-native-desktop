@@ -1,4 +1,8 @@
-import { createVoiceOverlayControls, type VoiceControlWindow } from "./voice-controls.ts";
+import {
+  createVoiceOverlayControls,
+  type VoiceControlAction,
+  type VoiceControlWindow,
+} from "./voice-controls.ts";
 export type VoiceStatus =
   | "disabled"
   | "ready"
@@ -89,7 +93,7 @@ export function createStatusOverlay(options: {
     phase: VoiceStatus;
     locked: boolean;
     level: number;
-    actionUrls?: { cancel: string; finish: string };
+    actionUrls?: Partial<Record<VoiceControlAction, string>>;
   }) => string;
   platform?: NodeJS.Platform;
 }) {

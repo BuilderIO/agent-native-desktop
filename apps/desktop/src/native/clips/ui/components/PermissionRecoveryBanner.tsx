@@ -2,6 +2,7 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { Alert, AlertTitle, AlertDescription } from "./ui/alert.tsx";
 import { Button } from "./ui/button.tsx";
 import { isMacPlatform, isWindowsPlatform } from "../lib/platform.ts";
+import { panesWithoutScreen } from "../lib/permission-banner.ts";
 import type { MacosPrivacyPane } from "../lib/permission-status.ts";
 function permissionPaneLabel(pane: MacosPrivacyPane): string {
   return {
@@ -20,12 +21,17 @@ export function PermissionRecoveryBanner({
   panes,
   onRetry,
   onOpenPermission,
+  onRelaunch,
+  grantAlreadyAllowed = false,
 }: {
   kind: "recording" | "speech" | "camera";
   message: string;
   panes: MacosPrivacyPane[];
   onRetry: () => void;
   onOpenPermission: (pane: MacosPrivacyPane) => void;
+  onRelaunch?: () => void;
+  /** macOS already reports screen access granted, so a grant button would be a dead end. */
+  grantAlreadyAllowed?: boolean;
 }) {
   const title =
     kind === "speech"
@@ -34,6 +40,10 @@ export function PermissionRecoveryBanner({
         ? "Camera setup blocked"
         : "Recording setup blocked";
   const uniquePanes = Array.from(new Set(panes));
+  // Only the grant button becomes useless once the permission is already granted. The relaunch
+  // stays: after enabling Screen Recording, macOS needs the app relaunched before capture works,
+  // so this is exactly the state that must still offer "Quit and reopen".
+  const offerPanes = grantAlreadyAllowed ? panesWithoutScreen(uniquePanes) : uniquePanes;
   const canOpenPrivacySettings = isMacPlatform() || isWindowsPlatform();
 
   return (
@@ -48,7 +58,7 @@ export function PermissionRecoveryBanner({
         </AlertDescription>
         <div className="permission-actions" aria-label="Permission recovery">
           {canOpenPrivacySettings
-            ? uniquePanes.map((pane) => (
+            ? offerPanes.map((pane) => (
                 <Button
                   type="button"
                   key={pane}
@@ -61,6 +71,17 @@ export function PermissionRecoveryBanner({
                 </Button>
               ))
             : null}
+          {isMacPlatform() && uniquePanes.includes("screen") && onRelaunch ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="permission-action h-7 px-2 text-xs"
+              onClick={onRelaunch}
+            >
+              Quit and reopen
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="destructive"

@@ -1,4 +1,6 @@
 import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
+import * as Random from "effect/Random";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -30,7 +32,7 @@ export interface AgentNativeAppTool {
 export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>()(
   "AgentNativeAppError",
   {
-    kind: Schema.Literals(["unauthorized", "unavailable", "protocol"]),
+    kind: Schema.Literals(["unauthorized", "forbidden", "unavailable", "protocol"]),
     message: Schema.String,
   },
 ) {}
@@ -38,8 +40,47 @@ export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>
 const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
-const REQUEST_TIMEOUT_MS = 120_000;
+// One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/**
+ * A stalled or refused app must say what happened in words a person can read. Node's own abort
+ * message ("The operation was aborted due to timeout") names neither the app nor the wait, and the
+ * agent turned that into "temporary error" for Steve (M5), so the wait is spelled out here.
+ */
+export function unreachableMessage(cause: unknown): string {
+  const name =
+    typeof cause === "object" && cause !== null && "name" in cause ? String(cause.name) : "";
+  if (name === "TimeoutError")
+    return `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (name === "AbortError")
+    return `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (cause instanceof Error && cause.message.length > 0) return cause.message;
+  return "The app could not be reached.";
+}
 const MCP_PROTOCOL_VERSION = "2025-06-18";
+
+/** The edge that fronts every Labs app; a 403 from it is the platform, not the app answering. */
+const LABS_EDGE_HOST = "labs.agent-native.com";
+/** The standing rule (11/4): a platform 403 is transient, so retry it a bounded number of times. */
+const LABS_EDGE_RETRIES = 4;
+const LABS_EDGE_BLOCKED_MESSAGE =
+  "The Labs edge temporarily blocked the request (HTTP 403). Try again in a moment.";
+
+/** Netlify's own page: no app build header, so it is the platform, never an app refusal. */
+export function isLabsEdgeBlock(url: string, status: number, headers: Headers): boolean {
+  if (status !== 403) return false;
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  if (host !== LABS_EDGE_HOST) return false;
+  if (headers.has("x-agent-native-build-sha")) return false;
+  if (headers.get("server")?.toLowerCase() !== "netlify") return false;
+  return headers.get("content-type")?.toLowerCase().includes("text/html") === true;
+}
 
 export function mcpUrlFor(appUrl: string): string {
   const url = new URL(appUrl);
@@ -150,38 +191,75 @@ async function rpc(
   method: string,
   params: unknown,
   fetchImpl: FetchLike,
+  callerSignal?: AbortSignal,
 ): Promise<unknown> {
-  const response = await fetchImpl(connection.mcpUrl, {
-    method: "POST",
-    headers: {
-      ...connection.headers,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (response.status === 401 || response.status === 403)
+  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
+  const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
+  let response: Response;
+  // Once the edge has blocked us, a request that dies on the deadline is still the edge's fault,
+  // not the app's: without this a retry interrupted mid-flight reports "the app did not answer".
+  let blockedByEdge = false;
+  for (let retries = 0; ; retries++) {
+    signal.throwIfAborted();
+    try {
+      response = await fetchImpl(connection.mcpUrl, {
+        method: "POST",
+        headers: {
+          ...connection.headers,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+        },
+        body,
+        signal,
+      });
+    } catch (error) {
+      if (blockedByEdge && !callerSignal?.aborted)
+        throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
+      throw error;
+    }
+    signal.throwIfAborted();
+    if (!isLabsEdgeBlock(connection.mcpUrl, response.status, response.headers)) break;
+    blockedByEdge = true;
+    // Release the page body before waiting; the next attempt opens its own connection.
+    await response.body?.cancel().catch(() => undefined);
+    if (retries >= LABS_EDGE_RETRIES) throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
+    try {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const delayMs = yield* Random.nextIntBetween(1000, 3000);
+          yield* Effect.sleep(delayMs);
+        }),
+        { signal },
+      );
+    } catch (error) {
+      if (callerSignal?.aborted) throw error;
+      throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
+    }
+  }
+  if (response.status === 401)
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
+  if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
   if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
-  const body = (await readJson(response)) as {
+  const reply = (await readJson(response)) as {
     result?: unknown;
     error?: { message?: unknown };
   } | null;
-  if (body?.error)
+  if (reply?.error)
     throw appError(
       "protocol",
-      typeof body.error.message === "string" ? body.error.message : "The app returned an error.",
+      typeof reply.error.message === "string" ? reply.error.message : "The app returned an error.",
     );
-  if (body === null || !("result" in body))
+  if (reply === null || !("result" in reply))
     throw appError("protocol", "The app returned no result.");
-  return body.result;
+  return reply.result;
 }
 
 export async function describeApp(
   connection: AgentNativeAppConnection,
   fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
 ): Promise<{ readonly instructions: string; readonly tools: ReadonlyArray<AgentNativeAppTool> }> {
   const initialized = (await rpc(
     connection,
@@ -192,8 +270,9 @@ export async function describeApp(
       clientInfo: { name: "Agent-Native desktop", version: "1" },
     },
     fetchImpl,
+    signal,
   )) as { instructions?: unknown } | null;
-  const listed = (await rpc(connection, "tools/list", {}, fetchImpl)) as {
+  const listed = (await rpc(connection, "tools/list", {}, fetchImpl, signal)) as {
     tools?: unknown;
   } | null;
   if (!Array.isArray(listed?.tools)) throw appError("protocol", "The app listed no tools.");
@@ -211,12 +290,14 @@ export async function callAppTool(
   name: string,
   args: unknown,
   fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
 ): Promise<{ readonly isError: boolean; readonly text: string; readonly structured?: unknown }> {
   const result = (await rpc(
     connection,
     "tools/call",
     { name, arguments: args ?? {} },
     fetchImpl,
+    signal,
   )) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
   const text = Array.isArray(result?.content)
     ? result.content

@@ -1,3 +1,4 @@
+import type { RegionGuideRect } from "./ui/overlays/region-guides.ts";
 import type * as Electron from "electron";
 
 export type OverlayMode = "countdown" | "region" | "guides" | "border" | "preparing";
@@ -34,6 +35,7 @@ export function createRecorderOverlays(options: {
     | { mode: "countdown" | "region"; resolve(value: NormalizedRegion | boolean): void }
     | undefined;
   let region: NormalizedRegion | null = null;
+  let guides: RegionGuideRect[] = [];
   let generation = 0;
   const complete = (mode: "countdown" | "region", value: unknown) => {
     if (!pending || pending.mode !== mode) throw new Error("Recording overlay is no longer active");
@@ -92,7 +94,25 @@ export function createRecorderOverlays(options: {
     complete,
     cancel,
     state() {
-      return { rect: region, rects: region ? [{ id: "capture-region", ...region }] : [] };
+      // The guides window and the region border share one state feed: guides win when they are on
+      // screen, because that overlay is the one asking for rects.
+      return {
+        rect: region,
+        rects: guides.length > 0 ? guides : region ? [{ id: "capture-region", ...region }] : [],
+      };
+    },
+    // Source clips/mod.rs show_region_guides: while a recording runs, outlines from the feature config
+    // are drawn on the display (capture-excluded so they never appear in the clip).
+    async showGuides(rects: RegionGuideRect[]) {
+      guides = rects;
+      if (rects.length === 0) {
+        options.existing("guides")?.destroy();
+        return;
+      }
+      const window = await options.window("guides");
+      window.setBounds(options.display().bounds);
+      window.setIgnoreMouseEvents(true);
+      window.showInactive();
     },
     async showPreparing() {
       const window = await options.window("preparing");
@@ -121,6 +141,7 @@ export function createRecorderOverlays(options: {
       generation++;
       cancel();
       region = null;
+      guides = [];
       for (const mode of ["countdown", "region", "guides", "border", "preparing"] as const)
         options.existing(mode)?.destroy();
     },

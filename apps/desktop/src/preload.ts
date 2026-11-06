@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     updateVoicePreferences: (preferences) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
     companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),
+    reportFloatingHover: (inside: boolean) =>
+      ipcRenderer.send(IpcChannels.FLOATING_POINTER_HOVER_CHANNEL, inside),
     listPermissions: () => ipcRenderer.invoke(IpcChannels.NATIVE_LIST_PERMISSIONS_CHANNEL),
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
@@ -171,7 +173,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           appId === "meeting-notes" ||
           appId === "clips" ||
           appId === "chat" ||
-          appId === "native-settings"
+          appId === "native-settings" ||
+          appId === "voice-settings"
         )
           listener(appId);
       };

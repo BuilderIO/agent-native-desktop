@@ -4,7 +4,15 @@ name: Desktop team DMG
 # a throwaway keychain and Apple ID notarization. Without those secrets it still
 # builds, ad-hoc, under an artifact name that says not to share it.
 on:
+  # workflow_dispatch is for the isolated QA proof build only (background_proof=true); a push to
+  # team-dmg never selects it, so the team build step, artifact name and publish behaviour are the
+  # same as before for every ordinary merge.
   workflow_dispatch:
+    inputs:
+      background_proof:
+        description: "Build the notarized Agent-Native Proof app (com.agentnative.nativeproof) instead of the team app"
+        type: boolean
+        default: false
   push:
     branches:
       - team-dmg
@@ -152,6 +160,10 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           # Steve 11/3 chose a public update feed: installs read releases from this public, downloads-only repository.
           T3CODE_DESKTOP_UPDATE_REPOSITORY: BuilderIO/agent-native-desktop-releases
+          # scripts/build-desktop-artifact.ts switches appId to com.agentnative.nativeproof (plus
+          # LSUIElement) when this is true, so the screen-recording permission flow can be proven from
+          # a clean TCC state without ever resetting Steve's com.agentnative.app entry.
+          AGENT_NATIVE_BACKGROUND_PROOF: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'true' || 'false' }}
         run: |
           set -euo pipefail
           # Every team build is newer than the last, so installed apps see it as an update.
@@ -195,6 +207,11 @@ jobs:
           codesign -d --entitlements - "$app" | grep -q com.apple.security.device.audio-input
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
+          # What a teammate receives must name nobody else. Scanning the built bundle, not the source: in 0.2.297 this
+          # found another project's URLs and product name that only exist once the server bundle is generated, and
+          # 0.2.302 was the first merged-main build to report zero. An unreadable path exits 2, so a moved asar fails
+          # this step instead of silently passing it.
+          node scripts/brand-url-guard.mjs "$app/Contents/Resources/app.asar"
           hdiutil detach "$mount"
 
       # Connecting Builder.io must need nothing installed, so the app carries the runtime and the
@@ -221,7 +238,7 @@ jobs:
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Agent-Native-arm64-${{ steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'Agent-Native-Proof-arm64-notarized-QA-only' || format('Agent-Native-arm64-{0}', steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share') }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 14
@@ -229,7 +246,9 @@ jobs:
       # One link that always serves the newest notarized build, because each
       # run's artifact has its own URL and expires after 14 days.
       - name: Publish to the team-latest download
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg'
+        # Never for the proof build: installed apps update from team-latest, and nobody may end up on
+        # a background (LSUIElement) proof app.
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

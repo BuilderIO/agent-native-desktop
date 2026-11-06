@@ -1,4 +1,5 @@
 import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
+import { overlayControlPoints } from "./VoiceOverlayControlPoints.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
@@ -6,6 +7,7 @@ import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
 import { PermissionStateAdapter } from "@agent-native/native/server";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
+import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import type {
   DesktopVoiceSetupCommand,
   DesktopVoiceSetupEvent,
@@ -56,6 +58,8 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
+import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -113,6 +117,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
+  const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+  const lifecycleContext =
+    yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
   const mainWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -126,6 +133,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
     },
   };
+  // A floating surface's own renderer says when the pointer is on its card, so the click that
+  // follows lands on the button instead of the app underneath. Only registered overlays flip.
+  const floatingPointer = installFloatingPointerBridge({
+    ipcMain: Electron.ipcMain,
+    windowForWebContents: (id) => {
+      const contents = Electron.webContents.fromId(id);
+      return contents === null || contents === undefined
+        ? null
+        : (Electron.BrowserWindow.fromWebContents(contents) ?? null);
+    },
+  });
+  const floatingPreload = path.join(
+    path.dirname(environment.preloadPath),
+    "floating-pointer-preload.cjs",
+  );
   const resources = path.join(environment.resourcesPath, "native");
   const inputHelper = path.join(resources, "agent-native-input-helper");
   const captureHelper = path.join(resources, "agent-native-capture-helper");
@@ -472,6 +494,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       action: createVoiceOverlayActionDispatcher({
         current: () => (!disposed && enabled ? voice : undefined),
         available: () => voiceLocked,
+        // The original's TranscriptionError actions: Retry re-inserts the last
+        // transcript, Open History opens the dictation history.
+        retry: async () => {
+          if (disposed || !enabled || !voice) throw new Error("Voice is unavailable");
+          await voice.pasteLast();
+          await statusOverlay.setVoice("ready").catch(() => {});
+        },
+        history: () => openApp("voice", new URL("/history", voiceOrigin)),
         onFailure: () => {
           void statusOverlay.setVoice("error").catch(() => {});
           reportVoice(new Error("Voice controls unavailable"));
@@ -773,11 +803,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
       openLibrary: () => openApp("clips", new URL("/", clipsOrigin)),
       openSettings: () => openShell("native-settings"),
+      relaunchApp: () =>
+        Effect.runPromiseWith(lifecycleContext)(lifecycle.relaunch("clips-screen-permission")),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
       onError: report,
     }),
   );
-  const openShell = (target: "chat" | "native-settings") => {
+  const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
@@ -796,6 +828,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     >[0]["electron"],
     trayIcon,
     trayFeed: menuBar.meetingTray,
+    createFloatingWindow: (config) =>
+      openFloatingSurfaceWindow(
+        {
+          preload: floatingPreload,
+          pointer: floatingPointer,
+          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+        },
+        config,
+      ),
     calendarPolling: false,
     platform: environment.platform,
     executable: captureHelper,
@@ -1076,7 +1117,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     retire: (runtime) => voiceOwner.retire(runtime),
     needsSetup: () => {
       voiceSetupRequired = true;
-      openShell("native-settings");
+      // The Voice app owns this setup. Opening the global native settings page left a
+      // fresh account with no Voice selection and no guided setup, so ask for the app.
+      openShell("voice-settings");
     },
     enabled: (runtime) => {
       voice = runtime;
@@ -1209,6 +1252,51 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
               text: await window.webContents.executeJavaScript("document.body.textContent"),
             };
           } finally {
+            await statusOverlay.setVoice("disabled");
+          }
+        },
+        /**
+         * Shows the status overlay in a state that carries action controls and returns each
+         * control's global screen rect, so the native-click harness can post a real CGEvent at
+         * it. The orchestrator 11/6 rule closes any click fix only on such a receipt.
+         */
+        async testVoiceOverlayControls(state: "error" | "hands-free") {
+          if (state !== "error" && state !== "hands-free") throw new Error("Unknown overlay state");
+          if (args.includes("--agent-native-background-proof"))
+            throw new Error("Visible overlay required for a real click");
+          try {
+            if (state === "hands-free") {
+              await statusOverlay.setVoice("recording");
+              await statusOverlay.setVoiceLocked(true);
+            } else {
+              await statusOverlay.setVoice("error");
+            }
+            const window = overlayWindow;
+            if (!window || window.isDestroyed()) throw new Error("Status window unavailable");
+            const bounds = window.getBounds();
+            const rows: unknown = await window.webContents.executeJavaScript(
+              "Array.from(document.querySelectorAll('[data-voice-action]')).map(a => { const r = a.getBoundingClientRect(); return { action: a.getAttribute('data-voice-action'), x: r.x, y: r.y, width: r.width, height: r.height }; })",
+            );
+            if (!Array.isArray(rows)) throw new Error("Overlay controls unavailable");
+            return {
+              state,
+              visible: window.isVisible(),
+              focusable: window.isFocusable(),
+              window: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+              // Global points (top-left origin), the coordinate space click.swift posts in.
+              controls: overlayControlPoints(
+                bounds,
+                rows as {
+                  action: string;
+                  x: number;
+                  y: number;
+                  width: number;
+                  height: number;
+                }[],
+              ),
+            };
+          } finally {
+            await statusOverlay.setVoiceLocked(false);
             await statusOverlay.setVoice("disabled");
           }
         },

@@ -1,4 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/Tooltip.tsx";
+import { pillEscapeAction } from "../lib/recorder-keys.ts";
 import {
   IconPlayerPauseFilled,
   IconPlayerPlayFilled,
@@ -367,15 +368,19 @@ export function RecordingPlayhead({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !confirmIntent) return;
+      if (event.key !== "Escape") return;
+      const action = pillEscapeAction(Boolean(confirmIntent), enabled);
+      if (!action) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      closeConfirm(false);
+      // Source recorderShortcutAction: an open confirmation swallows Escape; otherwise Escape stops.
+      if (action === "confirm") closeConfirm(false);
+      else onStop();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeConfirm, confirmIntent]);
+  }, [closeConfirm, confirmIntent, enabled, onStop]);
 
   useEffect(
     () => () => {

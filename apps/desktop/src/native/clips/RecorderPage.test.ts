@@ -167,9 +167,10 @@ function setup(
     camera?: Stream;
     copyLink?: () => Promise<void>;
     saveLocal?: () => Promise<{ status: string } | undefined>;
+    finishing?: () => Promise<void>;
     nativeUi?: boolean;
     appendCapture?: (payload?: Record<string, unknown>) => Promise<unknown>;
-    countdown?: Promise<boolean> | boolean;
+    countdown?: Promise<boolean> | boolean | (() => Promise<boolean>);
     region?: Promise<unknown> | unknown;
     display?: () => Stream;
     sources?: { id: string; name: string }[];
@@ -365,7 +366,10 @@ function setup(
             return (
               options.appendCapture?.(payload) ?? { nextSequence: Number(payload?.sequence) + 1 }
             );
-          if (command === "countdown") return options.countdown ?? true;
+          if (command === "countdown")
+            return typeof options.countdown === "function"
+              ? options.countdown()
+              : (options.countdown ?? true);
           if (command === "selectRegion")
             return options.region ?? { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
           if (command === "sources")
@@ -379,6 +383,7 @@ function setup(
           if (command === "recording") return options.recording;
           if (command === "copyLink") return options.copyLink?.();
           if (command === "saveLocal") return options.saveLocal?.();
+          if (command === "finishing") return options.finishing?.();
           return undefined;
         },
         onCommand(listener: (command: string) => void) {
@@ -587,6 +592,32 @@ describe("recorder page lifecycle", () => {
     await f.changed("copy", "hidden", false);
     expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(1);
     expect(tracks[1]!.stopped).toBe(1);
+  });
+  // Source record.tsx 3775-3798: the restart key during the countdown cancels this attempt and starts a
+  // new one with the same options, and the cancel is ordered before the restart so it cannot be lost.
+  it("restarts the countdown when the restart key is pressed during it", async () => {
+    const first = Promise.withResolvers<boolean>();
+    const second = Promise.withResolvers<boolean>();
+    let opened = 0;
+    const f = setup({
+      nativeUi: true,
+      countdown: () => (opened++ === 0 ? first.promise : second.promise),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("countdown");
+    f.command("restart-countdown");
+    const control = await f.requested("control");
+    expect(control.payload).toEqual({ action: "cancel-countdown" });
+    // Nothing new starts while the first countdown is still open.
+    expect(f.requests.filter((item) => item.command === "countdown")).toHaveLength(1);
+    first.resolve(false);
+    await f.requested("countdown", 2);
+    second.resolve(true);
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(1);
   });
   it("selects the default display when more than one screen is available", async () => {
     const f = setup({
@@ -890,6 +921,40 @@ describe("recorder page lifecycle", () => {
     f.confirmStart();
     await f.requested("recording", 2);
     expect(f.node("copy").hidden).toBe(true);
+  });
+  it("leaves no error banner after a successful stop and upload", async () => {
+    const f = setup({ nativeUi: true });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    // The port's stop path asks the host to show the finalizing overlay first.
+    expect(f.requests.filter((request) => request.command === "finishing")).toHaveLength(1);
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.node("error").textContent).toBe("");
+  });
+  it("keeps no error banner when the stop transition request fails but the upload succeeds", async () => {
+    // The 'finishing' request is the port's own UI-transition round-trip to the host;
+    // it has no source equivalent and the capture/upload path reports its own failures.
+    const f = setup({
+      nativeUi: true,
+      finishing: async () => {
+        throw new Error(
+          "Error invoking remote method 'desktop:clips-recorder': Error: Recorder workspace changed",
+        );
+      },
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("message", "textContent", "Recording uploaded. Your clip is ready.");
+    expect(f.requests.filter((request) => request.command === "finishing")).toHaveLength(1);
+    // A failed transition request must not leave its message in the error surface once
+    // the upload that follows it succeeds (gaps.md 10a: spurious banner after a save).
+    expect(f.node("error").hidden).toBe(true);
+    expect(f.node("error").textContent).toBe("");
   });
   it("hides the copy link when the workspace is revoked", async () => {
     for (const nativeUi of [false, true]) {

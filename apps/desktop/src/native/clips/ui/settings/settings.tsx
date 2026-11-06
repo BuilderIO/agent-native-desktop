@@ -41,7 +41,7 @@ export interface SettingsProps {
   onHideWhenInactiveChange: (value: boolean) => void;
   accessRows: SystemAccessRow[];
   canOpenPrivacySettings: boolean;
-  update: { label: string; description: string; control: ReactNode; error?: string };
+  update: { label: string; description?: string | undefined; control: ReactNode; error?: string };
   renderTab: (tab: Exclude<SettingsTab, "general">) => ReactNode;
 }
 export function Settings(props: SettingsProps) {

@@ -27,7 +27,9 @@ export function WorkspaceAppRail({
     <nav
       aria-label="Apps"
       data-slot="collapsed-app-rail"
-      className="flex h-dvh w-12 shrink-0 flex-col items-center gap-2 border-r border-sidebar-border bg-sidebar pt-[calc(var(--workspace-topbar-height)+0.5rem)] pb-2"
+      // The top strip and the divider that starts below it are drawn in index.css by data-slot (see the
+      // "traffic lights" note there): this file's utilities are not part of the app's Tailwind content set.
+      className="flex h-dvh w-12 shrink-0 flex-col items-center gap-2 bg-sidebar pt-[calc(var(--workspace-topbar-height)+0.5rem)] pb-2"
     >
       {renderTooltip(
         "Expand sidebar",
@@ -40,7 +42,13 @@ export function WorkspaceAppRail({
           <IconLayoutSidebarLeftExpand size={18} stroke={1.7} aria-hidden="true" />
         </button>,
       )}
-      <ul className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-2 py-1 [scrollbar-width:none]">
+      {/* Steve 11/4: the icons stay at the bottom, where the expanded sidebar shows them. The
+          anchoring and its footer reserve live in index.css (this file's utilities are not part of
+          the app's Tailwind content set, so a class here would silently do nothing). */}
+      <ul
+        data-slot="collapsed-app-rail-list"
+        className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto px-2 pt-1 [scrollbar-width:none]"
+      >
         {entries.map((entry) => {
           const active = shellAppKey(entry) === selectedKey;
           return (

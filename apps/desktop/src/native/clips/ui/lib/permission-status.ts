@@ -46,6 +46,19 @@ export async function requestOrOpenPermission(
     onRecheck,
   }: { onOpenSettings: (pane: MacosPrivacyPane) => void; onRecheck?: () => void },
 ): Promise<void> {
+  // Source lib/permission-status.ts requestOrOpenPermission: on macOS the screen pane asks the
+  // OS for access first and only opens System Settings when the request is denied or unavailable.
+  // STEVE-REPORTS row 22: a not-determined permission must prompt the OS or show an Allow action.
+  if (isMacPlatform() && pane === "screen") {
+    try {
+      const granted = await bridge().request("requestScreenPermission");
+      onRecheck?.();
+      if (granted === true) return;
+    } catch {
+      // coercion-ok: the request API may be unavailable on an older macOS build, or the user
+      // may have denied the prompt once already — falling through to open the dedicated privacy
+      // pane IS the recovery path.
+    }
+  }
   onOpenSettings(pane);
-  onRecheck?.();
 }

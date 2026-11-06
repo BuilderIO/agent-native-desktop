@@ -1,6 +1,10 @@
 import * as NodeCrypto from "node:crypto";
 
-export type VoiceControlAction = "cancel" | "finish";
+export type VoiceControlAction = "cancel" | "finish" | "retry" | "history";
+/** Per-phase control geometry: the pill's two glyphs are tiny, the notice's two are text. */
+type ControlLimits = { count: number; maxWidth: number; maxHeight: number };
+const PILL_LIMITS: ControlLimits = { count: 2, maxWidth: 32, maxHeight: 32 };
+const NOTICE_LIMITS: ControlLimits = { count: 2, maxWidth: 200, maxHeight: 40 };
 type Rect = { x: number; y: number; width: number; height: number };
 type Navigation = { preventDefault(): void; url?: string; isMainFrame?: boolean };
 type Listener = (event: Navigation, url?: string) => void | Promise<void>;
@@ -24,7 +28,8 @@ export function createVoiceOverlayControls(options: {
   schedule?: (tick: () => void) => () => void;
 }) {
   let window: VoiceControlWindow | undefined;
-  let urls: Record<VoiceControlAction, string> | undefined;
+  let urls: Partial<Record<VoiceControlAction, string>> | undefined;
+  let limits: ControlLimits = PILL_LIMITS;
   let generation = 0;
   let armed = false;
   let busy = false;
@@ -40,6 +45,7 @@ export function createVoiceOverlayControls(options: {
   function invalidate() {
     generation++;
     urls = undefined;
+    limits = PILL_LIMITS;
     armed = false;
     rectangles = [];
     stopPoll?.();
@@ -111,13 +117,27 @@ export function createVoiceOverlayControls(options: {
     },
     document(phase: string, locked: boolean) {
       invalidate();
-      if (stopped || phase !== "recording" || !locked) return undefined;
+      if (stopped) return undefined;
       const token = NodeCrypto.randomUUID();
-      urls = {
-        cancel: `agent-native-voice://control/${token}/cancel`,
-        finish: `agent-native-voice://control/${token}/finish`,
-      };
-      return { ...urls };
+      if (phase === "recording" && locked) {
+        limits = PILL_LIMITS;
+        urls = {
+          cancel: `agent-native-voice://control/${token}/cancel`,
+          finish: `agent-native-voice://control/${token}/finish`,
+        };
+        return { ...urls };
+      }
+      // The original's TranscriptionError notice carries Retry and Open History
+      // (main bundle cda041f613de…js:145101-145112).
+      if (phase === "error") {
+        limits = NOTICE_LIMITS;
+        urls = {
+          retry: `agent-native-voice://control/${token}/retry`,
+          history: `agent-native-voice://control/${token}/history`,
+        };
+        return { ...urls };
+      }
+      return undefined;
     },
     invalidate,
     async arm() {
@@ -129,9 +149,10 @@ export function createVoiceOverlayControls(options: {
       );
       if (stopped || version !== generation || target !== window || target.isDestroyed()) return;
       const bounds = target.getBounds();
+      const expected = limits;
       if (
         !Array.isArray(rows) ||
-        rows.length !== 2 ||
+        rows.length !== expected.count ||
         !rows.every((row: unknown) => {
           if (!row || typeof row !== "object") return false;
           const rect = row as Rect;
@@ -141,8 +162,8 @@ export function createVoiceOverlayControls(options: {
             rect.y >= 0 &&
             rect.width > 0 &&
             rect.height > 0 &&
-            rect.width <= 32 &&
-            rect.height <= 32 &&
+            rect.width <= expected.maxWidth &&
+            rect.height <= expected.maxHeight &&
             rect.x + rect.width <= bounds.width &&
             rect.y + rect.height <= bounds.height
           );

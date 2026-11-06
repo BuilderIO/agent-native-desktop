@@ -29,9 +29,15 @@ const messages: Record<Failure, string> = {
 };
 export class SettingsError extends Error {
   readonly code: Failure;
-  constructor(code: Failure) {
-    super(messages[code]);
+  // Source app.tsx:6176-6185/6224 shows the server's own error text for a rejected
+  // sign-in or 2FA attempt, falling back to its own sentence only when the body has none.
+  // Only the auth endpoints set this; every other action keeps the sanitised sentence,
+  // so the renderer's own copy stays authoritative there.
+  readonly serverMessage: string | undefined;
+  constructor(code: Failure, message?: string) {
+    super(message || messages[code]);
     this.code = code;
+    this.serverMessage = message;
     this.name = "SettingsError";
   }
 }
@@ -391,6 +397,10 @@ export function createSettingsBackend(options: BackendOptions) {
     init: RequestInit = {},
     mutating = false,
     signedOutOn401 = false,
+    // Source app.tsx:6176-6185/6224 shows the server's own text for a rejected sign-in or 2FA
+    // attempt. Other actions deliberately sanitise backend text (see the refusal test), so only
+    // the auth endpoints opt in.
+    showServerError = false,
   ): Promise<unknown> {
     current(s);
     let res: Response;
@@ -423,10 +433,16 @@ export function createSettingsBackend(options: BackendOptions) {
       if (mutating) throw new SettingsError("outcome_uncertain");
       throw error;
     }
-    if ([403, 409].includes(res.status) || refused(value)) throw new SettingsError("refused");
-    if (signedOutOn401 && res.status === 401) throw new SettingsError("unauthenticated");
-    if (res.status === 401) throw new SettingsError("refused");
-    if (!res.ok) throw new SettingsError("operation_failed");
+    const serverError =
+      showServerError && record(value) && typeof value.error === "string" && value.error.trim()
+        ? value.error.trim()
+        : undefined;
+    if ([403, 409].includes(res.status) || refused(value))
+      throw new SettingsError("refused", serverError);
+    if (signedOutOn401 && res.status === 401)
+      throw new SettingsError("unauthenticated", serverError);
+    if (res.status === 401) throw new SettingsError("refused", serverError);
+    if (!res.ok) throw new SettingsError("operation_failed", serverError);
     if (!record(value)) throw new SettingsError("invalid_response");
     return value;
   }
@@ -726,10 +742,27 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const response = await request(s, auth("/_agent-native/auth/login"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password: passwordValue }),
+    const response = await request(
+      s,
+      auth("/_agent-native/auth/login"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password: passwordValue }),
+      },
+      false,
+      false,
+      true,
+    ).catch((error: unknown) => {
+      // Source app.tsx:6224: a refused password sign-in shows the server's own text when the
+      // body carries one, otherwise this sentence.
+      if (
+        error instanceof SettingsError &&
+        !error.serverMessage &&
+        ["refused", "unauthenticated", "operation_failed"].includes(error.code)
+      )
+        throw new SettingsError(error.code, "Couldn't sign you in. Check your email and password.");
+      throw error;
     });
     current(s);
     checkFlow();
@@ -750,14 +783,37 @@ export function createSettingsBackend(options: BackendOptions) {
       if (authGeneration !== generation) throw new SettingsError("session_changed");
     };
     const s = session();
-    const value = await request(s, auth("/_agent-native/auth/two-factor/verify"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password: passwordValue, code }),
+    const value = await request(
+      s,
+      auth("/_agent-native/auth/two-factor/verify"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password: passwordValue, code }),
+      },
+      false,
+      false,
+      true,
+    ).catch((error: unknown) => {
+      // Source app.tsx:6174-6185: a verification reply that arrives but cannot be read, or a
+      // rejection without its own text, gets this sentence rather than the generic one.
+      if (
+        error instanceof SettingsError &&
+        !error.serverMessage &&
+        error.code === "invalid_response"
+      )
+        throw new SettingsError(
+          error.code,
+          "Couldn't complete verification. Try signing in again.",
+        );
+      throw error;
     });
     checkFlow();
     if (!record(value) || value.ok !== true || typeof value.token !== "string")
-      throw new SettingsError("invalid_response");
+      throw new SettingsError(
+        "invalid_response",
+        "Couldn't complete verification. Try signing in again.",
+      );
     const id = await accept(s, value, email.trim().toLowerCase(), checkFlow);
     current(s);
     if (JSON.parse(id)[0] !== email.trim().toLowerCase())

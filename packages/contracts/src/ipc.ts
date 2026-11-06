@@ -1316,13 +1316,24 @@ export interface DesktopBridge {
     voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
+    /** Floating overlays report the pointer entering or leaving their card, so a click lands. */
+    reportFloatingHover: (inside: boolean) => void;
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
     newMeetingNote: (title: string) => Promise<void>;
     onOpenApp: (
       listener: (
-        appId: "calendar" | "voice" | "meeting-notes" | "clips" | "chat" | "native-settings",
+        appId:
+          | "calendar"
+          | "voice"
+          | "meeting-notes"
+          | "clips"
+          | "chat"
+          | "native-settings"
+          // A native Voice setup request opens the Voice app itself so its own settings,
+          // not the global native settings page, can show the guided setup.
+          | "voice-settings",
       ) => void,
     ) => () => void;
   };

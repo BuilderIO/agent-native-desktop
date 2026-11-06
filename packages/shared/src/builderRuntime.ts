@@ -16,8 +16,13 @@ export const BUILDER_RUNTIME_RESOURCE_DIR = "builder-runtime";
 const BUILDER_RUNTIME_PACKAGE_DIR = "package";
 /** The package's executable name; Windows gets a `.cmd` sibling. */
 const BUILDER_RUNTIME_LAUNCHER_NAME = "pi";
-/** The CLI entry the package's `bin` points at, relative to the runtime root. Its bundle carries every dependency. */
+/** The CLI entry the package's `bin` points at, relative to the runtime root. */
 export const BUILDER_RUNTIME_ENTRY = `${BUILDER_RUNTIME_PACKAGE_DIR}/dist/bundle/cli.js`;
+/**
+ * Modules the bundle still loads with `require()`: jiti, which loads the desktop's TypeScript Pi
+ * extension. Without it every turn exits before it starts. Reached through NODE_PATH.
+ */
+export const BUILDER_RUNTIME_DEPS_DIR = "deps";
 
 /** Where a per-user install of the runtime puts its executable. */
 export const builderRuntimeBinaryPath = (runtimeDir: string, platform: NodeJS.Platform): string =>
@@ -63,9 +68,18 @@ export const renderBuilderRuntimeLauncher = (input: {
     "fi",
     "ELECTRON_RUN_AS_NODE=1",
     "export ELECTRON_RUN_AS_NODE",
+    `NODE_PATH=${shellWord(builderRuntimeDepsPath(input.entry))}\${NODE_PATH:+:$NODE_PATH}`,
+    "export NODE_PATH",
     'exec "$executable" "$entry" "$@"',
     "",
   ].join("\n");
+
+/** The deps folder beside `package/` in the runtime root that holds `entry`. */
+const builderRuntimeDepsPath = (entry: string): string =>
+  NodePath.join(
+    entry.slice(0, entry.length - BUILDER_RUNTIME_ENTRY.length),
+    BUILDER_RUNTIME_DEPS_DIR,
+  );
 
 /** Single-quote a value for /bin/sh, the same way the desktop CLI shim does. */
 const shellWord = (value: string): string => `'${value.replaceAll("'", `'"'"'`)}'`;

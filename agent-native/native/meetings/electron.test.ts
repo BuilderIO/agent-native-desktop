@@ -454,8 +454,13 @@ NodeTest.skip(
     const session = {
       fetch: async () => Response.json({ email: "a@example.invalid", userId: "a", orgId: "org" }),
     };
+    let floatingWindows = 0;
     const desktop = bootMeetingDesktopElectron({
       electron,
+      createFloatingWindow: () => {
+        floatingWindows++;
+        return new Window();
+      },
       trayIcon: "fixture-icon",
       platform: "darwin",
       auxiliary: { isOwnerCurrent: () => true, actions: { openPermissionSettings() {} } },
@@ -511,6 +516,8 @@ NodeTest.skip(
     for (let i = 0; i < 24; i++) await Promise.resolve();
     const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));
     NodeAssert.ok(listening);
+    NodeAssert.ok(floatingWindows > 0, "product windows use the host factory");
+
     NodeAssert.equal(listening.hidden, false);
     flowState?.("ready");
     for (let i = 0; i < 24; i++) await Promise.resolve();

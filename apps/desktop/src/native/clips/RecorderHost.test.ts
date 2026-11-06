@@ -6,6 +6,7 @@ import * as NodeEvents from "node:events";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
+import { SettingsError } from "./SettingsBackend.ts";
 
 vi.mock("node:fs/promises", async (loadFs) => {
   const actual = await loadFs<typeof import("node:fs/promises")>();
@@ -25,8 +26,10 @@ const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   clipboard: vi.fn(),
   dialog: vi.fn(),
+  shellOpenPath: vi.fn(),
   media: vi.fn(),
   askMedia: vi.fn(),
+  relaunch: vi.fn(),
 }));
 vi.mock("electron", () => ({
   BrowserWindow: function BrowserWindow(options: unknown) {
@@ -59,12 +62,19 @@ vi.mock("electron", () => ({
   clipboard: { writeText: mocks.clipboard },
   dialog: { showSaveDialog: mocks.dialog },
   systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
+  shell: { openPath: mocks.shellOpenPath },
+  app: {
+    getPath: (name: string) => `/fixture/${name}`,
+    getVersion: () => "0.0.0",
+    getName: () => "QA",
+  },
 }));
 
 async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
+  preferences?: Record<string, string>,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -117,6 +127,14 @@ async function fixture(
     return window;
   });
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
+  // Saved preferences must exist BEFORE the host is created: the host reads them at launch.
+  if (preferences) {
+    await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "clips-recorder", "settings.json"),
+      JSON.stringify(preferences),
+    );
+  }
   const openClip = vi.fn();
   const openLibrary = vi.fn();
   const openSettings = vi.fn();
@@ -139,6 +157,7 @@ async function fixture(
     openClip,
     openLibrary,
     openSettings,
+    relaunchApp: mocks.relaunch,
     registerWindow: registered,
     onError,
     ...(settings ? { settings } : {}),
@@ -179,6 +198,14 @@ async function fixture(
     clipboard: mocks.clipboard,
     revokeSession() {
       selectedSession = undefined;
+    },
+    selectOriginalSession() {
+      selectedSession = session;
+    },
+    replaceSession(next?: Electron.Session) {
+      // A new Session object for the same signed-in identity: the shell re-resolved its app
+      // session (native-qa 11/3 14:20), which must not be mistaken for a workspace change.
+      selectedSession = next ?? ({ fetch, cookies } as unknown as Electron.Session);
     },
     host,
     windows,
@@ -247,6 +274,28 @@ describe("recorder surfaces", () => {
     expect(urls).toContain("https://labs.agent-native.com/_agent-native/auth/session");
   });
 
+  // Source authStatus (app.tsx 1263): the popover's start button waits for "authed" while
+  // local recording mode is off. The host reports the real session so the chrome can disable it.
+  it("reports the signed-in account to the popover's auth status request", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: true });
+  });
+
+  it("reports signed-out when the auth session answers 401", async () => {
+    await using f = await fixture();
+    f.fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
+  });
+
+  it("reports signed-out when the auth session cannot be reached", async () => {
+    await using f = await fixture();
+    f.fetch.mockRejectedValueOnce(new Error("offline"));
+    await f.host.show();
+    await expect(f.invoke(0, "authStatus")).resolves.toEqual({ authed: false });
+  });
+
   it("defaults to the primary display and grants only requested system audio", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -267,6 +316,197 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "select", { id: primary.id, systemAudio: false });
     grant({ frame: f.windows[0]!.webContents.mainFrame, audioRequested: true }, callback);
     expect(callback).toHaveBeenLastCalledWith({ video: primary });
+  });
+  it.each(["not-determined", "unknown"])(
+    "requests screen access before listing sources when status is %s",
+    async (initialStatus) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue(initialStatus);
+      mocks.sources.mockImplementation(async () => {
+        mocks.media.mockReturnValue("granted");
+        return [{ id: "screen:primary", name: "Primary", display_id: "1" }];
+      });
+      await expect(f.invoke(0, "sources", { kind: "screen" })).resolves.toEqual([
+        { id: "screen:primary", name: "Primary" },
+      ]);
+      expect(mocks.sources).toHaveBeenCalledOnce();
+    },
+  );
+  it.each(["denied", "restricted"])(
+    "does not enumerate sources after screen access was %s",
+    async (status) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue(status);
+      await expect(f.invoke(0, "sources", { kind: "window" })).rejects.toThrow(
+        "Screen recording permission required",
+      );
+      expect(mocks.sources).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["not-determined", "denied"])(
+    "keeps an ungranted screen request visible when enumeration leaves status %s",
+    async (status) => {
+      await using f = await fixture();
+      await f.host.show();
+      mocks.media.mockReturnValue("not-determined");
+      mocks.sources.mockImplementation(async () => {
+        mocks.media.mockReturnValue(status);
+        return [{ id: "screen:primary", name: "Primary", display_id: "1" }];
+      });
+      await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+        "Screen recording permission required",
+      );
+      expect(mocks.sources).toHaveBeenCalledOnce();
+    },
+  );
+  it("classifies a rejected OS request as a permission failure, preserving granted capture errors", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    mocks.media.mockReturnValue("not-determined");
+    mocks.sources.mockImplementation(async () => {
+      mocks.media.mockReturnValue("denied");
+      throw new Error("Failed to get sources.");
+    });
+    await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+      "Screen recording permission required",
+    );
+    mocks.media.mockReturnValue("granted");
+    mocks.sources.mockRejectedValue(new Error("Capture service unavailable"));
+    await expect(f.invoke(0, "sources", { kind: "screen" })).rejects.toThrow(
+      "Capture service unavailable",
+    );
+  });
+  it("requests screen permission only from the trusted recorder popover", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    mocks.media.mockReturnValue("not-determined");
+    mocks.sources.mockImplementation(async () => {
+      mocks.media.mockReturnValue("granted");
+      return [];
+    });
+    await expect(f.invoke(0, "requestScreenPermission")).resolves.toBe(true);
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(1, "requestScreenPermission")).rejects.toThrow("unavailable");
+    expect(mocks.sources).toHaveBeenCalledOnce();
+  });
+  it("relaunches only from the trusted idle recorder and protects pending capture", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    await expect(f.invoke(1, "relaunchRecorderApp")).rejects.toThrow("unavailable");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("does not relaunch while a stopped recording is still finishing", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+  it("protects retained live capture after the session is invalidated", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    f.host.invalidate();
+    await expect(f.invoke(0, "relaunchRecorderApp")).rejects.toThrow("Finish or discard");
+    expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+  it("allows relaunch after an empty preparation is stopped", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "idle");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows relaunch after captured bytes are discarded", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    await f.invoke(0, "discardCapture");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows relaunch after discarding pending captured bytes", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "appendCapture", {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "idle");
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+  it("allows pending discard after a live capture was uploaded", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
+    await f.invoke(0, "appendCapture", {
+      bytes,
+      sequence: 0,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    });
+    await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "relaunchRecorderApp");
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
   });
   it("anchors at the tray and clamps on a negative-coordinate display", () => {
     expect(
@@ -317,11 +557,13 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
     f.host.dispose();
     f.host.dispose();
+    // The whole recording shortcut set is registered at launch and released on dispose (the
+    // popover accelerator has no default, so it is absent).
     expect(mocks.unregister.mock.calls).toEqual([
+      ["CommandOrControl+Shift+L"],
       ["Alt+Shift+P"],
       ["Alt+Shift+R"],
       ["Alt+Shift+C"],
-      ["CommandOrControl+Shift+L"],
     ]);
   });
   it("keeps camera controls on the camera window and closes only its camera", async () => {
@@ -362,6 +604,362 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Source app.tsx 4887/4895 + 7355/8913: the Settings > Other sheet opens the drafts folder and the
+  // log folder. Those commands used to fall through to SettingsServices, which the shipped app cannot
+  // serve, so both controls were dead.
+  it("opens the drafts and log folders for the settings rows", async () => {
+    const services = {
+      action: async () => {
+        throw new Error("services.action must not be used when the host can open the folder");
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    mocks.shellOpenPath.mockResolvedValue("");
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(f.invoke(1, "settings", { operation: "drafts.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(f.invoke(1, "settings", { operation: "logs.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    const opened = mocks.shellOpenPath.mock.calls.map(([path]) => String(path));
+    expect(opened).toHaveLength(2);
+    expect(opened[0]).toContain("clips-recorder");
+    expect(opened[1]).toContain("logs");
+  });
+
+  // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: the saved
+  // outlines are drawn while a recording runs. The setting and the editor existed; nothing drew them.
+  it("draws the saved region guides while a recording runs and clears them after", async () => {
+    const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+    const services = {
+      getFeatureConfig: async () => ({ regionGuides: { enabled: true, rects: [rect] } }),
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(guides.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(guides), "overlayState")).resolves.toMatchObject({
+      rects: [rect],
+    });
+    await f.invoke(1, "idle").catch(() => {});
+    await f.invoke(0, "idle");
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
+  // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording the outlines stay up only
+  // when "keep guides visible" is on, and every feature-config save re-runs the check (config.rs:388).
+  it("keeps the guides on screen between recordings only when asked to", async () => {
+    let config: Record<string, unknown> = {
+      regionGuides: {
+        enabled: true,
+        alwaysVisible: true,
+        rects: [{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+      },
+    };
+    const services = {
+      getFeatureConfig: async () => config,
+      setFeatureConfig: async (_session: unknown, next: unknown) => {
+        config = next as Record<string, unknown>;
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.findLast((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    const state = (await mocks.handle.mock.calls[0]![1](
+      { sender: guides.webContents, senderFrame: guides.webContents.mainFrame },
+      "overlayState",
+      undefined,
+    )) as { rects: unknown[] };
+    expect(state.rects).toEqual([{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]);
+    await f.invoke(0, "settings");
+    const settingsIndex = f.windows.findIndex((candidate) =>
+      candidate.webContents.getURL().endsWith("#settings"),
+    );
+    expect(settingsIndex).toBeGreaterThan(-1);
+    await expect(
+      f.invoke(settingsIndex, "settings", {
+        operation: "feature.patch",
+        patch: { regionGuides: { alwaysVisible: false } },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
+  // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
+  // saved guides and saves them back into the feature config. The port had the editable component but
+  // nothing routed to it, so the settings button answered with the unavailable-services sentence.
+  it("opens the region guide editor, saves the guides and closes it", async () => {
+    const services = {
+      getFeatureConfig: async () => ({
+        regionGuides: { rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }] },
+      }),
+      setFeatureConfig: async (_session: unknown, config: unknown) => {
+        saved = config as Record<string, unknown>;
+      },
+    };
+    let saved: Record<string, unknown> | undefined;
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "openRegionGuideEditor");
+    const editor = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides-editor"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(editor.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(editor), "regionGuides")).resolves.toMatchObject({
+      rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }],
+    });
+    await expect(
+      f.invoke(f.windows.indexOf(editor), "saveRegionGuides", {
+        rects: [
+          { id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 },
+          { id: "bad", x: 2, y: 0, width: 0.1, height: 0.1 },
+        ],
+      }),
+    ).resolves.toBeUndefined();
+    expect(saved).toMatchObject({
+      regionGuides: { rects: [{ id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 }] },
+    });
+    // Saving does not destroy the sender inside its own invoke; the editor asks to close itself next.
+    expect(editor.destroy).not.toHaveBeenCalled();
+    await f.invoke(f.windows.indexOf(editor), "closeRegionGuideEditor");
+    await vi.waitFor(() => expect(editor.destroy).toHaveBeenCalled());
+  });
+
+  // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
+  // start attempt (nothing is recorded yet), instead of asking to discard a recording that never began.
+  it("cancels the start attempt when the cancel accelerator is pressed during the countdown", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    expect(press).toBeTypeOf("function");
+    press!();
+    await expect(overlay).resolves.toBe(false);
+    expect(f.windows[0]!.webContents.send).not.toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Source record.tsx 3775-3798: during the countdown the restart accelerator asks the popover to
+  // restart this attempt (it cancels the overlay itself, after setting its restart flag), and nothing
+  // is discarded because nothing has been recorded.
+  it("asks the popover to restart the countdown from the restart accelerator", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+R")?.[1];
+    press!();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "restart-countdown",
+    );
+    // The countdown stays open until the popover asks for the cancel, so no restart can be lost.
+    let settled = false;
+    void overlay.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await f.invoke(0, "control", { action: "cancel-countdown" });
+    await expect(overlay).resolves.toBe(false);
+  });
+
+  // Once a recording is running the same accelerator asks before discarding what is on disk.
+  it("asks to discard when the cancel accelerator is pressed while recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    press!();
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Source shortcuts.rs record_start_stop_shortcuts: Cmd/Ctrl+Shift+L is start/stop, not popover.
+  it("stops a live recording from the record shortcut, and opens the recorder when idle", async () => {
+    await using f = await fixture();
+    const press = () => {
+      const entry = mocks.register.mock.calls.find(
+        ([value]) => value === "CommandOrControl+Shift+L",
+      );
+      expect(entry).toBeTruthy();
+      entry![1]();
+    };
+    await f.host.show();
+    press();
+    expect(f.windows[0]!.showInactive).toHaveBeenCalled();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const controls = f.windows[1]!;
+    controls.webContents.send.mockClear();
+    press();
+    expect(controls.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
+  });
+
+  // SettingsHost refuses a shortcut preference unless the host supplies shortcutAction, and
+  // production passed none, so every shortcut row failed with "unavailable". RecorderHost supplies it.
+  it("saves a settings shortcut and refuses the shell's voice key", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+9",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "voiceCustomShortcut",
+        value: "Ctrl+Shift+7",
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "unavailable" });
+    expect(mocks.register.mock.calls.find(([value]) => value === "Ctrl+Shift+9")).toBeTruthy();
+  });
+
+  // Source shortcuts.rs record_start_stop_shortcuts + app.tsx set_custom_shortcuts: the saved
+  // start/stop and popover accelerators belong to the app, not to the Settings window, which is created
+  // lazily - registering them there alone lost them until Clips Settings had been opened in that run.
+  it("registers the saved start/stop and popover accelerators at launch", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+      popoverShortcut: "Ctrl+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+9");
+    expect(accelerated).toContain("Ctrl+Shift+8");
+    expect(accelerated).not.toContain("CommandOrControl+Shift+L");
+    f.host.dispose();
+  });
+
+  // A saved replacement must not leave the launch accelerator live beside the new one.
+  it("keeps exactly one live start/stop accelerator when Settings saves a replacement", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+5",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+5");
+    expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
+  });
+
+  // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
+  it("restores the default start/stop accelerator when the saved one is cleared", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    expect(mocks.register.mock.calls.map(([value]) => value)).toContain("CommandOrControl+Shift+L");
+  });
+
+  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults, and
+  // they are registered when the app starts rather than when a recording starts.
+  it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      pauseShortcut: "Alt+Shift+9",
+      cancelShortcut: "Alt+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Alt+Shift+9");
+    expect(accelerated).toContain("Alt+Shift+8");
+    expect(accelerated).not.toContain("Alt+Shift+P");
+    expect(accelerated).not.toContain("Alt+Shift+C");
+    expect(accelerated).toContain("Alt+Shift+R");
+    f.host.dispose();
+  });
+
+  // Storage, local recording mode and the session can change while the popover is hidden, so showing
+  // it must ask for a re-read instead of leaving what was true at load.
+  it("asks the popover to re-read the host state when it is shown", async () => {
+    const f = await fixture();
+    await f.host.show();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "refreshState",
+    );
+  });
+
   it("asks for an undetermined microphone grant and stops after a denial", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -472,6 +1070,218 @@ describe("recorder surfaces", () => {
     ).rejects.toThrow("workspace changed");
     expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
     expect([...(await NodeFSP.readFile((await f.spoolFile())!))]).toEqual([1, 2, 3]);
+  });
+  it("adopts a replacement session object for the same identity and keeps the pending upload", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    const result = (await f.invoke(0, "upload", {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "QA test replacement session",
+    })) as { url: string };
+    expect(result.url).toContain("/r/");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(true);
+  });
+  it("revokes capture if the replacement session changes authentication while its identity is checked", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const nextCookies = new NodeEvents.EventEmitter();
+    const next = {
+      fetch: vi.fn(() => response),
+      cookies: nextCookies,
+    } as unknown as Electron.Session;
+    f.replaceSession(next);
+    const reconciliation = f.host.reconcileSession();
+    nextCookies.emit("changed", {}, { httpOnly: true });
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(nextCookies.listenerCount("changed")).toBe(0);
+  });
+  it("does not adopt an identity response for a session that is no longer selected", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    let release!: (response: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => response),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const reconciliation = f.host.reconcileSession();
+    const selected = {
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(selected);
+    await f.host.reconcileSession();
+    release(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await reconciliation;
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(
+      (oldCandidate.cookies as unknown as NodeEvents.EventEmitter).listenerCount("changed"),
+    ).toBe(0);
+  });
+  it("keeps a new capture reconciliation independent of an older unresolved identity check", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let releaseOld!: (response: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      releaseOld = resolve;
+    });
+    const oldCandidate = {
+      fetch: vi.fn(() => oldResponse),
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session;
+    f.replaceSession(oldCandidate);
+    const oldCheck = f.host.reconcileSession();
+    f.replaceSession({
+      fetch: f.fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await f.invoke(0, "prepare");
+    let releaseNew!: (response: Response) => void;
+    const newResponse = new Promise<Response>((resolve) => {
+      releaseNew = resolve;
+    });
+    const newFetch = vi.fn(() => newResponse);
+    f.replaceSession({
+      fetch: newFetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    const newCheck = f.host.reconcileSession();
+    releaseOld(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await oldCheck;
+    await f.host.reconcileSession();
+    expect(newFetch).toHaveBeenCalledOnce();
+    releaseNew(Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" }));
+    await newCheck;
+    await expect(f.invoke(0, "recording", { camera: false })).resolves.toBeUndefined();
+  });
+  it("cancels an old replacement check when a new recording is prepared", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    f.selectOriginalSession();
+    await f.invoke(0, "prepare");
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("cancels an outstanding replacement-session check when the host is disposed", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    let signal: AbortSignal | undefined;
+    const cookies = new NodeEvents.EventEmitter();
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    f.replaceSession({ fetch, cookies } as unknown as Electron.Session);
+    void f.host.reconcileSession();
+    expect(cookies.listenerCount("changed")).toBe(1);
+    f.host.dispose();
+    expect(signal?.aborted).toBe(true);
+    expect(cookies.listenerCount("changed")).toBe(0);
+  });
+  it("rejects an explicit refusal even when the replacement response names the same identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        email: "qa@example.invalid",
+        userId: "qa-user",
+        orgId: "qa-org",
+        approvalRequired: true,
+      }),
+    );
+    f.replaceSession({
+      fetch,
+      cookies: new NodeEvents.EventEmitter(),
+    } as unknown as Electron.Session);
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it("does not adopt a replacement when the original workspace identity is incomplete", async () => {
+    await using f = await fixture();
+    f.fetch.mockImplementation(async () => Response.json({ email: "qa@example.invalid" }));
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(f.invoke(0, "recording", { camera: false })).rejects.toThrow("workspace changed");
+  });
+  it("still invalidates when the replacement session answers with a different identity", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.fetch.mockImplementation(async () =>
+      Response.json({ email: "another@example.invalid", userId: "another-user", orgId: "x" }),
+    );
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow("workspace changed");
+    expect(f.fetch.mock.calls.some(([url]) => url.includes("create-recording"))).toBe(false);
   });
   it("reserves upload admission before awaiting the fallback popover", async () => {
     await using f = await fixture();
@@ -643,6 +1453,10 @@ describe("recorder surfaces", () => {
       title: "QA test run 7",
     })) as { url: string };
     expect(f.openClip).toHaveBeenCalledOnce();
+    // Source app.tsx:3814-3816 auto-copies the share link after a successful upload, so the
+    // clipboard already holds the URL before the user asks for it explicitly.
+    expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledExactlyOnceWith(result.url);
     await expect(f.invoke(0, "copyLink", { url: "https://evil.invalid/r/forged" })).rejects.toThrow(
@@ -702,6 +1516,10 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "recording", { camera: false });
     const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
+    // The upload auto-copies the link (source app.tsx:3814-3816); count that, then isolate the
+    // explicit copy so each assertion still means "one copy per completed upload".
+    expect(f.clipboard).toHaveBeenCalledOnce();
+    f.clipboard.mockClear();
     await f.invoke(0, "copyLink");
     expect(f.clipboard).toHaveBeenCalledOnce();
     await f.invoke(0, "discardPending");
@@ -711,7 +1529,7 @@ describe("recorder surfaces", () => {
     await f.invoke(0, "upload", { bytes, mimeType: "video/webm", durationMs: 1000 });
     await f.invoke(0, "prepare");
     await expect(f.invoke(0, "copyLink")).rejects.toThrow("No completed recording");
-    expect(f.clipboard).toHaveBeenCalledOnce();
+    expect(f.clipboard).toHaveBeenCalledTimes(2);
   });
 
   it("rejects untrusted, non-recorder and injected local save requests before any dialog", async () => {
@@ -966,5 +1784,25 @@ describe("recorder surfaces", () => {
     } finally {
       vi.mocked(NodeFSP.open).mockImplementation(actual.open);
     }
+  });
+  it("carries the server's sentence when a settings operation is refused", async () => {
+    const readSnapshot = vi.fn(async () => {
+      throw new SettingsError("refused", "Incorrect password. Try again.");
+    });
+    await using f = await fixture(false, {
+      services: { readSnapshot } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    // Source app.tsx:6224 surfaces the server's own text for a rejected sign-in; the host's
+    // failure result must carry it through to the renderer.
+    await expect(f.invoke(1, "settings", { operation: "snapshot" })).resolves.toEqual({
+      ok: false,
+      code: "refused",
+      message: "Incorrect password. Try again.",
+    });
   });
 });

@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  REQUEST_TIMEOUT_MS,
   callAppTool,
   describeApp,
+  isLabsEdgeBlock,
   mcpUrlFor,
   pollDeviceAuthorization,
   startDeviceAuthorization,
+  unreachableMessage,
 } from "./AgentNativeAppClient.ts";
 
 const MCP = "https://beta.slides.agent-native.com/mcp";
@@ -74,6 +77,35 @@ describe("device authorization", () => {
   });
 });
 
+describe("Labs edge block classification", () => {
+  // The standing rule names the signal set, so it is pinned here rather than left to a regex: the
+  // platform's page has no app build header, and an app's refusal always has one.
+  const labs = "https://labs.agent-native.com/mail-2/mcp";
+  const headers = (extra: Record<string, string> = {}) =>
+    new Headers({ server: "Netlify", "content-type": "text/html", ...extra });
+
+  it("treats the platform's headerless HTML 403 as transient", () => {
+    expect(isLabsEdgeBlock(labs, 403, headers())).toBe(true);
+  });
+
+  it("never treats an app refusal as transient, whatever the body looks like", () => {
+    expect(isLabsEdgeBlock(labs, 403, headers({ "x-agent-native-build-sha": "abc" }))).toBe(false);
+  });
+
+  it("only applies to Labs, to 403, and to HTML", () => {
+    expect(isLabsEdgeBlock("https://beta.slides.agent-native.com/mcp", 403, headers())).toBe(false);
+    expect(isLabsEdgeBlock(labs, 401, headers())).toBe(false);
+    expect(
+      isLabsEdgeBlock(
+        labs,
+        403,
+        new Headers({ server: "Netlify", "content-type": "application/json" }),
+      ),
+    ).toBe(false);
+    expect(isLabsEdgeBlock(labs, 403, new Headers({ "content-type": "text/html" }))).toBe(false);
+  });
+});
+
 describe("app calls", () => {
   const connection = { mcpUrl: MCP, headers: { Authorization: "Bearer t" } };
 
@@ -90,6 +122,194 @@ describe("app calls", () => {
       instructions: "Use create-deck.",
       tools: [{ name: "create-deck" }],
     });
+  });
+
+  it("keeps a 403 denial distinct from an expired credential without retrying", async () => {
+    let requests = 0;
+    await expect(
+      callAppTool(
+        connection,
+        "list-decks",
+        {},
+        fakeFetch(() => {
+          requests += 1;
+          return json({}, 403);
+        }),
+      ),
+    ).rejects.toMatchObject({ kind: "forbidden", message: expect.stringContaining("403") });
+    expect(requests).toBe(1);
+  });
+
+  it("retries a Labs edge-protection 403 before reporting an app answer", async () => {
+    vi.useFakeTimers();
+    try {
+      let requests = 0;
+      const pending = callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async () => {
+          requests += 1;
+          if (requests === 1)
+            return new Response("<html><body>Netlify: request blocked</body></html>", {
+              status: 403,
+              headers: { server: "Netlify", "content-type": "text/html" },
+            });
+          return json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { content: [{ type: "text", text: "ok" }] },
+          });
+        },
+      ).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await pending).toEqual({ value: { isError: false, text: "ok" } });
+      expect(requests).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry a Labs app's explicit 403 denial", async () => {
+    let requests = 0;
+    await expect(
+      callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async () => {
+          requests += 1;
+          return new Response("denied", {
+            status: 403,
+            headers: {
+              server: "Netlify",
+              "content-type": "text/html",
+              "x-agent-native-build-sha": "test-build",
+            },
+          });
+        },
+      ),
+    ).rejects.toMatchObject({ kind: "forbidden" });
+    expect(requests).toBe(1);
+  });
+
+  it("stops a retry when its caller cancels", async () => {
+    const controller = new AbortController();
+    let requests = 0;
+    const operation = callAppTool(
+      { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+      "list-decks",
+      {},
+      async () => {
+        requests += 1;
+        queueMicrotask(() => controller.abort());
+        return new Response("<html><body>Netlify: request blocked</body></html>", {
+          status: 403,
+          headers: { server: "Netlify", "content-type": "text/html" },
+        });
+      },
+      controller.signal,
+    );
+    await expect(operation).rejects.toBeDefined();
+    expect(requests).toBe(1);
+  });
+
+  // RETIRED IN THE OPEN: this case used to assert this headerless page is never retried, when the
+  // classifier guessed from body prose. The standing rule names the fingerprint, so it is now
+  // transient; the next two cases differ only by the app build header.
+  it("retries a Labs edge page that carries no app header, then names the edge rather than the app", async () => {
+    vi.useFakeTimers();
+    try {
+      let requests = 0;
+      const pending = callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async () => {
+          requests += 1;
+          return new Response("<html>Access denied: admins only. Hosted on Netlify.</html>", {
+            status: 403,
+            headers: { server: "Netlify", "content-type": "text/html" },
+          });
+        },
+      ).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(20_000);
+      const settled = await pending;
+      // One initial attempt plus the four allowed retries, then a typed failure that blames the
+      // platform: never `forbidden`, because that tells the agent the app refused and it stops.
+      expect(requests).toBe(5);
+      expect(settled).toMatchObject({ error: { kind: "unavailable" } });
+      expect((settled as { error: { message: string } }).error.message).toContain("Labs edge");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps blaming the edge when a retry is still in flight at the deadline", async () => {
+    // The 10 s deadline covers the whole rpc, not each attempt, so a retry can be cut off mid-request.
+    // That failure is the edge's, and reporting it as "the app did not answer" would send the agent
+    // after the wrong thing - which is the class of confusion this whole change exists to remove.
+    vi.useFakeTimers();
+    try {
+      let requests = 0;
+      const pending = callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async (_url, init) => {
+          requests += 1;
+          if (requests === 1)
+            return new Response("<html>blocked</html>", {
+              status: 403,
+              headers: { server: "Netlify", "content-type": "text/html" },
+            });
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          });
+        },
+      ).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(15_000);
+      const settled = await pending;
+      expect(requests).toBe(2);
+      expect(settled).toMatchObject({ error: { kind: "unavailable" } });
+      expect((settled as { error: { message: string } }).error.message).toContain("Labs edge");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never retries the same page once the app's own build header is on it", async () => {
+    let requests = 0;
+    await expect(
+      callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async () => {
+          requests += 1;
+          return new Response("<html>Access denied: admins only. Hosted on Netlify.</html>", {
+            status: 403,
+            headers: {
+              server: "Netlify",
+              "content-type": "text/html",
+              "x-agent-native-build-sha": "test-build",
+            },
+          });
+        },
+      ),
+    ).rejects.toMatchObject({ kind: "forbidden" });
+    expect(requests).toBe(1);
   });
 
   it("marks a revoked credential unauthorized and keeps tool errors as results", async () => {
@@ -114,5 +334,37 @@ describe("app calls", () => {
       ),
     );
     expect(failed).toEqual({ isError: true, text: "title: expected string" });
+  });
+});
+
+describe("unreachableMessage", () => {
+  // Node's own abort text ("The operation was aborted due to timeout") names neither the app nor the
+  // wait, and the agent turned that into "temporary error" for Steve (M5). The wait is the part a
+  // person can act on, so it is spelled out.
+  it("says how long a stalled app was given", () => {
+    const timeout = new Error("The operation was aborted due to timeout");
+    timeout.name = "TimeoutError";
+    expect(unreachableMessage(timeout)).toBe(
+      `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`,
+    );
+  });
+
+  it("says a cancelled request was cancelled", () => {
+    const aborted = new Error("This operation was aborted");
+    aborted.name = "AbortError";
+    expect(unreachableMessage(aborted)).toBe(
+      `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`,
+    );
+  });
+
+  it("keeps a real cause's own words", () => {
+    expect(unreachableMessage(new Error("connect ECONNREFUSED 127.0.0.1:443"))).toBe(
+      "connect ECONNREFUSED 127.0.0.1:443",
+    );
+  });
+
+  it("still says something true when the cause is not an error at all", () => {
+    expect(unreachableMessage(undefined)).toBe("The app could not be reached.");
+    expect(unreachableMessage("boom")).toBe("The app could not be reached.");
   });
 });
