@@ -1230,6 +1230,11 @@ export async function createRecorderHost(options: {
       // reach the clip. The setting existed and nothing drew it.
       {
         const config = await featureConfigForEditor();
+        if (!current() || epoch !== uploadEpoch) {
+          if (epoch === uploadEpoch) idle();
+          throw new Error("Recording workspace changed");
+        }
+        if (!active()) return;
         const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
         const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
         if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
@@ -1252,6 +1257,7 @@ export async function createRecorderHost(options: {
           if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active() || bubble.isDestroyed() || windows.get("bubble") !== bubble) return;
         bubble.setPosition(area.x + 28, area.y + area.height - 220);
         bubble.showInactive();
       }

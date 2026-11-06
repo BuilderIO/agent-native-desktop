@@ -7,6 +7,8 @@ import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
 import { SettingsError } from "./SettingsBackend.ts";
+import { createLocalFeatureConfigServices } from "./LocalFeatureConfigServices.ts";
+import type { FeatureConfig } from "./SettingsServices.ts";
 
 vi.mock("node:fs/promises", async (loadFs) => {
   const actual = await loadFs<typeof import("node:fs/promises")>();
@@ -635,6 +637,83 @@ describe("recorder surfaces", () => {
 
   // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: the saved
   // outlines are drawn while a recording runs. The setting and the editor existed; nothing drew them.
+  it("rejects an old settings read without idling a newer recording", async () => {
+    const config = Promise.withResolvers<FeatureConfig>();
+    const reading = Promise.withResolvers<void>();
+    let delay = false;
+    const services = {
+      ...createLocalFeatureConfigServices({ stateDir: "/unused-fixture" }),
+      getFeatureConfig: async () => {
+        if (!delay) return {};
+        reading.resolve();
+        return config.promise;
+      },
+    };
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    delay = true;
+    const recording = f.invoke(0, "recording", { camera: true });
+    const result = recording.then(
+      () => "resolved",
+      () => "rejected",
+    );
+    await reading.promise;
+    await vi.waitFor(() => expect(f.windows[1]!.showInactive).toHaveBeenCalled());
+    f.host.invalidate();
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "prepare");
+    delay = false;
+    await f.invoke(0, "recording", { camera: false });
+    config.resolve({
+      regionGuides: {
+        enabled: true,
+        rects: [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }],
+      },
+    });
+    expect(await result).toBe("rejected");
+    expect(f.windows).toHaveLength(3);
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+  });
+  it("does not recreate recording overlays after finishing during a settings read", async () => {
+    const config = Promise.withResolvers<FeatureConfig>();
+    const reading = Promise.withResolvers<void>();
+    let delay = false;
+    const services = {
+      ...createLocalFeatureConfigServices({ stateDir: "/unused-fixture" }),
+      getFeatureConfig: async () => {
+        if (!delay) return {};
+        reading.resolve();
+        return config.promise;
+      },
+    };
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    delay = true;
+    const recording = f.invoke(0, "recording", { camera: true });
+    await reading.promise;
+    await vi.waitFor(() => expect(f.windows[1]!.showInactive).toHaveBeenCalled());
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    config.resolve({
+      regionGuides: {
+        enabled: true,
+        rects: [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }],
+      },
+    });
+    await recording;
+    expect(f.windows).toHaveLength(2);
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+  });
   it("draws the saved region guides while a recording runs and clears them after", async () => {
     const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
     const services = {
@@ -1564,6 +1643,36 @@ describe("recorder surfaces", () => {
     expect(countBeforeOldLoad).toBe(2);
     expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
     expect(f.windows[1]!.isDestroyed()).toBe(false);
+  });
+  it("does not show a camera bubble that finishes loading after recording finishes", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const created = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementation((config) => {
+      const window = make(config);
+      if (config.width === 216) {
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          created.resolve();
+          await loaded.promise;
+        });
+      }
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: true });
+    await created.promise;
+    const bubble = f.windows[2]!;
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    loaded.resolve();
+    await recording;
+    expect(bubble.isDestroyed()).toBe(true);
+    expect(bubble.setPosition).not.toHaveBeenCalled();
+    expect(bubble.showInactive).not.toHaveBeenCalled();
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
   });
   it("does not finish setup on replaced controls within the same capture epoch", async () => {
     await using f = await fixture();
