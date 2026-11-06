@@ -20,6 +20,7 @@ vi.mock("electron", () => ({
 }));
 describe("recorder permission recovery", () => {
   it("reads known grants without prompting and leaves unavailable checks unknown", () => {
+    mocks.sources.mockReset();
     mocks.media.mockImplementation((kind: string) =>
       kind === "screen" ? "unknown" : kind === "camera" ? "denied" : "granted",
     );
@@ -33,6 +34,10 @@ describe("recorder permission recovery", () => {
       inputMonitoring: null,
     });
     expect(mocks.accessibility).toHaveBeenCalledExactlyOnceWith(false);
+    // Status is polled every second while the recorder's permission banner is up, so a status read
+    // must never probe capture access: registering an app with macOS (and prompting) belongs to the
+    // person's Screen action only.
+    expect(mocks.sources).not.toHaveBeenCalled();
     expect(recorderPermissions("linux")).toBeNull();
   });
   it.each(["not-determined", "unknown"])(
