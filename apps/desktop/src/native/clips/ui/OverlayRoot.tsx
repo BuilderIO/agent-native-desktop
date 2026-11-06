@@ -12,6 +12,7 @@ import {
 import { RegionRecordBorder, type BorderRect } from "./overlays/region-record-border.tsx";
 import type { RecordingPlayheadIntent } from "./overlays/recording-playhead.tsx";
 export type RecorderOverlayMode =
+  | "guides-editor"
   | "controls"
   | "countdown"
   | "region"
@@ -68,6 +69,71 @@ function useOverlayState(onError: () => void, mode: RecorderOverlayMode) {
   }, [onError, mode]);
   return state;
 }
+/** Source overlays/region-guides.tsx RegionGuideEditor in its non-capture mode: edit the saved guides. */
+function GuidesEditorRoot() {
+  const [rects, setRects] = useState<RegionGuideRect[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void bridge()
+      .request("regionGuides")
+      .then((value) => {
+        if (!alive) return;
+        const list = (value as { rects?: unknown })?.rects;
+        setRects(Array.isArray(list) ? (list as RegionGuideRect[]) : []);
+      })
+      .catch(() => {
+        if (alive) setRects([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const close = () => {
+    void bridge()
+      .request("closeRegionGuideEditor")
+      .catch(() => {});
+  };
+  if (!rects)
+    return (
+      <div className="region-guides-editor" aria-busy="true">
+        <p role="status">Loading region guides…</p>
+      </div>
+    );
+  return (
+    <>
+      <RegionGuideEditor
+        mode="preset"
+        initialRects={rects}
+        onSelect={(rect) =>
+          setRects((current) => [
+            ...(current ?? []),
+            { id: `guide-${(current ?? []).length + 1}`, ...rect },
+          ])
+        }
+        onCancel={close}
+        onSave={async (next) => {
+          try {
+            await bridge().request("saveRegionGuides", { rects: next });
+            setRects(next);
+            setFailed(false);
+            void bridge()
+              .request("closeRegionGuideEditor")
+              .catch(() => {});
+          } catch {
+            setFailed(true);
+            throw new Error("The guides could not be saved.");
+          }
+        }}
+      />
+      {failed ? (
+        <div className="error-banner" role="alert">
+          The guides could not be saved. Try again.
+        </div>
+      ) : null}
+    </>
+  );
+}
 export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
   const [error, setError] = useState(false);
   const failed = useCallback(() => setError(true), []);
@@ -87,6 +153,14 @@ export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
       }),
     [],
   );
+  // Source shortcuts.rs record_start_stop_shortcuts: the start/stop accelerator stops a live
+  // recording, which the host delivers as this command (the Stop button's own action).
+  useEffect(() => {
+    if (mode !== "controls") return;
+    return bridge().onCommand((command) => {
+      if (command === "stop") void bridge().request("control", { action: "stop" }).catch(failed);
+    });
+  }, [mode, failed]);
   if (mode === "countdown")
     return (
       <Countdown
@@ -104,6 +178,7 @@ export function OverlayRoot({ mode }: { mode: RecorderOverlayMode }) {
         onCancel={() => request("completeOverlay", { result: false })}
       />
     );
+  if (mode === "guides-editor") return <GuidesEditorRoot />;
   if (mode === "preparing") return <Preparing />;
   if (mode === "guides") return <RegionGuides rects={state.rects} />;
   if (mode === "border") return <RegionRecordBorder rect={state.rect} />;

@@ -26,7 +26,8 @@ for (const argument of process.argv) {
     argument === "--agent-native-proof-no-shortcut" ||
     argument === "--agent-native-proof-update" ||
     argument.startsWith("--agent-native-proof-root=") ||
-    argument.startsWith("--agent-native-proof-profile=")
+    argument.startsWith("--agent-native-proof-profile=") ||
+    argument.startsWith("--agent-native-proof-project=")
   )
     continue;
   throw new Error("Malformed proof option");
@@ -63,12 +64,93 @@ if (proofRootOption !== undefined) {
   if (canonicalRoot !== proofRoot)
     throw new Error("Proof root must be an existing non-symlink path");
 }
+// An isolated proof launch may name one project folder for the app to open through its own
+// activation path, so a proof profile can reach thread-level rows without a native folder picker.
+require("../../../agent-native/proof/proofProject.ts").proofProjectRoot(process.argv, fs);
+
 const proofUpdate = process.argv.includes("--agent-native-proof-update");
 const isolated =
   profileOption !== undefined ||
   proofRootOption !== undefined ||
   proofUpdate ||
   process.argv.includes("--agent-native-verify");
+// A QA copy relaunched by the platform installer has no proof arguments, so it must not open the
+// daily profile: keep its userdata beside its own bundle, clear the one-shot marker, and START.
+// Exiting here made the updated copy vanish, which reads as a failed update ("Agent Native failed
+// to start", reported after installing 0.2.269 from Settings).
+if (process.versions.electron && !isolated) {
+  const {
+    qaQuarantineRequired,
+    resolveQaQuarantineRoots,
+    markQaQuarantineTaken,
+    isSystemApplicationsBundle,
+    qaQuarantineStatePath,
+    qaRelaunchMarkerPath,
+  } = require("./electron/QaUpdateRelaunch.ts") as typeof import("./electron/QaUpdateRelaunch.ts");
+  // One line, so a leftover file beside the person's own install is visible instead of looking like
+  // a fresh profile (Steve: after an in-place update, "No chats" and every app at sign-in).
+  if (isSystemApplicationsBundle(process.execPath)) {
+    const leftovers = [
+      qaQuarantineStatePath(process.execPath),
+      qaRelaunchMarkerPath(process.execPath),
+    ]
+      .filter((candidate): candidate is string => candidate !== null)
+      .filter((candidate) => fs.existsSync(candidate));
+    for (const leftover of leftovers)
+      process.stderr.write(
+        `Ignoring ${leftover} beside an app installed in a system folder; starting on the normal profile\n`,
+      );
+  }
+  if (qaQuarantineRequired(process.execPath, fs.existsSync)) {
+    const roots = resolveQaQuarantineRoots(process.execPath, {
+      mkdir: (path) => fs.mkdirSync(path, { recursive: true, mode: 0o700 }),
+      // A private root for the case where the app was installed somewhere it cannot write, which is
+      // what /Applications is for a standard user. Throwing here - as this branch used to - killed
+      // the start before any window and read as "failed to start".
+      mkdtemp: (prefix) => fs.mkdtempSync(prefix),
+      tmpdir: () => os.tmpdir(),
+      join: (...parts) => path.join(...parts),
+    });
+    if (roots === null) {
+      // Classified as a QA copy but its own roots cannot be derived: fail closed rather than fall
+      // through to the daily profile.
+      process.stderr.write(
+        "QA copy cannot place its own state; refusing to start on the daily profile\n",
+      );
+      require("electron").app.exit(1);
+    } else {
+      const { app } = require("electron") as typeof import("electron");
+      if (roots.kind === "temp")
+        process.stderr.write(
+          `QA copy cannot write beside its bundle (${roots.reason}); using ${roots.userData}\n`,
+        );
+      app.setPath("userData", roots.userData);
+      // T3CODE_HOME would otherwise default to the daily profile under the home directory.
+      process.env.T3CODE_HOME = roots.home;
+      // DesktopApp derives app data from the profile root and sets userData from it again, which
+      // silently undid the line above: a quarantined launch ended up with Chromium on the daily
+      // profile while its server ran on the temp home, and on 0.2.302 that combination quit within
+      // seconds. Both roots now agree.
+      process.env.AGENT_NATIVE_PROFILE_ROOT = roots.profileRoot;
+      // Durable: the first relaunch clears the one-shot marker into a standing classification, so a
+      // second, independent flagless launch also stays off the daily profile. A failed write must not
+      // stop the start: this launch is already classified, the marker stays for the next one, and an
+      // unguarded throw here left the process alive with no window at all (no dialog, no log line).
+      try {
+        markQaQuarantineTaken(
+          process.execPath,
+          (path, contents) => fs.writeFileSync(path, contents, { mode: 0o600 }),
+          (path) => fs.rmSync(path, { force: true }),
+          fs.existsSync,
+        );
+      } catch (error) {
+        process.stderr.write(
+          `QA copy could not record its classification beside the bundle (${error instanceof Error ? error.message : String(error)}); staying quarantined for this launch\n`,
+        );
+      }
+    }
+  }
+}
 if (process.versions.electron) {
   configureQaCdp({
     argv: process.argv,
@@ -82,7 +164,9 @@ if (process.versions.electron) {
 }
 const userHome = os.userInfo().homedir;
 // Explicit operator opt-out survives the isolation scrub; never overridden.
-const operatorUpdateSetting = process.env.T3CODE_DISABLE_AUTO_UPDATE;
+// Both names: ours is what the app now documents, the pre-rename one is still honoured for existing setups.
+const operatorUpdateSetting =
+  process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE ?? process.env.T3CODE_DISABLE_AUTO_UPDATE;
 // Strict isolated QA update acceptance: validate every precondition before any
 // mkdir or env mutation, so a malformed request cannot touch the filesystem.
 if (proofUpdate) {
@@ -153,14 +237,28 @@ if (isolated) {
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
     TMPDIR: path.join(home, "tmp"),
   });
-  fs.mkdirSync(path.join(home, "tmp"), { recursive: true, mode: 0o700 });
+  // Every directory above is pointed at by an env var the providers read. Creating them here means
+  // a brand-new profile never starts with a provider that fails because its home is missing (the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
+  for (const directory of [
+    path.join(home, "tmp"),
+    process.env.T3CODE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.XDG_DATA_HOME,
+    process.env.XDG_CACHE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.PI_CODING_AGENT_DIR,
+  ])
+    if (typeof directory === "string" && directory.length > 0)
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   // Only a strictly validated QA update launch publishes its profile so the
   // source-side qaUpdater helper can re-validate and configure the cache.
   if (proofUpdate) process.env.AGENT_NATIVE_QA_UPDATE_PROFILE = profile;
   // The scrub above drops non-allowlisted keys (including any prior opt-out);
   // a QA-update launch must preserve an explicit operator opt-out untouched.
   if (proofUpdate && operatorUpdateSetting !== undefined) {
-    process.env.T3CODE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
+    process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = operatorUpdateSetting;
   }
 } else {
   const shippedBaseDir = process.env.T3CODE_HOME ?? path.join(userHome, ".agent-native-desktop");
@@ -186,7 +284,7 @@ Object.assign(process.env, {
 });
 // Proof/verify launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
-if (!proofUpdate && isolated) process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
+if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 if (isolated) require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
 require("./compileCache.cjs");
 require("./main.cjs");

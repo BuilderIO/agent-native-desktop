@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   AgentNativeAppError,
+  unreachableMessage,
   callAppTool,
   describeApp,
   mcpUrlFor,
@@ -40,7 +41,9 @@ export type ConnectOutcome =
       readonly opened: boolean;
     };
 
-const APPROVAL_WAIT_MS = 90_000;
+// Kept well under the calling harness's ~30s exec-cell budget: an unapproved app must return its
+// sign-in link promptly instead of hanging the agent until the cell gives up (M5: a 91s call).
+const APPROVAL_WAIT_MS = 8_000;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
 const secretName = (app: string) => `agent-native-app-${app}`;
 
@@ -77,6 +80,10 @@ export class AgentNativeApps extends Context.Service<
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
+    /** Read an existing connection only; never start or wait for an approval flow. */
+    readonly storedConnection: (
+      entry: AgentNativeAppEntry,
+    ) => Effect.Effect<Option.Option<AgentNativeAppConnection>, AgentNativeAppError>;
     /** `openApproval` shows the app's approval page to the user and reports whether it could. */
     readonly connect: <E, R>(
       entry: AgentNativeAppEntry,
@@ -108,12 +115,10 @@ const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 const toAppError = (cause: unknown) =>
   isAgentNativeAppError(cause)
     ? cause
-    : new AgentNativeAppError({
-        kind: "unavailable",
-        message: cause instanceof Error ? cause.message : "The app could not be reached.",
-      });
+    : new AgentNativeAppError({ kind: "unavailable", message: unreachableMessage(cause) });
 
-const request = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: toAppError });
+const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: toAppError });
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
@@ -153,7 +158,10 @@ const make = Effect.gen(function* () {
   });
 
   // An unauthorized reply means the stored credential is dead; drop it so the next call reconnects.
-  const withConnection = <A>(entry: AgentNativeAppEntry, run: () => Promise<A>) =>
+  const withConnection = <A>(
+    entry: AgentNativeAppEntry,
+    run: (signal: AbortSignal) => Promise<A>,
+  ) =>
     request(run).pipe(
       Effect.tapError((error) =>
         error.kind === "unauthorized"
@@ -217,7 +225,8 @@ const make = Effect.gen(function* () {
     if (current === undefined)
       return yield* new AgentNativeAppError({
         kind: "unavailable",
-        message: "The approval request expired. Call again to retry.",
+        message:
+          "The approval request expired. Report this to the user and call this tool again to retry.",
       });
     return {
       status: "needs_approval",
@@ -235,17 +244,37 @@ const make = Effect.gen(function* () {
     isConnected: Effect.fn("AgentNativeApps.isConnected")(function* (entry) {
       return Option.isSome(yield* stored(entry));
     }),
+    storedConnection: Effect.fn("AgentNativeApps.storedConnection")(function* (entry) {
+      const bytes = yield* store.get(secretName(entry.app)).pipe(
+        Effect.mapError(
+          () =>
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "Could not read the app connection.",
+            }),
+        ),
+      );
+      return Option.flatMap(bytes, (value) =>
+        decodeStoredConnection(decoder.decode(value)).pipe(
+          Option.filter((connection) => connection.mcpUrl === entry.mcpUrl),
+        ),
+      );
+    }),
     connect,
     describe: Effect.fn("AgentNativeApps.describe")(function* (entry, connection) {
       const now = yield* Clock.currentTimeMillis;
       const cached = descriptions.get(entry.app);
       if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
-      const value = yield* withConnection(entry, () => describeApp(connection));
+      const value = yield* withConnection(entry, (signal) =>
+        describeApp(connection, fetch, signal),
+      );
       descriptions.set(entry.app, { at: now, value });
       return value;
     }),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args) {
-      return yield* withConnection(entry, () => callAppTool(connection, tool, args));
+      return yield* withConnection(entry, (signal) =>
+        callAppTool(connection, tool, args, fetch, signal),
+      );
     }),
     markRead: (scope, entry, tool) => {
       const key = JSON.stringify([scope, entry.app, tool]);

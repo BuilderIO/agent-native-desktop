@@ -163,6 +163,40 @@ describe("workspace selection close protection", () => {
   });
 });
 
+describe("sticky chat-beside-app layout", () => {
+  it("keeps the chat open when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+    // An app shortcut opens with no explicit mode: the sticky layout must win.
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("keeps the chat closed when a shortcut opens another app", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    await app.openWorkspaceApp(app.entries[1]!);
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+
+  it("persists the choice so a restart keeps it", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    // Re-import the module with the same storage, exactly like a relaunch.
+    vi.resetModules();
+    const relaunched = await import("./WorkspaceApps");
+    expect(relaunched.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("still honors an explicit mode from the layout control", async () => {
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!, "panel");
+    await app.openWorkspaceApp(app.entries[0]!, "fullPage");
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  });
+});
+
 describe("workspace app per-guest cache", () => {
   const perGuestNative = (overrides: Record<string, unknown> = {}) => ({
     closeWorkspaceApps: vi.fn(async () => true),
@@ -507,4 +541,22 @@ it("surfaces a synchronous detached-guest paint bridge failure", async () => {
       { isCurrent: () => true },
     ),
   ).resolves.toBe("error");
+});
+
+describe("revealing the chat beside an app", () => {
+  it("switches a full-page app to the split layout, so an opened chat is actually visible", async () => {
+    // QA-zero row 53: with an app full-page and the chat closed, selecting a thread changed only the
+    // route; the app kept the width and the chat never appeared.
+    const app = await setup();
+    await app.openWorkspaceApp(app.entries[0]!);
+    await app.openWorkspaceApp(app.entries[1]!, "fullPage");
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+    expect(app.revealWorkspaceAppChat()).toBe(true);
+    expect(app.currentWorkspaceAppMode()).toBe("panel");
+  });
+
+  it("reports nothing to do when no app is open", async () => {
+    const app = await setup();
+    expect(app.revealWorkspaceAppChat()).toBe(false);
+  });
 });

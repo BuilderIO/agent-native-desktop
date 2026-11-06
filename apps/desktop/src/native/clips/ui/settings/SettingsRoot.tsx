@@ -1,7 +1,11 @@
+import { IconRefresh } from "@tabler/icons-react";
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import { Settings, type SettingsTab } from "./settings.tsx";
 import { SettingsActionButton } from "./settings-ui.tsx";
 import { updateButtonEmphasis, updateButtonLabel } from "./settings-copy.ts";
+import { settingsTabAvailable } from "./settings-tabs.ts";
+import { useUpdateStore } from "../lib/update-store.ts";
+import { updateRowCopy } from "../lib/update-status.ts";
 import { RecordingSettings } from "./recording-settings.tsx";
 import { AdvancedSettings, type KeyProvider } from "./advanced-settings.tsx";
 import { DictationSettings } from "./dictation-settings.tsx";
@@ -18,6 +22,17 @@ import {
   type SettingsSnapshot,
 } from "./bridge-protocol.ts";
 import type { PreferenceKey } from "../../SettingsBackend.ts";
+
+// The keys whose refusal the source shows as "<row> needs a different shortcut." under the Open Clips and
+// dictation rows instead of the page banner.
+const shortcutKeys = new Set<string>([
+  "recordShortcut",
+  "cancelShortcut",
+  "pauseShortcut",
+  "popoverShortcut",
+  "voiceCustomShortcut",
+]);
+
 export interface SettingsRootProps {
   bridge?: SettingsBridge;
   onBack: () => void;
@@ -36,6 +51,7 @@ export function SettingsRoot({
   const [pending, setPending] = useState(false);
   const [provider, setProvider] = useState<KeyProvider | null>(null);
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
+  const updateStore = useUpdateStore();
   const alive = useRef(true);
   const sequence = useRef(0);
   const epoch = useRef(0);
@@ -69,6 +85,9 @@ export function SettingsRoot({
       instructionsJob.current = null;
     };
   }, [load]);
+  // Source app.tsx 1257/8885: a refused shortcut is shown by its own sentence under the Open Clips row
+  // (and the dictation row), not as the page's error banner.
+  const [shortcutRegistrationError, setShortcutRegistrationError] = useState<string | null>(null);
   const perform = useCallback(
     async (payload: SettingsOperation) => {
       if (inFlight.current) throw new SettingsRequestError("operation_failed");
@@ -83,6 +102,8 @@ export function SettingsRoot({
       try {
         await invoke(bridge, payload);
         committed = true;
+        if (payload.operation === "preference.set" && shortcutKeys.has(String(payload.key)))
+          setShortcutRegistrationError(null);
         const request = ++sequence.current;
         const next = await invoke<SettingsSnapshot>(bridge, { operation: "snapshot" });
         if (current() && request === sequence.current) setState(next);
@@ -90,7 +111,12 @@ export function SettingsRoot({
         const message = committed
           ? "The change may have been saved, but settings could not be refreshed. Reload to check."
           : settingsErrorMessage(error, "That didn’t work. Please try again.");
-        if (current()) setError(message);
+        const shortcutSave =
+          payload.operation === "preference.set" && shortcutKeys.has(String(payload.key));
+        if (current()) {
+          if (shortcutSave) setShortcutRegistrationError(message);
+          else setError(message);
+        }
         throw error instanceof SettingsRequestError ? error : new Error(message);
       } finally {
         if (inFlight.current === operation) {
@@ -129,6 +155,7 @@ export function SettingsRoot({
   };
   const pref = (key: PreferenceKey, value: string | boolean) =>
     perform({ operation: "preference.set", key, value });
+  const shortcutPref = (key: PreferenceKey, value: string) => pref(key, value).catch(() => {});
   const feature = (patch: Record<string, unknown>) =>
     perform({ operation: "feature.patch", patch });
   const cmd = (
@@ -150,11 +177,27 @@ export function SettingsRoot({
   ) : null;
   if (!state) return <div className="app">{viewError ?? <p role="status">Loading…</p>}</div>;
   const snapshot = state;
+  // Source app.tsx:7772-7783 resets a tab its settingsTabIsAvailable omits (the current Clips
+  // app omits "labs") to General. Derive that here so the nav highlight and the pane agree.
+  const activeSettingsTab: SettingsTab = settingsTabAvailable(tab, {
+    meetingsEnabled: snapshot.meetingsEnabled,
+    dictationEnabled: snapshot.dictationEnabled,
+  })
+    ? tab
+    : "general";
   const general = snapshot.general,
     r = snapshot.recording,
     a = snapshot.advanced,
     d = snapshot.dictation,
     w = snapshot.rewind;
+  // Source app.tsx:7736-7766: the same updater status also drives the General tab's Updates row.
+  const updateRow = updateRowCopy(updateStore.status, updateStore.supported, general.update.label);
+  const checkForUpdate = () => {
+    void bridge.updates?.check().catch(() => {});
+  };
+  const installUpdate = () => {
+    void bridge.updates?.install(updateRow.version ?? undefined).catch(() => {});
+  };
   function renderTab(selected: Exclude<SettingsTab, "general">): ReactNode {
     if (selected === "recording")
       return (
@@ -167,9 +210,9 @@ export function SettingsRoot({
           onCameraCutoutChange={(value) => {
             void pref("cameraCutout", value).catch(() => {});
           }}
-          onRecordShortcutChange={(value) => pref("recordShortcut", value)}
-          onCancelShortcutChange={(value) => pref("cancelShortcut", value)}
-          onPauseShortcutChange={(value) => pref("pauseShortcut", value)}
+          onRecordShortcutChange={(value) => shortcutPref("recordShortcut", value)}
+          onCancelShortcutChange={(value) => shortcutPref("cancelShortcut", value)}
+          onPauseShortcutChange={(value) => shortcutPref("pauseShortcut", value)}
           onLocalRecordingModeChange={(value) => {
             void feature({ localRecordingMode: value }).catch(() => {});
           }}
@@ -185,7 +228,8 @@ export function SettingsRoot({
           onShortcutChange={(value) => {
             void pref("voiceShortcut", value).catch(() => {});
           }}
-          onCustomShortcutChange={(value) => pref("voiceCustomShortcut", value)}
+          onCustomShortcutChange={(value) => shortcutPref("voiceCustomShortcut", value)}
+          shortcutRegistrationError={shortcutRegistrationError}
           onModeChange={(value) => {
             void pref("voiceMode", value).catch(() => {});
           }}
@@ -324,7 +368,8 @@ export function SettingsRoot({
           onShowInScreenCaptureChange={(value) => {
             void feature({ showInScreenCapture: value }).catch(() => {});
           }}
-          onPopoverShortcutChange={(value) => pref("popoverShortcut", value)}
+          onPopoverShortcutChange={(value) => shortcutPref("popoverShortcut", value)}
+          shortcutRegistrationError={shortcutRegistrationError}
           onOpenDraftsFolder={() => run({ operation: "drafts.open" })}
           onOpenLogs={() => run({ operation: "logs.open" })}
           onSignOut={() => {
@@ -340,7 +385,7 @@ export function SettingsRoot({
     <div className="app app-settings">
       {viewError}
       <Settings
-        tab={tab}
+        tab={activeSettingsTab}
         onTabChange={setTab}
         onBack={onBack}
         meetingsEnabled={snapshot.meetingsEnabled}
@@ -357,18 +402,26 @@ export function SettingsRoot({
           onGrant: () => run({ operation: "permission.open", key: row.key }),
         }))}
         update={{
-          label: general.update.label,
-          description: general.update.description,
-          control: general.update.action ? (
+          label: updateRow.label,
+          description: updateRow.description,
+          control: updateRow.action ? (
             <SettingsActionButton
-              emphasis={updateButtonEmphasis(general.update.action)}
-              disabled={general.update.busy || pending}
-              onClick={() => run({ operation: "update", action: general.update.action! })}
+              emphasis={updateButtonEmphasis(updateRow.action)}
+              disabled={pending}
+              onClick={updateRow.action === "install" ? installUpdate : checkForUpdate}
             >
-              {updateButtonLabel(general.update.action)}
+              {updateButtonLabel(updateRow.action)}
             </SettingsActionButton>
+          ) : updateRow.busy ? (
+            // Source renderUpdateControl: a checking/downloading row shows the spinner, no button.
+            <IconRefresh
+              size={15}
+              stroke={1.9}
+              className="update-spinner text-muted-foreground"
+              aria-hidden="true"
+            />
           ) : null,
-          ...(general.update.error ? { error: general.update.error } : {}),
+          ...(updateRow.error ? { error: updateRow.error } : {}),
         }}
         renderTab={renderTab}
       />

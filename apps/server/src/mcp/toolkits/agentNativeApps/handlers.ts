@@ -1,5 +1,7 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import {
@@ -11,16 +13,61 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { AgentNativeAppsToolkit } from "./tools.ts";
 
-const failure = (error: AgentNativeAppError) =>
-  new OrchestratorMcpFailure({ code: "provider_unavailable", message: error.message });
+/**
+ * An app failure names the app and its address. M5 showed why: one anonymous line ("The Mail
+ * connector returned a temporary error") left the agent free to invent a cause, and the person
+ * could not tell which app was even involved.
+ */
+const failureFor =
+  (entry: { readonly name: string; readonly url: string }) => (error: AgentNativeAppError) =>
+    new OrchestratorMcpFailure({
+      code: error.kind === "forbidden" ? "capability_denied" : "provider_unavailable",
+      message: `${entry.name} (${entry.url}): ${error.message}`,
+    });
 
-const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string) {
+/** A pane that cannot open is a typed failure the caller can act on, never a silent false. The
+ * missing-preview-capability case keeps its own code so a no-preview context is legible. Like every
+ * other app failure, it says which app and where: "open the calendar app" answering "unavailable"
+ * with no app named is what the report could not act on. */
+const openFailure =
+  (entry: { readonly name: string; readonly url: string }) =>
+  (error: PreviewAutomationError | OrchestratorMcpFailure) =>
+    new OrchestratorMcpFailure({
+      code:
+        error._tag === "OrchestratorMcpFailure"
+          ? error.code
+          : error._tag === "PreviewAutomationUnavailableError"
+            ? "capability_denied"
+            : "provider_unavailable",
+      message: `${entry.name} (${entry.url}): ${error.message}`,
+    });
+
+/** The app this thread belongs to, when it was started from one (never a guess). */
+const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map((invocation) => invocation.thread?.originApp),
+);
+
+/**
+ * Resolves the app a tool call means. A call that names no app uses the app this thread belongs
+ * to; a thread that belongs to no app is told to name one instead of being guessed at, because
+ * picking an app for the caller is the guess that produced "temporary error" reports.
+ */
+const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: string | undefined) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
-  const entry = apps.find(app);
+  const named = app ?? (yield* threadOriginApp);
+  if (named === undefined || named.length === 0)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Say which app you mean: this thread does not belong to one. Apps: ${apps
+        .list()
+        .map((candidate) => candidate.app)
+        .join(", ")}.`,
+    });
+  const entry = apps.find(named);
   if (entry === undefined)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
-      message: `No Agent-Native app named "${app}". Apps: ${apps
+      message: `No Agent-Native app named "${named}". Apps: ${apps
         .list()
         .map((candidate) => candidate.app)
         .join(", ")}.`,
@@ -32,23 +79,85 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   url: string,
   profileId: string,
 ) {
-  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+  // Opening an app's own pane is a thread-scoped UI action, not browser automation: it needs a
+  // calling thread, not the browser/preview capability that a thread without a project does not
+  // carry. Driving that pane afterwards still needs the capability, so nothing is widened there.
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  yield* broker.invoke({
-    scope,
-    operation: "open",
-    input: { url, profileId, open: true, show: true, reuseExistingTab: true },
-  });
+  const open = (input: { readonly profileId?: string }) =>
+    broker.invoke({
+      scope,
+      operation: "open",
+      input: { url, ...input, open: true, show: true, reuseExistingTab: true },
+    });
+  // The browser pane lists only its own profiles, never app sessions; the user signs in there instead.
+  yield* open({ profileId }).pipe(Effect.catch(() => open({})));
   return true;
 });
+
+/** The app ranks its own tools; this only normalizes whatever shape it returns so the desktop
+ * never invents a second ranking. Unknown shapes fall back to the names-plus-summary list. */
+/** The app chose its own shape; anything unparseable just means "no ranked matches". */
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** A fan-out search must not outlive the caller's budget. */
+const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
+
+type SearchTool = { name: string; description?: string; inputSchema?: unknown };
+
+const normalizeToolMatches = (raw: unknown): Array<SearchTool> | undefined => {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "object" && raw !== null && Array.isArray((raw as { tools?: unknown }).tools)
+      ? (raw as { tools: unknown[] }).tools
+      : typeof raw === "object" &&
+          raw !== null &&
+          Array.isArray((raw as { matches?: unknown }).matches)
+        ? (raw as { matches: unknown[] }).matches
+        : undefined;
+  if (list === undefined) return undefined;
+  const result: Array<SearchTool> = [];
+  for (const candidate of list) {
+    if (typeof candidate === "string" && candidate.length > 0) {
+      result.push({ name: candidate });
+      continue;
+    }
+    if (typeof candidate !== "object" || candidate === null) return undefined;
+    const record = candidate as { name?: unknown; description?: unknown; inputSchema?: unknown };
+    if (typeof record.name !== "string" || record.name.length === 0) return undefined;
+    result.push({
+      name: record.name,
+      ...(typeof record.description === "string" ? { description: record.description } : {}),
+      ...(record.inputSchema === undefined ? {} : { inputSchema: record.inputSchema }),
+    });
+  }
+  return result;
+};
+
+// A writing tool is readable only after its actual description and schema reached the caller.
+const hasToolDetails = (tool: SearchTool): boolean =>
+  typeof tool.description === "string" &&
+  tool.description.length > 0 &&
+  typeof tool.inputSchema === "object" &&
+  tool.inputSchema !== null &&
+  !Array.isArray(tool.inputSchema);
 
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
 
-const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (app: string) {
+const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
+  app: string | undefined,
+) {
   const { apps, entry } = yield* findApp(app);
-  const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failure));
+  const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failureFor(entry)));
   if (outcome.status === "needs_approval")
     return {
       apps,
@@ -57,8 +166,8 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (app: 
         status: "needs_approval" as const,
         verificationUrl: outcome.verificationUrl,
         message: outcome.opened
-          ? `Ask the user to sign in to ${entry.name} and approve access in the pane that just opened, then call this again.`
-          : `Ask the user to open ${outcome.verificationUrl}, sign in to ${entry.name} and approve access, then call this again.`,
+          ? `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`
+          : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
   return { apps, entry, connection: outcome.connection };
@@ -82,13 +191,47 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, tools }) =>
+  agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, query, tools }) =>
     Effect.gen(function* () {
       const state = yield* connected(app);
       if (state.approval) return state.approval;
+      if (query !== undefined && query.trim().length > 0) {
+        const scope = yield* callerScope;
+        const searched = yield* state.apps
+          .call(state.entry, state.connection, "tool-search", { query })
+          .pipe(Effect.mapError(failureFor(state.entry)));
+        if (searched.isError)
+          return yield* new OrchestratorMcpFailure({
+            code: "provider_unavailable",
+            message: `${state.entry.name} (${state.entry.url}): app tool search returned an error.`,
+          });
+        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (matches === undefined)
+          return yield* new OrchestratorMcpFailure({
+            code: "provider_unavailable",
+            message: `${state.entry.name} (${state.entry.url}): app tool search returned an invalid response.`,
+          });
+        if (matches.length > 0) {
+          for (const tool of matches)
+            if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
+          return { status: "connected" as const, tools: matches };
+        }
+        // The app found nothing: say so and hand back its closest candidates, never an empty list.
+        const fallback = yield* state.apps
+          .describe(state.entry, state.connection)
+          .pipe(Effect.mapError(failureFor(state.entry)));
+        return {
+          status: "connected" as const,
+          instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
+          tools: fallback.tools.map((tool) => ({
+            name: tool.name,
+            summary: summarizeDescription(tool.description),
+          })),
+        };
+      }
       const described = yield* state.apps
         .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       if (tools === undefined || tools.length === 0)
         return {
           status: "connected" as const,
@@ -114,13 +257,121 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
+  agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const scope = yield* callerScope;
+      const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
+        entry: AgentNativeApps.AgentNativeAppEntry,
+      ) {
+        const connection = yield* apps.storedConnection(entry);
+        if (Option.isNone(connection))
+          return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
+        const searched = yield* apps.call(entry, connection.value, "tool-search", { query });
+        if (searched.isError)
+          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
+        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+        if (matches === undefined)
+          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
+        if (matches.length > 0)
+          return {
+            matches: matches.map((tool) => ({ app: entry.app, ...tool })),
+            candidates: [],
+            unavailable: undefined,
+            approval: undefined,
+          };
+        // Preserve the app's own tool ordering. These are suggestions, not a second ranking.
+        const described = yield* apps.describe(entry, connection.value);
+        const candidates = described.tools.slice(0, 5).map((tool) => ({
+          app: entry.app,
+          name: tool.name,
+          ...(tool.description === undefined ? {} : { description: tool.description }),
+          ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
+        }));
+        return { matches: [], candidates, unavailable: undefined, approval: undefined };
+      });
+      // An unavailable credential store is not the same thing as a disconnected app.
+      const checks = yield* Effect.forEach(
+        apps.list(),
+        (entry) =>
+          apps.storedConnection(entry).pipe(
+            Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
+            Effect.match({
+              onFailure: () => ({ entry, connected: false, unavailable: entry.name }),
+              onSuccess: (connection) => ({
+                entry,
+                connected: Option.isSome(connection),
+                unavailable: undefined,
+              }),
+            }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const entries = checks.filter((check) => check.connected).map((check) => check.entry);
+      const results = yield* Effect.forEach(
+        entries,
+        (entry) =>
+          searchOne(entry).pipe(
+            Effect.timeout(APP_TOOL_SEARCH_TIMEOUT),
+            Effect.orElseSucceed((error) => ({
+              matches: [],
+              candidates: [],
+              unavailable:
+                "kind" in error && (error.kind === "unauthorized" || error.kind === "forbidden")
+                  ? undefined
+                  : entry.name,
+              approval: "kind" in error && error.kind === "unauthorized" ? entry.name : undefined,
+              denied: "kind" in error && error.kind === "forbidden" ? entry.name : undefined,
+            })),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const flat = results.flatMap((result) => result.matches);
+      const selected = flat.length > 0 ? flat : results.flatMap((result) => result.candidates);
+      // Do not unlock a write tool whose details were omitted or whose suggestion was discarded.
+      for (const tool of selected) {
+        const entry = entries.find((candidate) => candidate.app === tool.app);
+        if (entry !== undefined && hasToolDetails(tool)) apps.markRead(scope, entry, tool.name);
+      }
+      const unavailable = [
+        ...checks.flatMap((check) => (check.unavailable ? [check.unavailable] : [])),
+        ...results.flatMap((result) => (result.unavailable ? [result.unavailable] : [])),
+      ];
+      const approval = results.flatMap((result) => (result.approval ? [result.approval] : []));
+      const denied = results.flatMap((result) =>
+        "denied" in result && result.denied ? [result.denied] : [],
+      );
+      const notices = [
+        ...(unavailable.length ? [`${unavailable.join(", ")} could not be searched.`] : []),
+        ...(denied.length
+          ? [`${denied.join(", ")} denied access (HTTP 403). Do not retry this action.`]
+          : []),
+        ...(approval.length
+          ? [
+              `${approval.join(", ")} needs approval. Call agent_native_app_tools for that app and show its approval request.`,
+            ]
+          : []),
+      ];
+      if (flat.length > 0)
+        return {
+          results: selected,
+          ...(notices.length ? { note: notices.join(" ") } : {}),
+        };
+      return {
+        results: selected,
+        note: notices.length
+          ? `${notices.join(" ")} Available suggestions are not ranked matches.`
+          : `No connected app matched: ${query}. Available suggestions are listed in each app's own order, not ranked matches.`,
+      };
+    }),
+  ),
   agent_native_app_call: McpToolAccess.actsAsCaller(({ app, tool, arguments: args }) =>
     Effect.gen(function* () {
       const state = yield* connected(app);
       if (state.approval) return state.approval;
       const described = yield* state.apps
         .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       const definition = described.tools.find((candidate) => candidate.name === tool);
       // Write tools carry the app's authoring rules (canvas size, required markup) in their
       // descriptions; a model that guesses arguments from the summary never sees them.
@@ -136,7 +387,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       const result = yield* state.apps
         .call(state.entry, state.connection, tool, args ?? {})
-        .pipe(Effect.mapError(failure));
+        .pipe(Effect.mapError(failureFor(state.entry)));
       return {
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,
@@ -153,10 +404,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           code: "invalid_request",
           message: `That link is not on ${entry.name} (${new URL(entry.url).origin}).`,
         });
-      const opened = yield* openInPane(target, entry.profileId).pipe(
-        Effect.orElseSucceed(() => false),
-      );
-      return { status: opened ? ("opened" as const) : ("unavailable" as const), url: target };
+      // No silent coercion: a failure to open the pane maps to a typed failure the caller can
+      // read (missing preview capability, broker error, unknown profile), never "unavailable".
+      yield* openInPane(target, entry.profileId).pipe(Effect.mapError(openFailure(entry)));
+      return { status: "opened" as const, url: target };
     }),
   ),
 });

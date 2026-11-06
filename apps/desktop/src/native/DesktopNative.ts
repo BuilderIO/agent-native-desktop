@@ -6,6 +6,7 @@ import { createVoiceControls } from "./VoiceControls.ts";
 import { createVoiceSetupOwner } from "./VoiceSetupOwner.ts";
 import { PermissionStateAdapter } from "@agent-native/native/server";
 import * as MacPermissions from "../permissions/MacPermissions.ts";
+import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import type {
   DesktopVoiceSetupCommand,
   DesktopVoiceSetupEvent,
@@ -56,6 +57,8 @@ import {
   createVoiceRuntimeServer,
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
+import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
+import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -113,6 +116,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
+  const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+  const lifecycleContext =
+    yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
   const mainWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -126,6 +132,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       }
     },
   };
+  // A floating surface's own renderer says when the pointer is on its card, so the click that
+  // follows lands on the button instead of the app underneath. Only registered overlays flip.
+  const floatingPointer = installFloatingPointerBridge({
+    ipcMain: Electron.ipcMain,
+    windowForWebContents: (id) => {
+      const contents = Electron.webContents.fromId(id);
+      return contents === null || contents === undefined
+        ? null
+        : (Electron.BrowserWindow.fromWebContents(contents) ?? null);
+    },
+  });
+  const floatingPreload = path.join(
+    path.dirname(environment.preloadPath),
+    "floating-pointer-preload.cjs",
+  );
   const resources = path.join(environment.resourcesPath, "native");
   const inputHelper = path.join(resources, "agent-native-input-helper");
   const captureHelper = path.join(resources, "agent-native-capture-helper");
@@ -773,11 +794,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       openClip: (id) => openApp("clips", new URL(`/r/${encodeURIComponent(id)}`, clipsOrigin)),
       openLibrary: () => openApp("clips", new URL("/", clipsOrigin)),
       openSettings: () => openShell("native-settings"),
+      relaunchApp: () =>
+        Effect.runPromiseWith(lifecycleContext)(lifecycle.relaunch("clips-screen-permission")),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
       onError: report,
     }),
   );
-  const openShell = (target: "chat" | "native-settings") => {
+  const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, target);
@@ -796,6 +819,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     >[0]["electron"],
     trayIcon,
     trayFeed: menuBar.meetingTray,
+    createFloatingWindow: (config) =>
+      openFloatingSurfaceWindow(
+        {
+          preload: floatingPreload,
+          pointer: floatingPointer,
+          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+        },
+        config,
+      ),
     calendarPolling: false,
     platform: environment.platform,
     executable: captureHelper,
@@ -1076,7 +1108,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     retire: (runtime) => voiceOwner.retire(runtime),
     needsSetup: () => {
       voiceSetupRequired = true;
-      openShell("native-settings");
+      // The Voice app owns this setup. Opening the global native settings page left a
+      // fresh account with no Voice selection and no guided setup, so ask for the app.
+      openShell("voice-settings");
     },
     enabled: (runtime) => {
       voice = runtime;

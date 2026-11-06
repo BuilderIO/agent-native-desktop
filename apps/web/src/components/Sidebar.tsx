@@ -257,6 +257,7 @@ import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarT
 import { TooltipProvider } from "./ui/tooltip";
 import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { revealWorkspaceAppChat } from "@agent-native/shell";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
@@ -1085,6 +1086,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const workspaceAppEntries = useWorkspaceAppEntries();
   const selectedWorkspaceApp = useWorkspaceApp();
+  // The app whose pane is open, used to tie a new thread to it (per-app chats).
+  const openWorkspaceAppKey = selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null;
   const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -1460,6 +1463,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       clearSelection();
     }
     setSelectionAnchor(scopedThreadKey(threadRef));
+    // Opening a chat has to show it: with an app full-page and the chat closed, selecting a thread
+    // used to change only the route, so the app kept the width and the chat was never visible - the
+    // "cannot navigate to my project while on other apps" report (QA-zero row 53). Mobile has its
+    // own drawer, so it is left alone.
+    if (!isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1493,6 +1501,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
+    if (!isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -2967,6 +2976,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeDraftThread: newThreadContext.activeDraftThread,
         activeThread: newThreadContext.activeThread ?? undefined,
         defaultProjectRef: newThreadContext.defaultProjectRef,
+        // Per-app chats: a thread started beside an app belongs to that app (Steve 11/4).
+        originApp: openWorkspaceAppKey,
         handleNewThread,
       }).then((started) => {
         if (!started) openCommandPalette({ open: "new-thread-in" });

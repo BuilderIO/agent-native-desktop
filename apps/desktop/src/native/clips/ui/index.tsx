@@ -1,30 +1,58 @@
+// @effect-diagnostics globalTimers:off -- Poll TCC only while the recorder permission banner is up.
 import { SettingsRoot } from "./settings/SettingsRoot.tsx";
 import { SignInRoot } from "./settings/SignInRoot.tsx";
 import { Bubble } from "./overlays/bubble.tsx";
 import { RecoveryRoot } from "./RecoveryRoot.tsx";
 import { OverlayRoot, type RecorderOverlayMode } from "./OverlayRoot.tsx";
-import { useState, useLayoutEffect, useRef } from "react";
+import { useState, useLayoutEffect, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { SourceRow, type CaptureSource } from "./components/SourceRow.tsx";
 import { MediaDeviceRow } from "./components/MediaDeviceRow.tsx";
 import { Header, type CaptureMode } from "./components/Header.tsx";
 import { BottomButton } from "./components/BottomButton.tsx";
 import { BottomHint } from "./components/BottomHint.tsx";
-import { ReadinessPanel } from "./components/ReadinessPanel.tsx";
 import { LocalRecordingModeBanner } from "./components/LocalRecordingModeBanner.tsx";
 import { StorageConnectionBanner } from "./components/StorageConnectionBanner.tsx";
 import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.tsx";
+import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
+import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
+import { UpdateBanner } from "./components/UpdateBanner.tsx";
+import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
-import { recorderError } from "./lib/recorder-error.ts";
+import {
+  desktopUpdateRestartMessage,
+  isPermissionFailure,
+  desktopRecorderError,
+  recordingPermissionPanes,
+} from "./lib/recorder-error.ts";
 import {
   recorderFinalizing,
+  recorderReadinessPending,
   recorderRecordingInFlight,
   recorderStartLabel,
   recorderStartPending,
 } from "./lib/recorder-copy.ts";
-import type { MacosPrivacyPane } from "./lib/permission-status.ts";
+import {
+  permissionStatusForPane,
+  readPermissionStatuses,
+  requestOrOpenPermission,
+  type MacosPrivacyPane,
+} from "./lib/permission-status.ts";
+import {
+  screenAllowedButBlocked,
+  screenAllowedButBlockedMessage,
+} from "./lib/permission-banner.ts";
+import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
-import { bridge, change, click, element, installController, useRecorder } from "./controller.ts";
+import {
+  bridge,
+  change,
+  click,
+  element,
+  installController,
+  refreshHostState,
+  useRecorder,
+} from "./controller.ts";
 import "./tailwind.css";
 import "./adapter.css";
 
@@ -40,9 +68,22 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
 function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const state = useRecorder();
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
-  const [readinessOpen, setReadinessOpen] = useState(true);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
   const [systemAudio, setSystemAudio] = useState(true);
+  const [screenAccess, setScreenAccess] = useState<{
+    error: string;
+    granted: boolean | null;
+  } | null>(null);
+  // The host owns storage, the local recording mode and the session; it can change them while this
+  // window is hidden (Connect storage in the browser, a Settings change, signing in). The host asks
+  // for a re-read every time it shows the popover, instead of leaving what was true at load.
+  useEffect(
+    () =>
+      bridge().onCommand?.((command) => {
+        if (command === "refreshState") refreshHostState(false);
+      }) ?? (() => {}),
+    [],
+  );
   const appRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = appRef.current;
@@ -57,6 +98,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     resize();
     return () => observer.disconnect();
   }, []);
+  // Source app.tsx:3084-3095: Escape dismisses the popover when nothing else is open.
+  // The HTML popover (RecorderPage.ts:686) already does this; the React build needs the
+  // same listener so the account menu and the popover close on Escape either way.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (document.querySelector('[role="menu"], [role="alertdialog"]')) return;
+      if (state.phase !== "idle") return;
+      void bridge()
+        .request("close")
+        .catch(() => {});
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [state.phase]);
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     element<HTMLInputElement>("system-audio").checked = mode !== "camera" && systemAudio;
@@ -73,10 +129,61 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         element("error").hidden = false;
       });
   };
-  const failure = recorderError(state.error);
+  const failure = desktopRecorderError(state.error);
+  // Source app.tsx:5509-5555: the permission banner always renders for a capture-permission
+  // message, and its pane buttons come from the capture config, not from the error text. A
+  // camera-preview failure is the source's separate cameraError case (kind camera, pane camera).
+  const permissionRecording = failure.kind === "recording" && isPermissionFailure(state.error);
+  const bannerKind: "recording" | "speech" | "camera" =
+    state.retry === "camera" && permissionRecording
+      ? "camera"
+      : failure.kind === "speech"
+        ? "speech"
+        : "recording";
+  const bannerPanes: MacosPrivacyPane[] = permissionRecording
+    ? state.retry === "camera"
+      ? ["camera"]
+      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+    : failure.panes;
+  const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
+  // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
+  // read the host's real status. Poll while the banner is up (the host's own helper polls TCC too)
+  // so granting in System Settings flips this banner to the relaunch step without another click.
+  useEffect(() => {
+    if (!screenPaneBlocked) return;
+    let alive = true;
+    const read = () => {
+      void readPermissionStatuses().then((statuses) => {
+        if (!alive) return;
+        const granted = permissionStatusForPane("screen", statuses);
+        setScreenAccess((previous) =>
+          previous && previous.error === state.error && previous.granted === granted
+            ? previous
+            : { error: state.error, granted },
+        );
+      });
+    };
+    read();
+    const timer = setInterval(read, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [screenPaneBlocked, state.error]);
+  const screenStatus =
+    screenPaneBlocked && screenAccess?.error === state.error ? screenAccess.granted : null;
+  const grantedButBlocked = screenAllowedButBlocked(permissionRecording, bannerPanes, screenStatus);
+  const bannerMessage = grantedButBlocked ? screenAllowedButBlockedMessage : failure.message;
+  // Source app.tsx:4473/5485: a hard capture-permission failure while an update is waiting for a
+  // restart shows UpdateRestartBanner instead of the permission banner.
+  const pendingUpdateVersion =
+    state.update.state === "downloaded" ? state.update.version : undefined;
   const startPending = recorderStartPending(state.phase);
   const recordingInFlight = recorderRecordingInFlight(state.phase);
   const finalizing = recorderFinalizing(state.phase);
+  // Source app.tsx 4857/4860: readiness blocks the start button and shows its shimmer.
+  const readinessPending = recorderReadinessPending(state.localRecordingMode, state.authed);
+  const startButtonLoading = (readinessPending || startPending) && !finalizing;
   const startLabel = recorderStartLabel(
     state.label,
     captureMode,
@@ -84,33 +191,52 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     state.localRecordingMode,
   );
   const retryFailure = () => {
-    if (state.retry === "settings") {
-      openPermission(lastPermissionPane.current);
+    // macOS already reports screen access allowed: retrying the capture is the only useful action.
+    if (grantedButBlocked) {
+      click("start");
       return;
     }
-    if (state.retry === "upload") {
-      click("retry");
+    const target = retryTarget({
+      retry: state.retry,
+      permissionRecording,
+      failureKind: failure.kind,
+      bannerPanes,
+      lastPane: lastPermissionPane.current,
+    });
+    if (target.action === "open-permission") {
+      openPermission(target.pane);
       return;
     }
-    click(
-      state.retry === "camera"
-        ? "camera"
-        : state.retry === "microphone"
-          ? "mic"
-          : state.retry === "recording"
-            ? "start"
-            : "refresh",
-    );
+    click(target.id);
+  };
+  // Source lib/updater.ts retryUpdateCheck / installAndRestart, over the recorder bridge.
+  const retryUpdate = () => {
+    void bridge()
+      .updates?.check()
+      .catch(() => {});
+  };
+  const installUpdate = (version?: string) => {
+    void bridge()
+      .updates?.install(version)
+      .catch(() => {});
   };
   const openPermission = (pane: MacosPrivacyPane) => {
     lastPermissionPane.current = pane;
-    void bridge()
-      .request("openPermission", { pane })
-      .catch(() => {
-        element("error").setAttribute("data-retry", "settings");
-        element("error").textContent = "System Settings could not open. Try again.";
-        element("error").hidden = false;
-      });
+    // Source lib/permission-status.ts requestOrOpenPermission: on macOS the screen pane asks the
+    // OS for access first and only opens System Settings when the request is denied or unavailable.
+    void requestOrOpenPermission(pane, {
+      onOpenSettings: (next) => {
+        lastPermissionPane.current = next;
+        void bridge()
+          .request("openPermission", { pane: next })
+          .catch(() => {
+            element("error").setAttribute("data-retry", "settings");
+            element("error").textContent = "System Settings could not open. Try again.";
+            element("error").hidden = false;
+          });
+      },
+      onRecheck: () => click("refresh"),
+    });
   };
   return (
     <div className="app app-recorder" ref={appRef}>
@@ -122,6 +248,8 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
       ) : null}
       <div className="recorder-home-content">
         <Header mode={captureMode} onModeChange={chooseMode} />
+        {/* Source app.tsx:5342: the update banner sits directly under the header. */}
+        <UpdateBanner status={state.update} onRetry={retryUpdate} onInstall={installUpdate} />
         {state.localRecordingMode !== "off" ? (
           <LocalRecordingModeBanner
             mode={state.localRecordingMode === "separate" ? "separate" : "composed"}
@@ -175,15 +303,15 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
         </div>
         <button
           data-recovery-focus-fallback
-          className={startPending ? "primary start start-loading" : "primary start"}
-          disabled={state.disabled || finalizing}
-          aria-busy={state.disabled || finalizing}
-          aria-label={finalizing ? startLabel : undefined}
+          className={startButtonLoading ? "primary start start-loading" : "primary start"}
+          disabled={state.disabled || finalizing || readinessPending || startPending}
+          aria-busy={state.disabled || finalizing || readinessPending || startPending}
+          aria-label={finalizing || readinessPending ? startLabel : undefined}
           onClick={() => click("start")}
         >
           <span className="rec-dot" aria-hidden="true" />
           <span className="start-label">{startLabel}</span>
-          {startPending ? (
+          {startButtonLoading ? (
             <span aria-hidden="true" className="start-loading-shimmer skeleton-shimmer" />
           ) : null}
         </button>
@@ -191,14 +319,27 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           <>
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
-            ) : failure.panes.length ? (
-              <PermissionRecoveryBanner
-                kind={failure.kind}
-                message={failure.message}
-                panes={failure.panes}
-                onRetry={retryFailure}
-                onOpenPermission={openPermission}
-              />
+            ) : failure.kind === "session-expired" ? (
+              <SessionExpiredBanner onReconnect={() => request("idle")} />
+            ) : failure.kind === "server-unavailable" ? (
+              <ServerUnavailableBanner onRetry={() => click("start")} />
+            ) : permissionRecording || failure.kind === "speech" ? (
+              pendingUpdateVersion !== undefined && permissionRecording ? (
+                <UpdateRestartBanner
+                  message={desktopUpdateRestartMessage}
+                  onRestart={() => installUpdate(pendingUpdateVersion)}
+                />
+              ) : (
+                <PermissionRecoveryBanner
+                  kind={bannerKind}
+                  message={bannerMessage}
+                  panes={bannerPanes}
+                  grantAlreadyAllowed={grantedButBlocked}
+                  onRetry={retryFailure}
+                  onOpenPermission={openPermission}
+                  onRelaunch={() => request("relaunchRecorderApp")}
+                />
+              )
             ) : (
               <div className="error-banner" role="alert">
                 {failure.message}
@@ -207,27 +348,19 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 </Button>
               </div>
             )}
-            {failure.panes.length ? (
-              <ReadinessPanel
-                mode={captureMode}
-                cameraOn={state.camera}
-                micOn={state.mic}
-                includeFnMonitoring={false}
-                includeVoicePaste={false}
-                open={readinessOpen}
-                onOpenChange={setReadinessOpen}
-                onOpenPermission={openPermission}
-              />
-            ) : null}
           </>
         ) : null}
       </div>
       {recoveryEntry}
-      {state.storageMissing ? (
+      {/* Source app.tsx:5537-5542: the standalone storage banner shows only when there is no
+          capture error, the account is signed in, and local recording mode is off. */}
+      {!state.error && state.authed && state.storageMissing ? (
         <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
       ) : null}
       <div className="bottom-row">
-        {state.voiceDictationEnabled ? <BottomHint label="Dictate" shortcut="Fn" /> : null}
+        {state.voiceDictationEnabled ? (
+          <BottomHint label="Dictate" shortcut={state.voiceShortcutLabel} />
+        ) : null}
         <BottomButton icon="library" label="Library" external onClick={() => request("library")} />
         <BottomButton icon="settings" label="Settings" onClick={() => request("settings")} />
       </div>
@@ -273,7 +406,9 @@ if (route === "popover") {
   document.body.dataset.clipsRoute = "bubble";
   createRoot(element("recorder-root")).render(<Bubble />);
 } else if (
-  ["controls", "countdown", "region", "guides", "border", "preparing"].includes(route || "")
+  ["controls", "countdown", "region", "guides", "border", "preparing", "guides-editor"].includes(
+    route || "",
+  )
 ) {
   const routeNames: Record<string, string> = {
     controls: "toolbar",
@@ -281,6 +416,7 @@ if (route === "popover") {
     region: "region-capture-selector",
     guides: "region-guides",
     border: "region-record-border",
+    "guides-editor": "region-guides-editor",
   };
   document.documentElement.dataset.clipsRoute = routeNames[route!] || route!;
   document.body.dataset.clipsRoute = routeNames[route!] || route!;

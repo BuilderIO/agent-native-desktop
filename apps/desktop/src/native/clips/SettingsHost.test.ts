@@ -201,6 +201,95 @@ test("login write followed by failed readback reports an uncertain outcome", asy
   }
 });
 
+test("a saved shortcut cannot reuse a value an earlier row already saved", async () => {
+  for (const persisted of [false, true]) {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+    if (persisted) {
+      await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "clips-recorder", "settings.json"),
+        JSON.stringify({ recordShortcut: "Ctrl+Shift+9" }),
+      );
+    }
+    const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+    const host = createSettingsHost({
+      stateDir: dir,
+      platform: "darwin",
+      session: () => session,
+      isCurrent: () => true,
+      openSignIn: async () => {},
+      services: {} as SettingsServices,
+      shortcutAction: () => {},
+      login: { get: () => false, set: () => {} },
+      // No OS registration at all: the port must refuse from its own table, like the source does
+      // before it registers anything.
+      accelerator: { isRegistered: () => false, register: () => true, unregister: () => {} },
+    });
+    try {
+      if (!persisted) {
+        await host.dispatch({
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+9",
+        });
+      }
+      // Source shortcuts.rs 401-417: "Pause/resume recording" is the last slot and must differ from
+      // the "Start/stop recording" value saved before it (in this run or in the file).
+      await expect(
+        host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Ctrl+Shift+9" }),
+      ).rejects.toMatchObject({
+        code: "invalid",
+        serverMessage: "Pause/resume recording needs a different shortcut.",
+      });
+      // A value no earlier row holds is accepted, even when it matches a source default (the
+      // source compares saved values only and applies the defaults per slot afterwards).
+      await expect(
+        host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Alt+Shift+C" }),
+      ).resolves.toBeUndefined();
+    } finally {
+      host.dispose();
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a refused shortcut names the row, as the source's own sentence does", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services: {} as SettingsServices,
+    shortcutAction: () => {},
+    login: { get: () => false, set: () => {} },
+    accelerator: {
+      isRegistered: (value) => value === "Ctrl+R",
+      register: () => true,
+      unregister: () => {},
+    },
+  });
+  try {
+    // Source shortcuts.rs 387-417: a duplicate is refused with "<row> needs a different shortcut."
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "recordShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      serverMessage: "Start/stop recording needs a different shortcut.",
+    });
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      serverMessage: "Pause/resume recording needs a different shortcut.",
+    });
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("shortcut callbacks cannot act after session change or disposal", async () => {
   for (const invalidate of ["session", "dispose"] as const) {
     const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
@@ -239,5 +328,99 @@ test("shortcut callbacks cannot act after session change or disposal", async () 
       host.dispose();
       await NodeFSP.rm(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test("settings snapshot falls back to local truth when the settings service is unavailable", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(dir, "clips-recorder", "settings.json"),
+    JSON.stringify({ hideWhenInactive: true, recordShortcut: "Cmd+R", voiceShortcut: "both" }),
+  );
+  const session = {
+    cookies: { on() {}, removeListener() {} },
+    fetch: async () => {
+      throw Error("offline");
+    },
+  } as unknown as Session;
+  const services = {
+    readSnapshot: async () => {
+      throw new SettingsError("unavailable");
+    },
+    getFeatureConfig: async () => ({ voiceEnabled: false, localRecordingMode: "composed" }),
+  } as unknown as SettingsServices;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services,
+    login: { get: () => true, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  });
+  try {
+    const snapshot = (await host.dispatch({ operation: "snapshot" })) as {
+      general: {
+        launchAtLogin: boolean;
+        hideWhenInactive: boolean;
+        accessRows: Array<{ key: string; granted: boolean | null }>;
+      };
+      recording: { localRecordingMode: string; recordShortcut: string };
+      advanced: { signedInAs: string | null };
+      dictation: { enabled: boolean; shortcut: string };
+      labs: { signedIn: boolean; values: unknown[] };
+      preferences: { hideWhenInactive?: boolean; recordShortcut?: string };
+    };
+    expect(snapshot.general.launchAtLogin).toBe(true);
+    expect(snapshot.general.hideWhenInactive).toBe(true);
+    expect(snapshot.recording.localRecordingMode).toBe("composed");
+    expect(snapshot.recording.recordShortcut).toBe("Cmd+R");
+    expect(snapshot.dictation.enabled).toBe(false);
+    expect(snapshot.dictation.shortcut).toBe("both");
+    expect(snapshot.advanced.signedInAs).toBeNull();
+    expect(snapshot.labs.signedIn).toBe(false);
+    expect(snapshot.preferences.hideWhenInactive).toBe(true);
+    expect(snapshot.general.accessRows.map((row) => row.key)).toEqual([
+      "screen",
+      "microphone",
+      "camera",
+      "speech",
+      "input-monitoring",
+    ]);
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("sign-in snapshot reports the service origin when its service is unavailable", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  const services = {
+    readSignIn: async () => {
+      throw new SettingsError("unavailable");
+    },
+  } as unknown as SettingsServices;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    serviceBaseUrl: "https://labs.agent-native.com/clips",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services,
+    login: { get: () => false, set: () => {} },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  });
+  try {
+    await expect(host.dispatch({ operation: "signin.snapshot" })).resolves.toEqual({
+      serverHost: "labs.agent-native.com",
+      serverReachable: true,
+    });
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
   }
 });

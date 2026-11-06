@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bridge } from "./controller.ts";
+import { desktopRecoveryCopy } from "./i18n/en-US.ts";
 import {
   RecordingRecovery,
   RecordingRecoveryPage,
@@ -28,7 +29,6 @@ const initial: RecordingRecoveryState = {
   authenticated: false,
   finalizing: false,
 };
-const message = "That didn’t work. Please try again.";
 export function RecoveryRoot({
   children,
 }: {
@@ -66,7 +66,7 @@ export function RecoveryRoot({
         setState((s) => ({
           ...s,
           refreshing: false,
-          lookupErrors: [{ kind: "native", cause: message }],
+          lookupErrors: [{ kind: "native", cause: desktopRecoveryCopy.lookupFailed }],
         }));
     }
   }, []);
@@ -89,7 +89,7 @@ export function RecoveryRoot({
       off();
     };
   }, [refresh]);
-  const error = (key: string, text = message) =>
+  const error = (key: string, text: string = desktopRecoveryCopy.actionFailed) =>
     setState((s) => ({ ...s, actionErrors: { ...s.actionErrors, [key]: text } }));
   const run = async (command: string, upload: PendingDesktopUpload) => {
     const epoch = accountEpoch.current;

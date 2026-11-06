@@ -43,6 +43,8 @@ export function bootMeetingDesktopElectron(
   options: Omit<DesktopMeetingOptions, "createSurfaces"> & {
     electron: MeetingElectronHost;
     trayIcon: string;
+    /** The host supplies isolated preload and scoped pointer registration. */
+    createFloatingWindow?(config: SurfaceWindowOptions): SurfaceWindow;
     trayFeed?: Omit<MeetingSurfacesOptions["tray"], "destroy"> & { release(): void };
     backgroundProof?: boolean;
     platform?: string;
@@ -115,7 +117,8 @@ export function bootMeetingDesktopElectron(
           })();
       return bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
-        createWindow: (config) => new electron.BrowserWindow(config),
+        createWindow: (config) =>
+          options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,
         ...(electron.Notification
           ? {
