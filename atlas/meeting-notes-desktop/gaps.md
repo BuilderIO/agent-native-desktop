@@ -71,3 +71,20 @@ the body, and the calendar event gives `joinUrl`, but neither is the VCAM metada
 from the calendar `joinUrl` would be wrong in a visible way (a calendar join link is not the mic-app's
 conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
 (`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
+
+## Notice action is a split button in the original (recorded, not built)
+
+Measured 11/6 against the real notice capture (`granola-states/2-call-detected/real-notice-zoom-1104/`):
+the original's action row is a **segmented control** — a primary segment (icon + label + second line)
+and a disclosure segment with a chevron, separated by a hairline, inside one `rounded-xl` group.
+Opening the chevron shows a menu with `Join Meeting` (only when the event has a join link and the
+notice was not triggered by a mic app), `Cancel` (only while auto-start is counting), `Open Granola`,
+`Turn off notifications for <app>`, and `Change Notification Settings`; the source renders the split
+button and its `menuItems` at notification chunk 1154-1265 (group `flex shrink-0 rounded-xl shadow-xs`,
+disclosure `h-12 rounded-l-none border-l-0 p-1.5`, menu items at 1208-1265).
+
+Ours is a single button with no disclosure and no menu, so three of those four actions have no control.
+Not built here on purpose: it needs a popover inside a 104 pt-tall transparent panel window, a window
+resize path while the menu is open, and three new notice actions wired through the surface action
+allowlist. That is a flow restructure, not a style change. The action's height already matches the
+source's 48 px (`a93d219e2`), so the card geometry is correct without it.
