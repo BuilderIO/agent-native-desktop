@@ -597,6 +597,51 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
+  // saved guides and saves them back into the feature config. The port had the editable component but
+  // nothing routed to it, so the settings button answered with the unavailable-services sentence.
+  it("opens the region guide editor, saves the guides and closes it", async () => {
+    const services = {
+      getFeatureConfig: async () => ({
+        regionGuides: { rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }] },
+      }),
+      setFeatureConfig: async (_session: unknown, config: unknown) => {
+        saved = config as Record<string, unknown>;
+      },
+    };
+    let saved: Record<string, unknown> | undefined;
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "openRegionGuideEditor");
+    const editor = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides-editor"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(editor.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(editor), "regionGuides")).resolves.toMatchObject({
+      rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }],
+    });
+    await expect(
+      f.invoke(f.windows.indexOf(editor), "saveRegionGuides", {
+        rects: [
+          { id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 },
+          { id: "bad", x: 2, y: 0, width: 0.1, height: 0.1 },
+        ],
+      }),
+    ).resolves.toBeUndefined();
+    expect(saved).toMatchObject({
+      regionGuides: { rects: [{ id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 }] },
+    });
+    expect(editor.destroy).toHaveBeenCalled();
+  });
+
   // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
   // start attempt (nothing is recorded yet), instead of asking to discard a recording that never began.
   it("cancels the start attempt when the cancel accelerator is pressed during the countdown", async () => {
