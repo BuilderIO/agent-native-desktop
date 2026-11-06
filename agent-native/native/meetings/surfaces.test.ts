@@ -53,13 +53,20 @@ function fixture(
     setIgnoreMouseEvents(ignore: boolean) {
       this.mouseIgnored.push(ignore);
     }
-    setFocusable(_value: boolean) {}
+    focusable: boolean[] = [];
+    setFocusable(value: boolean) {
+      this.focusable.push(value);
+    }
     bounds?: { x: number; y: number; width: number; height: number };
     setBounds(bounds: { x: number; y: number; width: number; height: number }) {
       this.bounds = bounds;
     }
+    focused = 0;
     showInactive() {
       this.shown++;
+    }
+    focus() {
+      this.focused++;
     }
     hide() {
       this.hidden++;
@@ -185,12 +192,16 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   notice.navigate("meeting-action://constructor");
   NodeAssert.deepEqual(f.calls, ["one", "stop", "start"]);
   NodeAssert.ok(f.windows.every((w) => w.shown === 1));
+  // Retired: "every surface is non-focusable". The notice must be focusable for its buttons to
+  // receive the click (a macOS window that cannot become key drops the mouseDown); the rest stay
+  // non-focusable.
+  NodeAssert.ok(f.optionsSeen.some((o) => o.focusable === true));
+  NodeAssert.ok(f.optionsSeen.some((o) => o.focusable !== true));
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
         o.type === "panel" &&
         o.hiddenInMissionControl === true &&
-        !o.focusable &&
         !o.webPreferences.nodeIntegration &&
         o.webPreferences.sandbox &&
         o.webPreferences.contextIsolation,
@@ -297,6 +308,28 @@ NodeTest.test("hide and dispose prevent in-flight loads from showing", async () 
   NodeAssert.equal(w.shown, 1);
   NodeAssert.equal(w.destroyed, true);
 });
+NodeTest.test("the focusable notice still never takes focus when it appears", async () => {
+  // Making the panel focusable must not turn the card into a focus grabber: it is shown with
+  // showInactive() and never focused, so the call app keeps the keyboard while it appears.
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test no focus steal", "started", undefined, "Zoom", false);
+  NodeAssert.equal(f.optionsSeen[0]!.show, false);
+  NodeAssert.equal(f.windows[0]!.shown, 1);
+  NodeAssert.equal(f.windows[0]!.focused, 0);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the notice window can become key so its buttons take the first click", async () => {
+  // A non-focusable macOS panel never receives a mouseDown, which is why "hover works, clicks pass
+  // through" reproduced on 0.2.341. The card must be a focusable non-activating panel instead.
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test clickable", "started", undefined, "Zoom", false);
+  NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
+  NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+  NodeAssert.equal(f.windows[0]!.focusable.at(-1), true);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("end prompt actions and opt-in corner entry with cooldown", async () => {
   const f = fixture();
   await f.surfaces.showEndPrompt("Meeting ended");
@@ -627,7 +660,9 @@ NodeTest.test(
       await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
       const notice = f.windows[0]!;
       NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
-      NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+      // Retired expectation (was `false`): a macOS window that cannot become key never receives the
+      // mouseDown, so the card was dead - Steve hit the same dead buttons on the original.
+      NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
       NodeAssert.equal(notice.shown, 1);
       // No pointer movement or timer tick is needed when the card appears beneath it.
       NodeAssert.deepEqual(notice.mouseIgnored, [true, false]);
@@ -1667,7 +1702,9 @@ NodeTest.test("visible notices accept input without a cursor poll or hover prelo
         await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
       const notice = f.windows[0]!;
       NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
-      NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+      // Retired expectation (was `false`): a macOS window that cannot become key never receives the
+      // mouseDown, so the card was dead - Steve hit the same dead buttons on the original.
+      NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
       NodeAssert.deepEqual(notice.mouseIgnored, [false]);
       t.mock.timers.tick(250);
       NodeAssert.deepEqual(notice.mouseIgnored, [false]);
