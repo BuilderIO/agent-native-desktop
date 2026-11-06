@@ -2090,3 +2090,10 @@ NodeTest.test(
     );
   },
 );
+
+NodeTest.test("the recording pill's note row hovers to white at 10%", () => {
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill:not\(\.recovery\) \.pill-note:hover\{background:rgba\(255,255,255,\.1\)\}/,
+  );
+});

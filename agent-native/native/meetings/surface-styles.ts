@@ -30,4 +30,6 @@ body.transcript .bubble-panel{padding:0;gap:0}.bubble-viewport{display:flex;flex
 @media(prefers-reduced-motion:reduce){.recording-pill:not(.recovery) .pill-transcript{animation:none}}
 /* The hover panel scales from its bottom corner on the dock's side (the dock is always on the right edge here). */
 body.transcript .recording-panel{transform-origin:100% 100%}
+/* The note row's hover is white at 10%, the meeting row's own tint (the capture row keeps its inset overlay). */
+.recording-pill:not(.recovery) .pill-note:hover{background:rgba(255,255,255,.1)}
 `;
