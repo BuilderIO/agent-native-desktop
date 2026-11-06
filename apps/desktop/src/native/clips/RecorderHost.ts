@@ -708,6 +708,11 @@ export async function createRecorderHost(options: {
           ...currentConfig,
           regionGuides: { ...previousGuides, rects },
         } as never);
+        // The editor closes itself once this save resolves (closeRegionGuideEditor); destroying the sender
+        // inside its own invoke would leave that page's promise pending forever.
+        return;
+      }
+      if (command === "closeRegionGuideEditor") {
         const editor = windows.get("guides-editor");
         if (editor && !editor.isDestroyed()) editor.destroy();
         windows.delete("guides-editor");

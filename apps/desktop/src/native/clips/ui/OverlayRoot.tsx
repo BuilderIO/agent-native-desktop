@@ -117,6 +117,9 @@ function GuidesEditorRoot() {
             await bridge().request("saveRegionGuides", { rects: next });
             setRects(next);
             setFailed(false);
+            void bridge()
+              .request("closeRegionGuideEditor")
+              .catch(() => {});
           } catch {
             setFailed(true);
             throw new Error("The guides could not be saved.");
