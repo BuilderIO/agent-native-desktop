@@ -201,6 +201,95 @@ test("login write followed by failed readback reports an uncertain outcome", asy
   }
 });
 
+test("a saved shortcut cannot reuse a value an earlier row already saved", async () => {
+  for (const persisted of [false, true]) {
+    const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+    if (persisted) {
+      await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "clips-recorder", "settings.json"),
+        JSON.stringify({ recordShortcut: "Ctrl+Shift+9" }),
+      );
+    }
+    const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+    const host = createSettingsHost({
+      stateDir: dir,
+      platform: "darwin",
+      session: () => session,
+      isCurrent: () => true,
+      openSignIn: async () => {},
+      services: {} as SettingsServices,
+      shortcutAction: () => {},
+      login: { get: () => false, set: () => {} },
+      // No OS registration at all: the port must refuse from its own table, like the source does
+      // before it registers anything.
+      accelerator: { isRegistered: () => false, register: () => true, unregister: () => {} },
+    });
+    try {
+      if (!persisted) {
+        await host.dispatch({
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+9",
+        });
+      }
+      // Source shortcuts.rs 401-417: "Pause/resume recording" is the last slot and must differ from
+      // the "Start/stop recording" value saved before it (in this run or in the file).
+      await expect(
+        host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Ctrl+Shift+9" }),
+      ).rejects.toMatchObject({
+        code: "invalid",
+        serverMessage: "Pause/resume recording needs a different shortcut.",
+      });
+      // A value no earlier row holds is accepted, even when it matches a source default (the
+      // source compares saved values only and applies the defaults per slot afterwards).
+      await expect(
+        host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Alt+Shift+C" }),
+      ).resolves.toBeUndefined();
+    } finally {
+      host.dispose();
+      await NodeFSP.rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a refused shortcut names the row, as the source's own sentence does", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services: {} as SettingsServices,
+    shortcutAction: () => {},
+    login: { get: () => false, set: () => {} },
+    accelerator: {
+      isRegistered: (value) => value === "Ctrl+R",
+      register: () => true,
+      unregister: () => {},
+    },
+  });
+  try {
+    // Source shortcuts.rs 387-417: a duplicate is refused with "<row> needs a different shortcut."
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "recordShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      serverMessage: "Start/stop recording needs a different shortcut.",
+    });
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      serverMessage: "Pause/resume recording needs a different shortcut.",
+    });
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("shortcut callbacks cannot act after session change or disposal", async () => {
   for (const invalidate of ["session", "dispose"] as const) {
     const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));

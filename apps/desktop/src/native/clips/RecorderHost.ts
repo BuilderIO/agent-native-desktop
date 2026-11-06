@@ -9,6 +9,8 @@ import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
+import { DEFAULT_RECORDING_SHORTCUTS, recordingShortcuts } from "./RecordingShortcuts.ts";
+import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
 import { SettingsError } from "./SettingsBackend.ts";
@@ -17,12 +19,18 @@ import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
-import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type Mode = "popover" | "controls" | "bubble" | "settings" | "sign-in" | OverlayMode;
+type Mode =
+  | "popover"
+  | "controls"
+  | "bubble"
+  | "settings"
+  | "sign-in"
+  | "guides-editor"
+  | OverlayMode;
 const channel = "desktop:clips-recorder";
 const commandChannel = "desktop:clips-command";
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -96,7 +104,6 @@ export async function createRecorderHost(options: {
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
-  const controlShortcuts = new Set<string>();
   let disposed = false;
   let active = false;
   let settingsSession: Electron.Session | undefined;
@@ -126,13 +133,48 @@ export async function createRecorderHost(options: {
       closeSettingsScope();
       const owner = options.session();
       settingsSession = owner;
+      const settingsSource = options.settings;
       settingsHost = createSettingsHost({
-        ...options.settings,
+        ...settingsSource,
+        // Source config.rs:388 runs reconcile_region_guides after every feature-config save, which is how
+        // "keep guides visible" takes effect the moment it is toggled.
+        services: {
+          ...settingsSource.services,
+          // Every feature-config write goes through setFeatureConfig (the service coordinator's patch
+          // ends there), so the guides reconcile here like config.rs:388 does after a save.
+          setFeatureConfig: async (owner: never, config: never) => {
+            await settingsSource.services.setFeatureConfig(owner, config);
+            await reapplyCaptureExclusion();
+            await refreshAutoHidePopover();
+            await reconcileGuides();
+          },
+        },
         stateDir: options.stateDir,
         serviceBaseUrl,
         platform: options.platform,
         session: () => owner,
         isCurrent: () => settingsSession === owner && settingsCurrent(),
+        // Source app.tsx 7359-7365 / clips/mod.rs:1156: "Edit" on Screen region guides opens the guide
+        // editor overlay. That window belongs to this host, not to the settings services.
+        onShowRegionGuideEditor: () => openGuidesEditor(),
+        onOpenFolder: (folder) => openStateFolder(folder),
+        // Source app.tsx set_custom_shortcuts: the recorder's own shortcuts are saved through this
+        // host and act through the recorder. Voice dictation belongs to the shell's Voice app, so
+        // that key is refused here rather than registered as a dead accelerator.
+        handlesShortcut: (key) => key !== "voiceCustomShortcut",
+        shortcutAction: (key) => {
+          if (key === "popoverShortcut") {
+            void show().catch(options.onError);
+            return;
+          }
+          if (key === "recordShortcut") {
+            recordShortcutAction();
+            return;
+          }
+          if (key === "pauseShortcut") pauseRecordingAction();
+          if (key === "cancelShortcut") cancelRecordingAction();
+        },
+        onShortcutSaved: (key, value) => shortcutPreferenceSaved(key, value),
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -267,6 +309,73 @@ export async function createRecorderHost(options: {
       ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
     });
   });
+  // Source util.rs:340-356 reapply_capture_exclusion_to_overlays: the guides and the region border are
+  // always capture-excluded, every other recorder window is excluded unless "Show Clips in screen
+  // captures" is on, and that setting takes effect the moment it changes (config.rs:383-388).
+  const privateWindow = (mode: Mode) =>
+    mode === "guides" || mode === "guides-editor" || mode === "border";
+  // Source auto_hide_popover_enabled (config.rs:340-341) defaults to true; the port also honours the
+  // older local preference so an existing settings file keeps working. Cached because the source reads it
+  // synchronously on blur (lib.rs:112); show() and every feature-config write refresh it.
+  let autoHidePopover = true;
+  async function refreshAutoHidePopover() {
+    const preferences: Record<string, unknown> = await readStoredPreferences(
+      options.stateDir,
+    ).catch(() => ({}));
+    if (preferences.hideWhenInactive === true) autoHidePopover = true;
+    else if (preferences.hideWhenInactive === false) autoHidePopover = false;
+    else {
+      const config = await featureConfigForEditor();
+      autoHidePopover = !(
+        object(config) && (config as Record<string, unknown>).autoHidePopoverEnabled === false
+      );
+    }
+  }
+  async function captureExclusionVisible() {
+    const config = await featureConfigForEditor();
+    return object(config) && (config as Record<string, unknown>).showInScreenCapture === true;
+  }
+  function applyCaptureExclusion(mode: Mode, window: Electron.BrowserWindow, visible: boolean) {
+    window.setContentProtection(privateWindow(mode) || !visible);
+  }
+  async function reapplyCaptureExclusion() {
+    const visible = await captureExclusionVisible();
+    for (const [mode, window] of windows)
+      if (!window.isDestroyed()) applyCaptureExclusion(mode, window, visible);
+  }
+  // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording, the outlines stay on
+  // screen only when the person asked to keep them visible; every feature-config save re-runs this.
+  async function reconcileGuides() {
+    if (active) return;
+    const config = await featureConfigForEditor();
+    const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+    const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
+    const show = guides?.alwaysVisible === true && guides?.enabled !== false && rects.length > 0;
+    await overlays.showGuides(show ? rects : []);
+  }
+  async function featureConfigForEditor() {
+    if (!options.settings) return undefined;
+    try {
+      return await options.settings.services.getFeatureConfig(options.session());
+    } catch {
+      return undefined;
+    }
+  }
+  // Source app.tsx 4887/4895: the Troubleshooting rows open real folders. Drafts live in this state
+  // directory (the spool keeps them); logs are the app's own log directory.
+  async function openStateFolder(folder: "drafts" | "logs") {
+    const target = folder === "drafts" ? dir : Electron.app.getPath("logs");
+    await NodeFSP.mkdir(target, { recursive: true, mode: 0o700 }).catch(() => {});
+    const failure = await Electron.shell.openPath(target);
+    if (failure) throw new Error("The folder could not be opened.");
+  }
+  // Source show_region_guide_editor (clips/mod.rs:1156): one editor window on the monitor.
+  async function openGuidesEditor() {
+    const window = await windowFor("guides-editor");
+    if (window.isDestroyed()) return;
+    window.setBounds(captureDisplay().bounds);
+    window.showInactive();
+  }
   const send = (mode: Mode, command: string) => {
     const window = windows.get(mode);
     if (window && !window.isDestroyed()) window.webContents.send(commandChannel, command);
@@ -323,7 +432,14 @@ export async function createRecorderHost(options: {
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
     const work = (async () => {
-      const fullSurface = ["countdown", "region", "guides", "border", "preparing"].includes(mode);
+      const fullSurface = [
+        "countdown",
+        "region",
+        "guides",
+        "border",
+        "preparing",
+        "guides-editor",
+      ].includes(mode);
       const bubbleExtent = mode === "bubble" && (await loadBubbleSize()) === "medium" ? 288 : 216;
       if (mode === "bubble") {
         bubbleCameraDeviceId = cameraDeviceId;
@@ -382,7 +498,15 @@ export async function createRecorderHost(options: {
       });
       options.registerWindow(window);
       windows.set(mode, window);
-      if (mode !== "popover") window.setContentProtection(true);
+      // Excluded until the stored setting says otherwise: the source's default is off (config.rs:239), and
+      // resolving it must not block window creation (an await here let a caller use a half-built window).
+      applyCaptureExclusion(mode, window, false);
+      void captureExclusionVisible()
+        .then((visible) => {
+          if (!visible || window.isDestroyed()) return;
+          applyCaptureExclusion(mode, window, true);
+        })
+        .catch(() => {});
       window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -399,10 +523,14 @@ export async function createRecorderHost(options: {
       });
       if (mode === "popover")
         window.on("blur", () => {
-          if (!active) {
-            send("popover", "hide");
-            window.hide();
-          }
+          if (active) return;
+          // Source lib.rs:107-160 schedule_popover_dismissal: a blur hides the popover only while
+          // "Hide when inactive" is on, which is the source default (config.rs:161-163). The port hid it
+          // unconditionally, so turning that row off changed nothing.
+          if (!autoHidePopover) return;
+          if (windows.get("popover") !== window || window.isDestroyed()) return;
+          send("popover", "hide");
+          window.hide();
         });
       await window.loadFile(document, {
         hash:
@@ -436,8 +564,7 @@ export async function createRecorderHost(options: {
   function idle() {
     active = false;
     overlays.clear();
-    for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-    controlShortcuts.clear();
+    void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
@@ -492,6 +619,10 @@ export async function createRecorderHost(options: {
     // Storage, local recording mode and the session can all change while this window is hidden
     // (Connect storage in the browser, a Settings change, signing in), so ask for a re-read.
     window.webContents.send(commandChannel, "refreshState");
+    // Source lib.rs:486 reconciles the guides at startup; showing the recorder is the same moment for a
+    // person who asked to keep the outlines visible between recordings.
+    await refreshAutoHidePopover();
+    void reconcileGuides();
   }
   const publishCompletion = () => {
     if (completionState) send("controls", JSON.stringify(completionState));
@@ -609,6 +740,62 @@ export async function createRecorderHost(options: {
     )
       throw new Error("Untrusted recorder caller");
     const mode = [...windows].find(([, window]) => window.webContents === event.sender)?.[0];
+    if (mode === "guides-editor") {
+      if (command === "regionGuides" && mode === "guides-editor") {
+        const config = await featureConfigForEditor();
+        const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+        return {
+          rects: Array.isArray(guides?.rects) ? guides.rects : [],
+          enabled: guides?.enabled !== false,
+          alwaysVisible: guides?.alwaysVisible === true,
+        };
+      }
+      if (command === "saveRegionGuides" && mode === "guides-editor" && object(payload)) {
+        if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+        if (!Array.isArray(payload.rects) || payload.rects.length > 64)
+          throw new Error("Invalid region guides");
+        const rects = payload.rects
+          .filter((rect) => object(rect))
+          .map((rect) => ({
+            id: String((rect as Record<string, unknown>).id ?? "").slice(0, 64),
+            x: Number((rect as Record<string, unknown>).x),
+            y: Number((rect as Record<string, unknown>).y),
+            width: Number((rect as Record<string, unknown>).width),
+            height: Number((rect as Record<string, unknown>).height),
+          }))
+          .filter(
+            (rect) =>
+              [rect.x, rect.y, rect.width, rect.height].every(
+                (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+              ) &&
+              rect.width > 0 &&
+              rect.height > 0,
+          );
+        const owner = options.session();
+        const currentConfig = (await options.settings.services.getFeatureConfig(owner)) as Record<
+          string,
+          unknown
+        >;
+        const previousGuides = object(currentConfig.regionGuides)
+          ? (currentConfig.regionGuides as Record<string, unknown>)
+          : {};
+        await options.settings.services.setFeatureConfig(owner, {
+          ...currentConfig,
+          regionGuides: { ...previousGuides, rects },
+        } as never);
+        await reconcileGuides();
+        // The editor closes itself once this save resolves (closeRegionGuideEditor); destroying the sender
+        // inside its own invoke would leave that page's promise pending forever.
+        return;
+      }
+      if (command === "closeRegionGuideEditor") {
+        const editor = windows.get("guides-editor");
+        if (editor && !editor.isDestroyed()) editor.destroy();
+        windows.delete("guides-editor");
+        return;
+      }
+      throw new Error("Recorder operation unavailable");
+    }
     if (command === "bubble" && mode === "bubble") {
       const owner = windows.get(mode);
       const epoch = uploadEpoch;
@@ -635,6 +822,18 @@ export async function createRecorderHost(options: {
       object(payload)
     )
       return overlays.complete(mode, payload.result);
+    // Source app.tsx 4517-4533 + record.tsx 3775-3798: a restart during the countdown cancels the
+    // current attempt and starts a new one. The popover asks for the cancel so it can order its own
+    // restart decision after this overlay resolves, instead of racing two messages.
+    if (
+      command === "control" &&
+      mode === "popover" &&
+      object(payload) &&
+      payload.action === "cancel-countdown"
+    ) {
+      overlays.cancel();
+      return;
+    }
     if (
       command === "overlayLayout" &&
       mode === "controls" &&
@@ -867,6 +1066,11 @@ export async function createRecorderHost(options: {
         return { authed: false };
       }
     }
+    // Source tray.rs:379 and the settings row both open the guide editor; the popover may too.
+    if (command === "openRegionGuideEditor" && (mode === "popover" || mode === "settings")) {
+      await openGuidesEditor();
+      return;
+    }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
@@ -998,19 +1202,14 @@ export async function createRecorderHost(options: {
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
-      for (const [shortcut, command] of [
-        ["Alt+Shift+P", "toggle-pause"],
-        ["Alt+Shift+R", "confirm-restart"],
-        ["Alt+Shift+C", "confirm-delete"],
-      ] as const) {
-        if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
-          continue;
-        if (
-          Electron.globalShortcut.register(shortcut, () =>
-            command === "toggle-pause" ? send("popover", command) : send("controls", command),
-          )
-        )
-          controlShortcuts.add(shortcut);
+      // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: outlines
+      // from the feature config are drawn while a recording runs, and are capture-excluded so they never
+      // reach the clip. The setting existed and nothing drew it.
+      {
+        const config = await featureConfigForEditor();
+        const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+        const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
+        if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
       }
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
@@ -1065,8 +1264,6 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
       active = false;
       overlays.clear();
-      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-      controlShortcuts.clear();
       windows.get("bubble")?.destroy();
       windows.delete("bubble");
       completionState = {
@@ -1452,13 +1649,107 @@ export async function createRecorderHost(options: {
     throw new Error("Invalid recorder operation");
   };
   Electron.ipcMain.handle(channel, handler);
-  const shortcut = "CommandOrControl+Shift+L";
-  const registered =
-    !Electron.globalShortcut.isRegistered(shortcut) &&
-    Electron.globalShortcut.register(shortcut, () => {
-      void show().catch(options.onError);
-    });
-  if (!registered) options.onError(new Error("Clips shortcut is already in use"));
+  // Source shortcuts.rs + app.tsx set_custom_shortcuts: registered at launch, not only after Settings
+  // opens. Start/stop stops a live recording, else opens the recorder; popover has no source default.
+  const startupShortcuts = recordingShortcuts(
+    await readStoredPreferences(options.stateDir).catch(() => ({})),
+  );
+  function recordShortcutAction() {
+    if (active) {
+      send("controls", "stop");
+      return;
+    }
+    void show().catch(options.onError);
+  }
+  // Source app.tsx 4517-4533 cancelStart: before capture has begun the cancel accelerator aborts the
+  // start attempt (countdown or region) - nothing is recorded yet, so it must not ask to discard.
+  function cancelRecordingAction() {
+    if (active) {
+      send("controls", "confirm-delete");
+      return;
+    }
+    overlays.cancel();
+  }
+  function pauseRecordingAction() {
+    if (active) send("popover", "toggle-pause");
+  }
+  // Source record.tsx 3775-3798: a restart during the countdown cancels that attempt and starts a new
+  // one with the same options; once a recording runs it goes through the confirmed restart instead.
+  function restartRecordingAction() {
+    if (active) {
+      send("controls", "confirm-restart");
+      return;
+    }
+    send("popover", "restart-countdown");
+  }
+  // Restart has no settings row in the source, so it is registered with its default only.
+  type ShortcutPreference =
+    | "recordShortcut"
+    | "popoverShortcut"
+    | "pauseShortcut"
+    | "restartShortcut"
+    | "cancelShortcut";
+  const openPopoverAction = () => void show().catch(options.onError);
+  const shortcutActions: Record<ShortcutPreference, () => void> = {
+    recordShortcut: recordShortcutAction,
+    popoverShortcut: openPopoverAction,
+    pauseShortcut: pauseRecordingAction,
+    restartShortcut: restartRecordingAction,
+    cancelShortcut: cancelRecordingAction,
+  };
+  const shortcutDefaults: Record<ShortcutPreference, string | null> = {
+    recordShortcut: DEFAULT_RECORDING_SHORTCUTS.record,
+    popoverShortcut: null,
+    pauseShortcut: DEFAULT_RECORDING_SHORTCUTS.pause,
+    restartShortcut: DEFAULT_RECORDING_SHORTCUTS.restart,
+    cancelShortcut: DEFAULT_RECORDING_SHORTCUTS.cancel,
+  };
+  const shortcutAccelerators: Record<ShortcutPreference, string | null> = {
+    recordShortcut: startupShortcuts.record,
+    popoverShortcut: startupShortcuts.popover,
+    pauseShortcut: startupShortcuts.pause,
+    restartShortcut: startupShortcuts.restart,
+    cancelShortcut: startupShortcuts.cancel,
+  };
+  const persistentShortcuts = new Map<ShortcutPreference, string>();
+  let shortcutConflictReported = false;
+  function registerPersistentShortcut(
+    key: ShortcutPreference,
+    accelerator: string | null,
+    action: () => void,
+  ) {
+    if (!accelerator) return;
+    const conflict = () => {
+      if (!shortcutConflictReported) options.onError(new Error("Clips shortcut is already in use"));
+      shortcutConflictReported = true;
+    };
+    if (Electron.globalShortcut.isRegistered(accelerator)) {
+      conflict();
+      return;
+    }
+    if (Electron.globalShortcut.register(accelerator, action))
+      persistentShortcuts.set(key, accelerator);
+    else conflict();
+  }
+  function releasePersistentShortcut(key: ShortcutPreference) {
+    const accelerator = persistentShortcuts.get(key);
+    if (!accelerator) return;
+    Electron.globalShortcut.unregister(accelerator);
+    persistentShortcuts.delete(key);
+  }
+  for (const key of Object.keys(shortcutActions) as ShortcutPreference[])
+    registerPersistentShortcut(key, shortcutAccelerators[key], shortcutActions[key]);
+  // Settings saves a replacement: drop the launch registration so only the new value stays live, and
+  // restore the source's default when a value is cleared.
+  function shortcutPreferenceSaved(key: string, value: string) {
+    if (!(key in shortcutActions)) return;
+    const preference = key as ShortcutPreference;
+    releasePersistentShortcut(preference);
+    if (!value.trim()) {
+      const fallback = shortcutDefaults[preference];
+      if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
+    }
+  }
   function releaseCapture() {
     if (uploadInFlight) return;
     uploader.discardPending();
@@ -1618,9 +1909,9 @@ export async function createRecorderHost(options: {
       stopWatching();
       overlays.clear();
       bubbleHost.stop();
-      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-      controlShortcuts.clear();
-      if (registered) Electron.globalShortcut.unregister(shortcut);
+      for (const accelerator of persistentShortcuts.values())
+        Electron.globalShortcut.unregister(accelerator);
+      persistentShortcuts.clear();
       Electron.ipcMain.removeHandler(channel);
       captureSession.setDisplayMediaRequestHandler(null);
       captureSession.setPermissionCheckHandler(null);

@@ -58,6 +58,19 @@ export interface SettingsHostOptions {
   providerStatus?: BackendOptions["providerStatus"];
   requestWorkspaceApproval?: BackendOptions["requestWorkspaceApproval"];
   shortcutAction?: (key: ShortcutKey) => void;
+  /** Which shortcut keys this host can actually honour; an unhandled key is refused rather than
+   *  registered as a dead global accelerator. Defaults to every key when a shortcutAction exists. */
+  handlesShortcut?: (key: ShortcutKey) => boolean;
+  /** Called when a shortcut preference is saved, before this host registers the new value: a host that
+   *  registered the launch-time value itself (Clips does, for start/stop and the popover accelerator)
+   *  drops it here so only the new value stays live. */
+  onShortcutSaved?: (key: ShortcutKey, value: string) => void;
+  /** Source app.tsx:7363 sends the native command show_region_guide_editor, which opens the guide
+   *  editor overlay; the host that owns the windows supplies it rather than the service layer. */
+  onShowRegionGuideEditor?: () => Promise<void> | void;
+  /** Source app.tsx:4887/4895 and 7355/8913: the Troubleshooting rows open the drafts and log folders.
+   *  The host that owns the state directory opens them; services.action stays the fallback. */
+  onOpenFolder?: (folder: "drafts" | "logs") => Promise<void> | void;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
   login?: { get: () => boolean; set: (enabled: boolean) => void };
@@ -80,17 +93,55 @@ export function createSettingsHost(options: SettingsHostOptions) {
     if (!isCurrent()) throw new SettingsError("session_changed");
   };
   const services = createServiceCoordinator(options.services, options.session, isCurrent);
+  // Source shortcuts.rs set_custom_shortcuts: the refusal names the row in the source's own words
+  // ("Start/stop recording needs a different shortcut."), not a generic sentence.
+  // Source shortcuts.rs 401-417: the slots are compared in this order, each row refusing a value an
+  // earlier row already holds (the labels below are the source's own).
+  const shortcutRowOrder: string[] = [
+    "voiceCustomShortcut",
+    "popoverShortcut",
+    "recordShortcut",
+    "cancelShortcut",
+    "pauseShortcut",
+  ];
+  const shortcutLabels: Record<string, string> = {
+    voiceCustomShortcut: "Voice dictation",
+    popoverShortcut: "Open Clips",
+    recordShortcut: "Start/stop recording",
+    cancelShortcut: "Cancel recording",
+    pauseShortcut: "Pause/resume recording",
+  };
   async function registerShortcut(key: PreferenceKey, value: string) {
     current();
-    if (!isShortcut(key) || !options.shortcutAction) throw new SettingsError("unavailable");
+    if (!isShortcut(key) || !options.shortcutAction || !(options.handlesShortcut?.(key) ?? true))
+      throw new SettingsError("unavailable");
     const old = owned.get(key);
     if (old === value) return;
+    const needsDifferent = `${shortcutLabels[key] ?? "That shortcut"} needs a different shortcut.`;
+    if (value !== "") {
+      // Source shortcuts.rs 401-417 compares the SAVED values only (defaults are applied per slot
+      // afterwards), each row against the rows before it.
+      const saved = await backend.readPreferences();
+      const earlierKeys = shortcutRowOrder.slice(0, shortcutRowOrder.indexOf(key));
+      const heldEarlier = earlierKeys.some((earlier) => {
+        const heldValue = saved[earlier as ShortcutKey];
+        return (
+          (owned.get(earlier as ShortcutKey) ??
+            (typeof heldValue === "string" ? heldValue : "")) === value
+        );
+      });
+      if (heldEarlier) throw new SettingsError("invalid", needsDifferent);
+    }
     if (
       value &&
-      (!/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value) ||
-        accelerators.isRegistered(value))
+      !/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value)
     )
       throw new SettingsError("invalid");
+    // A host that registered this key at launch releases its own accelerator first, so the value is not
+    // refused as "already registered" (and a replacement never leaves two live accelerators).
+    options.onShortcutSaved?.(key, value);
+    if (value && accelerators.isRegistered(value))
+      throw new SettingsError("invalid", needsDifferent);
     if (
       value &&
       !accelerators.register(value, () => {
@@ -478,6 +529,11 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "native": {
         if (input.command === "choose_rewind_excluded_apps" && input.payload === undefined)
           return services.chooseExcluded();
+        // Source clips/mod.rs:1156 opens a window for this command; only the recorder host can.
+        if (input.command === "show_region_guide_editor" && options.onShowRegionGuideEditor) {
+          await options.onShowRegionGuideEditor();
+          return;
+        }
         const command = validateNative(input.command, input.payload);
         return services.fenced((session) => options.services.native(session, command), true);
       }
@@ -495,11 +551,16 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "rewind.prompt.copy":
       case "rewind.open":
       case "drafts.open":
-      case "logs.open":
+      case "logs.open": {
+        if (options.onOpenFolder) {
+          await options.onOpenFolder(input.operation === "drafts.open" ? "drafts" : "logs");
+          return;
+        }
         return services.fenced(
           (session) => options.services.action(session, input.operation as ServiceAction),
           true,
         );
+      }
       default:
         throw new SettingsError("invalid");
     }

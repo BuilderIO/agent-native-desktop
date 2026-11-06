@@ -22,6 +22,17 @@ import {
   type SettingsSnapshot,
 } from "./bridge-protocol.ts";
 import type { PreferenceKey } from "../../SettingsBackend.ts";
+
+// The keys whose refusal the source shows as "<row> needs a different shortcut." under the Open Clips and
+// dictation rows instead of the page banner.
+const shortcutKeys = new Set<string>([
+  "recordShortcut",
+  "cancelShortcut",
+  "pauseShortcut",
+  "popoverShortcut",
+  "voiceCustomShortcut",
+]);
+
 export interface SettingsRootProps {
   bridge?: SettingsBridge;
   onBack: () => void;
@@ -74,6 +85,9 @@ export function SettingsRoot({
       instructionsJob.current = null;
     };
   }, [load]);
+  // Source app.tsx 1257/8885: a refused shortcut is shown by its own sentence under the Open Clips row
+  // (and the dictation row), not as the page's error banner.
+  const [shortcutRegistrationError, setShortcutRegistrationError] = useState<string | null>(null);
   const perform = useCallback(
     async (payload: SettingsOperation) => {
       if (inFlight.current) throw new SettingsRequestError("operation_failed");
@@ -88,6 +102,8 @@ export function SettingsRoot({
       try {
         await invoke(bridge, payload);
         committed = true;
+        if (payload.operation === "preference.set" && shortcutKeys.has(String(payload.key)))
+          setShortcutRegistrationError(null);
         const request = ++sequence.current;
         const next = await invoke<SettingsSnapshot>(bridge, { operation: "snapshot" });
         if (current() && request === sequence.current) setState(next);
@@ -95,7 +111,12 @@ export function SettingsRoot({
         const message = committed
           ? "The change may have been saved, but settings could not be refreshed. Reload to check."
           : settingsErrorMessage(error, "That didn’t work. Please try again.");
-        if (current()) setError(message);
+        const shortcutSave =
+          payload.operation === "preference.set" && shortcutKeys.has(String(payload.key));
+        if (current()) {
+          if (shortcutSave) setShortcutRegistrationError(message);
+          else setError(message);
+        }
         throw error instanceof SettingsRequestError ? error : new Error(message);
       } finally {
         if (inFlight.current === operation) {
@@ -134,6 +155,7 @@ export function SettingsRoot({
   };
   const pref = (key: PreferenceKey, value: string | boolean) =>
     perform({ operation: "preference.set", key, value });
+  const shortcutPref = (key: PreferenceKey, value: string) => pref(key, value).catch(() => {});
   const feature = (patch: Record<string, unknown>) =>
     perform({ operation: "feature.patch", patch });
   const cmd = (
@@ -188,9 +210,9 @@ export function SettingsRoot({
           onCameraCutoutChange={(value) => {
             void pref("cameraCutout", value).catch(() => {});
           }}
-          onRecordShortcutChange={(value) => pref("recordShortcut", value)}
-          onCancelShortcutChange={(value) => pref("cancelShortcut", value)}
-          onPauseShortcutChange={(value) => pref("pauseShortcut", value)}
+          onRecordShortcutChange={(value) => shortcutPref("recordShortcut", value)}
+          onCancelShortcutChange={(value) => shortcutPref("cancelShortcut", value)}
+          onPauseShortcutChange={(value) => shortcutPref("pauseShortcut", value)}
           onLocalRecordingModeChange={(value) => {
             void feature({ localRecordingMode: value }).catch(() => {});
           }}
@@ -206,7 +228,8 @@ export function SettingsRoot({
           onShortcutChange={(value) => {
             void pref("voiceShortcut", value).catch(() => {});
           }}
-          onCustomShortcutChange={(value) => pref("voiceCustomShortcut", value)}
+          onCustomShortcutChange={(value) => shortcutPref("voiceCustomShortcut", value)}
+          shortcutRegistrationError={shortcutRegistrationError}
           onModeChange={(value) => {
             void pref("voiceMode", value).catch(() => {});
           }}
@@ -345,7 +368,8 @@ export function SettingsRoot({
           onShowInScreenCaptureChange={(value) => {
             void feature({ showInScreenCapture: value }).catch(() => {});
           }}
-          onPopoverShortcutChange={(value) => pref("popoverShortcut", value)}
+          onPopoverShortcutChange={(value) => shortcutPref("popoverShortcut", value)}
+          shortcutRegistrationError={shortcutRegistrationError}
           onOpenDraftsFolder={() => run({ operation: "drafts.open" })}
           onOpenLogs={() => run({ operation: "logs.open" })}
           onSignOut={() => {

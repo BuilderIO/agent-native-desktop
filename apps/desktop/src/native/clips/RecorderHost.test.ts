@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   clipboard: vi.fn(),
   dialog: vi.fn(),
+  shellOpenPath: vi.fn(),
   media: vi.fn(),
   askMedia: vi.fn(),
   relaunch: vi.fn(),
@@ -61,12 +62,19 @@ vi.mock("electron", () => ({
   clipboard: { writeText: mocks.clipboard },
   dialog: { showSaveDialog: mocks.dialog },
   systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
+  shell: { openPath: mocks.shellOpenPath },
+  app: {
+    getPath: (name: string) => `/fixture/${name}`,
+    getVersion: () => "0.0.0",
+    getName: () => "QA",
+  },
 }));
 
 async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
+  preferences?: Record<string, unknown>,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -119,6 +127,14 @@ async function fixture(
     return window;
   });
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
+  // Saved preferences must exist BEFORE the host is created: the host reads them at launch.
+  if (preferences) {
+    await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "clips-recorder", "settings.json"),
+      JSON.stringify(preferences),
+    );
+  }
   const openClip = vi.fn();
   const openLibrary = vi.fn();
   const openSettings = vi.fn();
@@ -541,11 +557,13 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
     f.host.dispose();
     f.host.dispose();
+    // The whole recording shortcut set is registered at launch and released on dispose (the
+    // popover accelerator has no default, so it is absent).
     expect(mocks.unregister.mock.calls).toEqual([
+      ["CommandOrControl+Shift+L"],
       ["Alt+Shift+P"],
       ["Alt+Shift+R"],
       ["Alt+Shift+C"],
-      ["CommandOrControl+Shift+L"],
     ]);
   });
   it("keeps camera controls on the camera window and closes only its camera", async () => {
@@ -586,9 +604,422 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
-  // Storage, the local recording mode and the session can all change while the popover is hidden
-  // (Connect storage in the browser, a Settings change, signing in), so showing it must ask for a
-  // re-read instead of leaving what was true at load.
+  // Source app.tsx 4887/4895 + 7355/8913: the Settings > Other sheet opens the drafts folder and the
+  // log folder. Those commands used to fall through to SettingsServices, which the shipped app cannot
+  // serve, so both controls were dead.
+  it("opens the drafts and log folders for the settings rows", async () => {
+    const services = {
+      action: async () => {
+        throw new Error("services.action must not be used when the host can open the folder");
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    mocks.shellOpenPath.mockResolvedValue("");
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(f.invoke(1, "settings", { operation: "drafts.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(f.invoke(1, "settings", { operation: "logs.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    const opened = mocks.shellOpenPath.mock.calls.map(([path]) => String(path));
+    expect(opened).toHaveLength(2);
+    expect(opened[0]).toContain("clips-recorder");
+    expect(opened[1]).toContain("logs");
+  });
+
+  // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: the saved
+  // outlines are drawn while a recording runs. The setting and the editor existed; nothing drew them.
+  it("draws the saved region guides while a recording runs and clears them after", async () => {
+    const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+    const services = {
+      getFeatureConfig: async () => ({ regionGuides: { enabled: true, rects: [rect] } }),
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(guides.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(guides), "overlayState")).resolves.toMatchObject({
+      rects: [rect],
+    });
+    await f.invoke(1, "idle").catch(() => {});
+    await f.invoke(0, "idle");
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
+  // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording the outlines stay up only
+  // when "keep guides visible" is on, and every feature-config save re-runs the check (config.rs:388).
+  it("keeps the guides on screen between recordings only when asked to", async () => {
+    let config: Record<string, unknown> = {
+      regionGuides: {
+        enabled: true,
+        alwaysVisible: true,
+        rects: [{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+      },
+    };
+    const services = {
+      getFeatureConfig: async () => config,
+      setFeatureConfig: async (_session: unknown, next: unknown) => {
+        config = next as Record<string, unknown>;
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.findLast((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    const state = (await mocks.handle.mock.calls[0]![1](
+      { sender: guides.webContents, senderFrame: guides.webContents.mainFrame },
+      "overlayState",
+      undefined,
+    )) as { rects: unknown[] };
+    expect(state.rects).toEqual([{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]);
+    await f.invoke(0, "settings");
+    const settingsIndex = f.windows.findIndex((candidate) =>
+      candidate.webContents.getURL().endsWith("#settings"),
+    );
+    expect(settingsIndex).toBeGreaterThan(-1);
+    await expect(
+      f.invoke(settingsIndex, "settings", {
+        operation: "feature.patch",
+        patch: { regionGuides: { alwaysVisible: false } },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
+  // Source lib.rs:107-160 schedule_popover_dismissal + config.rs:161-163: a blur hides the popover only
+  // while "Hide when inactive" is on (the source default), so turning that row off must keep it open.
+  it("respects Hide when inactive when the popover loses focus", async () => {
+    const cases: { preferences?: Record<string, unknown>; hides: boolean }[] = [
+      { hides: true },
+      { preferences: { hideWhenInactive: false }, hides: false },
+      { preferences: { hideWhenInactive: true }, hides: true },
+    ];
+    for (const { preferences, hides } of cases) {
+      await using f = await fixture(false, undefined, undefined, preferences);
+      await f.host.show();
+      const popover = f.windows[0]!;
+      popover.hide.mockClear();
+      popover.emit("blur");
+      if (hides) expect(popover.hide).toHaveBeenCalled();
+      else expect(popover.hide).not.toHaveBeenCalled();
+    }
+  });
+
+  // Source util.rs:340-356 reapply_capture_exclusion_to_overlays + config.rs:383-388: every recorder
+  // window is capture-excluded unless "Show Clips in screen captures" is on, the guides and region border
+  // stay excluded either way, and a change applies immediately. The port excluded everything but the
+  // popover, always, so the setting did nothing and the popover leaked into recordings.
+  it("follows the Show Clips in screen captures setting per window", async () => {
+    let config: Record<string, unknown> = {
+      regionGuides: {
+        enabled: true,
+        alwaysVisible: true,
+        rects: [{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+      },
+    };
+    const services = {
+      getFeatureConfig: async () => config,
+      setFeatureConfig: async (_session: unknown, next: unknown) => {
+        config = next as Record<string, unknown>;
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    const popover = f.windows[0]!;
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.findLast((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    // Default is off in the source (config.rs:239): both windows are excluded from captures.
+    await vi.waitFor(() => expect(popover.setContentProtection).toHaveBeenLastCalledWith(true));
+    expect(guides.setContentProtection).toHaveBeenLastCalledWith(true);
+    await f.invoke(0, "settings");
+    const settingsIndex = f.windows.findIndex((candidate) =>
+      candidate.webContents.getURL().endsWith("#settings"),
+    );
+    await expect(
+      f.invoke(settingsIndex, "settings", {
+        operation: "feature.patch",
+        patch: { showInScreenCapture: true },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    // On: the popover may appear in recordings, the private guides window never does.
+    await vi.waitFor(() => expect(popover.setContentProtection).toHaveBeenLastCalledWith(false));
+    expect(guides.setContentProtection).toHaveBeenLastCalledWith(true);
+  });
+
+  // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
+  // saved guides and saves them back into the feature config. The port had the editable component but
+  // nothing routed to it, so the settings button answered with the unavailable-services sentence.
+  it("opens the region guide editor, saves the guides and closes it", async () => {
+    const services = {
+      getFeatureConfig: async () => ({
+        regionGuides: { rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }] },
+      }),
+      setFeatureConfig: async (_session: unknown, config: unknown) => {
+        saved = config as Record<string, unknown>;
+      },
+    };
+    let saved: Record<string, unknown> | undefined;
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "openRegionGuideEditor");
+    const editor = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides-editor"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(editor.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(editor), "regionGuides")).resolves.toMatchObject({
+      rects: [{ id: "guide-1", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }],
+    });
+    await expect(
+      f.invoke(f.windows.indexOf(editor), "saveRegionGuides", {
+        rects: [
+          { id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 },
+          { id: "bad", x: 2, y: 0, width: 0.1, height: 0.1 },
+        ],
+      }),
+    ).resolves.toBeUndefined();
+    expect(saved).toMatchObject({
+      regionGuides: { rects: [{ id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 }] },
+    });
+    // Saving does not destroy the sender inside its own invoke; the editor asks to close itself next.
+    expect(editor.destroy).not.toHaveBeenCalled();
+    await f.invoke(f.windows.indexOf(editor), "closeRegionGuideEditor");
+    await vi.waitFor(() => expect(editor.destroy).toHaveBeenCalled());
+  });
+
+  // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
+  // start attempt (nothing is recorded yet), instead of asking to discard a recording that never began.
+  it("cancels the start attempt when the cancel accelerator is pressed during the countdown", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    expect(press).toBeTypeOf("function");
+    press!();
+    await expect(overlay).resolves.toBe(false);
+    expect(f.windows[0]!.webContents.send).not.toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Source record.tsx 3775-3798: during the countdown the restart accelerator asks the popover to
+  // restart this attempt (it cancels the overlay itself, after setting its restart flag), and nothing
+  // is discarded because nothing has been recorded.
+  it("asks the popover to restart the countdown from the restart accelerator", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+R")?.[1];
+    press!();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "restart-countdown",
+    );
+    // The countdown stays open until the popover asks for the cancel, so no restart can be lost.
+    let settled = false;
+    void overlay.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await f.invoke(0, "control", { action: "cancel-countdown" });
+    await expect(overlay).resolves.toBe(false);
+  });
+
+  // Once a recording is running the same accelerator asks before discarding what is on disk.
+  it("asks to discard when the cancel accelerator is pressed while recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    press!();
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Source shortcuts.rs record_start_stop_shortcuts: Cmd/Ctrl+Shift+L is start/stop, not popover.
+  it("stops a live recording from the record shortcut, and opens the recorder when idle", async () => {
+    await using f = await fixture();
+    const press = () => {
+      const entry = mocks.register.mock.calls.find(
+        ([value]) => value === "CommandOrControl+Shift+L",
+      );
+      expect(entry).toBeTruthy();
+      entry![1]();
+    };
+    await f.host.show();
+    press();
+    expect(f.windows[0]!.showInactive).toHaveBeenCalled();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const controls = f.windows[1]!;
+    controls.webContents.send.mockClear();
+    press();
+    expect(controls.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
+  });
+
+  // SettingsHost refuses a shortcut preference unless the host supplies shortcutAction, and
+  // production passed none, so every shortcut row failed with "unavailable". RecorderHost supplies it.
+  it("saves a settings shortcut and refuses the shell's voice key", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+9",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "voiceCustomShortcut",
+        value: "Ctrl+Shift+7",
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "unavailable" });
+    expect(mocks.register.mock.calls.find(([value]) => value === "Ctrl+Shift+9")).toBeTruthy();
+  });
+
+  // Source shortcuts.rs record_start_stop_shortcuts + app.tsx set_custom_shortcuts: the saved
+  // start/stop and popover accelerators belong to the app, not to the Settings window, which is created
+  // lazily - registering them there alone lost them until Clips Settings had been opened in that run.
+  it("registers the saved start/stop and popover accelerators at launch", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+      popoverShortcut: "Ctrl+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+9");
+    expect(accelerated).toContain("Ctrl+Shift+8");
+    expect(accelerated).not.toContain("CommandOrControl+Shift+L");
+    f.host.dispose();
+  });
+
+  // A saved replacement must not leave the launch accelerator live beside the new one.
+  it("keeps exactly one live start/stop accelerator when Settings saves a replacement", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+5",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+5");
+    expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
+  });
+
+  // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
+  it("restores the default start/stop accelerator when the saved one is cleared", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    expect(mocks.register.mock.calls.map(([value]) => value)).toContain("CommandOrControl+Shift+L");
+  });
+
+  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults, and
+  // they are registered when the app starts rather than when a recording starts.
+  it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      pauseShortcut: "Alt+Shift+9",
+      cancelShortcut: "Alt+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Alt+Shift+9");
+    expect(accelerated).toContain("Alt+Shift+8");
+    expect(accelerated).not.toContain("Alt+Shift+P");
+    expect(accelerated).not.toContain("Alt+Shift+C");
+    expect(accelerated).toContain("Alt+Shift+R");
+    f.host.dispose();
+  });
+
+  // Storage, local recording mode and the session can change while the popover is hidden, so showing
+  // it must ask for a re-read instead of leaving what was true at load.
   it("asks the popover to re-read the host state when it is shown", async () => {
     const f = await fixture();
     await f.host.show();
