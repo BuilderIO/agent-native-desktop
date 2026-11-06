@@ -493,6 +493,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       action: createVoiceOverlayActionDispatcher({
         current: () => (!disposed && enabled ? voice : undefined),
         available: () => voiceLocked,
+        // The original's TranscriptionError actions: Retry re-inserts the last
+        // transcript, Open History opens the dictation history.
+        retry: async () => {
+          if (disposed || !enabled || !voice) throw new Error("Voice is unavailable");
+          await voice.pasteLast();
+          await statusOverlay.setVoice("ready").catch(() => {});
+        },
+        history: () => openApp("voice", new URL("/history", voiceOrigin)),
         onFailure: () => {
           void statusOverlay.setVoice("error").catch(() => {});
           reportVoice(new Error("Voice controls unavailable"));
