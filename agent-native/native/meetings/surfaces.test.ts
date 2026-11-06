@@ -16,6 +16,7 @@ function fixture(
   widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
   compactCallOffers = false,
   pointerOptions: { noCursor?: boolean; backgroundProof?: boolean } = {},
+  launchMeeting?: (url: string) => void | Promise<void>,
 ) {
   let owner = true,
     destroyed = 0,
@@ -141,7 +142,10 @@ function fixture(
     displayBounds: () => ({ x: 0, y: 0, width: 1000, height: 900 }),
     isOwnerCurrent: () => owner,
     log: (line) => logLines.push(line),
-    openJoinUrl: (url) => joinOpens.push(url),
+    openJoinUrl: (url) => {
+      joinOpens.push(url);
+      return launchMeeting?.(url);
+    },
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -1952,3 +1956,122 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("notice waits for the meeting launch and ignores duplicate presses", async () => {
+  let finish!: () => void;
+  const launched = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA launch",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    const action = notice.action("start");
+    notice.navigate(action);
+    notice.navigate(action);
+    NodeAssert.deepEqual(f.calls, [], "notes must wait for launch completion");
+    NodeAssert.equal(f.joinOpens.length, 1, "pending launch is single flight");
+    finish();
+    await launched;
+    NodeAssert.deepEqual(f.calls, ["start"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("a rejected meeting launch does not start notes and allows retry", async () => {
+  let attempt = 0;
+  let settled!: Promise<void>;
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => {
+    settled =
+      ++attempt === 1 ? Promise.reject(new Error("private launch detail")) : Promise.resolve();
+    return settled;
+  });
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA retry",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    await settled.catch(() => {});
+    NodeAssert.deepEqual(f.calls, []);
+    NodeAssert.equal(
+      f.logLines.some((line) => line.includes("private launch detail")),
+      false,
+    );
+    notice.navigate(notice.action("start"));
+    await settled;
+    NodeAssert.deepEqual(f.calls, ["start"]);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("late launch completion cannot start notes after owner loss", async () => {
+  let finish!: () => void;
+  const launched = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA owner",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    f.revokeOwner();
+    finish();
+    await launched;
+    NodeAssert.deepEqual(f.calls, []);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("late launch completion cannot start notes for a replacement notice", async () => {
+  const launched = Promise.withResolvers<void>();
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched.promise);
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA launch",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    await f.surfaces.showAskToRecord("QA replacement", "started");
+    launched.resolve();
+    await launched.promise;
+    NodeAssert.deepEqual(f.calls, []);
+  } finally {
+    f.surfaces.dispose();
+  }
+});

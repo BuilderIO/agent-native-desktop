@@ -62,7 +62,7 @@ export function bootMeetingDesktopElectron(
     platform?: string;
     log?(line: string): void;
     /** Opens the meeting link a notice offers to join. */
-    openJoinUrl?(url: string): void;
+    openJoinUrl?(url: string): void | Promise<void>;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {

@@ -17,6 +17,7 @@ type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner
 import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
+import { openMeetingJoinUrl } from "./MeetingJoin.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
 import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
@@ -874,31 +875,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return undefined;
       }
     },
-    // Pressing the widget's join control opens the meeting link in the system browser or its app,
-    // then the note starts. The original does the same in its notice `click` case; ours opened the
-    // note and never launched the meeting, which is the bug Steve reported on 11/6.
-    openJoinUrl: (url) => {
-      let host = "unparseable link";
-      try {
-        const target = new URL(url);
-        if (target.protocol !== "https:" || target.username || target.password) {
-          logMeeting("notice: refusing to open a meeting link that is not https");
-          return;
-        }
-        host = target.host;
-        void Electron.shell.openExternal(target.href).then(
-          () => logMeeting(`notice: opened the meeting link (${host})`),
-          (failure) =>
-            logMeeting(
-              `notice: opening the meeting link failed (${host}): ${
-                failure instanceof Error ? failure.message : "unknown"
-              }`,
-            ),
-        );
-      } catch {
-        logMeeting("notice: refusing to open a meeting link that does not parse");
-      }
-    },
+    openJoinUrl: (url) => openMeetingJoinUrl(url, logMeeting),
     electron: nativeElectron as unknown as Parameters<
       typeof bootMeetingDesktopElectron
     >[0]["electron"],

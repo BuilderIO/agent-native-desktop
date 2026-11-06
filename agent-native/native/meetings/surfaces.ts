@@ -134,7 +134,7 @@ export interface MeetingSurfacesOptions {
   /** One line per lifecycle decision, so a vanished widget always says why. */
   log?(line: string): void;
   /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
-  openJoinUrl?(url: string): void;
+  openJoinUrl?(url: string): void | Promise<void>;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -515,7 +515,31 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       // Pressing the notice's primary control joins the meeting and starts the note, in that order.
       if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
         options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);
-        options.openJoinUrl(noticeJoinUrl);
+        const epoch = generation;
+        const stillCurrent = () =>
+          current() &&
+          generation === epoch &&
+          !w.isDestroyed() &&
+          windowRoles.get(w) === kind &&
+          active.get(kind) === capability &&
+          versions.get(kind) === capability.version;
+        capability.actions.delete("start");
+        const failed = () => {
+          if (stillCurrent()) capability.actions.add("start");
+          options.log?.("notice: meeting link launch failed");
+        };
+        try {
+          const launched = options.openJoinUrl(noticeJoinUrl);
+          if (launched) {
+            void launched.then(() => {
+              if (stillCurrent()) actions.start!();
+            }, failed);
+            return;
+          }
+        } catch {
+          failed();
+          return;
+        }
       }
       actions[match[1]!]!();
     });
