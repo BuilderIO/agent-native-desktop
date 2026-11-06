@@ -35,10 +35,14 @@ function fixture(
     scripts: string[] = [];
     gate?: Promise<void>;
     onLoad?: () => void;
+    // Whether the page "still carries" the document an in-place patch is aimed at. Off by default, so a
+    // surface reloads exactly as it always did unless a test says the live page accepts the patch.
+    morphAccepts = false;
     webContents = {
       executeJavaScript: async (script: string) => {
         this.scripts.push(script);
         await this.measurementGate;
+        if (script.includes("data-surface-morph")) return this.morphAccepts;
         if (script.includes(".offer-card")) return { x: 4, y: 3, width: 96, height: 116 };
         return script.includes(".recording-pill")
           ? { x: 4, y: 4, width: 34, height: 62 }
@@ -1952,3 +1956,90 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+const morphScripts = (w: { scripts: string[] }) =>
+  w.scripts.filter((script) => script.includes("data-surface-morph"));
+const morphPayload = (script: string) =>
+  JSON.parse(/next = (\{.*\});\n/.exec(script)![1]!) as {
+    className: string;
+    version: string;
+    html: string;
+  };
+
+NodeTest.test(
+  "a state change patches the live recording pill instead of reloading it",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const dock = f.windows[0]!;
+    NodeAssert.equal(dock.loads.length, 1);
+    dock.morphAccepts = true;
+    await f.surfaces.update({
+      upcoming: [],
+      recording: true,
+      liveNote: { id: "n1", title: "Weekly sync" },
+    } as never);
+    NodeAssert.equal(dock.loads.length, 1, "the page that is up is patched, not navigated again");
+    const patch = morphScripts(dock).at(-1);
+    NodeAssert.ok(patch, "the second render asks the page to patch itself");
+    const body = morphPayload(patch);
+    NodeAssert.match(body.className, /^dock/);
+    // The pill shows no title, so the visible difference is the version its links carry.
+    NodeAssert.notEqual(body.version, "dock:1");
+    // The patch carries the new version's action links, and a click on one reaches the host.
+    const href = /href="(meeting-action:\/\/dock\/\d+\/notes)"/.exec(body.html)?.[1];
+    NodeAssert.ok(href, "the patched markup keeps its action links");
+    NodeAssert.ok(patch.includes(JSON.stringify(`dock:${/\/dock\/(\d+)\//.exec(href)![1]}`)));
+    const before = f.calls.length;
+    dock.navigate(href);
+    NodeAssert.equal(f.calls.length, before + 1, "the patched version's link reaches the host");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a page that no longer carries the last document gets a fresh load", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  dock.morphAccepts = false; // the live page answers "not the document you think it is"
+  await f.surfaces.update({
+    upcoming: [],
+    recording: true,
+    liveNote: { id: "n1", title: "Weekly sync" },
+  } as never);
+  NodeAssert.equal(morphScripts(dock).length, 1, "the patch was tried once");
+  NodeAssert.equal(dock.loads.length, 2, "and a refused patch falls back to loading the document");
+  NodeAssert.notEqual(dock.loads[1], dock.loads[0], "the fallback document is the new version");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a pill that was hidden comes back as a fresh document so its entrance plays",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const dock = f.windows[0]!;
+    dock.morphAccepts = true;
+    await f.surfaces.update({ upcoming: [], recording: false });
+    const patchesBefore = morphScripts(dock).length;
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(
+      morphScripts(dock).length,
+      patchesBefore,
+      "no patch is aimed at a hidden page",
+    );
+    NodeAssert.equal(dock.loads.length, 2, "showing it again loads a new document");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("surfaces other than the pill and its transcript always reload", async () => {
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  const offer = f.windows[0]!;
+  offer.morphAccepts = true;
+  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  NodeAssert.equal(morphScripts(offer).length, 0);
+  NodeAssert.ok(offer.loads.length >= 2);
+  f.surfaces.dispose();
+});

@@ -365,31 +365,34 @@ function QuickChat(props: Props & { prefix: string }) {
       : h(ActionLink, { action: props.links[0]!, prefix: props.prefix }),
   );
 }
-export function renderMeetingSurface(props: Props): string {
+function surfaceComponent(props: Props) {
   const full = { ...props, prefix: `meeting-action://${props.kind}/${props.version}/` };
-  const component =
-    props.kind === "offer"
-      ? h(MeetingOffer, full)
-      : props.kind === "notice"
-        ? h(MeetingNotice, full)
-        : props.kind === "dock" || props.kind === "transcript"
-          ? h(RecordingPill, full)
-          : props.kind === "quick"
-            ? h(QuickChat, full)
-            : h(
-                "section",
-                { className: "corner-panel" },
+  return props.kind === "offer"
+    ? h(MeetingOffer, full)
+    : props.kind === "notice"
+      ? h(MeetingNotice, full)
+      : props.kind === "dock" || props.kind === "transcript"
+        ? h(RecordingPill, full)
+        : props.kind === "quick"
+          ? h(QuickChat, full)
+          : h(
+              "section",
+              { className: "corner-panel" },
+              h(
+                "div",
+                { className: "corner-body" },
+                h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
                 h(
-                  "div",
-                  { className: "corner-body" },
-                  h("div", { className: "corner-mark" }, h(IconNotes, { size: 64, stroke: 1.4 })),
-                  h(
-                    ActionLink,
-                    { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
-                    props.links[0]![1],
-                  ),
+                  ActionLink,
+                  { action: props.links[0]!, prefix: full.prefix, className: "corner-action" },
+                  props.links[0]![1],
                 ),
-              );
+              ),
+            );
+}
+const surfaceBodyClass = (props: Props) => `${props.kind}${props.expanded ? " expanded" : ""}`;
+const surfaceVersion = (props: Props) => `${props.kind}:${props.version}`;
+export function renderMeetingSurface(props: Props): string {
   return (
     "<!doctype html>" +
     renderToStaticMarkup(
@@ -408,13 +411,62 @@ export function renderMeetingSurface(props: Props): string {
         ),
         h(
           "body",
-          {
-            className: `${props.kind}${props.expanded ? " expanded" : ""}`,
-            "data-meter-version": `${props.kind}:${props.version}`,
-          },
-          component,
+          { className: surfaceBodyClass(props), "data-meter-version": surfaceVersion(props) },
+          surfaceComponent(props),
         ),
       ),
     )
   );
+}
+/** The body `renderMeetingSurface` loads, as data, for patching a page that is already showing. */
+export function renderMeetingSurfaceBody(props: Props) {
+  return {
+    className: surfaceBodyClass(props),
+    version: surfaceVersion(props),
+    html: renderToStaticMarkup(surfaceComponent(props)),
+  };
+}
+/**
+ * Page script: reconciles `document.body` with `next` only while the page still carries `previous`.
+ * Returns false when it is another document, so the caller loads a fresh one. Nodes match by position
+ * and tag; `style` is never removed, because the host's level meter writes inline styles.
+ */
+export function surfaceMorphScript(
+  previous: string,
+  next: { className: string; version: string; html: string },
+) {
+  return `(() => { /* data-surface-morph */
+    const previous = ${JSON.stringify(previous)}, next = ${JSON.stringify(next)};
+    const body = document.body;
+    if (!body || body.dataset.meterVersion !== previous) return false;
+    const template = document.createElement('template');
+    template.innerHTML = next.html;
+    const syncAttributes = (from, to) => {
+      for (const { name, value } of Array.from(to.attributes))
+        if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+      for (const { name } of Array.from(from.attributes))
+        if (name !== 'style' && !to.hasAttribute(name)) from.removeAttribute(name);
+    };
+    const reconcile = (parent, source) => {
+      const have = Array.from(parent.childNodes), want = Array.from(source.childNodes);
+      want.forEach((node, i) => {
+        const old = have[i];
+        if (!old) return void parent.appendChild(node.cloneNode(true));
+        if (old.nodeType !== node.nodeType || old.nodeName !== node.nodeName)
+          return void parent.replaceChild(node.cloneNode(true), old);
+        if (node.nodeType === 3) {
+          if (old.nodeValue !== node.nodeValue) old.nodeValue = node.nodeValue;
+          return;
+        }
+        if (node.nodeType !== 1) return;
+        syncAttributes(old, node);
+        reconcile(old, node);
+      });
+      for (let i = have.length - 1; i >= want.length; i--) parent.removeChild(have[i]);
+    };
+    reconcile(body, template.content);
+    body.className = next.className;
+    body.dataset.meterVersion = next.version;
+    return true;
+  })()`;
 }

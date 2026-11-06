@@ -1,4 +1,8 @@
-import { renderMeetingSurface } from "./surface-components.ts";
+import {
+  renderMeetingSurface,
+  renderMeetingSurfaceBody,
+  surfaceMorphScript,
+} from "./surface-components.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
@@ -343,6 +347,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
   const windowRoles = new WeakMap<SurfaceWindow, Kind>();
+  // The document each window is showing, as `<kind>:<version>`. Set only by a successful load or in-place
+  // patch, and cleared when the surface hides, so the next show starts from a fresh document (and its
+  // entrance animation) while updates to a visible one keep the page alive.
+  const shownDocument = new WeakMap<SurfaceWindow, string>();
   let widgetPosition: { x: number; y: number } | undefined;
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
@@ -382,6 +390,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
+    if (w) shownDocument.delete(w);
     if (w && !w.isDestroyed() && windowRoles.get(w) === kind) w.hide();
   }
   function assignWindowRole(window: SurfaceWindow, kind: Kind) {
@@ -712,10 +721,56 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             )
               return;
           }
-          if (!updatedConsent)
-            await w.loadURL(
-              `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
-            );
+          if (!updatedConsent) {
+            const surfaceProps = {
+              kind,
+              title,
+              links,
+              canSubmit: !!options.actions.submitQuickChat,
+              prompt,
+              failed,
+              version,
+              liveNote: lastState?.liveNote,
+              expanded: kind === "transcript",
+              recording: !!lastState?.recording,
+              pendingFinish,
+              offerConsent,
+              noticePhase,
+              noticeBody,
+              noticeCalendar,
+            };
+            // The recording pill and its transcript panel are long-lived: patch the page that is already
+            // up so hover, scroll and running transitions survive a state change. Anything else, or a page
+            // that is not the one this host last drew, gets a fresh document.
+            const shown = shownDocument.get(w);
+            let patched = false;
+            if (
+              (kind === "dock" || kind === "transcript") &&
+              shown?.startsWith(`${kind}:`) &&
+              w.webContents.executeJavaScript
+            ) {
+              patched =
+                (await w.webContents.executeJavaScript(
+                  surfaceMorphScript(shown, renderMeetingSurfaceBody(surfaceProps)),
+                )) === true;
+              if (!current()) {
+                revoke();
+                return;
+              }
+              if (
+                epoch !== generation ||
+                versions.get(kind) !== version ||
+                windowRoles.get(w) !== kind ||
+                w.isDestroyed()
+              )
+                return;
+            }
+            if (!patched)
+              await w.loadURL(
+                `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
+              );
+            shownDocument.set(w, `${kind}:${version}`);
+          }
         } catch (error) {
           if (
             !current() ||
