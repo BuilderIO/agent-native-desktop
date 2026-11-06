@@ -11,7 +11,6 @@ import { AdvancedSettings, type KeyProvider } from "./advanced-settings.tsx";
 import { DictationSettings } from "./dictation-settings.tsx";
 import { MeetingsSettings, type MeetingTranscriptionMode } from "./meetings-settings.tsx";
 import { LabsSettings } from "./labs-settings.tsx";
-import { RewindSettings } from "./rewind-settings.tsx";
 import {
   invoke,
   SettingsRequestError,
@@ -188,8 +187,7 @@ export function SettingsRoot({
   const general = snapshot.general,
     r = snapshot.recording,
     a = snapshot.advanced,
-    d = snapshot.dictation,
-    w = snapshot.rewind;
+    d = snapshot.dictation;
   // Source app.tsx:7736-7766: the same updater status also drives the General tab's Updates row.
   const updateRow = updateRowCopy(updateStore.status, updateStore.supported, general.update.label);
   const checkForUpdate = () => {
@@ -270,34 +268,6 @@ export function SettingsRoot({
           error={snapshot.labs.error}
           onLabEnabledChange={(key, enabled) => run({ operation: "labs.set", key, enabled })}
         />
-      );
-    if (selected === "rewind")
-      return w ? (
-        <RewindSettings
-          {...w}
-          screenMemoryConfigBusy={w.screenMemoryConfigBusy || pending}
-          onConfigChange={(patch) => feature({ screenMemory: patch })}
-          chooseExcludedApplications={() => cmd("choose_rewind_excluded_apps")}
-          removeExcludedApplications={(bundleIds) =>
-            run({ operation: "rewind.excluded.remove", bundleIds })
-          }
-          onOpenRewindDocs={() => run({ operation: "rewind.docs" })}
-          onCopyRewindAgentPrompt={() => run({ operation: "rewind.prompt.copy" })}
-          installRewindAgentConnection={(client) =>
-            cmd("screen_memory_install_agent_connection", { client })
-          }
-          onOpenMemory={() => run({ operation: "rewind.open" })}
-          exportScreenMemoryRecent={() => cmd("screen_memory_export_recent", { minutes: 5 })}
-          openScreenMemoryFolder={() => {
-            void cmd("screen_memory_open_folder").catch(() => {});
-          }}
-          clearScreenMemory={() => cmd("screen_memory_delete_all")}
-          formatEventTime={(value) =>
-            w.rewindEgressEvents.find((event) => event.occurredAt === value)?.displayTime ?? ""
-          }
-        />
-      ) : (
-        <p role="status">Rewind settings are unavailable.</p>
       );
     if (selected === "advanced")
       return (
