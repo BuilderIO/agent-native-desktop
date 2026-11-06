@@ -55,6 +55,8 @@ function fixture(
   const closeSettings = vi.fn();
   const revoked = vi.fn();
   const errors = vi.fn();
+  const changed = vi.fn();
+  let recording = () => false;
   const permissions = vi.fn(
     async (): Promise<
       import("@agent-native/native/meeting-desktop-electron").PermissionStatuses
@@ -84,6 +86,8 @@ function fixture(
       return stop;
     },
     openNotes() {},
+    recording: () => recording(),
+    onPermissionsChanged: () => changed(),
     onRevoked: revoked,
     onError: errors,
   });
@@ -114,6 +118,10 @@ function fixture(
     denyMicrophone: () => {
       microphone = "denied";
     },
+    setRecording: (value: () => boolean) => {
+      recording = value;
+    },
+    permissionsChanged: changed,
   };
 }
 
@@ -427,6 +435,25 @@ it("setup probe failure stays unavailable and late setup reads cannot paint for 
     release({ calendar: "connected", notifications: "granted" });
     await pending;
     expect(f.windows[0]!.html).toBe(html);
+  } finally {
+    f.host.dispose();
+  }
+});
+
+it("keeps the surfaces and the recording when a permission flaps mid-call", async () => {
+  using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+  vi.useFakeTimers();
+  const f = fixture();
+  try {
+    await f.host.showPermissions();
+    f.setRecording(() => true);
+    f.denyMicrophone();
+    await vi.advanceTimersByTimeAsync(2000);
+    // The original reprograms content protection and keeps going; tearing the widget and the
+    // recording down on a status flap is the reported "widget disappears after a couple of minutes".
+    expect(f.revoked).not.toHaveBeenCalled();
+    expect(f.windows.some((window) => window.destroyed)).toBe(false);
+    expect(f.permissionsChanged).toHaveBeenCalled();
   } finally {
     f.host.dispose();
   }

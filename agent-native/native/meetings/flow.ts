@@ -1,6 +1,10 @@
 import { meetingAppEndpoint } from "./app-endpoint.ts";
 import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
-import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
+import {
+  readMeetingIdentity,
+  MeetingIdentityRevokedError,
+  MeetingIdentityRefusedError,
+} from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
@@ -8,6 +12,13 @@ import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-level
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
 const MeetingOwnerChangedError = MeetingIdentityRevokedError;
+/**
+ * How often the recording re-checks that the session still belongs to the same person, and how many
+ * consecutive failures it tolerates before pausing. The original keeps a call recording through a
+ * refused or failed status check; only a run of them stops it.
+ */
+const IDENTITY_POLL_MS = 30_000;
+const IDENTITY_FAILURES_BEFORE_PAUSE = 3;
 
 type Owner = {
   session: VoiceSession;
@@ -17,6 +28,7 @@ type Owner = {
   host: CaptureHelperHost;
   audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
+  identityFailures?: number;
 };
 
 export function createMeetingFlow(options: {
@@ -37,6 +49,8 @@ export function createMeetingFlow(options: {
   onAudioLevels?: (levels: MeetingAudioLevels) => void;
   onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
@@ -47,6 +61,7 @@ export function createMeetingFlow(options: {
   let disposed = false;
   let starting = false;
   let epoch = 0;
+  const log = (line: string) => options.log?.(line);
   const report = (error: unknown) =>
     options.onState("error", error instanceof Error ? error.message : "Meeting capture failed");
   const synchronousCheck = (run: Owner) => {
@@ -60,6 +75,7 @@ export function createMeetingFlow(options: {
     synchronousCheck(run);
   };
   const cleanup = async (run: Owner, discard: boolean) => {
+    log(discard ? "cleanup: discarding the recording" : "cleanup: suspending the recording");
     if (run.poll) clearInterval(run.poll);
     run.audioLevels?.stop();
     try {
@@ -77,6 +93,7 @@ export function createMeetingFlow(options: {
     }
   };
   const pause = async (run: Owner) => {
+    log("pause: keeping the widget in its recovery state");
     if (run.poll) clearInterval(run.poll);
     delete run.poll;
     run.audioLevels?.stop();
@@ -304,13 +321,35 @@ export function createMeetingFlow(options: {
         options.onState("recording");
         synchronousCheck(run);
         run.poll = setInterval(() => {
-          void validate(run).catch((error) => {
-            if (owner !== run || run.abort.signal.aborted) return;
-            const work =
-              error instanceof MeetingOwnerChangedError ? cleanup(run, true) : pause(run);
-            void work.then(() => report(error), report);
-          });
-        }, 1000);
+          void validate(run).then(
+            () => {
+              if (owner === run && run.identityFailures) {
+                run.identityFailures = 0;
+                log("identity: check recovered");
+              }
+            },
+            (error) => {
+              if (owner !== run || run.abort.signal.aborted) return;
+              // The session answering with someone else, or a sign-out, ends this recording now.
+              // A refused or failed check is retried: a call must not die on one bad request.
+              if (
+                error instanceof MeetingOwnerChangedError &&
+                !(error instanceof MeetingIdentityRefusedError)
+              ) {
+                log("identity: the session changed owner; discarding the recording");
+                void cleanup(run, true).then(() => report(error), report);
+                return;
+              }
+              run.identityFailures = (run.identityFailures ?? 0) + 1;
+              const failures = run.identityFailures;
+              log(
+                `identity: check failed ${failures}/${IDENTITY_FAILURES_BEFORE_PAUSE}; keeping the recording`,
+              );
+              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE) return;
+              void pause(run).then(() => report(error), report);
+            },
+          );
+        }, IDENTITY_POLL_MS);
       } catch (error) {
         await cleanup(run, error instanceof MeetingOwnerChangedError);
         throw error;
