@@ -522,6 +522,10 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
     }
     void beginCapture(title);
   }
+  // Source record.tsx 3775-3798: the restart key during the countdown cancels this attempt and starts a
+  // new one with the same options. The flag is set by the command below and read once the overlay has
+  // actually closed, so the restart cannot be lost to a message arriving after the cancel.
+  let pendingRestartCountdown = false;
   async function beginCapture(title) {
     const generation = ++captureGeneration;
     const current = () => !disposed && generation === captureGeneration;
@@ -588,7 +592,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
         setPhase('countdown');
         const proceed = await bridge.request('countdown');
         if (!current()) return;
-        if (proceed === false) { setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; await bridge.request('idle'); return; }
+        if (proceed === false) { setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; await bridge.request('idle'); if (pendingRestartCountdown) { pendingRestartCountdown = false; void beginCapture(title); } return; }
         setPhase('preparing');
       }
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -658,6 +662,7 @@ ${assets ? '<div id="recorder-root"></div>' : ""}
       return;
     }
     if (action === 'release-capture') { captureGeneration++; captureToken = undefined; recordingRevoked = false; pendingBlob = undefined; pendingMetadata = undefined; chunks = []; setPhase('idle'); resetAfterCapture(); busy(false); $('start-label').textContent = 'Start Recording'; $('recovery').hidden = true; $('copy').hidden = true; setMessage(''); return; }
+    if (action === 'restart-countdown' && phase === 'countdown') { pendingRestartCountdown = true; await bridge.request('control', { action: 'cancel-countdown' }); return; }
     if (!recorder) return;
 
     if (action === 'camera-off') { await enableCamera(false); return; }

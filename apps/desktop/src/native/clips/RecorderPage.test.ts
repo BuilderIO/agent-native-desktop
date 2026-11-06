@@ -170,7 +170,7 @@ function setup(
     finishing?: () => Promise<void>;
     nativeUi?: boolean;
     appendCapture?: (payload?: Record<string, unknown>) => Promise<unknown>;
-    countdown?: Promise<boolean> | boolean;
+    countdown?: Promise<boolean> | boolean | (() => Promise<boolean>);
     region?: Promise<unknown> | unknown;
     display?: () => Stream;
     sources?: { id: string; name: string }[];
@@ -366,7 +366,10 @@ function setup(
             return (
               options.appendCapture?.(payload) ?? { nextSequence: Number(payload?.sequence) + 1 }
             );
-          if (command === "countdown") return options.countdown ?? true;
+          if (command === "countdown")
+            return typeof options.countdown === "function"
+              ? options.countdown()
+              : (options.countdown ?? true);
           if (command === "selectRegion")
             return options.region ?? { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
           if (command === "sources")
@@ -589,6 +592,32 @@ describe("recorder page lifecycle", () => {
     await f.changed("copy", "hidden", false);
     expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(1);
     expect(tracks[1]!.stopped).toBe(1);
+  });
+  // Source record.tsx 3775-3798: the restart key during the countdown cancels this attempt and starts a
+  // new one with the same options, and the cancel is ordered before the restart so it cannot be lost.
+  it("restarts the countdown when the restart key is pressed during it", async () => {
+    const first = Promise.withResolvers<boolean>();
+    const second = Promise.withResolvers<boolean>();
+    let opened = 0;
+    const f = setup({
+      nativeUi: true,
+      countdown: () => (opened++ === 0 ? first.promise : second.promise),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("countdown");
+    f.command("restart-countdown");
+    const control = await f.requested("control");
+    expect(control.payload).toEqual({ action: "cancel-countdown" });
+    // Nothing new starts while the first countdown is still open.
+    expect(f.requests.filter((item) => item.command === "countdown")).toHaveLength(1);
+    first.resolve(false);
+    await f.requested("countdown", 2);
+    second.resolve(true);
+    await f.requested("recording");
+    f.command("stop");
+    await f.changed("copy", "hidden", false);
+    expect(f.requests.filter((item) => item.command === "upload")).toHaveLength(1);
   });
   it("selects the default display when more than one screen is available", async () => {
     const f = setup({

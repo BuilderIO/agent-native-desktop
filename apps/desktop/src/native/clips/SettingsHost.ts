@@ -89,6 +89,15 @@ export function createSettingsHost(options: SettingsHostOptions) {
   const services = createServiceCoordinator(options.services, options.session, isCurrent);
   // Source shortcuts.rs set_custom_shortcuts: the refusal names the row in the source's own words
   // ("Start/stop recording needs a different shortcut."), not a generic sentence.
+  // Source shortcuts.rs 401-417: the slots are compared in this order, each row refusing a value an
+  // earlier row already holds (the labels below are the source's own).
+  const shortcutRowOrder: string[] = [
+    "voiceCustomShortcut",
+    "popoverShortcut",
+    "recordShortcut",
+    "cancelShortcut",
+    "pauseShortcut",
+  ];
   const shortcutLabels: Record<string, string> = {
     voiceCustomShortcut: "Voice dictation",
     popoverShortcut: "Open Clips",
@@ -103,6 +112,20 @@ export function createSettingsHost(options: SettingsHostOptions) {
     const old = owned.get(key);
     if (old === value) return;
     const needsDifferent = `${shortcutLabels[key] ?? "That shortcut"} needs a different shortcut.`;
+    if (value !== "") {
+      // Source shortcuts.rs 401-417 compares the SAVED values only (defaults are applied per slot
+      // afterwards), each row against the rows before it.
+      const saved = await backend.readPreferences();
+      const earlierKeys = shortcutRowOrder.slice(0, shortcutRowOrder.indexOf(key));
+      const heldEarlier = earlierKeys.some((earlier) => {
+        const heldValue = saved[earlier as ShortcutKey];
+        return (
+          (owned.get(earlier as ShortcutKey) ??
+            (typeof heldValue === "string" ? heldValue : "")) === value
+        );
+      });
+      if (heldEarlier) throw new SettingsError("invalid", needsDifferent);
+    }
     if (
       value &&
       !/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value)
