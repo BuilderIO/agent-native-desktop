@@ -1,4 +1,5 @@
 import { renderMeetingSurface } from "./surface-components.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
 export interface SurfaceWindow {
@@ -66,17 +67,6 @@ export const meetingPanelOptions = (platform?: string) =>
     backgroundColor: "#00000000",
   }) as const;
 
-/** Which surfaces may take keyboard focus. Only the notice (darwin) and a submitting Quick Chat. */
-function meetingSurfaceFocusable(
-  kind: Kind,
-  options: { platform?: string; actions: { submitQuickChat?: unknown } },
-): boolean {
-  return (
-    (kind === "notice" && options.platform === "darwin") ||
-    (kind === "quick" && !!options.actions.submitQuickChat)
-  );
-}
-
 export function configureMeetingPanel(
   window: SurfaceWindow,
   level: "floating" | "screen-saver" | "pop-up-menu",
@@ -121,17 +111,25 @@ export interface MeetingSurfacesOptions {
     destroy(): void;
   };
   actions: SurfaceActions;
-  notifications?: { show(title: string, start: () => void): { close(): void } };
   /** Current work area, supplied by the host without requesting permissions. */
   workArea(): { x: number; y: number; width: number; height: number };
   /** Full display bounds of the active display; the nub anchors to these, not the work area. */
   displayBounds?(): { x: number; y: number; width: number; height: number };
+  /** Product widget display, retained independently of pointer movement. */
+  widgetDisplay?(): {
+    workArea: { x: number; y: number; width: number; height: number };
+    bounds: { x: number; y: number; width: number; height: number };
+  };
   cursorPoint?(): { x: number; y: number };
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
+  /** Account rollout assignment; the source fallback retains the notice variant. */
+  compactCallOffers?: boolean;
 }
 export interface MeetingSurfaces {
+  setAudioLevels?(levels: MeetingAudioLevels | null): void;
+  refreshGeometry?(): void;
   update(state: {
     upcoming: MeetingItem[];
     recording: boolean;
@@ -144,6 +142,7 @@ export interface MeetingSurfaces {
     startsAt?: number,
     body?: string,
     calendar?: boolean,
+    callTitle?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -151,15 +150,16 @@ export interface MeetingSurfaces {
   sampleCorner(point: { x: number; y: number }, now: number): Promise<void>;
   showQuickChat(): Promise<void>;
   showHotCorner(): Promise<void>;
-  hideNotice(): void;
+  hideNotice(preserveConsent?: boolean): void;
+  recordingStartFailed?(): Promise<void>;
   revoke(): void;
   dispose(): void;
 }
-type Kind = "dock" | "notice" | "quick" | "corner";
+type Kind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
 const dimensions: Record<Kind, [number, number]> = {
-  // The pill is 36x66 (main:56174 `ZD.pill`); the window is larger so its ring and
-  // shadow are not clipped (main:57185 `Tk()` = `{ width: 42, height: IRe() }`).
   dock: [42, 70],
+  transcript: [300, 350],
+  offer: [147, 184],
   notice: [404, 104],
   quick: [620, 104],
   corner: [260, 260],
@@ -171,13 +171,53 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let cornerEnabled = false,
     cornerInside = false,
     lastCorner = -Infinity;
-  let nativeNotice: { close(): void } | undefined;
   let noticeToken = 0;
   let noticePhaseTimer: ReturnType<typeof setTimeout> | undefined;
+  let noticeExpiry: ReturnType<typeof setTimeout> | undefined;
   let recordingOffer = false;
+  let compactOffer = false;
+  let offerConsent = false;
+  let consentReady = false;
+  let consentTimer: ReturnType<typeof setTimeout> | undefined;
+  let consentAnimation: ReturnType<typeof setInterval> | undefined;
+  const stopConsentAnimation = () => {
+    if (consentAnimation) clearInterval(consentAnimation);
+    consentAnimation = undefined;
+  };
+  let offerTitle = "";
+  let offerHovered = false;
+  let offerRemaining = 20_000;
+  let offerRunStarted: number | undefined;
+  function armOfferExpiry() {
+    if (!recordingOffer || noticeCalendar !== false || offerHovered) return;
+    const token = noticeToken;
+    offerRunStarted = Date.now();
+    noticeExpiry = setTimeout(() => {
+      noticeExpiry = undefined;
+      if (current() && token === noticeToken) hide("notice");
+    }, offerRemaining);
+    noticeExpiry.unref();
+  }
+  function hoverOffer(hovered: boolean) {
+    if (offerHovered === hovered) return;
+    offerHovered = hovered;
+    if (hovered) {
+      if (noticeExpiry) clearTimeout(noticeExpiry);
+      noticeExpiry = undefined;
+      if (offerRunStarted !== undefined)
+        offerRemaining = Math.max(0, offerRemaining - (Date.now() - offerRunStarted));
+      offerRunStarted = undefined;
+    } else armOfferExpiry();
+  }
   // One watch per surface: the notice and the recording dock can both be visible, so
   // they cannot share a single interval.
   const pointerTimers = new Map<Kind, ReturnType<typeof setInterval>>();
+  let hoverClose: ReturnType<typeof setTimeout> | undefined;
+  const surfaceBounds = new Map<Kind, { x: number; y: number; width: number; height: number }>();
+  const clearHoverClose = () => {
+    if (hoverClose) clearTimeout(hoverClose);
+    hoverClose = undefined;
+  };
   function stopPointerWatch(kind?: Kind) {
     for (const [key, timer] of pointerTimers) {
       if (kind && key !== kind) continue;
@@ -186,19 +226,51 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function clearNativeNotice() {
+    stopConsentAnimation();
+    if (consentTimer) clearTimeout(consentTimer);
+    consentTimer = undefined;
+    offerConsent = false;
+    compactOffer = false;
+    consentReady = false;
+    stopPointerWatch("offer");
+    versions.set("offer", (versions.get("offer") ?? 0) + 1);
+    active.delete("offer");
+    const offer = windows.get("offer");
+    if (offer && !offer.isDestroyed() && windowRoles.get(offer) === "offer") offer.hide();
+    offerHovered = false;
+    offerRemaining = 20_000;
+    offerRunStarted = undefined;
+    if (noticeExpiry) clearTimeout(noticeExpiry);
+    noticeExpiry = undefined;
     if (noticePhaseTimer) clearTimeout(noticePhaseTimer);
     noticePhaseTimer = undefined;
     noticeToken++;
     recordingOffer = false;
     noticeBody = undefined;
     noticeCalendar = undefined;
-    const notice = nativeNotice;
-    nativeNotice = undefined;
-    notice?.close();
   }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
-    hide("notice");
+    if (compactOffer) {
+      if (noticeExpiry) clearTimeout(noticeExpiry);
+      noticeExpiry = undefined;
+      recordingOffer = false;
+      offerConsent = true;
+      consentReady = false;
+      active.delete("offer");
+      void render("offer", offerTitle, []).catch(() => {});
+      const token = noticeToken;
+      consentTimer = setTimeout(() => {
+        consentTimer = undefined;
+        if (!current() || token !== noticeToken) return;
+        consentReady = true;
+        if (lastState?.recording) {
+          hide("notice");
+          void update(lastState).catch(() => {});
+        }
+      }, 5000);
+      consentTimer.unref();
+    } else hide("notice");
     options.actions.startRecording();
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
@@ -206,10 +278,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
   let expanded = false;
+  let hoverSuppressed = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
+  let latestLevels: MeetingAudioLevels | null = null;
+  let silenceStarted: number | undefined;
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
+  const windowRoles = new WeakMap<SurfaceWindow, Kind>();
+  let widgetPosition: { x: number; y: number } | undefined;
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
   const active = new Map<Kind, { version: number; window: SurfaceWindow; actions: Set<string> }>();
@@ -228,6 +305,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     dismiss: () => hide("notice"),
     transcript: () => {
       expanded = !expanded;
+      hoverSuppressed = !expanded;
       if (lastState) void update(lastState).catch(() => {});
     },
   };
@@ -236,16 +314,36 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       clearNativeNotice();
       stopPointerWatch("notice");
     }
-    if (kind === "dock") stopPointerWatch("dock");
+    if (kind === "dock") {
+      clearHoverClose();
+      stopPointerWatch("dock");
+      hide("transcript");
+    }
     if (kind === "quick") quickActive = false;
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
-    if (w && !w.isDestroyed()) w.hide();
+    if (w && !w.isDestroyed() && windowRoles.get(w) === kind) w.hide();
+  }
+  function assignWindowRole(window: SurfaceWindow, kind: Kind) {
+    const previous = windowRoles.get(window);
+    if (previous && previous !== kind) {
+      if (previous === "offer") stopConsentAnimation();
+      versions.set(previous, (versions.get(previous) ?? 0) + 1);
+      active.delete(previous);
+      stopPointerWatch(previous);
+    }
+    windowRoles.set(window, kind);
+    windows.set(kind, window);
   }
   function getWindow(kind: Kind): SurfaceWindow {
-    const old = windows.get(kind);
-    if (old && !old.isDestroyed()) return old;
+    const old =
+      windows.get(kind) ??
+      (kind === "dock" ? windows.get("offer") : kind === "offer" ? windows.get("dock") : undefined);
+    if (old && !old.isDestroyed()) {
+      assignWindowRole(old, kind);
+      return old;
+    }
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
@@ -255,10 +353,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       show: false,
       frame: false,
       transparent: true,
-      // A window that cannot become key never hands a real click to its renderer: on 0.2.341 HID clicks on X and
-      // Take notes did nothing while AXPress worked (native-click/proof-0.2.341/receipt.json). The original sets
-      // no `focusable` and shows it with `showInactive()` (main:157476-157521).
-      focusable: meetingSurfaceFocusable(kind, options),
+      focusable: kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
@@ -272,9 +367,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       },
     });
     configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
-    w.setFocusable(meetingSurfaceFocusable(kind, options));
+    w.setFocusable(
+      kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
+    );
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+    const initialKind = kind;
     w.webContents.on("will-navigate", (event, url) => {
+      const kind = windowRoles.get(w) ?? initialKind;
       event.preventDefault();
       if (!current()) {
         revoke();
@@ -349,8 +448,82 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       if (match && capability.actions.has(match[1]!) && Object.hasOwn(actions, match[1]!))
         actions[match[1]!]!();
     });
-    windows.set(kind, w);
+    assignWindowRole(w, kind);
     return w;
+  }
+  function positionSurface(
+    kind: Kind,
+    w: SurfaceWindow,
+    width: number,
+    height: number,
+    retained?: { x: number; y: number; width: number; height: number },
+  ) {
+    const widgetDisplay =
+      kind === "dock" || kind === "transcript" || kind === "offer"
+        ? options.widgetDisplay?.()
+        : undefined;
+    const area = widgetDisplay?.workArea ?? options.workArea();
+    const dock = widgetDisplay?.bounds ?? options.displayBounds?.() ?? area;
+    const widgetWidth = kind === "offer" ? width : dimensions.dock[0];
+    const widgetHeight = kind === "offer" ? height : dimensions.dock[1];
+    const pillX = Math.max(
+      dock.x,
+      Math.min(
+        widgetPosition?.x ?? dock.x + dock.width - widgetWidth,
+        dock.x + dock.width - widgetWidth,
+      ),
+    );
+    const pillY = Math.max(
+      dock.y,
+      Math.min(
+        widgetPosition?.y ?? dock.y + Math.round((dock.height - 37) * 0.7),
+        dock.y + dock.height - widgetHeight,
+      ),
+    );
+    const bounds = {
+      x:
+        kind === "transcript"
+          ? pillX - width >= area.x + 8
+            ? pillX - width + 4
+            : Math.min(pillX + dimensions.dock[0] - 4, area.x + area.width - width - 8)
+          : kind === "offer" || kind === "dock"
+            ? pillX
+            : kind === "quick"
+              ? area.x + Math.round((area.width - width) / 2)
+              : kind === "corner"
+                ? area.x
+                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
+      y:
+        kind === "transcript"
+          ? Math.max(area.y, Math.min(pillY - 200, area.y + area.height - height))
+          : kind === "notice"
+            ? area.y + 4
+            : kind === "corner"
+              ? area.y + area.height - height
+              : kind === "dock" || kind === "offer"
+                ? Math.min(pillY, dock.y + dock.height - height)
+                : kind === "quick"
+                  ? area.y + area.height - Math.round(area.height * 0.05) - 80
+                  : area.y + Math.max(0, Math.round((area.height - height) / 2)),
+      width,
+      height,
+    };
+    if (retained) Object.assign(retained, bounds);
+    const positioned = retained ?? bounds;
+    w.setBounds(positioned);
+    if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
+    surfaceBounds.set(kind, positioned);
+    return positioned;
+  }
+  function refreshGeometry() {
+    if (!current()) return;
+    for (const kind of ["offer", "dock", "transcript"] as const) {
+      const w = windows.get(kind);
+      const bounds = surfaceBounds.get(kind);
+      if (!active.has(kind) || !w || w.isDestroyed() || windowRoles.get(w) !== kind || !bounds)
+        continue;
+      positionSurface(kind, w, bounds.width, bounds.height, bounds);
+    }
   }
   function render(
     kind: Kind,
@@ -363,7 +536,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       revoke();
       return Promise.resolve();
     }
-    const version = (versions.get(kind) ?? 0) + 1;
+    if (kind === "offer") stopConsentAnimation();
+    const previousVersion = versions.get(kind);
+    const version = (previousVersion ?? 0) + 1;
     versions.set(kind, version);
     const epoch = generation;
     const task = (pending.get(kind) ?? Promise.resolve())
@@ -374,39 +549,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version) return;
-        const w = getWindow(kind),
-          area = options.workArea(),
-          [width, height] = kind === "dock" && expanded ? [326, 480] : dimensions[kind];
-        // The original's collapsed nub sits at 70% of the full display height, not the vertical
-        // middle of the work area (main:56566-56573 `vO`, `XLe=0.7`, `YLe=37`).
-        const dock = options.displayBounds?.() ?? area;
-        const bounds = {
-          x:
-            kind === "quick"
-              ? area.x + Math.round((area.width - width) / 2)
-              : kind === "corner"
-                ? area.x
-                : Math.max(area.x, area.x + area.width - width - (kind === "notice" ? 4 : 0)),
-          y:
-            kind === "notice"
-              ? area.y + 4
-              : kind === "corner"
-                ? // The original hot corner is a bottom-left display corner, not top-right
-                  // (main:136331-136336 `xit=Y0=260`; 136413 `x=display.x,
-                  // y=display.y+display.height-Y0`).
-                  area.y + area.height - height
-                : kind === "dock"
-                  ? dock.y + Math.round((dock.height - 37) * 0.7)
-                  : kind === "quick"
-                    ? // The original anchors the quick chat low on the display and centred,
-                      // not the centre of the work area (main:160047-160049:
-                      // `y = workArea.y + workArea.height - round(workArea.height * 0.05) - 80`).
-                      area.y + area.height - Math.round(area.height * 0.05) - 80
-                    : area.y + Math.max(0, Math.round((area.height - height) / 2)),
-          width,
-          height,
-        };
-        w.setBounds(bounds);
+        const w = getWindow(kind);
+        const [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
+        const bounds = positionSurface(kind, w, width, height);
         if (kind === "notice") {
           stopPointerWatch("notice");
           w.setIgnoreMouseEvents?.(false);
@@ -420,10 +565,70 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               : links.map(([id]) => id),
           ),
         });
-        try {
-          await w.loadURL(
-            `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "dock" && expanded, recording: !!lastState?.recording, pendingFinish, noticePhase, noticeBody, noticeCalendar }))}`,
+        let transcriptScrollTop: number | undefined;
+        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+          const previous = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.bubble-viewport');return e?{scrollTop:e.scrollTop,scrollHeight:e.scrollHeight,clientHeight:e.clientHeight}:null})()",
           );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (previous && typeof previous === "object") {
+            const position = previous as {
+              scrollTop: number;
+              scrollHeight: number;
+              clientHeight: number;
+            };
+            if (
+              [position.scrollTop, position.scrollHeight, position.clientHeight].every(
+                Number.isFinite,
+              ) &&
+              position.scrollHeight - position.scrollTop - position.clientHeight > 48
+            )
+              transcriptScrollTop = Math.max(0, Math.floor(position.scrollTop));
+          }
+        }
+        try {
+          let updatedConsent = false;
+          if (
+            kind === "offer" &&
+            offerConsent &&
+            previousVersion !== undefined &&
+            w.webContents.executeJavaScript
+          ) {
+            const script = `(() => {
+              if (document.body.dataset.meterVersion !== ${JSON.stringify(`offer:${previousVersion}`)}) return false;
+              const consentCard = document.querySelector('.offer-card');
+              const details = document.querySelector('.offer-details');
+              const consent = document.querySelector('.offer-consent');
+              if (!consentCard || !details || !consent) return false;
+              details.inert = true;
+              details.setAttribute('aria-hidden', 'true');
+              consent.inert = false;
+              consent.setAttribute('aria-hidden', 'false');
+              document.body.dataset.meterVersion = ${JSON.stringify(`offer:${version}`)};
+              consentCard.classList.add('consenting');
+              return true;
+            })()`;
+            updatedConsent = (await w.webContents.executeJavaScript(script)) === true;
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (
+              epoch !== generation ||
+              versions.get(kind) !== version ||
+              windowRoles.get(w) !== kind ||
+              w.isDestroyed()
+            )
+              return;
+          }
+          if (!updatedConsent)
+            await w.loadURL(
+              `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
+            );
         } catch (error) {
           if (
             !current() ||
@@ -439,17 +644,27 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
-        if (kind === "dock" && w.webContents.executeJavaScript) {
+        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+          await w.webContents.executeJavaScript(
+            `(()=>{const e=document.querySelector('.bubble-viewport');if(e)e.scrollTop=${transcriptScrollTop === undefined ? "e.scrollHeight" : transcriptScrollTop}})()`,
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+        }
+        if ((kind === "offer" || kind === "dock") && w.webContents.executeJavaScript) {
           // The preload reports card transitions immediately; cursor sampling remains
           // responsible for initial placement and product hover timers.
           await w.webContents.executeJavaScript(`(() => {
             const report = globalThis.window?.desktopBridge?.native?.reportFloatingHover;
             const expected = ${JSON.stringify(`${kind}:${version}`)};
-            if (typeof report !== 'function' || document.body.dataset.meetingPointerVersion !== expected) return false;
-            const card = document.querySelector(".recording-pill,.recording-panel");
+            if (typeof report !== 'function' || document.body.dataset.meterVersion !== expected) return false;
+            const card = document.querySelector(${JSON.stringify(kind === "offer" ? ".offer-card" : ".recording-pill,.recording-panel")});
             if (!card) return false;
             card.__meetingPointerCleanup?.();
-            const current = () => card.isConnected && document.body.dataset.meetingPointerVersion === expected;
+            const current = () => card.isConnected && document.body.dataset.meterVersion === expected;
             const enter = () => { if (current()) report(true); };
             const leave = () => { if (current()) report(false); };
             const cleanup = () => {
@@ -473,16 +688,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (
             epoch !== generation ||
             versions.get(kind) !== version ||
-            windows.get(kind) !== w ||
+            windowRoles.get(w) !== kind ||
             w.isDestroyed()
           )
             return;
         }
         if (kind === "notice" && w.webContents.executeJavaScript) {
-          // Measure the small notice independently of its entrance transform.
-          // Its visible window accepts input without a cursor sampling delay.
+          // Measure the card for its small window, independently of its entrance transform.
+          // The visible notice accepts input without waiting for a cursor sample.
           const value = await w.webContents.executeJavaScript(
-            "(()=>{const r=document.querySelector('.notice-card')?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null})()",
+            "(()=>{const e=document.querySelector('.notice-card');return e?{x:e.offsetLeft,y:e.offsetTop,width:e.offsetWidth,height:e.offsetHeight}:null})()",
           );
           if (!current()) {
             revoke();
@@ -498,12 +713,56 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             rect.height <= 0
           )
             throw new Error("Invalid meeting notice bounds");
-          bounds.height = Math.min(Math.max(1, area.height - 4), Math.ceil(rect.height) + 24);
+          bounds.height = Math.min(
+            Math.max(1, options.workArea().height - 4),
+            Math.ceil(rect.height) + 24,
+          );
           w.setBounds(bounds);
         }
-        // The original dock window is larger than the pill (main:57185
-        // `{ width: 42, height: IRe() }`), so the pill's ring and shadow are not clipped.
-        // That window must pass clicks through everywhere the pill is not, like the notice.
+        if (kind === "offer" && options.cursorPoint && w.webContents.executeJavaScript) {
+          stopPointerWatch("offer");
+          const shape = await w.webContents.executeJavaScript(
+            "(()=>{const e=document.querySelector('.offer-card');return e?{x:e.offsetLeft,y:e.offsetTop,width:e.offsetWidth,height:e.offsetHeight}:null})()",
+          );
+          if (!current()) {
+            revoke();
+            return;
+          }
+          if (epoch !== generation || versions.get(kind) !== version || w.isDestroyed()) return;
+          if (!shape || typeof shape !== "object")
+            throw new Error("Meeting offer bounds unavailable");
+          const rect = shape as { x: number; y: number; width: number; height: number };
+          if (
+            ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ||
+            rect.width <= 0 ||
+            rect.height <= 0
+          )
+            throw new Error("Invalid meeting offer bounds");
+          const sample = () => {
+            if (!current()) {
+              revoke();
+              return;
+            }
+            if (versions.get(kind) !== version || w.isDestroyed()) {
+              stopPointerWatch("offer");
+              return;
+            }
+            const point = options.cursorPoint!();
+            const inside =
+              point.x >= bounds.x + rect.x &&
+              point.x < bounds.x + rect.x + rect.width &&
+              point.y >= bounds.y + rect.y &&
+              point.y < bounds.y + rect.y + rect.height;
+            w.setIgnoreMouseEvents?.(!inside, { forward: true });
+            hoverOffer(inside);
+          };
+          sample();
+          if (!options.backgroundProof) {
+            const timer = setInterval(sample, 50);
+            timer.unref();
+            pointerTimers.set("offer", timer);
+          }
+        }
         if (kind === "dock" && options.cursorPoint && w.webContents.executeJavaScript) {
           stopPointerWatch("dock");
           w.setIgnoreMouseEvents?.(true, { forward: true });
@@ -540,6 +799,34 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                 ignored = next;
                 w.setIgnoreMouseEvents?.(next, { forward: true });
               }
+              const panel = expanded ? surfaceBounds.get("transcript") : undefined;
+              const overPanel =
+                panel &&
+                point.x >= panel.x &&
+                point.x < panel.x + panel.width &&
+                point.y >= panel.y &&
+                point.y < panel.y + panel.height;
+              if (next && !overPanel) hoverSuppressed = false;
+              if (!next || overPanel) {
+                clearHoverClose();
+                if (
+                  !expanded &&
+                  !hoverSuppressed &&
+                  lastState &&
+                  (lastState.recording || lastState.pendingFinish)
+                ) {
+                  expanded = true;
+                  void renderTranscript(lastState).catch(() => {});
+                }
+              } else if (expanded && !hoverClose) {
+                hoverClose = setTimeout(() => {
+                  hoverClose = undefined;
+                  if (!current() || !lastState) return;
+                  expanded = false;
+                  hide("transcript");
+                }, 100);
+                hoverClose.unref();
+              }
             };
             sample();
             if (!options.backgroundProof) {
@@ -551,13 +838,90 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         if (options.backgroundProof) w.hide();
         else w.showInactive();
+        if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
+        if (
+          kind === "offer" &&
+          offerConsent &&
+          !options.backgroundProof &&
+          w.webContents.executeJavaScript
+        ) {
+          stopConsentAnimation();
+          const animate = () => {
+            if (
+              !current() ||
+              !offerConsent ||
+              versions.get("offer") !== version ||
+              windowRoles.get(w) !== "offer" ||
+              w.isDestroyed()
+            ) {
+              stopConsentAnimation();
+              return;
+            }
+            const gain = 0.3 + Math.random() * 0.5;
+            const offsets = [2, 1, 2].map((divisor) =>
+              Math.round(
+                10 -
+                  Math.min(
+                    Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5,
+                    7,
+                  ),
+              ),
+            );
+            const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`offer:${version}`)}) return; const offsets = ${JSON.stringify(offsets)}; document.querySelectorAll('[data-consent-bar]').forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)'; }); })()`;
+            try {
+              void w.webContents.executeJavaScript!(script).catch(() => {});
+            } catch {
+              /* The renderer may have closed. */
+            }
+          };
+          animate();
+          consentAnimation = setInterval(animate, 200);
+          consentAnimation.unref();
+        }
       });
     pending.set(kind, task);
     return task;
   }
+  function setAudioLevels(levels: MeetingAudioLevels | null) {
+    if (!current()) return;
+    latestLevels = levels;
+    const w = windows.get("dock");
+    const version = versions.get("dock");
+    if (
+      !lastState?.recording ||
+      pendingFinish ||
+      !w ||
+      w.isDestroyed() ||
+      version === undefined ||
+      !w.webContents.executeJavaScript
+    )
+      return;
+    const gain = levels
+      ? Math.max(
+          levels.microphoneMuted === true ? 0 : levels.microphone,
+          levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
+        )
+      : 0;
+    if (gain === 0 && levels) silenceStarted ??= Date.now();
+    else silenceStarted = undefined;
+    const red = silenceStarted !== undefined && Date.now() - silenceStarted > 3000;
+    const offsets = [2, 1, 2].map(
+      (divisor) =>
+        10 - Math.min(Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5, 7),
+    );
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)'; bar.style.backgroundColor = ${JSON.stringify(red ? "#BD4A30" : "#74bd00")}; }); })()`;
+    try {
+      void w.webContents.executeJavaScript(script).catch(() => {});
+    } catch {
+      /* A closed renderer cannot consume a level. */
+    }
+  }
   function revoke() {
     if (disposed) return;
+    clearHoverClose();
     disposed = true;
+    latestLevels = null;
+    silenceStarted = undefined;
     stopPointerWatch();
     clearNativeNotice();
     generation++;
@@ -571,8 +935,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    if (offerConsent && (state.pendingFinish || (consentReady && state.recording))) hide("notice");
     if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
-    if (!state.recording && !state.pendingFinish) expanded = false;
+    if (!state.recording && !state.pendingFinish) {
+      expanded = false;
+      hoverSuppressed = false;
+      if (noticePhase === "ended") hide("notice");
+    }
     if (!current()) {
       revoke();
       return;
@@ -601,10 +970,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       { label: "Settings", click: invoke(() => options.actions.openSettings()) },
     ];
     options.tray.setContextMenu(entries);
-    if (!pendingFinish && !state.recording) {
-      // Like the original, the meeting widget appears only while a call is detected or recording.
-      // There is no idle floating pill (Steve 11/4: no hybrid overlay; each widget shows only when
-      // its original would). The menu bar and the app keep New Note/Open Notes.
+    if (offerConsent || (!pendingFinish && !state.recording)) {
       hide("dock");
     } else {
       await render(
@@ -613,20 +979,33 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         pendingFinish
           ? [
               ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
+              ["notes", "Open note"],
               ["stop", "Retry finishing"],
             ]
-          : [
-              ["transcript", expanded ? "Collapse live transcript" : "Expand live transcript"],
-              ...(expanded ? [["notes", "Open note"] as [string, string]] : []),
-              ["stop", expanded ? "Finish" : "End"],
-            ],
+          : [["notes", "Open note"]],
       );
+      if (expanded) {
+        await renderTranscript(state);
+      } else hide("transcript");
     }
+  }
+  function renderTranscript(state: Parameters<MeetingSurfaces["update"]>[0]) {
+    return render(
+      "transcript",
+      state.liveNote?.title || "Live transcript",
+      state.pendingFinish
+        ? [
+            ["notes", "Open note"],
+            ["transcript", "Collapse live transcript"],
+          ]
+        : [],
+    );
   }
   return {
     update,
-    async showAskToRecord(title, phase = "started", startsAt, body, calendar) {
+    setAudioLevels,
+    refreshGeometry,
+    async showAskToRecord(title, phase = "started", startsAt, body, calendar, callTitle) {
       if (pendingFinish) return;
       noticePhase = phase;
       clearNativeNotice();
@@ -634,10 +1013,41 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeCalendar = calendar;
       const token = noticeToken;
       recordingOffer = true;
+      if (calendar === false && options.compactCallOffers === true) {
+        compactOffer = true;
+        hide("dock");
+        const notice = windows.get("notice");
+        versions.set("notice", (versions.get("notice") ?? 0) + 1);
+        active.delete("notice");
+        stopPointerWatch("notice");
+        if (notice && !notice.isDestroyed()) notice.hide();
+        offerTitle = callTitle ?? title;
+        await render("offer", offerTitle, [
+          ["start", "Take notes"],
+          ["dismiss", "Not now"],
+        ]);
+        if (current() && token === noticeToken && recordingOffer) armOfferExpiry();
+        return;
+      }
       await render("notice", title, [
         ["start", "Start recording"],
         ["dismiss", "Dismiss notification"],
       ]);
+      if (current() && token === noticeToken && recordingOffer) {
+        const lifetime =
+          calendar === false
+            ? 120_000
+            : Math.min(
+                240_000,
+                startsAt === undefined || !Number.isFinite(startsAt)
+                  ? 240_000
+                  : Math.max(0, startsAt + 240_000 - Date.now()),
+              );
+        noticeExpiry = setTimeout(() => {
+          if (current() && token === noticeToken) hide("notice");
+        }, lifetime);
+        noticeExpiry.unref();
+      }
       const delay = startsAt === undefined ? NaN : startsAt - Date.now();
       if (
         current() &&
@@ -661,10 +1071,6 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         );
         noticePhaseTimer.unref();
       }
-      if (!current() || token !== noticeToken || !recordingOffer || options.backgroundProof) return;
-      nativeNotice = options.notifications?.show(title, () => {
-        if (token === noticeToken) acceptRecording();
-      });
     },
     showReminder(title) {
       noticePhase = "upcoming";
@@ -715,7 +1121,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       return render("quick", "Quick Chat", [["quick", "Open Quick Chat"]]);
     },
     showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
-    hideNotice: () => hide("notice"),
+    async recordingStartFailed() {
+      if (!current() || !offerConsent) return;
+      await this.showAskToRecord(offerTitle, "started", undefined, undefined, false);
+    },
+    hideNotice: (preserveConsent = false) => {
+      if (!preserveConsent || !offerConsent) hide("notice");
+    },
     revoke,
     dispose: revoke,
   };

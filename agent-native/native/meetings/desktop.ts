@@ -52,6 +52,12 @@ export type DesktopMeetingOptions = Omit<
   onAudioLevels?(levels: MeetingAudioLevels | null): void;
   /** Defaults on; tests may supply their own calendar snapshots. */
   calendarPolling?: boolean;
+  /** Delay before a detected-call offer; the ordinary default is two seconds. */
+  callNoticeDelayMs?: number;
+  /** Minimum interval between presented detected-call offers. */
+  callNoticeCooldownMs?: number;
+  /** Supplied by the account rollout owner; absent uses the notice fallback. */
+  compactCallOffers?: boolean;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
@@ -59,12 +65,6 @@ export type DesktopMeetingOptions = Omit<
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
-/**
- * The original notice body is a locale time range, not a status word
- * (main:157803/162782/163102): `toLocaleTimeString(locale, { hour, minute })`
- * start, space-dash-space, end. A call with no calendar event has no range, so
- * the surface falls back to its phase.
- */
 function noticeTimeRange(start: unknown, end: unknown): string | undefined {
   const from = typeof start === "string" ? Date.parse(start) : NaN;
   const to = typeof end === "string" ? Date.parse(end) : NaN;
@@ -74,12 +74,6 @@ function noticeTimeRange(start: unknown, end: unknown): string | undefined {
   return `${clock(from)} - ${clock(to)}`;
 }
 
-/**
- * The original detected-call notice body is the mic app's display name
- * (`Sa[t].name`, main:9136-9179: Zoom / Microsoft Teams / Google Meet / Webex), and its title is
- * `"Meeting detected"` (or `"Call detected"` for FaceTime/WhatsApp, `"Huddle detected"` for
- * Slack, which this build does not detect) — main:157780-157795.
- */
 const callAppNames: Record<string, string> = {
   zoom: "Zoom",
   teams: "Microsoft Teams",
@@ -133,7 +127,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let revoking: Promise<void> | undefined;
   let surfaces: MeetingSurfaces | undefined;
   let pendingNotice: DetectionNotice | undefined;
-  let recordingSource: string | null | undefined = null;
+  const callMeetings = new WeakMap<DetectionNotice, Record<string, unknown>>();
+  let callNoticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastCallNoticeAt: number | undefined;
+  const clearCallNoticeTimer = () => {
+    if (callNoticeTimer) clearTimeout(callNoticeTimer);
+    callNoticeTimer = undefined;
+  };
   let recording = false;
   let pendingFinish = false;
   let recordingNote: string | undefined;
@@ -144,6 +144,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
   const publishLevels = (levels: MeetingAudioLevels | null) => {
+    try {
+      surfaces?.setAudioLevels?.(levels);
+    } catch (error) {
+      report(error);
+    }
     try {
       options.onAudioLevels?.(levels);
     } catch (error) {
@@ -165,12 +170,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let captureStarting = false;
   let recordingEpoch = 0;
-  let pendingEnd: { notice: DetectionNotice; run: Owner; version: number } | undefined;
-  let plannedEnd: ReturnType<typeof setTimeout> | undefined;
-  const clearPlannedEnd = () => {
-    if (plannedEnd) clearTimeout(plannedEnd);
-    plannedEnd = undefined;
-  };
   let upcoming: MeetingItem[] = [];
   let enabling: Promise<void> | undefined;
   const operations = new Map<string, Promise<void>>();
@@ -211,7 +210,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     calendarSnapshot = [];
     recordingEpoch++;
     clearLive();
-    clearPlannedEnd();
     if (calendarTimer) clearInterval(calendarTimer);
     calendarTimer = undefined;
     calendarAbort?.abort();
@@ -222,8 +220,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     owner = undefined;
     flowOwner = undefined;
     pendingNotice = undefined;
-    pendingEnd = undefined;
-    recordingSource = null;
+    clearCallNoticeTimer();
     recording = false;
     pendingFinish = false;
     upcoming = [];
@@ -403,7 +400,6 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         pendingFinish = true;
         recording = false;
         clearLive();
-        clearPlannedEnd();
         void draw();
       }
     },
@@ -423,15 +419,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
       if (state === "ready" || state === "disabled" || state === "error") {
         clearLive();
-        recordingSource = null;
-        pendingEnd = undefined;
         recordingEpoch++;
-        clearPlannedEnd();
         if (state !== "error") pendingFinish = false;
       }
       options.onState?.(state);
       if (state === "recording") {
-        promptEnded();
         void refreshLiveNote().catch(report);
       }
       void draw();
@@ -449,71 +441,139 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onNotice(notice) {
       if (!current() || !preferences.autoDetect || recording || captureStarting || pendingFinish)
         return;
+      const callNotice = notice.event.source !== "calendar";
+      const configuredCooldown = options.callNoticeCooldownMs;
+      const cooldown =
+        configuredCooldown !== undefined &&
+        Number.isFinite(configuredCooldown) &&
+        configuredCooldown >= 0
+          ? configuredCooldown
+          : 120_000;
+      if (callNotice && lastCallNoticeAt !== undefined && Date.now() - lastCallNoticeAt < cooldown)
+        return;
+      clearCallNoticeTimer();
+      if (pendingNotice && pendingNotice !== notice) surfaces?.hideNotice();
       pendingNotice = notice;
-      const meeting = notice.event.meeting as
-        | {
-            title?: unknown;
-            scheduledStart?: unknown;
-            scheduled_start?: unknown;
-            scheduledEnd?: unknown;
-            scheduled_end?: unknown;
-          }
-        | undefined;
-      const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
-      const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
-      const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
-      const platform = notice.event.platform;
-      const phase =
-        typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
-      void surfaces
-        ?.showAskToRecord(
-          title,
-          phase,
-          typeof start === "string" ? Date.parse(start) : undefined,
-          noticeTimeRange(start, end) ??
-            (typeof platform === "string" ? callAppNames[platform] : undefined),
-          notice.event.source === "calendar",
+      const present = () => {
+        if (
+          !current() ||
+          pendingNotice !== notice ||
+          !preferences.autoDetect ||
+          recording ||
+          captureStarting ||
+          pendingFinish
         )
-        .catch(report);
+          return;
+        if (
+          callNotice &&
+          lastCallNoticeAt !== undefined &&
+          Date.now() - lastCallNoticeAt < cooldown
+        )
+          return;
+        const presentationOwner = owner;
+        const selectedCalendars = preferences.calendarIds;
+        const now = Date.now();
+        const nearby =
+          notice.event.source === "calendar"
+            ? undefined
+            : calendarSnapshot.findLast((event) => {
+                if (event.notificationEligible !== true) return false;
+                if (
+                  selectedCalendars !== null &&
+                  !selectedCalendars.includes(String(event.calendarId))
+                )
+                  return false;
+                const rawStart = event.scheduledStart ?? event.scheduled_start;
+                const rawEnd = event.scheduledEnd ?? event.scheduled_end;
+                const start = typeof rawStart === "string" ? Date.parse(rawStart) : NaN;
+                const end = typeof rawEnd === "string" ? Date.parse(rawEnd) : NaN;
+                return (
+                  Number.isFinite(start) &&
+                  Number.isFinite(end) &&
+                  start >= now - 15 * 60_000 &&
+                  ((start <= now && now <= end) || (start > now && start <= now + 90_000))
+                );
+              });
+        const meeting = (notice.event.meeting ?? nearby) as
+          | {
+              title?: unknown;
+              scheduledStart?: unknown;
+              scheduled_start?: unknown;
+              scheduledEnd?: unknown;
+              scheduled_end?: unknown;
+            }
+          | undefined;
+        if (notice.event.source !== "calendar" && meeting) callMeetings.set(notice, { ...meeting });
+        const title = typeof meeting?.title === "string" ? meeting.title : "Meeting detected";
+        const start = meeting?.scheduledStart ?? meeting?.scheduled_start;
+        const end = meeting?.scheduledEnd ?? meeting?.scheduled_end;
+        const platform = notice.event.platform;
+        const phase =
+          typeof start === "string" && Date.parse(start) > Date.now() ? "upcoming" : "started";
+        void surfaces
+          ?.showAskToRecord(
+            title,
+            phase,
+            typeof start === "string" ? Date.parse(start) : undefined,
+            noticeTimeRange(start, end) ??
+              (typeof platform === "string" ? callAppNames[platform] : undefined),
+            notice.event.source === "calendar",
+            typeof meeting?.title === "string" ? meeting.title.trim() : "",
+          )
+          .then(() => {
+            if (callNotice && current(presentationOwner) && pendingNotice === notice)
+              lastCallNoticeAt = Date.now();
+          })
+          .catch(report);
+      };
+      const configured = options.callNoticeDelayMs;
+      const delay =
+        configured !== undefined &&
+        Number.isFinite(configured) &&
+        configured >= 0 &&
+        configured <= 2_147_483_647
+          ? configured
+          : 2000;
+      if (notice.event.source === "calendar" || delay === 0) present();
+      else {
+        const run = owner;
+        callNoticeTimer = setTimeout(() => {
+          callNoticeTimer = undefined;
+          void notice
+            .authorize()
+            .then(() => {
+              if (current(run)) present();
+            })
+            .catch((error) => {
+              if (current(run) && pendingNotice === notice) report(error);
+            });
+        }, delay);
+        callNoticeTimer.unref();
+      }
     },
     onEnd(notice) {
       if (!current()) return;
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(notice.event)) {
         pendingNotice = undefined;
+        clearCallNoticeTimer();
         surfaces?.hideNotice();
-      }
-      if (owner && recordingSource != null && recordingSource === sourceKey(notice.event)) {
-        pendingEnd = { notice, run: owner, version: recordingEpoch };
-        if (recording) promptEnded();
       }
     },
     onAbstain(event) {
       if (pendingNotice && sourceKey(pendingNotice.event) === sourceKey(event)) {
         pendingNotice = undefined;
+        clearCallNoticeTimer();
         surfaces?.hideNotice();
       }
     },
     onClear(reason) {
       pendingNotice = undefined;
+      clearCallNoticeTimer();
       surfaces?.hideNotice();
       if (reason === "revoked" && !pausingDetection && !disposed && owner && !detection.owner())
         void revoke().catch(report);
     },
   });
-  function promptEnded() {
-    const ended = pendingEnd;
-    if (!ended) return;
-    pendingEnd = undefined;
-    void ended.notice
-      .authorize()
-      .then(() => {
-        if (current(ended.run) && recording && ended.version === recordingEpoch)
-          return surfaces?.showEndPrompt("The call ended. Finish recording?");
-      })
-      .catch((error) => {
-        if (current(ended.run) && ended.version === recordingEpoch) report(error);
-      });
-  }
   const single = (
     kind: "start" | "finish" | "new-note",
     action: () => Promise<void>,
@@ -548,52 +608,31 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       assertCurrent(run);
       if (notice && notice !== pendingNotice) throw new Error("Meeting notice expired");
       recordingEpoch++;
-      const version = recordingEpoch;
-      recordingSource = notice ? sourceKey(notice.event) : null;
+
       pendingNotice = undefined;
-      surfaces?.hideNotice();
+      clearCallNoticeTimer();
+      surfaces?.hideNotice(true);
       try {
         captureStarting = true;
         flowOwner = run;
         const meeting =
           notice?.event.source === "calendar"
             ? (notice.event.meeting as Record<string, unknown>)
-            : undefined;
+            : notice
+              ? callMeetings.get(notice)
+              : undefined;
         const title =
           options.newNoteTitle?.slice(0, 500) ??
           (typeof meeting?.title === "string" ? meeting.title.slice(0, 500) : "");
         await flow.startNew(title, run.identity);
-        if (notice?.event.source === "calendar") {
-          const meeting = notice.event.meeting as Record<string, unknown> | undefined;
-          const rawEnd = meeting?.scheduled_end ?? meeting?.scheduledEnd;
-          const end = typeof rawEnd === "string" ? Date.parse(rawEnd) : NaN;
-          const version = recordingEpoch;
-          if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
-            plannedEnd = setTimeout(
-              () => {
-                void authorize(run)
-                  .then(() => {
-                    if (recording && version === recordingEpoch)
-                      return surfaces?.showEndPrompt(
-                        "The scheduled meeting ended. Finish recording?",
-                      );
-                  })
-                  .catch(report);
-              },
-              Math.max(0, end - Date.now()),
-            );
-            plannedEnd.unref();
-          }
-        }
       } catch (error) {
-        if (current(run) && version === recordingEpoch) recordingSource = null;
         // A failed attempt remains actionable, without automatically repeating a write.
         if (notice && current(run)) {
           try {
             await notice.authorize();
             assertCurrent(run);
             pendingNotice = notice;
-            const meeting = notice.event.meeting as
+            const meeting = (notice.event.meeting ?? callMeetings.get(notice)) as
               | { title?: unknown; scheduledStart?: unknown; scheduled_start?: unknown }
               | undefined;
             const rawStart = meeting?.scheduledStart ?? meeting?.scheduled_start;
@@ -604,6 +643,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
                 : "Recording could not start. Try again?",
               startsAt !== undefined && startsAt > Date.now() ? "upcoming" : "started",
               startsAt,
+              undefined,
+              notice.event.source === "calendar",
+              typeof meeting?.title === "string" ? meeting.title.trim() : "",
             );
           } catch {
             /* An ended or revoked notice must not return. */
@@ -626,7 +668,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (current(run)) {
           recording = false;
           pendingFinish = true;
-          clearPlannedEnd();
+
           await draw();
         }
         throw error;
@@ -704,7 +746,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           isOwnerCurrent: () => current(run),
           actions: {
             newNote: safe(() => newNote(run)),
-            startRecording: safe(() => startRecording(run)),
+            startRecording: safe(async () => {
+              try {
+                await startRecording(run);
+              } catch (error) {
+                if (current(run)) await surfaces?.recordingStartFailed?.();
+                throw error;
+              }
+            }),
             stopRecording: safe(() => finish(run)),
             openNotes: safe(async () => {
               await authorize(run);
@@ -796,6 +845,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         const meeting = notice.event.meeting as Record<string, unknown> | undefined;
         if (!eligible.some((event) => event.id === meeting?.id)) {
           pendingNotice = undefined;
+          clearCallNoticeTimer();
           surfaces?.hideNotice();
         }
       }
@@ -852,7 +902,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const startRecordingNote = (
     id: string,
-    meeting?: Record<string, unknown>,
+    _meeting?: Record<string, unknown>,
     startupCurrent: () => boolean = () => true,
   ) =>
     single("start", async () => {
@@ -876,34 +926,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       await authorize(run);
       assertStartupCurrent();
       if (!flow.startForNote) throw new Error("Calendar capture unavailable");
-      clearPlannedEnd();
+
       recordingEpoch++;
-      const version = recordingEpoch;
-      recordingSource = meeting ? sourceKey({ source: "calendar", meeting }) : null;
+
       pendingNotice = undefined;
+      clearCallNoticeTimer();
       surfaces?.hideNotice();
       flowOwner = run;
       captureStarting = true;
       try {
         await flow.startForNote(id, run.identity, startupCurrent);
-        const end =
-          typeof meeting?.scheduledEnd === "string" ? Date.parse(meeting.scheduledEnd) : NaN;
-        if (Number.isFinite(end) && end - Date.now() <= 2_147_483_647) {
-          plannedEnd = setTimeout(
-            () => {
-              void authorize(run)
-                .then(() => {
-                  if (recording && version === recordingEpoch)
-                    return surfaces?.showEndPrompt(
-                      "The scheduled meeting ended. Finish recording?",
-                    );
-                })
-                .catch(report);
-            },
-            Math.max(0, end - Date.now()),
-          );
-          plannedEnd.unref();
-        }
       } finally {
         if (current(run) && flowOwner === run) captureStarting = false;
       }
@@ -935,6 +967,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
           await authorize(run);
           preferences = next;
           pendingNotice = undefined;
+          clearCallNoticeTimer();
           surfaces?.hideNotice();
           if (!next.autoDetect && detection.owner()) {
             pausingDetection = true;
