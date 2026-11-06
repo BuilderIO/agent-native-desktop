@@ -818,6 +818,9 @@ export async function createRecorderHost(options: {
         ...JSON.parse(lastStatus),
         ...completionState,
         ...overlays.state(),
+        // Orchestrator 11/6: the recording lifetime is observable, so it can be asserted end to end instead of
+        // inferred from window visibility.
+        lifetime: lifetime.state,
         visible: mode ? windows.get(mode)?.isVisible() === true : false,
       };
     if (
@@ -1249,6 +1252,9 @@ export async function createRecorderHost(options: {
       Number.isFinite(payload.elapsedMs) &&
       payload.elapsedMs >= 0
     ) {
+      // The page is the only thing that knows a recording was paused or resumed, so it drives those two events.
+      if (payload.phase === "paused") lifetime.send("paused");
+      if (payload.phase === "recording") lifetime.send("resumed");
       lastStatus = JSON.stringify({
         phase: payload.phase,
         elapsedMs: payload.elapsedMs,
