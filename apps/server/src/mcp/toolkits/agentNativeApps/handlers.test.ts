@@ -549,6 +549,38 @@ describe("app tool discovery", () => {
     },
   );
 
+  it.effect("an explicit denial is not reported as a request for approval", () => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    let requests = 0;
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(text(result)).toContain("list-events");
+          expect(text(result)).toContain("Mail denied access (HTTP 403)");
+          expect(text(result)).not.toContain("Mail needs approval");
+          expect(requests).toBe(1);
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        call: (_tool, _args, entry) => {
+          if (entry.app === "mail") {
+            requests += 1;
+            return Effect.fail(new AgentNativeAppError({ kind: "forbidden", message: "HTTP 403" }));
+          }
+          return Effect.succeed({
+            isError: false,
+            text: "",
+            structured: { tools: [{ name: "list-events" }] },
+          });
+        },
+      },
+    );
+  });
+
   it.effect("a failed initial connection read does not disappear as a no-match", () => {
     const mail = { ...calendar, app: "mail", name: "Mail" };
     return run(

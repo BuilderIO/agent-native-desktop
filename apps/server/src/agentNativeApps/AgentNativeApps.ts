@@ -117,7 +117,8 @@ const toAppError = (cause: unknown) =>
     ? cause
     : new AgentNativeAppError({ kind: "unavailable", message: unreachableMessage(cause) });
 
-const request = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: toAppError });
+const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: toAppError });
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
@@ -157,7 +158,10 @@ const make = Effect.gen(function* () {
   });
 
   // An unauthorized reply means the stored credential is dead; drop it so the next call reconnects.
-  const withConnection = <A>(entry: AgentNativeAppEntry, run: () => Promise<A>) =>
+  const withConnection = <A>(
+    entry: AgentNativeAppEntry,
+    run: (signal: AbortSignal) => Promise<A>,
+  ) =>
     request(run).pipe(
       Effect.tapError((error) =>
         error.kind === "unauthorized"
@@ -261,12 +265,16 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const cached = descriptions.get(entry.app);
       if (cached !== undefined && now - cached.at < DESCRIPTION_TTL_MS) return cached.value;
-      const value = yield* withConnection(entry, () => describeApp(connection));
+      const value = yield* withConnection(entry, (signal) =>
+        describeApp(connection, fetch, signal),
+      );
       descriptions.set(entry.app, { at: now, value });
       return value;
     }),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args) {
-      return yield* withConnection(entry, () => callAppTool(connection, tool, args));
+      return yield* withConnection(entry, (signal) =>
+        callAppTool(connection, tool, args, fetch, signal),
+      );
     }),
     markRead: (scope, entry, tool) => {
       const key = JSON.stringify([scope, entry.app, tool]);
