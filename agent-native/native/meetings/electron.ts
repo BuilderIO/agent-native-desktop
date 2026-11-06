@@ -60,6 +60,7 @@ export function bootMeetingDesktopElectron(
     trayFeed?: Omit<MeetingSurfacesOptions["tray"], "destroy"> & { release(): void };
     backgroundProof?: boolean;
     platform?: string;
+    log?(line: string): void;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -115,6 +116,7 @@ export function bootMeetingDesktopElectron(
           })();
       const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
+        ...(options.log === undefined ? {} : { log: options.log }),
         createWindow: (config) =>
           options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,

@@ -37,6 +37,12 @@ export function createMeetingDesktopHost(options: {
     openCalendars(isCurrent: () => boolean): void | Promise<void>;
   };
   capturePermissions(): Omit<PermissionStatuses, "calendar">;
+  /**
+   * True while a meeting recording is running. A permission flap during a recording must not tear the
+   * surfaces and the recording down — the original only reprograms content protection and keeps going.
+   */
+  recording?(): boolean;
+  onPermissionsChanged?(): void;
   openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
   closePermissionSettings(): void;
   watchSettings(changed: (value: SettingsWindow) => void, unavailable: () => void): () => void;
@@ -197,17 +203,22 @@ export function createMeetingDesktopHost(options: {
       }
       if (current()) await auxiliary.showPermissions(statuses, undefined, setup, "status");
     }
-    const permissions = JSON.stringify(options.capturePermissions());
+    let permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {
       if (!current()) {
         refreshOwner();
         return;
       }
       try {
-        if (JSON.stringify(options.capturePermissions()) !== permissions) {
-          invalidate();
-          options.onRevoked();
+        const next = JSON.stringify(options.capturePermissions());
+        if (next === permissions) return;
+        if (options.recording?.() === true) {
+          permissions = next;
+          options.onPermissionsChanged?.();
+          return;
         }
+        invalidate();
+        options.onRevoked();
       } catch (error) {
         invalidate();
         options.onRevoked();

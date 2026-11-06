@@ -39,7 +39,9 @@ export type DesktopMeetingOptions = Omit<
     options: Pick<MeetingSurfacesOptions, "actions" | "isOwnerCurrent">,
   ): MeetingSurfaces;
   createFlow?: (options: FlowOptions) => Flow;
-  openNote(id: string): void;
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
+  openNote(id: string, options?: { reveal?: boolean }): void;
   openNotes(): void;
   openSettings(): void;
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
@@ -224,6 +226,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       ?.update({ upcoming, recording, pendingFinish, ...(liveNote ? { liveNote } : {}) })
       .catch(report);
   const revoke = async () => {
+    options.log?.("meetings: revoking surfaces and recording");
     epoch++;
     preferences = defaultMeetingPreferences();
     preferenceStore = undefined;
@@ -373,6 +376,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     }
   }
   const flow = (options.createFlow ?? createMeetingFlow)({
+    ...(options.log === undefined ? {} : { log: options.log }),
     ...options,
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
     onAudioLevelsCleared(session) {
@@ -424,7 +428,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     },
     onNoteCreated: (id) => {
-      if (flowOwner && current(flowOwner)) options.openNote(id);
+      // Taking notes must not throw the full window over the call: navigate the hidden window and
+      // leave it hidden. Only a press on "Open note" reveals it.
+      if (flowOwner && current(flowOwner)) options.openNote(id, { reveal: false });
     },
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
@@ -726,7 +732,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (typeof id !== "string" || !id || id.length > 128)
         throw new Error("Invalid meeting note response");
       assertCurrent(run);
-      options.openNote(id);
+      options.openNote(id, { reveal: false });
     });
   const safe = (action: () => Promise<unknown>) => () => {
     void action().catch(report);

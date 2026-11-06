@@ -131,6 +131,8 @@ export interface MeetingSurfacesOptions {
     bounds: { x: number; y: number; width: number; height: number };
   };
   cursorPoint?(): { x: number; y: number };
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -343,6 +345,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
   };
   function hide(kind: Kind) {
+    if (kind === "dock") options.log?.("widget: hiding the recording dock");
     if (kind === "notice") {
       clearNativeNotice();
       stopPointerWatch("notice");
@@ -991,6 +994,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    options.log?.("widget: revoking every surface");
     clearHoverClose();
     stopDockMeter();
     disposed = true;

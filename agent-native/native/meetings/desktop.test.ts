@@ -2,6 +2,7 @@ import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
 import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
+import type { createMeetingFlow } from "./flow.ts";
 import { defaultMeetingPreferences } from "./preferences.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 
@@ -132,6 +133,7 @@ function fixture(
   helper.stop = async () => {};
   const surfaceLevels: (MeetingAudioLevels | null)[] = [];
   let surfaceLevelHook: (() => void) | undefined;
+  const openReveals: boolean[] = [];
   const calls: string[] = [],
     notices: string[] = [],
     noticeBodies: (string | undefined)[] = [],
@@ -156,6 +158,7 @@ function fixture(
   let surfaceActions:
     | Parameters<Parameters<typeof createMeetingDesktop>[0]["createSurfaces"]>[0]["actions"]
     | undefined;
+  let flowOptions: Parameters<typeof createMeetingFlow>[0] | undefined;
   let flowState: ((state: "ready" | "recording") => void) | undefined;
   let captureSources: (() => { systemAudio: boolean }) | undefined;
   let cancelHook: (() => Promise<void>) | undefined;
@@ -177,6 +180,7 @@ function fixture(
     permissionGranted: async () => (permissionHook ? permissionHook() : permitted),
     createDetectionHelper: () => helper,
     createFlow: (options) => {
+      flowOptions = options;
       audioLevels = options.onAudioLevels;
       audioLevelsCleared = options.onAudioLevelsCleared;
       captureSources = options.captureSources;
@@ -265,8 +269,9 @@ function fixture(
         sampleCorner: async () => {},
       };
     },
-    openNote: (id) => {
+    openNote: (id, choice) => {
       calls.push(`open:${id}`);
+      openReveals.push(choice?.reveal !== false);
       openHook?.();
     },
     openNotes: () => {},
@@ -305,6 +310,7 @@ function fixture(
     noticeCalendars,
     noticeCallTitles,
     noticeJoinApps,
+    openReveals,
     startedTitles,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
@@ -328,6 +334,7 @@ function fixture(
       calendarHook = hook;
     },
     actions: () => surfaceActions!,
+    flow: () => flowOptions!,
     flowState: (state: import("./flow.ts").MeetingState) => flowState!(state),
     setStartHook: (hook: typeof startHook) => {
       startHook = hook;
@@ -1880,5 +1887,22 @@ NodeTest.test("a notice without a usable join link names no meeting app", async 
   await tick();
   NodeAssert.equal(f.notices.length, 1);
   NodeAssert.equal(f.noticeJoinApps[0], undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("taking notes does not reveal the main window", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  // The flow reporting a created note - the moment "Take notes" starts a note - must navigate the
+  // hidden window without revealing it. Throwing the full app over the call is the reported bug.
+  f.flow().onNoteCreated?.("qa-note");
+  NodeAssert.deepEqual(f.openReveals, [false]);
+  f.openReveals.length = 0;
+  // A press on "Open note" is the person asking for the app, so it still reveals.
+  f.actions().openNotes();
+  await tick();
+  await tick();
+  NodeAssert.deepEqual(f.openReveals, [true]);
   await f.desktop.dispose();
 });

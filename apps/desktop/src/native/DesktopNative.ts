@@ -228,6 +228,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let disposed = false;
   let state = "Voice disabled";
   let meetingState = "Meeting capture idle";
+  let meetingCapturing = false;
   let meetingRecordingNoteId: string | undefined;
   let enabled = false;
   let voiceLocked = false;
@@ -465,6 +466,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       },
     },
   });
+  // Lifecycle reasons for the meeting surfaces. They go to the main-process log so a widget that
+  // disappears, pauses or revokes always leaves a line saying why.
+  const logMeeting = (line: string) => {
+    // Main-process stderr lands in the desktop log; the surfaces' reasons belong there.
+    process.stderr.write(`[meeting-notes] ${line}\n`);
+  };
   const report = (failure: unknown) => {
     error = {
       source: "other",
@@ -754,7 +761,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
   const pendingPaths = new Map<string, string>();
-  const openApp = (appId: "calendar" | "voice" | "meeting-notes" | "clips", requested: URL) => {
+  const openApp = (
+    appId: "calendar" | "voice" | "meeting-notes" | "clips",
+    requested: URL,
+    choice: { reveal?: boolean } = {},
+  ) => {
     const target = routes.route(requested, appId);
     const nativeOrigin = routes.appUrl(appId);
     const main = mainWindow();
@@ -763,7 +774,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     if (activationOnly) pendingPaths.delete(nativeOrigin);
     else pendingPaths.set(nativeOrigin, target.href);
     main.webContents.send(Channels.NATIVE_OPEN_APP_CHANNEL, appId);
-    main.showInactive();
+    // Starting to take notes from the widget navigates the window without revealing it, so the call
+    // keeps the screen. Everything the user actually pressed still reveals the app.
+    if (choice.reveal !== false) main.showInactive();
     if (activationOnly) return;
     for (const contents of Electron.webContents.getAllWebContents()) {
       if (
@@ -823,6 +836,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const meetingPermissionGranted = async () =>
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
+    log: logMeeting,
     electron: nativeElectron as unknown as Parameters<
       typeof bootMeetingDesktopElectron
     >[0]["electron"],
@@ -878,15 +892,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           },
         }
       : {}),
-    openNote: (id) => {
+    openNote: (id, choice) => {
       const target = new URL(`/meeting/${encodeURIComponent(id)}`, meetingOrigin);
-      openApp("meeting-notes", target);
+      openApp("meeting-notes", target, choice);
     },
     openNotes: () => openApp("meeting-notes", new URL(meetingOrigin)),
     openSettings: () => openShell("native-settings"),
     onError: report,
     onState(value) {
       meetingState = `Meeting ${value}`;
+      meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
       void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
@@ -992,6 +1007,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       };
     },
     capturePermissions: () => captureStatuses(),
+    recording: () => meetingCapturing,
+    // A permission flap mid-recording only re-applies content protection; the surfaces and the
+    // recording stay. Nothing to reprogram yet beyond marking the surfaces current.
+    onPermissionsChanged: () => {
+      meetingHost?.refreshOwner?.();
+      logMeeting("permissions changed during a recording; keeping the surfaces and the recording");
+    },
     permissions: async () => captureStatuses(),
     async openPermissionSettings(kind, isCurrent) {
       if (!isCurrent()) return;
