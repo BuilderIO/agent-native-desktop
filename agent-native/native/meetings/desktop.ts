@@ -39,7 +39,9 @@ export type DesktopMeetingOptions = Omit<
     options: Pick<MeetingSurfacesOptions, "actions" | "isOwnerCurrent">,
   ): MeetingSurfaces;
   createFlow?: (options: FlowOptions) => Flow;
-  openNote(id: string): void;
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
+  openNote(id: string, options?: { reveal?: boolean }): void;
   openNotes(): void;
   openSettings(): void;
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
@@ -58,6 +60,8 @@ export type DesktopMeetingOptions = Omit<
   callNoticeCooldownMs?: number;
   /** Supplied by the account rollout owner; absent uses the notice fallback. */
   compactCallOffers?: boolean;
+  /** The app locale for notice times; absent uses the process locale. */
+  locale?(): string | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
@@ -65,12 +69,18 @@ export type DesktopMeetingOptions = Omit<
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
-function noticeTimeRange(start: unknown, end: unknown): string | undefined {
+/** The app's own locale, so notice times read the way the rest of the app reads them. */
+function noticeTimeRange(
+  start: unknown,
+  end: unknown,
+  locale?: () => string | undefined,
+): string | undefined {
   const from = typeof start === "string" ? Date.parse(start) : NaN;
   const to = typeof end === "string" ? Date.parse(end) : NaN;
   if (!Number.isFinite(from) || !Number.isFinite(to)) return undefined;
+  const tag = locale?.();
   const clock = (at: number) =>
-    new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    new Date(at).toLocaleTimeString(tag || undefined, { hour: "numeric", minute: "2-digit" });
   return `${clock(from)} - ${clock(to)}`;
 }
 
@@ -87,6 +97,17 @@ const callAppNames: Record<string, string> = {
  * `conferenceSolutionName`; our calendar rows carry the join URL instead, so the app is resolved
  * from the URL. Unrecognised hosts fall back to the source's "Take notes".
  */
+/** The meeting link itself, if it is one we are willing to open: https, no credentials. */
+function joinLink(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+    return url.href;
+  } catch {
+    return;
+  }
+}
 function joinAppName(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return;
   try {
@@ -224,6 +245,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       ?.update({ upcoming, recording, pendingFinish, ...(liveNote ? { liveNote } : {}) })
       .catch(report);
   const revoke = async () => {
+    options.log?.("meetings: revoking surfaces and recording");
     epoch++;
     preferences = defaultMeetingPreferences();
     preferenceStore = undefined;
@@ -373,6 +395,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     }
   }
   const flow = (options.createFlow ?? createMeetingFlow)({
+    ...(options.log === undefined ? {} : { log: options.log }),
     ...options,
     captureSources: () => ({ systemAudio: preferences.systemAudio }),
     onAudioLevelsCleared(session) {
@@ -424,7 +447,9 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       }
     },
     onNoteCreated: (id) => {
-      if (flowOwner && current(flowOwner)) options.openNote(id);
+      // Taking notes must not throw the full window over the call: navigate the hidden window and
+      // leave it hidden. Only a press on "Open note" reveals it.
+      if (flowOwner && current(flowOwner)) options.openNote(id, { reveal: false });
     },
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
@@ -537,11 +562,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             title,
             phase,
             typeof start === "string" ? Date.parse(start) : undefined,
-            noticeTimeRange(start, end) ??
+            noticeTimeRange(start, end, options.locale) ??
               (typeof platform === "string" ? callAppNames[platform] : undefined),
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
             joinAppName(meeting?.joinUrl ?? meeting?.join_url),
+            joinLink(meeting?.joinUrl ?? meeting?.join_url),
           )
           .then(() => {
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
@@ -676,6 +702,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               notice.event.source === "calendar",
               typeof meeting?.title === "string" ? meeting.title.trim() : "",
               joinAppName(meeting?.joinUrl ?? meeting?.join_url),
+              joinLink(meeting?.joinUrl ?? meeting?.join_url),
             );
           } catch {
             /* An ended or revoked notice must not return. */
@@ -726,7 +753,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       if (typeof id !== "string" || !id || id.length > 128)
         throw new Error("Invalid meeting note response");
       assertCurrent(run);
-      options.openNote(id);
+      options.openNote(id, { reveal: false });
     });
   const safe = (action: () => Promise<unknown>) => () => {
     void action().catch(report);
@@ -1033,6 +1060,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     },
     enableHotCorner(enabled: boolean) {
       if (current()) surfaces?.enableHotCorner(enabled);
+    },
+    /**
+     * The app's main window took or lost focus. The reference hides the floating pill while the main
+     * window is focused, mid-recording included (main index.js 166041-166043 with Uk() = offer,
+     * assistant or off-record prompt - not the recording); the recording keeps running.
+     */
+    setAppFocused(focused: boolean) {
+      if (!current()) return;
+      options.log?.(`meetings: main window ${focused ? "focused" : "blurred"}`);
+      surfaces?.setAppFocused?.(focused);
     },
     async sampleCorner(point: { x: number; y: number }, now: number) {
       if (!current()) return;
