@@ -1901,3 +1901,28 @@ NodeTest.test("a notice without a join link opens no link", async () => {
   NodeAssert.deepEqual(f.calls, ["start"]);
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "a notice for a meeting seconds away lives until four minutes after it starts",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    // A meeting 30 s away: the old cap hid it 240 s after it appeared, i.e. 30 s before start + 240 s.
+    await f.surfaces.showAskToRecord(
+      "QA test soon",
+      "upcoming",
+      1_000_000 + 30_000,
+      "12:00 PM - 12:30 PM",
+      true,
+    );
+    const notice = f.windows[0]!;
+    NodeAssert.equal(notice.hidden, 0);
+    t.mock.timers.tick(268_000);
+    await Promise.resolve();
+    NodeAssert.equal(notice.hidden, 0, "still showing 4m28s after it appeared");
+    t.mock.timers.tick(3_000);
+    await Promise.resolve();
+    NodeAssert.equal(notice.hidden, 1, "hidden four minutes after the start");
+    f.surfaces.dispose();
+  },
+);

@@ -1140,15 +1140,15 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       }
       await render("notice", title, noticeLinks());
       if (current() && token === noticeToken && recordingOffer) {
+        // A calendar notice hides four minutes after the meeting starts, not four minutes after it
+        // appeared: for a meeting 5-55 s away the old cap hid it up to 55 s early (oracle row, the
+        // original's own scheduler).
         const lifetime =
           calendar === false
             ? 120_000
-            : Math.min(
-                240_000,
-                startsAt === undefined || !Number.isFinite(startsAt)
-                  ? 240_000
-                  : Math.max(0, startsAt + 240_000 - Date.now()),
-              );
+            : startsAt === undefined || !Number.isFinite(startsAt)
+              ? 240_000
+              : Math.max(0, startsAt + 240_000 - Date.now());
         noticeExpiry = setTimeout(() => {
           if (current() && token === noticeToken) hide("notice");
         }, lifetime);

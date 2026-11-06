@@ -837,6 +837,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
+    // Notice times read the way the rest of the app reads them (app locale, not the process locale).
+    locale: () => {
+      try {
+        return nativeElectron.app?.getLocale?.();
+      } catch {
+        return undefined;
+      }
+    },
     // Pressing the widget's join control opens the meeting link in the system browser or its app,
     // then the note starts. The original does the same in its notice `click` case; ours opened the
     // note and never launched the meeting, which is the bug Steve reported on 11/6.

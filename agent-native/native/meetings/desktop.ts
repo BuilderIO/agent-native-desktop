@@ -60,6 +60,8 @@ export type DesktopMeetingOptions = Omit<
   callNoticeCooldownMs?: number;
   /** Supplied by the account rollout owner; absent uses the notice fallback. */
   compactCallOffers?: boolean;
+  /** The app locale for notice times; absent uses the process locale. */
+  locale?(): string | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
@@ -67,12 +69,18 @@ export type DesktopMeetingOptions = Omit<
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
 
-function noticeTimeRange(start: unknown, end: unknown): string | undefined {
+/** The app's own locale, so notice times read the way the rest of the app reads them. */
+function noticeTimeRange(
+  start: unknown,
+  end: unknown,
+  locale?: () => string | undefined,
+): string | undefined {
   const from = typeof start === "string" ? Date.parse(start) : NaN;
   const to = typeof end === "string" ? Date.parse(end) : NaN;
   if (!Number.isFinite(from) || !Number.isFinite(to)) return undefined;
+  const tag = locale?.();
   const clock = (at: number) =>
-    new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    new Date(at).toLocaleTimeString(tag || undefined, { hour: "numeric", minute: "2-digit" });
   return `${clock(from)} - ${clock(to)}`;
 }
 
@@ -554,7 +562,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             title,
             phase,
             typeof start === "string" ? Date.parse(start) : undefined,
-            noticeTimeRange(start, end) ??
+            noticeTimeRange(start, end, options.locale) ??
               (typeof platform === "string" ? callAppNames[platform] : undefined),
             notice.event.source === "calendar",
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
