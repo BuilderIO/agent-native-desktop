@@ -1300,6 +1300,7 @@ export async function createRecorderHost(options: {
       payload.durationMs >= 0
     ) {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
+      const epoch = uploadEpoch;
       lifetime.send("finishing");
       overlays.clear();
       windows.get("bubble")?.destroy();
@@ -1311,6 +1312,13 @@ export async function createRecorderHost(options: {
       };
       const controls = await windowFor("controls");
       if (!current()) throw new Error("Recorder workspace changed");
+      if (
+        epoch !== uploadEpoch ||
+        lifetime.state !== "finishing" ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
       controls.setSize(340, 79);
       controls.showInactive();
       publishCompletion();

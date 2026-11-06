@@ -1683,6 +1683,41 @@ describe("recorder surfaces", () => {
     expect(controls.showInactive).toHaveBeenCalledOnce();
     expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
   });
+  it.each(["idle", "replacement", "revocation"])(
+    "does not finish on stale controls after %s",
+    async (change) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          await loaded.promise;
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", { camera: false }).catch(() => {});
+      const finishing = f.invoke(0, "finishing", { durationMs: 1000 }).catch(() => {});
+      const oldControls = f.windows[1]!;
+      if (change === "idle") await f.invoke(0, "idle");
+      else if (change === "replacement") {
+        oldControls.destroy();
+        await f.host.show();
+      } else {
+        f.host.invalidate();
+        await f.invoke(0, "prepare");
+        await f.invoke(0, "recording", { camera: false });
+      }
+      loaded.resolve();
+      await Promise.all([recording, finishing]);
+      expect(oldControls.setSize).not.toHaveBeenCalled();
+      expect(oldControls.showInactive).not.toHaveBeenCalled();
+    },
+  );
   it("does not let an older loading job erase or close a new recording's controls", async () => {
     await using f = await fixture();
     await f.host.show();
