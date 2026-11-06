@@ -1462,6 +1462,135 @@ describe("recorder surfaces", () => {
     expect(f.fetch).toHaveBeenCalledOnce();
     expect(f.openClip).not.toHaveBeenCalled();
   });
+  it("keeps finishing controls when an earlier recording admission finishes loading", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: false });
+    const finishing = f.invoke(0, "finishing", { durationMs: 1000 });
+    loaded.resolve();
+    await Promise.all([recording, finishing]);
+    const controls = f.windows[1]!;
+    expect(controls.setPosition).not.toHaveBeenCalled();
+    expect(controls.showInactive).toHaveBeenCalledOnce();
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+  });
+  it("does not let an older loading job erase or close a new recording's controls", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const oldStart = f.invoke(0, "recording", { camera: false });
+    const oldResult = oldStart.then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.host.invalidate();
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "prepare");
+    const newLoaded = Promise.withResolvers<void>();
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await newLoaded.promise;
+      });
+      return window;
+    });
+    const newStart = f.invoke(0, "recording", { camera: false });
+    loaded.resolve();
+    expect(await oldResult).toBe("rejected");
+    let shown = false;
+    const showing = f.host.show().then(() => {
+      shown = true;
+    });
+    for (let n = 0; n < 6; n++) await Promise.resolve();
+    const shownBeforeLoad = shown;
+    newLoaded.resolve();
+    await Promise.all([newStart, showing]);
+    expect(shownBeforeLoad).toBe(false);
+    expect(f.windows).toHaveLength(3);
+    expect(f.windows[1]!.isDestroyed()).toBe(true);
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+    await f.host.show();
+    expect(f.windows).toHaveLength(3);
+  });
+  it("opens a fresh popover after its renderer crashes during document loading", async () => {
+    await using f = await fixture();
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const oldShow = f.host.show().then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.windows[0]!.webContents.emit("render-process-gone");
+    const replacement = f.host.show();
+    for (let n = 0; n < 6; n++) await Promise.resolve();
+    const countBeforeOldLoad = f.windows.length;
+    loaded.resolve();
+    await Promise.all([oldShow, replacement]);
+    expect(countBeforeOldLoad).toBe(2);
+    expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[1]!.isDestroyed()).toBe(false);
+  });
+  it("does not finish setup on replaced controls within the same capture epoch", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: false });
+    const oldControls = f.windows[1]!;
+    oldControls.destroy();
+    await f.host.show();
+    loaded.resolve();
+    await recording;
+    expect(oldControls.setPosition).not.toHaveBeenCalled();
+    expect(oldControls.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+  });
   it("does not show controls that finish loading after revocation", async () => {
     await using f = await fixture();
     await f.host.show();

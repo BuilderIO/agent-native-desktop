@@ -435,7 +435,10 @@ export async function createRecorderHost(options: {
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
-    const work = (async () => {
+    const pending = Promise.withResolvers<Electron.BrowserWindow>();
+    const work = pending.promise;
+    loading.set(mode, work);
+    void (async () => {
       const fullSurface = [
         "countdown",
         "region",
@@ -524,6 +527,7 @@ export async function createRecorderHost(options: {
       window.on("closed", () => {
         if (mode === "bubble") bubbleHost.stop();
         if (windows.get(mode) === window) windows.delete(mode);
+        if (loading.get(mode) === work) loading.delete(mode);
       });
       if (mode === "popover")
         window.on("blur", () => {
@@ -547,12 +551,11 @@ export async function createRecorderHost(options: {
         throw new Error("Recorder closed");
       }
       return window;
-    })();
-    loading.set(mode, work);
+    })().then(pending.resolve, pending.reject);
     try {
       return await work;
     } finally {
-      loading.delete(mode);
+      if (loading.get(mode) === work) loading.delete(mode);
     }
   }
   const overlays = createRecorderOverlays({
@@ -577,7 +580,16 @@ export async function createRecorderHost(options: {
   async function show(anchor?: Bounds) {
     if (disposed) throw new Error("Recorder closed");
     if (active()) {
-      windows.get("controls")?.showInactive();
+      const epoch = uploadEpoch;
+      const controls = await windowFor("controls");
+      if (
+        disposed ||
+        epoch !== uploadEpoch ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
+      controls.showInactive();
       return;
     }
     if (options.settings) {
@@ -608,6 +620,7 @@ export async function createRecorderHost(options: {
         throw new Error("Could not verify sign-in. Please try again.");
     }
     const window = await windowFor("popover");
+    if (disposed || window.isDestroyed() || windows.get("popover") !== window) return;
     const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
     const target = anchor ??
       options.anchor?.() ?? {
@@ -1205,9 +1218,10 @@ export async function createRecorderHost(options: {
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
-        idle();
+        if (epoch === uploadEpoch) idle();
         throw new Error("Recording workspace changed");
       }
+      if (!active() || controls.isDestroyed() || windows.get("controls") !== controls) return;
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
@@ -1224,7 +1238,7 @@ export async function createRecorderHost(options: {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
       }
@@ -1235,7 +1249,7 @@ export async function createRecorderHost(options: {
             : undefined;
         const bubble = await windowFor("bubble", deviceId);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
         bubble.setPosition(area.x + 28, area.y + area.height - 220);
