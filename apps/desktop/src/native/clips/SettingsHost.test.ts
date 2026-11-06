@@ -201,6 +201,43 @@ test("login write followed by failed readback reports an uncertain outcome", asy
   }
 });
 
+test("a refused shortcut names the row, as the source's own sentence does", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services: {} as SettingsServices,
+    shortcutAction: () => {},
+    login: { get: () => false, set: () => {} },
+    accelerator: {
+      isRegistered: (value) => value === "Ctrl+R",
+      register: () => true,
+      unregister: () => {},
+    },
+  });
+  try {
+    // Source shortcuts.rs 387-417: a duplicate is refused with "<row> needs a different shortcut."
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "recordShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      serverMessage: "Start/stop recording needs a different shortcut.",
+    });
+    await expect(
+      host.dispatch({ operation: "preference.set", key: "pauseShortcut", value: "Ctrl+R" }),
+    ).rejects.toMatchObject({
+      serverMessage: "Pause/resume recording needs a different shortcut.",
+    });
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("shortcut callbacks cannot act after session change or disposal", async () => {
   for (const invalidate of ["session", "dispose"] as const) {
     const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));

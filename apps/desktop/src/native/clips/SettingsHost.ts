@@ -87,12 +87,22 @@ export function createSettingsHost(options: SettingsHostOptions) {
     if (!isCurrent()) throw new SettingsError("session_changed");
   };
   const services = createServiceCoordinator(options.services, options.session, isCurrent);
+  // Source shortcuts.rs set_custom_shortcuts: the refusal names the row in the source's own words
+  // ("Start/stop recording needs a different shortcut."), not a generic sentence.
+  const shortcutLabels: Record<string, string> = {
+    voiceCustomShortcut: "Voice dictation",
+    popoverShortcut: "Open Clips",
+    recordShortcut: "Start/stop recording",
+    cancelShortcut: "Cancel recording",
+    pauseShortcut: "Pause/resume recording",
+  };
   async function registerShortcut(key: PreferenceKey, value: string) {
     current();
     if (!isShortcut(key) || !options.shortcutAction || !(options.handlesShortcut?.(key) ?? true))
       throw new SettingsError("unavailable");
     const old = owned.get(key);
     if (old === value) return;
+    const needsDifferent = `${shortcutLabels[key] ?? "That shortcut"} needs a different shortcut.`;
     if (
       value &&
       !/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value)
@@ -101,7 +111,8 @@ export function createSettingsHost(options: SettingsHostOptions) {
     // A host that registered this key at launch releases its own accelerator first, so the value is not
     // refused as "already registered" (and a replacement never leaves two live accelerators).
     options.onShortcutSaved?.(key, value);
-    if (value && accelerators.isRegistered(value)) throw new SettingsError("invalid");
+    if (value && accelerators.isRegistered(value))
+      throw new SettingsError("invalid", needsDifferent);
     if (
       value &&
       !accelerators.register(value, () => {
