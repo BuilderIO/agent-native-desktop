@@ -586,6 +586,18 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Storage, the local recording mode and the session can all change while the popover is hidden
+  // (Connect storage in the browser, a Settings change, signing in), so showing it must ask for a
+  // re-read instead of leaving what was true at load.
+  it("asks the popover to re-read the host state when it is shown", async () => {
+    const f = await fixture();
+    await f.host.show();
+    expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "refreshState",
+    );
+  });
+
   it("asks for an undetermined microphone grant and stops after a denial", async () => {
     await using f = await fixture();
     await f.host.show();
