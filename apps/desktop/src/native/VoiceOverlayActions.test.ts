@@ -87,3 +87,51 @@ it("reports a failed active action even after it unlocks, but ignores retired ru
   await expect(second).rejects.toThrow("retired");
   expect(onFailure).toHaveBeenCalledTimes(1);
 });
+
+// The original's TranscriptionError actions (main bundle cda041f613de…js:145101-145112):
+// Retry re-inserts the last transcript, Open History opens the dictation history.
+it("retries the last transcript without touching the held recording runtime", async () => {
+  const runtime = { cancel: vi.fn(), finish: vi.fn() };
+  const retry = vi.fn().mockResolvedValue(undefined);
+  const action = createVoiceOverlayActionDispatcher({
+    current: () => runtime,
+    available: () => false,
+    retry,
+  });
+  await action("retry");
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(runtime.cancel).not.toHaveBeenCalled();
+  expect(runtime.finish).not.toHaveBeenCalled();
+});
+
+it("opens history without touching the held recording runtime", async () => {
+  const runtime = { cancel: vi.fn(), finish: vi.fn() };
+  const history = vi.fn();
+  const action = createVoiceOverlayActionDispatcher({
+    current: () => runtime,
+    available: () => false,
+    history,
+  });
+  await action("history");
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(runtime.cancel).not.toHaveBeenCalled();
+  expect(runtime.finish).not.toHaveBeenCalled();
+});
+
+it("reports a failed retry and refuses retry or history when unwired", async () => {
+  const onFailure = vi.fn();
+  const failing = createVoiceOverlayActionDispatcher({
+    current: () => undefined,
+    available: () => false,
+    retry: () => Promise.reject(new Error("nothing to retry")),
+    onFailure,
+  });
+  await expect(failing("retry")).rejects.toThrow("nothing to retry");
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  const unwired = createVoiceOverlayActionDispatcher({
+    current: () => undefined,
+    available: () => false,
+  });
+  await expect(unwired("retry")).rejects.toThrow("Voice retry is unavailable");
+  await expect(unwired("history")).rejects.toThrow("Voice history is unavailable");
+});
