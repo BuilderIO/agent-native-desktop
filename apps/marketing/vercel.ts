@@ -24,11 +24,6 @@ export const config: VercelConfig = {
       ],
     },
   ],
-  redirects: [
-    {
-      source: "/app",
-      destination: "https://app.t3.codes",
-      permanent: true,
-    },
-  ],
+  // No "/app" redirect: it pointed at another project's production host. This repo deploys no hosted web
+  // project of its own, so there is nothing here to send /app to. See scripts/vercel-config-hosts.test.ts.
 };
