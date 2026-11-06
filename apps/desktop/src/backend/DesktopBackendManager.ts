@@ -250,6 +250,8 @@ export interface BackendInstanceSpec {
   readonly onShutdown?: () => Effect.Effect<void>;
   readonly onPreflightFailed?: (failure: PreflightFailure) => Effect.Effect<boolean>;
   readonly onStateDirOwned?: () => Effect.Effect<void>;
+  /** A run exited before it ever became ready; the next attempt may need a different endpoint. */
+  readonly onExitBeforeReady?: () => Effect.Effect<void>;
   /** Fires on each repeated crash or readiness timeout until the backend becomes ready. */
   readonly onStartupFailure?: (failure: BackendStartupFailure) => Effect.Effect<void>;
 }
@@ -902,6 +904,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                   yield* Ref.update(state, (latest) => ({ ...latest, desiredRunning: false }));
                   yield* (spec.onStateDirOwned?.() ?? Effect.void).pipe(Effect.ignore);
                   return;
+                }
+                if (!wasReady && !stopRequested) {
+                  // Let the owner move the endpoint before we retry: a start that lost a port race
+                  // can never succeed on the port it lost.
+                  yield* (spec.onExitBeforeReady?.() ?? Effect.void).pipe(Effect.ignore);
                 }
                 // A run that never became ready is a startup failure: after the cap it must stop
                 // retrying instead of spinning on the same unusable endpoint forever.

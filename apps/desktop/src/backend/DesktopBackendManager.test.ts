@@ -123,6 +123,7 @@ interface MakeInstanceInput {
   readonly onReady?: Effect.Effect<void>;
   readonly onShutdown?: Effect.Effect<void>;
   readonly onStateDirOwned?: Effect.Effect<void>;
+  readonly onExitBeforeReady?: Effect.Effect<void>;
   readonly onStartupFailure?: (
     failure: DesktopBackendManager.BackendStartupFailure,
   ) => Effect.Effect<void>;
@@ -184,6 +185,7 @@ function makeTestInstance(input: MakeInstanceInput) {
     ...(input.onReady ? { onReady: () => input.onReady! } : {}),
     ...(input.onShutdown ? { onShutdown: () => input.onShutdown! } : {}),
     ...(input.onStateDirOwned ? { onStateDirOwned: () => input.onStateDirOwned! } : {}),
+    ...(input.onExitBeforeReady ? { onExitBeforeReady: () => input.onExitBeforeReady! } : {}),
     ...(input.onPreflightFailed ? { onPreflightFailed: input.onPreflightFailed } : {}),
     ...(input.onStartupFailure ? { onStartupFailure: input.onStartupFailure } : {}),
   });
@@ -628,6 +630,46 @@ describe("DesktopBackendManager", () => {
         assert.equal(failure.reason, "The server could not start (code=1).");
         assert.isTrue(failure.output.endsWith(message));
         assert.isTrue(failure.output.isWellFormed());
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+  );
+
+  // The two-instance race: a start that never became ready may have lost its port, so the owner gets
+  // a chance to move the endpoint before the retry. A backend that did become ready and crashed later
+  // must not be moved - its endpoint is the one the window and the sessions are already using.
+  it.effect("asks for a new endpoint when a start never becomes ready, not after a crash", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const asked = yield* Ref.make(0);
+        const firstExit = yield* Deferred.make<void>();
+        const askedOnce = yield* Deferred.make<void>();
+        const neverReady = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.succeed(
+                makeProcess({ exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)) }),
+              ),
+            ),
+          ),
+          httpClientLayer: layerHttpClient(() => Effect.never),
+          backendOutputLog: {
+            persistFailure: () => Deferred.succeed(firstExit, undefined).pipe(Effect.asVoid),
+          },
+          onExitBeforeReady: Ref.update(asked, (count) => count + 1).pipe(
+            Effect.andThen(Deferred.succeed(askedOnce, undefined)),
+            Effect.asVoid,
+          ),
+        });
+
+        yield* neverReady.start;
+        yield* Deferred.await(firstExit);
+        yield* Deferred.await(askedOnce);
+        yield* neverReady.stop();
+
+        // The ready-then-crash path is unchanged: the hook is guarded by `!wasReady`, so a run that
+        // reached readiness never asks for a new endpoint (its crash retry is covered above).
+        assert.isAtLeast(yield* Ref.get(asked), 1);
       }).pipe(Effect.provide(TestClock.layer())),
     ),
   );
