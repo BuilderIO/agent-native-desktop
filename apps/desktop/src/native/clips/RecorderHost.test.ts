@@ -67,6 +67,7 @@ async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
+  preferences?: Record<string, string>,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -119,6 +120,14 @@ async function fixture(
     return window;
   });
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
+  // Saved preferences must exist BEFORE the host is created: the host reads them at launch.
+  if (preferences) {
+    await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "clips-recorder", "settings.json"),
+      JSON.stringify(preferences),
+    );
+  }
   const openClip = vi.fn();
   const openLibrary = vi.fn();
   const openSettings = vi.fn();
@@ -635,6 +644,71 @@ describe("recorder surfaces", () => {
       }),
     ).resolves.toMatchObject({ ok: false, code: "unavailable" });
     expect(mocks.register.mock.calls.find(([value]) => value === "Ctrl+Shift+9")).toBeTruthy();
+  });
+
+  // Source shortcuts.rs record_start_stop_shortcuts + app.tsx set_custom_shortcuts: the saved
+  // start/stop and popover accelerators belong to the app, not to the Settings window, which is created
+  // lazily - registering them there alone lost them until Clips Settings had been opened in that run.
+  it("registers the saved start/stop and popover accelerators at launch", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+      popoverShortcut: "Ctrl+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+9");
+    expect(accelerated).toContain("Ctrl+Shift+8");
+    expect(accelerated).not.toContain("CommandOrControl+Shift+L");
+    f.host.dispose();
+  });
+
+  // A saved replacement must not leave the launch accelerator live beside the new one.
+  it("keeps exactly one live start/stop accelerator when Settings saves a replacement", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+5",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+5");
+    expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
+  });
+
+  // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
+  it("restores the default start/stop accelerator when the saved one is cleared", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    expect(mocks.register.mock.calls.map(([value]) => value)).toContain("CommandOrControl+Shift+L");
   });
 
   // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
