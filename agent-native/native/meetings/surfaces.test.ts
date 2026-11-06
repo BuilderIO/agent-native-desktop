@@ -2075,3 +2075,18 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "the hover transcript panel scales in from its bottom corner on the dock's side",
+  () => {
+    // Source: scale .98 to 1 with opacity over 100 ms, origin-bottom-right when the dock is on the right.
+    NodeAssert.match(
+      surfaceStyles,
+      /body\.transcript \.recording-panel\{transform-origin:100% 100%\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /@keyframes transcript-in\{from\{transform:scale\(\.98\);opacity:0\}to\{transform:scale\(1\);opacity:1\}\}/,
+    );
+  },
+);

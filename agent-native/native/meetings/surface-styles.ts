@@ -28,4 +28,6 @@ body.transcript .bubble-panel{padding:0;gap:0}.bubble-viewport{display:flex;flex
 .recording-pill:not(.recovery) .pill-transcript:hover .capture-tint{background:rgba(217,217,217,.1)}
 .recording-pill:not(.recovery) .live-meter{position:relative}
 @media(prefers-reduced-motion:reduce){.recording-pill:not(.recovery) .pill-transcript{animation:none}}
+/* The hover panel scales from its bottom corner on the dock's side (the dock is always on the right edge here). */
+body.transcript .recording-panel{transform-origin:100% 100%}
 `;
