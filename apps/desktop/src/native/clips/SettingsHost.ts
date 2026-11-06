@@ -58,6 +58,9 @@ export interface SettingsHostOptions {
   providerStatus?: BackendOptions["providerStatus"];
   requestWorkspaceApproval?: BackendOptions["requestWorkspaceApproval"];
   shortcutAction?: (key: ShortcutKey) => void;
+  /** Which shortcut keys this host can actually honour; an unhandled key is refused rather than
+   *  registered as a dead global accelerator. Defaults to every key when a shortcutAction exists. */
+  handlesShortcut?: (key: ShortcutKey) => boolean;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
   login?: { get: () => boolean; set: (enabled: boolean) => void };
@@ -82,7 +85,8 @@ export function createSettingsHost(options: SettingsHostOptions) {
   const services = createServiceCoordinator(options.services, options.session, isCurrent);
   async function registerShortcut(key: PreferenceKey, value: string) {
     current();
-    if (!isShortcut(key) || !options.shortcutAction) throw new SettingsError("unavailable");
+    if (!isShortcut(key) || !options.shortcutAction || !(options.handlesShortcut?.(key) ?? true))
+      throw new SettingsError("unavailable");
     const old = owned.get(key);
     if (old === value) return;
     if (

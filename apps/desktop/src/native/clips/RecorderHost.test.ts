@@ -607,6 +607,36 @@ describe("recorder surfaces", () => {
     expect(controls.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
   });
 
+  // SettingsHost refuses a shortcut preference unless the host supplies shortcutAction, and
+  // production passed none, so every shortcut row failed with "unavailable". RecorderHost supplies it.
+  it("saves a settings shortcut and refuses the shell's voice key", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+9",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "voiceCustomShortcut",
+        value: "Ctrl+Shift+7",
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "unavailable" });
+    expect(mocks.register.mock.calls.find(([value]) => value === "Ctrl+Shift+9")).toBeTruthy();
+  });
+
   // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
   it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
     await using f = await fixture();

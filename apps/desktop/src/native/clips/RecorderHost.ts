@@ -134,6 +134,24 @@ export async function createRecorderHost(options: {
         platform: options.platform,
         session: () => owner,
         isCurrent: () => settingsSession === owner && settingsCurrent(),
+        // Source app.tsx set_custom_shortcuts: the recorder's own shortcuts are saved through this
+        // host and act through the recorder. Voice dictation belongs to the shell's Voice app, so
+        // that key is refused here rather than registered as a dead accelerator.
+        handlesShortcut: (key) => key !== "voiceCustomShortcut",
+        shortcutAction: (key) => {
+          if (key === "popoverShortcut") {
+            void show().catch(options.onError);
+            return;
+          }
+          if (key === "recordShortcut") {
+            if (active) send("controls", "stop");
+            else void show().catch(options.onError);
+            return;
+          }
+          if (!active) return;
+          if (key === "pauseShortcut") send("popover", "toggle-pause");
+          if (key === "cancelShortcut") send("controls", "confirm-delete");
+        },
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
