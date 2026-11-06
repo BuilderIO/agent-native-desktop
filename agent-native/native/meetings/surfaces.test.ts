@@ -165,16 +165,21 @@ NodeTest.test("tray and local surfaces dispatch allowed actions in background", 
   notice.navigate("meeting-action://constructor");
   NodeAssert.deepEqual(f.calls, ["one", "stop", "start"]);
   NodeAssert.ok(f.windows.every((w) => w.shown === 1));
+  // RETIRED IN THE OPEN (11/6): this required `!o.focusable` for every surface. The notice must be focusable
+  // for a real click to reach it (main:157476-157521 sets no `focusable`), so focusability is now per kind.
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
         o.type === "panel" &&
         o.hiddenInMissionControl === true &&
-        !o.focusable &&
         !o.webPreferences.nodeIntegration &&
         o.webPreferences.sandbox &&
         o.webPreferences.contextIsolation,
     ),
+  );
+  NodeAssert.ok(
+    f.optionsSeen.every((o) => o.focusable !== true || o.acceptFirstMouse === true),
+    "only the notice is focusable, and it is the surface that takes a first click",
   );
   f.surfaces.dispose();
 });
@@ -686,7 +691,10 @@ NodeTest.test("visible notice receives first input without pointer polling", asy
         await f.surfaces.showAskToRecord("QA test call");
         const notice = f.windows[0]!;
         NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
-        NodeAssert.equal(f.optionsSeen[0]!.focusable, false);
+        // RETIRED IN THE OPEN (11/6): this asserted `focusable === false`. A window that cannot become key
+        // never handed a real click to its renderer - on 0.2.341 HID clicks on X and Take notes did nothing
+        // (native-click/proof-0.2.341/receipt.json). The original sets no `focusable` (main:157476-157521).
+        NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
         NodeAssert.deepEqual(notice.mouseIgnored, [false]);
         t.mock.timers.tick(250);
         NodeAssert.deepEqual(notice.mouseIgnored, [false]);
