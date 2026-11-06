@@ -65,6 +65,9 @@ export interface SettingsHostOptions {
    *  registered the launch-time value itself (Clips does, for start/stop and the popover accelerator)
    *  drops it here so only the new value stays live. */
   onShortcutSaved?: (key: ShortcutKey, value: string) => void;
+  /** Source app.tsx:7363 sends the native command show_region_guide_editor, which opens the guide
+   *  editor overlay; the host that owns the windows supplies it rather than the service layer. */
+  onShowRegionGuideEditor?: () => Promise<void> | void;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
   login?: { get: () => boolean; set: (enabled: boolean) => void };
@@ -523,6 +526,11 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "native": {
         if (input.command === "choose_rewind_excluded_apps" && input.payload === undefined)
           return services.chooseExcluded();
+        // Source clips/mod.rs:1156 opens a window for this command; only the recorder host can.
+        if (input.command === "show_region_guide_editor" && options.onShowRegionGuideEditor) {
+          await options.onShowRegionGuideEditor();
+          return;
+        }
         const command = validateNative(input.command, input.payload);
         return services.fenced((session) => options.services.native(session, command), true);
       }

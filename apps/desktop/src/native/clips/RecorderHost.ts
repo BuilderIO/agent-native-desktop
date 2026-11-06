@@ -23,7 +23,14 @@ import { createRecordingFailureNotifier } from "./RecordingFailureNotification.t
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
 type Bounds = { x: number; y: number; width: number; height: number };
-type Mode = "popover" | "controls" | "bubble" | "settings" | "sign-in" | OverlayMode;
+type Mode =
+  | "popover"
+  | "controls"
+  | "bubble"
+  | "settings"
+  | "sign-in"
+  | "guides-editor"
+  | OverlayMode;
 const channel = "desktop:clips-recorder";
 const commandChannel = "desktop:clips-command";
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -133,6 +140,9 @@ export async function createRecorderHost(options: {
         platform: options.platform,
         session: () => owner,
         isCurrent: () => settingsSession === owner && settingsCurrent(),
+        // Source app.tsx 7359-7365 / clips/mod.rs:1156: "Edit" on Screen region guides opens the guide
+        // editor overlay. That window belongs to this host, not to the settings services.
+        onShowRegionGuideEditor: () => openGuidesEditor(),
         // Source app.tsx set_custom_shortcuts: the recorder's own shortcuts are saved through this
         // host and act through the recorder. Voice dictation belongs to the shell's Voice app, so
         // that key is refused here rather than registered as a dead accelerator.
@@ -284,6 +294,21 @@ export async function createRecorderHost(options: {
       ...(selectedAudio && request.audioRequested ? { audio: "loopback" as const } : {}),
     });
   });
+  async function featureConfigForEditor() {
+    if (!options.settings) return undefined;
+    try {
+      return await options.settings.services.getFeatureConfig(options.session());
+    } catch {
+      return undefined;
+    }
+  }
+  // Source show_region_guide_editor (clips/mod.rs:1156): one editor window on the monitor.
+  async function openGuidesEditor() {
+    const window = await windowFor("guides-editor");
+    if (window.isDestroyed()) return;
+    window.setBounds(captureDisplay().bounds);
+    window.showInactive();
+  }
   const send = (mode: Mode, command: string) => {
     const window = windows.get(mode);
     if (window && !window.isDestroyed()) window.webContents.send(commandChannel, command);
@@ -340,7 +365,14 @@ export async function createRecorderHost(options: {
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
     const work = (async () => {
-      const fullSurface = ["countdown", "region", "guides", "border", "preparing"].includes(mode);
+      const fullSurface = [
+        "countdown",
+        "region",
+        "guides",
+        "border",
+        "preparing",
+        "guides-editor",
+      ].includes(mode);
       const bubbleExtent = mode === "bubble" && (await loadBubbleSize()) === "medium" ? 288 : 216;
       if (mode === "bubble") {
         bubbleCameraDeviceId = cameraDeviceId;
@@ -624,6 +656,56 @@ export async function createRecorderHost(options: {
     )
       throw new Error("Untrusted recorder caller");
     const mode = [...windows].find(([, window]) => window.webContents === event.sender)?.[0];
+    if (mode === "guides-editor") {
+      if (command === "regionGuides" && mode === "guides-editor") {
+        const config = await featureConfigForEditor();
+        const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+        return {
+          rects: Array.isArray(guides?.rects) ? guides.rects : [],
+          enabled: guides?.enabled !== false,
+          alwaysVisible: guides?.alwaysVisible === true,
+        };
+      }
+      if (command === "saveRegionGuides" && mode === "guides-editor" && object(payload)) {
+        if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+        if (!Array.isArray(payload.rects) || payload.rects.length > 64)
+          throw new Error("Invalid region guides");
+        const rects = payload.rects
+          .filter((rect) => object(rect))
+          .map((rect) => ({
+            id: String((rect as Record<string, unknown>).id ?? "").slice(0, 64),
+            x: Number((rect as Record<string, unknown>).x),
+            y: Number((rect as Record<string, unknown>).y),
+            width: Number((rect as Record<string, unknown>).width),
+            height: Number((rect as Record<string, unknown>).height),
+          }))
+          .filter(
+            (rect) =>
+              [rect.x, rect.y, rect.width, rect.height].every(
+                (value) => Number.isFinite(value) && value >= 0 && value <= 1,
+              ) &&
+              rect.width > 0 &&
+              rect.height > 0,
+          );
+        const owner = options.session();
+        const currentConfig = (await options.settings.services.getFeatureConfig(owner)) as Record<
+          string,
+          unknown
+        >;
+        const previousGuides = object(currentConfig.regionGuides)
+          ? (currentConfig.regionGuides as Record<string, unknown>)
+          : {};
+        await options.settings.services.setFeatureConfig(owner, {
+          ...currentConfig,
+          regionGuides: { ...previousGuides, rects },
+        } as never);
+        const editor = windows.get("guides-editor");
+        if (editor && !editor.isDestroyed()) editor.destroy();
+        windows.delete("guides-editor");
+        return;
+      }
+      throw new Error("Recorder operation unavailable");
+    }
     if (command === "bubble" && mode === "bubble") {
       const owner = windows.get(mode);
       const epoch = uploadEpoch;
@@ -893,6 +975,11 @@ export async function createRecorderHost(options: {
       } catch {
         return { authed: false };
       }
+    }
+    // Source tray.rs:379 and the settings row both open the guide editor; the popover may too.
+    if (command === "openRegionGuideEditor" && (mode === "popover" || mode === "settings")) {
+      await openGuidesEditor();
+      return;
     }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
