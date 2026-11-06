@@ -109,3 +109,24 @@ product call for the menu-bar owner, not a silent edit here, so it is recorded r
 Not built, missing on our side: `Don't show events in the menu bar` (needs a persisted preference and a
 tray rebuild), the `Troubleshooting` trace submenu, and the multi-window quit options submenu. The
 menu bar is shared code that this lane does not own; this is the itemised diff for whoever does.
+
+### What the split button needs, measured from the source (11/6 10:52), so it is implementable in one pass
+
+- the window grows with the menu: `notification-dropdown-open` sets `dropdownOpen` and resizes to
+  `max(400, contentHeight) + 24` wide 404; closing restores `contentHeight + 24` (main index.js
+  157675-157683, `a8 = 80`, `o8 = 400` at 157112-157113). The renderer also reports
+  `notification-content-height` continuously so the window tracks the card (157665-157673).
+- menu chrome: content `max-w-sm min-w-[220px] overflow-y-auto rounded-xl p-1 bg-surface-elevated
+  shadow-lg ring-[0.5px] ring-hairline`; item `gap-2 rounded-lg px-2 py-1.5 text-sm` with a highlighted
+  fill; separator `mx-2 my-1 h-[0.5px] bg-hairline` (Menu chunk 1743-1810).
+- disclosure segment: `h-12 rounded-l-none border-l-0 p-1.5` holding the chevron, inside a
+  `flex shrink-0 rounded-xl shadow-xs` group with the primary segment `rounded-r-none` (notification chunk
+  1154-1210).
+- items, in source order, with their conditions and actions: `Join Meeting` (only when the event has a join
+  URI and the notice was not triggered by a mic app) -> `join_meeting`; `Cancel` (only while auto-start is
+  counting) -> dismiss; `Open Granola` -> `start_note`; separator; `Turn off notifications for <app>`
+  (mic-app triggers only) -> `turn_off_notifications_for_app`; `Change Notification Settings` ->
+  open settings on the notifications page (notification chunk 1208-1265).
+- gaps to close before building: we have no `join_meeting` action (we hold the join URL but never open it),
+  no per-app notification mute preference, and the menu needs the resize IPC above. The primary button's
+  click path is also unproven (poster dead), so a menu behind it cannot be verified natively yet.
