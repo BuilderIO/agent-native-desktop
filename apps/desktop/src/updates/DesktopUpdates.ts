@@ -182,7 +182,7 @@ export class DesktopUpdates extends Context.Service<
       Scope.Scope
     >;
     readonly emitState: Effect.Effect<void>;
-    readonly disabledReason: Effect.Effect<Option.Option<string>>;
+    readonly disabledReason: Effect.Effect<Option.Option<string>>; // placeholder-row: UB-desktop-14 owner=t3-integrate eta=11/07 - the updater's own disabled-reason plumbing, not a disabled control
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
     /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
     readonly setChannel: (
@@ -324,7 +324,7 @@ function getAutoUpdateDisabledReason(args: {
   hasUpdateFeedConfig: boolean;
 }): string | null {
   if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
+    return "Automatic updates are not available because no update feed is configured."; // placeholder-row: UB-desktop-13 owner=t3-integrate eta=11/07 - a build without a feed cannot update; state is real and reported
   }
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";

@@ -42,7 +42,7 @@ export function snapShotShortcutRegistrationFailureMessage(
     ? `${snapShotModifierPairLabel(
         snapShotShortcutModifierPair(shortcut),
         platform === "darwin",
-      )} is not available on this system.`
+      )} is not available on this system.` // placeholder-row: UB-desktop-11 owner=t3-integrate eta=11/07 - shortcut conflict report from the system; shipped feature, honest message
     : "This shortcut is already used by the system or another app.";
 }
 

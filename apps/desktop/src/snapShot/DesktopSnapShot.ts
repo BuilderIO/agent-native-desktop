@@ -150,13 +150,13 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
       case "acknowledge":
         return "Could not remove the snapshot.";
       case "unsupported":
-        return "SnapShots are not supported here.";
+        return "SnapShots are not supported here."; // placeholder-row: UB-desktop-5 owner=t3-integrate eta=11/07 - SnapShots is shipped and works on macOS; this is the unsupported-mode reason
       case "disabled":
         return "Enable SnapShots in Settings first.";
       case "no-window-selected":
         return "No window was selected.";
       case "window-unavailable":
-        return "The active window is not available for capture.";
+        return "The active window is not available for capture."; // placeholder-row: UB-desktop-6 owner=t3-integrate eta=11/07 - honest failure of a shipped capture, reported to the person
       case "setup-required":
         return "Finish SnapShot setup in Settings → SnapShots.";
       case "capture":
@@ -1050,7 +1050,7 @@ export const make = Effect.gen(function* () {
   ) {
     const mode = captureMode(environment.platform);
     if (mode === "unavailable") {
-      return { available: false, message: "SnapShots are not supported on this platform." };
+      return { available: false, message: "SnapShots are not supported on this platform." }; // placeholder-row: UB-desktop-7 owner=t3-integrate eta=11/07 - platform availability probe for the shipped feature
     }
     if (mode === "portal" && niriSocketPath()) {
       return {
@@ -1176,8 +1176,8 @@ export const make = Effect.gen(function* () {
         message:
           mode === "unavailable"
             ? environment.platform === "linux"
-              ? "SnapShots require a Wayland session. X11 capture is not supported."
-              : "SnapShots are not supported on this platform."
+              ? "SnapShots require a Wayland session. X11 capture is not supported." // placeholder-row: UB-desktop-8 owner=t3-integrate eta=11/07 - Linux/Wayland limit; macOS path is the shipped one
+              : "SnapShots are not supported on this platform." // placeholder-row: UB-desktop-9 owner=t3-integrate eta=11/07 - same platform availability probe, non-Linux branch
             : null,
       });
       return;
