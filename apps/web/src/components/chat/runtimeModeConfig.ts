@@ -30,6 +30,11 @@ export const runtimeModeConfig: Record<
 
 export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
 
+/** The modes as menu options (label, icon, description), in the order the modes are declared. */
+export function runtimeModeOptionList(modes: ReadonlyArray<RuntimeMode> = runtimeModeOptions) {
+  return modes.map((mode) => ({ mode, ...runtimeModeConfig[mode] }));
+}
+
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */
 export function resolveCompatibleRuntimeMode(
   runtimeMode: RuntimeMode,
