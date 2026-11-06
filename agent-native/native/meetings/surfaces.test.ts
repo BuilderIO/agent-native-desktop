@@ -1789,3 +1789,39 @@ NodeTest.test("the notice action is the source's 48 px segmented button", () => 
   // At the previous 40 px the whole card came out 58.5 pt, visibly shorter than the real one.
   NodeAssert.match(surfaceStyles, /\.notice-card \.primary\{min-height:48px;border-radius:12px;/);
 });
+
+/** The primary control's label, read off the anchor itself so a stray match elsewhere cannot pass it. */
+function noticePrimary(html: string): string {
+  return /<a[^>]*class="primary"[^>]*aria-label="([^"]*)"/.exec(html)?.[1] ?? "";
+}
+
+NodeTest.test(
+  "the ask notice labels its action the way the source does, and never a status word",
+  async () => {
+    // The original's notice has one label rule: "Join <conference>" when the event carries a join
+    // link, otherwise "Take notes" (notification chunk 986 and 2228). "Start recording" appears
+    // nowhere in that chunk, so it was our invention and is gone.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA notice label", "started", undefined, "Zoom", true);
+    const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
+    NodeAssert.equal(noticePrimary(html), "Take notes");
+    NodeAssert.doesNotMatch(html, /Start recording/);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("the ask notice joins the meeting app when the event has a join link", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA notice label",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+  );
+  const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
+  NodeAssert.equal(noticePrimary(html), "Join Zoom");
+  f.surfaces.dispose();
+});
