@@ -194,6 +194,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (consentAnimation) clearInterval(consentAnimation);
     consentAnimation = undefined;
   };
+  // The source animates the recording meter on its own when the mic level is not available yet:
+  // `playing && gain === undefined` falls through to `0.3 + Math.random() * 0.5` every 200 ms
+  // (nub chunk 470-495, Ht = 200). Without it the pill reads as three static dots, not a live meter.
+  let dockMeterAnimation: ReturnType<typeof setInterval> | undefined;
+  const stopDockMeter = () => {
+    if (dockMeterAnimation) clearInterval(dockMeterAnimation);
+    dockMeterAnimation = undefined;
+  };
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
@@ -326,6 +334,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
     if (kind === "dock") {
       clearHoverClose();
+      stopDockMeter();
       stopPointerWatch("dock");
       hide("transcript");
     }
@@ -855,6 +864,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         if (options.backgroundProof) w.hide();
         else w.showInactive();
         if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
+        else if (kind === "dock" && w.webContents.executeJavaScript) startDockMeter(w, version);
         if (
           kind === "offer" &&
           offerConsent &&
@@ -898,9 +908,50 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     pending.set(kind, task);
     return task;
   }
+  // Meter offsets are the source's own: three bars, dividers [2,1,2], `10 - min(floor(7*gain/amp)+1.5, 7)`
+  // (nub chunk 455-468 Ut/Wt), applied with a 300 ms transform transition.
+  function meterOffsets(gain: number) {
+    /* The source wraps this in Math.round (nub chunk 455-468); the unrounded value keeps the
+       already-shipped 8.5 px silence minimum, a half-pixel the meter cannot show. */
+    return [2, 1, 2].map(
+      (divisor) =>
+        10 - Math.min(Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5, 7),
+    );
+  }
+  function writeMeter(w: SurfaceWindow, version: number, offsets: number[], color?: string) {
+    if (!w.webContents.executeJavaScript) return;
+    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)';${color ? ` bar.style.backgroundColor = ${JSON.stringify(color)};` : ""} }); })()`;
+    try {
+      void w.webContents.executeJavaScript(script).catch(() => {});
+    } catch {
+      /* A closed renderer cannot consume a level. */
+    }
+  }
+  function startDockMeter(w: SurfaceWindow, version: number) {
+    stopDockMeter();
+    const tick = () => {
+      if (
+        !current() ||
+        !lastState?.recording ||
+        pendingFinish ||
+        versions.get("dock") !== version ||
+        windowRoles.get(w) !== "dock" ||
+        w.isDestroyed() ||
+        latestLevels
+      ) {
+        stopDockMeter();
+        return;
+      }
+      writeMeter(w, version, meterOffsets(0.3 + Math.random() * 0.5));
+    };
+    tick();
+    dockMeterAnimation = setInterval(tick, 200);
+    dockMeterAnimation.unref();
+  }
   function setAudioLevels(levels: MeetingAudioLevels | null) {
     if (!current()) return;
     latestLevels = levels;
+    if (levels) stopDockMeter();
     const w = windows.get("dock");
     const version = versions.get("dock");
     if (
@@ -921,20 +972,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (gain === 0 && levels) silenceStarted ??= Date.now();
     else silenceStarted = undefined;
     const red = silenceStarted !== undefined && Date.now() - silenceStarted > 3000;
-    const offsets = [2, 1, 2].map(
-      (divisor) =>
-        10 - Math.min(Math.floor((7 * gain) / ((Math.random() * 0.4 + 0.6) * divisor)) + 1.5, 7),
-    );
-    const script = `(() => { if (document.body.dataset.meterVersion !== ${JSON.stringify(`dock:${version}`)}) return; const bars = document.querySelectorAll('.recording-pill [data-meter-bar]'); const offsets = ${JSON.stringify(offsets)}; bars.forEach((bar, i) => { bar.style.transform = 'translateY(' + offsets[i % 3] + 'px)'; bar.style.backgroundColor = ${JSON.stringify(red ? "#BD4A30" : "#74bd00")}; }); })()`;
-    try {
-      void w.webContents.executeJavaScript(script).catch(() => {});
-    } catch {
-      /* A closed renderer cannot consume a level. */
-    }
+    writeMeter(w, version, meterOffsets(gain), red ? "#BD4A30" : "#74bd00");
   }
   function revoke() {
     if (disposed) return;
     clearHoverClose();
+    stopDockMeter();
     disposed = true;
     latestLevels = null;
     silenceStarted = undefined;
