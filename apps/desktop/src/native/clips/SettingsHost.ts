@@ -61,6 +61,10 @@ export interface SettingsHostOptions {
   /** Which shortcut keys this host can actually honour; an unhandled key is refused rather than
    *  registered as a dead global accelerator. Defaults to every key when a shortcutAction exists. */
   handlesShortcut?: (key: ShortcutKey) => boolean;
+  /** Called when a shortcut preference is saved, before this host registers the new value: a host that
+   *  registered the launch-time value itself (Clips does, for start/stop and the popover accelerator)
+   *  drops it here so only the new value stays live. */
+  onShortcutSaved?: (key: ShortcutKey, value: string) => void;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
   login?: { get: () => boolean; set: (enabled: boolean) => void };
@@ -91,10 +95,13 @@ export function createSettingsHost(options: SettingsHostOptions) {
     if (old === value) return;
     if (
       value &&
-      (!/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value) ||
-        accelerators.isRegistered(value))
+      !/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value)
     )
       throw new SettingsError("invalid");
+    // A host that registered this key at launch releases its own accelerator first, so the value is not
+    // refused as "already registered" (and a replacement never leaves two live accelerators).
+    options.onShortcutSaved?.(key, value);
+    if (value && accelerators.isRegistered(value)) throw new SettingsError("invalid");
     if (
       value &&
       !accelerators.register(value, () => {
