@@ -67,6 +67,16 @@ export const meetingPanelOptions = (platform?: string) =>
     backgroundColor: "#00000000",
   }) as const;
 
+/** Which surfaces may take keyboard focus: the clickable cards, plus a Quick Chat that can submit. */
+function meetingSurfaceFocusable(
+  kind: Kind,
+  options: { platform?: string; actions: { submitQuickChat?: unknown } },
+): boolean {
+  if (kind === "transcript") return true;
+  if (kind === "notice" || kind === "offer") return options.platform === "darwin";
+  return kind === "quick" && !!options.actions.submitQuickChat;
+}
+
 export function configureMeetingPanel(
   window: SurfaceWindow,
   level: "floating" | "screen-saver" | "pop-up-menu",
@@ -347,7 +357,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     const [width, height] = dimensions[kind];
     const w = options.createWindow({
       ...meetingPanelOptions(options.platform),
-      ...(kind === "notice" && options.platform === "darwin" ? { acceptFirstMouse: true } : {}),
+      // The clickable cards take the first press: the compact call offer ("Take notes" / "Not now") is the
+      // same kind of card as the notice, and without acceptFirstMouse the press that activates the app is
+      // swallowed.
+      ...((kind === "notice" || kind === "offer") && options.platform === "darwin"
+        ? { acceptFirstMouse: true }
+        : {}),
       width,
       height,
       show: false,
@@ -356,10 +371,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       // A macOS window that cannot become key never receives the click at all: the panel has to be
       // focusable for its buttons to work on the first press. It is still shown with showInactive and
       // created as a non-activating panel, so appearing does not steal focus from the call app.
-      focusable:
-        kind === "transcript" ||
-        (kind === "quick" && !!options.actions.submitQuickChat) ||
-        (kind === "notice" && options.platform === "darwin"),
+      focusable: meetingSurfaceFocusable(kind, options),
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
@@ -373,11 +385,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       },
     });
     configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
-    w.setFocusable(
-      kind === "transcript" ||
-        (kind === "quick" && !!options.actions.submitQuickChat) ||
-        (kind === "notice" && options.platform === "darwin"),
-    );
+    w.setFocusable(meetingSurfaceFocusable(kind, options));
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     const initialKind = kind;
     w.webContents.on("will-navigate", (event, url) => {
