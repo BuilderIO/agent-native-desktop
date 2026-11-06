@@ -197,21 +197,31 @@ async function rpc(
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
   let response: Response;
+  // Once the edge has blocked us, a request that dies on the deadline is still the edge's fault,
+  // not the app's: without this a retry interrupted mid-flight reports "the app did not answer".
+  let blockedByEdge = false;
   for (let retries = 0; ; retries++) {
     signal.throwIfAborted();
-    response = await fetchImpl(connection.mcpUrl, {
-      method: "POST",
-      headers: {
-        ...connection.headers,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-      },
-      body,
-      signal,
-    });
+    try {
+      response = await fetchImpl(connection.mcpUrl, {
+        method: "POST",
+        headers: {
+          ...connection.headers,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+        },
+        body,
+        signal,
+      });
+    } catch (error) {
+      if (blockedByEdge && !callerSignal?.aborted)
+        throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
+      throw error;
+    }
     signal.throwIfAborted();
     if (!isLabsEdgeBlock(connection.mcpUrl, response.status, response.headers)) break;
+    blockedByEdge = true;
     // Release the page body before waiting; the next attempt opens its own connection.
     await response.body?.cancel().catch(() => undefined);
     if (retries >= LABS_EDGE_RETRIES) throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
