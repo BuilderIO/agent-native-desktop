@@ -550,11 +550,13 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
     f.host.dispose();
     f.host.dispose();
+    // The whole recording shortcut set is registered at launch and released on dispose (the
+    // popover accelerator has no default, so it is absent).
     expect(mocks.unregister.mock.calls).toEqual([
+      ["CommandOrControl+Shift+L"],
       ["Alt+Shift+P"],
       ["Alt+Shift+R"],
       ["Alt+Shift+C"],
-      ["CommandOrControl+Shift+L"],
     ]);
   });
   it("keeps camera controls on the camera window and closes only its camera", async () => {
@@ -595,6 +597,37 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
+  // start attempt (nothing is recorded yet), instead of asking to discard a recording that never began.
+  it("cancels the start attempt when the cancel accelerator is pressed during the countdown", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    expect(press).toBeTypeOf("function");
+    press!();
+    await expect(overlay).resolves.toBe(false);
+    expect(f.windows[0]!.webContents.send).not.toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Once a recording is running the same accelerator asks before discarding what is on disk.
+  it("asks to discard when the cancel accelerator is pressed while recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    press!();
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
   // Source shortcuts.rs record_start_stop_shortcuts: Cmd/Ctrl+Shift+L is start/stop, not popover.
   it("stops a live recording from the record shortcut, and opens the recorder when idle", async () => {
     await using f = await fixture();
@@ -711,23 +744,20 @@ describe("recorder surfaces", () => {
     expect(mocks.register.mock.calls.map(([value]) => value)).toContain("CommandOrControl+Shift+L");
   });
 
-  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
+  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults, and
+  // they are registered when the app starts rather than when a recording starts.
   it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
-    await using f = await fixture();
-    await NodeFSP.mkdir(NodePath.join(f.dir, "clips-recorder"), { recursive: true });
-    await NodeFSP.writeFile(
-      NodePath.join(f.dir, "clips-recorder", "settings.json"),
-      JSON.stringify({ pauseShortcut: "Alt+Shift+9", cancelShortcut: "Alt+Shift+8" }),
-    );
-    await f.host.show();
-    await f.invoke(0, "prepare");
-    await f.invoke(0, "recording", { camera: false });
+    await using f = await fixture(false, undefined, undefined, {
+      pauseShortcut: "Alt+Shift+9",
+      cancelShortcut: "Alt+Shift+8",
+    });
     const accelerated = mocks.register.mock.calls.map(([value]) => value);
     expect(accelerated).toContain("Alt+Shift+9");
     expect(accelerated).toContain("Alt+Shift+8");
     expect(accelerated).not.toContain("Alt+Shift+P");
     expect(accelerated).not.toContain("Alt+Shift+C");
     expect(accelerated).toContain("Alt+Shift+R");
+    f.host.dispose();
   });
 
   // Storage, local recording mode and the session can change while the popover is hidden, so showing
