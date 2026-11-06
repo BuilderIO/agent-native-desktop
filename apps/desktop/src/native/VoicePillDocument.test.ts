@@ -14,10 +14,11 @@ it("renders the listening dictation pill for the status overlay", () => {
   expect(html).toContain("style-src");
 });
 
-// oracle-change:24d909ee45 — the historical visible "Retry" label inside the error pill was
-// removed in favor of the waveform inside the red error shell. The complete historical
-// assertion is retained verbatim as an expected failure; strict replacement coverage follows.
-it.fails("renders the hands-free, idle, processing and error states", () => {
+// oracle-change:24d909ee45 retired this when the visible "Retry" label was dropped for the
+// waveform-only error shell. oracle-change:11/6 restores it: the error state again shows the
+// original's TranscriptionError notice (main bundle cda041f613de…js:145101-145112), whose first
+// action is Retry. The assertion is unchanged from its original form.
+it("renders the hands-free, idle, processing and error states", () => {
   expect(render({ phase: "recording", locked: true, level: 0 })).toContain("voice-pill--locked");
   expect(render({ phase: "ready", locked: false, level: 0 })).toContain("voice-pill--ready");
   expect(render({ phase: "transcribing", locked: false, level: 0 })).toContain(
@@ -26,9 +27,11 @@ it.fails("renders the hands-free, idle, processing and error states", () => {
   expect(render({ phase: "error", locked: false, level: 0 })).toContain("Retry");
 });
 
-// Strict replacement for the retired aggregate above: keeps every prior locked/idle/processing
-// expectation and swaps only the historical "Retry" probe for the new error invariant.
-it("renders the hands-free, idle, processing and error states without the removed retry label", () => {
+// oracle-change:11/6 — the error state now renders the original's TranscriptionError notice
+// (main bundle cda041f613de…js:145101-145112), so the historical "no Retry label" invariant is
+// retired in the open. The complete historical assertion is retained verbatim as an expected
+// failure; strict replacement coverage follows.
+it.fails("renders the hands-free, idle, processing and error states without the removed retry label", () => {
   expect(render({ phase: "recording", locked: true, level: 0 })).toContain("voice-pill--locked");
   expect(render({ phase: "ready", locked: false, level: 0 })).toContain("voice-pill--ready");
   expect(render({ phase: "transcribing", locked: false, level: 0 })).toContain(
@@ -41,6 +44,21 @@ it("renders the hands-free, idle, processing and error states without the remove
   expect(errorHtml).not.toContain("Retry");
 });
 
+// Strict replacement: keeps every prior locked/idle/processing expectation and swaps only the
+// retired "no Retry" probe for the source-derived notice invariant.
+it("renders the hands-free, idle, processing and error states with the source error notice", () => {
+  expect(render({ phase: "recording", locked: true, level: 0 })).toContain("voice-pill--locked");
+  expect(render({ phase: "ready", locked: false, level: 0 })).toContain("voice-pill--ready");
+  expect(render({ phase: "transcribing", locked: false, level: 0 })).toContain(
+    "voice-pill--transcribing",
+  );
+  const errorHtml = render({ phase: "error", locked: false, level: 0 });
+  expect(errorHtml).toContain('class="voice-pill voice-pill--error"');
+  expect(errorHtml).toContain("voice-pill__wave");
+  expect(errorHtml.match(/<i /g)).toHaveLength(10);
+  expect(errorHtml).toContain("Retry");
+});
+
 it("renders the error state as the ten-bar waveform in the red shell", () => {
   const html = render({ phase: "error", locked: false, level: 0 });
   // Proper error shell class and the preserved accessible status label.
@@ -51,7 +69,11 @@ it("renders the error state as the ten-bar waveform in the red shell", () => {
   expect(html.match(/<i /g)).toHaveLength(10);
 });
 
-it("invents no visible error affordances, card, controls or progress", () => {
+// oracle-change:11/6 — the error state now renders the original's TranscriptionError notice
+// (main bundle cda041f613de…js:145101-145112) with its Retry / Open History actions, so the
+// historical "no card, no anchors" invariant is retired in the open. Retained verbatim as an
+// expected failure; strict replacement coverage follows.
+it.fails("invents no visible error affordances, card, controls or progress", () => {
   const html = render({ phase: "error", locked: false, level: 0, actionUrls });
   // No invented visible Retry label, alert glyph, or floating error card.
   expect(html).not.toContain("Retry");
@@ -61,6 +83,23 @@ it("invents no visible error affordances, card, controls or progress", () => {
   // No cancel/finish controls, anchors, action data, or mic-progress indicator.
   expect(html).not.toContain("<a ");
   expect(html).not.toContain("data-voice-action");
+  expect(html).not.toContain("<progress");
+  expect(html).not.toContain('aria-label="Microphone level"');
+});
+
+// Strict replacement: the notice is the source's, not an invention, so it carries the source's
+// exact title, body and two actions, and still no cancel/finish controls or mic progress.
+it("renders the source TranscriptionError notice with its two actions and no pill controls", () => {
+  const html = render({ phase: "error", locked: false, level: 0, actionUrls });
+  expect(html).toContain("Something&#x27;s not right");
+  expect(html).toContain("Transcript failed to load. You can always recover it from History.");
+  expect(html).toContain("Retry");
+  expect(html).toContain("Open History");
+  expect(html).toContain('role="alert"');
+  // The notice is not the retired invented card class, and carries no cancel/finish controls.
+  expect(html).not.toContain("voice-pill__error");
+  expect(html).not.toContain('data-voice-action="cancel"');
+  expect(html).not.toContain('data-voice-action="finish"');
   expect(html).not.toContain("<progress");
   expect(html).not.toContain('aria-label="Microphone level"');
 });
@@ -88,7 +127,10 @@ it("renders static preview controls without urls and without anchors", () => {
   expect(html).toContain("Finish and paste");
 });
 
-it("omits the controls outside hands-free recording", () => {
+// oracle-change:11/6 — the error state now links the source notice's Retry / Open History
+// actions, so the historical "no anchors in error" invariant is retired in the open. Retained
+// verbatim as an expected failure; strict replacement coverage follows.
+it.fails("omits the controls outside hands-free recording", () => {
   const states = [
     { phase: "recording", locked: false, level: 0 },
     { phase: "ready", locked: true, level: 0 },
@@ -102,6 +144,27 @@ it("omits the controls outside hands-free recording", () => {
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("data-voice-action");
   }
+});
+
+// Strict replacement: every non-error state stays control-free; the error state carries only the
+// notice's two actions.
+it("omits the controls outside hands-free recording and the error notice", () => {
+  const states = [
+    { phase: "recording", locked: false, level: 0 },
+    { phase: "ready", locked: true, level: 0 },
+    { phase: "starting", locked: true, level: 0 },
+    { phase: "transcribing", locked: true, level: 0 },
+    { phase: "inserting", locked: true, level: 0 },
+  ] as const;
+  for (const state of states) {
+    const html = render({ ...state, actionUrls });
+    expect(html).not.toContain("<a ");
+    expect(html).not.toContain("data-voice-action");
+  }
+  const errorHtml = render({ phase: "error", locked: true, level: 0, actionUrls });
+  expect(errorHtml.match(/data-voice-action=/g)).toHaveLength(2);
+  expect(errorHtml).toContain('data-voice-action="retry"');
+  expect(errorHtml).toContain('data-voice-action="history"');
 });
 
 it("keeps the content security policy script-free", () => {
