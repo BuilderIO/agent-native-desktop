@@ -664,6 +664,28 @@ describe("recorder surfaces", () => {
     await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
   });
 
+  // Orchestrator 11/6: the recording lifetime is observable through the controls window's overlayState, and the
+  // page's status command - the only thing that knows a recording paused - drives those transitions.
+  it("publishes the recording lifetime and follows the page's pause and resume", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    // overlayState is served to overlay windows only, so the controls window (index 1) is the caller.
+    const lifetime = () =>
+      f.invoke(1, "overlayState").then((state) => (state as { lifetime?: string }).lifetime);
+    expect(await lifetime()).toBe("recording");
+    await f.invoke(0, "status", { phase: "paused", elapsedMs: 1200, micLevel: 0 });
+    expect(await lifetime()).toBe("paused");
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 1500, micLevel: 0 });
+    expect(await lifetime()).toBe("recording");
+    await f.invoke(0, "finishing", { durationMs: 1500 });
+    expect(await lifetime()).toBe("finishing");
+    await f.invoke(0, "idle");
+    // The controls window is gone after idle, which is the observable end of the lifetime here.
+    expect(f.windows[1]!.destroy).toHaveBeenCalled();
+  });
+
   // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording the outlines stay up only
   // when "keep guides visible" is on, and every feature-config save re-runs the check (config.rs:388).
   it("keeps the guides on screen between recordings only when asked to", async () => {
