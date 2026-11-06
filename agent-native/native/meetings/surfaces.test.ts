@@ -61,8 +61,12 @@ function fixture(
     setBounds(bounds: { x: number; y: number; width: number; height: number }) {
       this.bounds = bounds;
     }
+    focused = 0;
     showInactive() {
       this.shown++;
+    }
+    focus() {
+      this.focused++;
     }
     hide() {
       this.hidden++;
@@ -304,6 +308,17 @@ NodeTest.test("hide and dispose prevent in-flight loads from showing", async () 
   NodeAssert.equal(w.shown, 1);
   NodeAssert.equal(w.destroyed, true);
 });
+NodeTest.test("the focusable notice still never takes focus when it appears", async () => {
+  // Making the panel focusable must not turn the card into a focus grabber: it is shown with
+  // showInactive() and never focused, so the call app keeps the keyboard while it appears.
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA test no focus steal", "started", undefined, "Zoom", false);
+  NodeAssert.equal(f.optionsSeen[0]!.show, false);
+  NodeAssert.equal(f.windows[0]!.shown, 1);
+  NodeAssert.equal(f.windows[0]!.focused, 0);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("the notice window can become key so its buttons take the first click", async () => {
   // A non-focusable macOS panel never receives a mouseDown, which is why "hover works, clicks pass
   // through" reproduced on 0.2.341. The card must be a focusable non-activating panel instead.
