@@ -17,6 +17,7 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
+import { loadCaptureSetup, saveCaptureSetup } from "./lib/capture-preferences.ts";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
@@ -68,8 +69,20 @@ function devices(kind: MediaDeviceKind, items: { id: string; label: string }[]):
 function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const state = useRecorder();
   const lastPermissionPane = useRef<MacosPrivacyPane>("screen");
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("screen");
-  const [systemAudio, setSystemAudio] = useState(true);
+  // Source app.tsx:1087-1100: the popover reopens with the mode and camera state you last used, and a
+  // fresh profile starts on screen + camera. The port always reopened on screen-only.
+  const [restoredSetup] = useState(() => loadCaptureSetup(window.localStorage));
+  const [captureMode, setCaptureState] = useState<CaptureMode>(restoredSetup.mode);
+  const setCaptureMode = (mode: CaptureMode) => {
+    setCaptureState(mode);
+    saveCaptureSetup(window.localStorage, {
+      cameraOn: mode !== "screen",
+      micOn: state.mic,
+      mode,
+      systemAudio: mode === "camera" ? systemAudio : systemAudio,
+    });
+  };
+  const [systemAudio, setSystemAudio] = useState(restoredSetup.systemAudio);
   const [screenAccess, setScreenAccess] = useState<{
     error: string;
     granted: boolean | null;
@@ -115,10 +128,27 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   }, [state.phase]);
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
-    element<HTMLInputElement>("system-audio").checked = mode !== "camera" && systemAudio;
     change("mode", mode === "camera" ? "camera" : "screen");
     if (state.camera !== (mode !== "screen")) click("camera");
   };
+  // The hidden checkbox is what the recorder reads at start, and the page markup ships it checked, so it is
+  // synced from state on mount and on every change - that is what makes a stored "off" take effect.
+  useEffect(() => {
+    element<HTMLInputElement>("system-audio").checked = captureMode !== "camera" && systemAudio;
+  }, [captureMode, systemAudio]);
+  // A restored camera mode has to reach the engine too (the source seeds the mode and cameraOn together).
+  // The ref keeps this to one pass, so it needs no state and no effect churn.
+  const restoredSetupApplied = useRef(false);
+  useEffect(() => {
+    if (restoredSetupApplied.current || state.phase !== "idle") return;
+    restoredSetupApplied.current = true;
+    if (!restoredSetup.cameraOn || restoredSetup.mode === "screen") return;
+    change("mode", restoredSetup.mode === "camera" ? "camera" : "screen");
+    if (!state.camera) click("camera");
+    // One pass on mount: the restore must not re-fire when the engine state changes (the ref guards repeats),
+    // so the extra dependencies the rule sees here are deliberate.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [click, change, restoredSetup, state.camera, state.phase]);
   const source: CaptureSource =
     state.capture === "region" ? "region" : state.capture === "window" ? "window" : "full-screen";
   const request = (command: string) => {
@@ -291,12 +321,26 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               else change("mic-device", state.micId);
             }}
             on={state.mic}
-            onToggle={() => click("mic")}
+            onToggle={() => {
+              saveCaptureSetup(window.localStorage, {
+                cameraOn: captureMode !== "screen",
+                micOn: !state.mic,
+                mode: captureMode,
+                systemAudio,
+              });
+              click("mic");
+            }}
             systemAudio={captureMode !== "camera" && systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
               element<HTMLInputElement>("system-audio").checked = enabled;
+              saveCaptureSetup(window.localStorage, {
+                cameraOn: captureMode !== "screen",
+                micOn: state.mic,
+                mode: captureMode,
+                systemAudio: enabled,
+              });
             }}
             meterActive={!recordingInFlight}
           />

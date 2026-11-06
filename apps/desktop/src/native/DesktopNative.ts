@@ -838,6 +838,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         config,
       ),
     calendarPolling: false,
+    // The detected-call card is the real app's 147x184 / 123x152 offer, not the notification
+    // fallback: leaving it off shipped the old notice in every detected-call state.
+    compactCallOffers: true,
     platform: environment.platform,
     executable: captureHelper,
     stateDir: environment.stateDir,

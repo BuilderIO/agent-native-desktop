@@ -137,6 +137,7 @@ function fixture(
     noticeBodies: (string | undefined)[] = [],
     noticeCalendars: (boolean | undefined)[] = [],
     noticeCallTitles: (string | undefined)[] = [],
+    noticeJoinApps: (string | undefined)[] = [],
     startedTitles: string[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
@@ -234,6 +235,7 @@ function fixture(
           body?: string,
           calendar?: boolean,
           callTitle?: string,
+          joinApp?: string,
         ) => {
           await noticeHook?.();
           notices.push(title);
@@ -241,6 +243,7 @@ function fixture(
           noticeBodies.push(body);
           noticeCalendars.push(calendar);
           noticeCallTitles.push(callTitle);
+          noticeJoinApps.push(joinApp);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -301,6 +304,7 @@ function fixture(
     noticeBodies,
     noticeCalendars,
     noticeCallTitles,
+    noticeJoinApps,
     startedTitles,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
@@ -1826,3 +1830,55 @@ NodeTest.test(
     await f.desktop.dispose();
   },
 );
+
+NodeTest.test(
+  "a calendar ask notice names the meeting app when the event has a join link",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      notificationEligible: true,
+      id: "join",
+      title: "QA test join link",
+      scheduled_start: "2027-01-05T17:30:00.000Z",
+      scheduled_end: "2027-01-05T18:00:00.000Z",
+      joinUrl: "https://us02web.zoom.us/j/1234567890",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    // The notice labels its primary button `Join <conference>` when the event carries a join link and
+    // "Take notes" otherwise (notification chunk 986/2228). The original reads the conference name off
+    // the event; our calendar rows carry the URL, so the app is resolved from its host.
+    NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a notice without a usable join link names no meeting app", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "nojoin",
+    title: "QA test no join link",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+    joinUrl: "http://insecure.example.test/j/1",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.noticeJoinApps[0], undefined);
+  await f.desktop.dispose();
+});
