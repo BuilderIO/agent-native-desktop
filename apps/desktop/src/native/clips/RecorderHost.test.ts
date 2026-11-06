@@ -713,6 +713,56 @@ describe("recorder surfaces", () => {
     await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
   });
 
+  // Source util.rs:340-356 reapply_capture_exclusion_to_overlays + config.rs:383-388: every recorder
+  // window is capture-excluded unless "Show Clips in screen captures" is on, the guides and region border
+  // stay excluded either way, and a change applies immediately. The port excluded everything but the
+  // popover, always, so the setting did nothing and the popover leaked into recordings.
+  it("follows the Show Clips in screen captures setting per window", async () => {
+    let config: Record<string, unknown> = {
+      regionGuides: {
+        enabled: true,
+        alwaysVisible: true,
+        rects: [{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+      },
+    };
+    const services = {
+      getFeatureConfig: async () => config,
+      setFeatureConfig: async (_session: unknown, next: unknown) => {
+        config = next as Record<string, unknown>;
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    const popover = f.windows[0]!;
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.findLast((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    // Default is off in the source (config.rs:239): both windows are excluded from captures.
+    await vi.waitFor(() => expect(popover.setContentProtection).toHaveBeenLastCalledWith(true));
+    expect(guides.setContentProtection).toHaveBeenLastCalledWith(true);
+    await f.invoke(0, "settings");
+    const settingsIndex = f.windows.findIndex((candidate) =>
+      candidate.webContents.getURL().endsWith("#settings"),
+    );
+    await expect(
+      f.invoke(settingsIndex, "settings", {
+        operation: "feature.patch",
+        patch: { showInScreenCapture: true },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    // On: the popover may appear in recordings, the private guides window never does.
+    await vi.waitFor(() => expect(popover.setContentProtection).toHaveBeenLastCalledWith(false));
+    expect(guides.setContentProtection).toHaveBeenLastCalledWith(true);
+  });
+
   // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
   // saved guides and saves them back into the feature config. The port had the editable component but
   // nothing routed to it, so the settings button answered with the unavailable-services sentence.

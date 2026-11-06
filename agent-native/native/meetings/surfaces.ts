@@ -66,6 +66,17 @@ export const meetingPanelOptions = (platform?: string) =>
     backgroundColor: "#00000000",
   }) as const;
 
+/** Which surfaces may take keyboard focus. Only the notice (darwin) and a submitting Quick Chat. */
+function meetingSurfaceFocusable(
+  kind: Kind,
+  options: { platform?: string; actions: { submitQuickChat?: unknown } },
+): boolean {
+  return (
+    (kind === "notice" && options.platform === "darwin") ||
+    (kind === "quick" && !!options.actions.submitQuickChat)
+  );
+}
+
 export function configureMeetingPanel(
   window: SurfaceWindow,
   level: "floating" | "screen-saver" | "pop-up-menu",
@@ -244,7 +255,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       show: false,
       frame: false,
       transparent: true,
-      focusable: kind === "quick" && !!options.actions.submitQuickChat,
+      // A window that cannot become key never hands a real click to its renderer: on 0.2.341 HID clicks on X and
+      // Take notes did nothing while AXPress worked (native-click/proof-0.2.341/receipt.json). The original sets
+      // no `focusable` and shows it with `showInactive()` (main:157476-157521).
+      focusable: meetingSurfaceFocusable(kind, options),
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
@@ -258,7 +272,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       },
     });
     configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
-    w.setFocusable(kind === "quick" && !!options.actions.submitQuickChat);
+    w.setFocusable(meetingSurfaceFocusable(kind, options));
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     w.webContents.on("will-navigate", (event, url) => {
       event.preventDefault();
