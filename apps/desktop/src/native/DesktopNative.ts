@@ -1,4 +1,5 @@
 import { createVoiceOverlayActionDispatcher } from "./VoiceOverlayActions.ts";
+import { overlayControlPoints } from "./VoiceOverlayControlPoints.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createVoicePillDocument } from "@agent-native/shell/voice/pill";
 import { createVoiceActivation } from "./VoiceActivation.ts";
@@ -1251,6 +1252,51 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
               text: await window.webContents.executeJavaScript("document.body.textContent"),
             };
           } finally {
+            await statusOverlay.setVoice("disabled");
+          }
+        },
+        /**
+         * Shows the status overlay in a state that carries action controls and returns each
+         * control's global screen rect, so the native-click harness can post a real CGEvent at
+         * it. The orchestrator 11/6 rule closes any click fix only on such a receipt.
+         */
+        async testVoiceOverlayControls(state: "error" | "hands-free") {
+          if (state !== "error" && state !== "hands-free") throw new Error("Unknown overlay state");
+          if (args.includes("--agent-native-background-proof"))
+            throw new Error("Visible overlay required for a real click");
+          try {
+            if (state === "hands-free") {
+              await statusOverlay.setVoice("recording");
+              await statusOverlay.setVoiceLocked(true);
+            } else {
+              await statusOverlay.setVoice("error");
+            }
+            const window = overlayWindow;
+            if (!window || window.isDestroyed()) throw new Error("Status window unavailable");
+            const bounds = window.getBounds();
+            const rows: unknown = await window.webContents.executeJavaScript(
+              "Array.from(document.querySelectorAll('[data-voice-action]')).map(a => { const r = a.getBoundingClientRect(); return { action: a.getAttribute('data-voice-action'), x: r.x, y: r.y, width: r.width, height: r.height }; })",
+            );
+            if (!Array.isArray(rows)) throw new Error("Overlay controls unavailable");
+            return {
+              state,
+              visible: window.isVisible(),
+              focusable: window.isFocusable(),
+              window: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+              // Global points (top-left origin), the coordinate space click.swift posts in.
+              controls: overlayControlPoints(
+                bounds,
+                rows as {
+                  action: string;
+                  x: number;
+                  y: number;
+                  width: number;
+                  height: number;
+                }[],
+              ),
+            };
+          } finally {
+            await statusOverlay.setVoiceLocked(false);
             await statusOverlay.setVoice("disabled");
           }
         },
