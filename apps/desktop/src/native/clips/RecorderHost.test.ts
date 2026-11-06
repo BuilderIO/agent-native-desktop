@@ -664,6 +664,55 @@ describe("recorder surfaces", () => {
     await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
   });
 
+  // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording the outlines stay up only
+  // when "keep guides visible" is on, and every feature-config save re-runs the check (config.rs:388).
+  it("keeps the guides on screen between recordings only when asked to", async () => {
+    let config: Record<string, unknown> = {
+      regionGuides: {
+        enabled: true,
+        alwaysVisible: true,
+        rects: [{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+      },
+    };
+    const services = {
+      getFeatureConfig: async () => config,
+      setFeatureConfig: async (_session: unknown, next: unknown) => {
+        config = next as Record<string, unknown>;
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.findLast((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    const state = (await mocks.handle.mock.calls[0]![1](
+      { sender: guides.webContents, senderFrame: guides.webContents.mainFrame },
+      "overlayState",
+      undefined,
+    )) as { rects: unknown[] };
+    expect(state.rects).toEqual([{ id: "g", x: 0.1, y: 0.1, width: 0.2, height: 0.2 }]);
+    await f.invoke(0, "settings");
+    const settingsIndex = f.windows.findIndex((candidate) =>
+      candidate.webContents.getURL().endsWith("#settings"),
+    );
+    expect(settingsIndex).toBeGreaterThan(-1);
+    await expect(
+      f.invoke(settingsIndex, "settings", {
+        operation: "feature.patch",
+        patch: { regionGuides: { alwaysVisible: false } },
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
   // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
   // saved guides and saves them back into the feature config. The port had the editable component but
   // nothing routed to it, so the settings button answered with the unavailable-services sentence.
