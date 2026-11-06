@@ -353,7 +353,13 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       show: false,
       frame: false,
       transparent: true,
-      focusable: kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
+      // A macOS window that cannot become key never receives the click at all: the panel has to be
+      // focusable for its buttons to work on the first press. It is still shown with showInactive and
+      // created as a non-activating panel, so appearing does not steal focus from the call app.
+      focusable:
+        kind === "transcript" ||
+        (kind === "quick" && !!options.actions.submitQuickChat) ||
+        (kind === "notice" && options.platform === "darwin"),
       resizable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
@@ -368,7 +374,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     });
     configureMeetingPanel(w, kind === "notice" ? "screen-saver" : "floating", options.platform);
     w.setFocusable(
-      kind === "transcript" || (kind === "quick" && !!options.actions.submitQuickChat),
+      kind === "transcript" ||
+        (kind === "quick" && !!options.actions.submitQuickChat) ||
+        (kind === "notice" && options.platform === "darwin"),
     );
     w.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     const initialKind = kind;
