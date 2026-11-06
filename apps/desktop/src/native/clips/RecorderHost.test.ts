@@ -675,7 +675,10 @@ describe("recorder surfaces", () => {
     expect(saved).toMatchObject({
       regionGuides: { rects: [{ id: "guide-1", x: 0.2, y: 0.3, width: 0.1, height: 0.1 }] },
     });
-    expect(editor.destroy).toHaveBeenCalled();
+    // Saving does not destroy the sender inside its own invoke; the editor asks to close itself next.
+    expect(editor.destroy).not.toHaveBeenCalled();
+    await f.invoke(f.windows.indexOf(editor), "closeRegionGuideEditor");
+    await vi.waitFor(() => expect(editor.destroy).toHaveBeenCalled());
   });
 
   // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
