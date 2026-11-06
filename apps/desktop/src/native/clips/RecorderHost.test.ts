@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   sources: vi.fn(),
   clipboard: vi.fn(),
   dialog: vi.fn(),
+  shellOpenPath: vi.fn(),
   media: vi.fn(),
   askMedia: vi.fn(),
   relaunch: vi.fn(),
@@ -61,6 +62,12 @@ vi.mock("electron", () => ({
   clipboard: { writeText: mocks.clipboard },
   dialog: { showSaveDialog: mocks.dialog },
   systemPreferences: { getMediaAccessStatus: mocks.media, askForMediaAccess: mocks.askMedia },
+  shell: { openPath: mocks.shellOpenPath },
+  app: {
+    getPath: (name: string) => `/fixture/${name}`,
+    getVersion: () => "0.0.0",
+    getName: () => "QA",
+  },
 }));
 
 async function fixture(
@@ -597,6 +604,35 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Source app.tsx 4887/4895 + 7355/8913: the Settings > Other sheet opens the drafts folder and the
+  // log folder. Those commands used to fall through to SettingsServices, which the shipped app cannot
+  // serve, so both controls were dead.
+  it("opens the drafts and log folders for the settings rows", async () => {
+    const services = {
+      action: async () => {
+        throw new Error("services.action must not be used when the host can open the folder");
+      },
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    mocks.shellOpenPath.mockResolvedValue("");
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(f.invoke(1, "settings", { operation: "drafts.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(f.invoke(1, "settings", { operation: "logs.open" })).resolves.toMatchObject({
+      ok: true,
+    });
+    const opened = mocks.shellOpenPath.mock.calls.map(([path]) => String(path));
+    expect(opened).toHaveLength(2);
+    expect(opened[0]).toContain("clips-recorder");
+    expect(opened[1]).toContain("logs");
+  });
+
   // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
   // saved guides and saves them back into the feature config. The port had the editable component but
   // nothing routed to it, so the settings button answered with the unavailable-services sentence.
