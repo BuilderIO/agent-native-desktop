@@ -24,7 +24,7 @@
   },
   "scripts": {
     "build:voice": "node dictation/local-helper/build.ts",
-    "test": "node --test local/*.test.ts audio/*.test.ts"
+    "test": "node scripts/run-node-tests.mjs"
   },
   "dependencies": {
     "@agent-native/workspaces": "workspace:*",

@@ -112,6 +112,12 @@ jobs:
       - name: Check
         run: vp check
 
+      # agent-native/native's tests were run by nothing: the package script listed 2 of its 65 test files
+      # (local/*.test.ts, audio/*.test.ts) and no CI job ran either kind, so voice setup, meetings surfaces, the calendar
+      # tray, clips, permissions and the computer bridge tests could all break without anything going red.
+      - name: Test agent-native native package
+        run: vp run --filter @agent-native/native test
+
   build:
     permissions:
       contents: read
