@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { micSeedDecision } from "./controller.ts";
 
 interface StubSpec {
   attrs?: Record<string, string>;
@@ -48,5 +49,16 @@ describe("recorder controller phase", () => {
     stubDocument({});
     // Source app.tsx:5544: with no saved shortcut the Dictate hint names Fn.
     expect(readRecorderState().voiceShortcutLabel).toBe("Fn");
+  });
+});
+
+describe("stored microphone seeding", () => {
+  // Source app.tsx:1100: a stored mic-off is applied on open; a stored mic-on never turns a live mic off.
+  it("only turns a currently-on microphone off, and only when the stored value says off", () => {
+    expect(micSeedDecision(false, "checked")).toBe(true);
+    expect(micSeedDecision(false, "unchecked")).toBe(false);
+    expect(micSeedDecision(true, "checked")).toBe(false);
+    expect(micSeedDecision(true, null)).toBe(false);
+    expect(micSeedDecision(false, null)).toBe(false);
   });
 });
