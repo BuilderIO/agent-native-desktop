@@ -3,6 +3,7 @@ import {
   CAPTURE_CAMERA_KEY,
   CAPTURE_MIC_KEY,
   CAPTURE_MODE_KEY,
+  CAPTURE_SYSTEM_AUDIO_KEY,
   loadCaptureSetup,
   normalizeCaptureSetup,
   saveCaptureSetup,
@@ -12,7 +13,7 @@ const storage = (values: Record<string, string>) => ({
   getItem: (key: string) => values[key] ?? null,
   setItem: () => {},
 });
-const defaults = { cameraOn: true, micOn: true, mode: "screen-camera" } as const;
+const defaults = { cameraOn: true, micOn: true, mode: "screen-camera", systemAudio: true } as const;
 
 describe("capture preferences", () => {
   // Source app.tsx:1087-1103: a fresh account opens on screen+camera, camera on, mic on.
@@ -32,9 +33,10 @@ describe("capture preferences", () => {
           [CAPTURE_MODE_KEY]: "screen-camera",
           [CAPTURE_CAMERA_KEY]: "false",
           [CAPTURE_MIC_KEY]: "false",
+          [CAPTURE_SYSTEM_AUDIO_KEY]: "false",
         }),
       ),
-    ).toEqual({ cameraOn: false, micOn: false, mode: "screen" });
+    ).toEqual({ cameraOn: false, micOn: false, mode: "screen", systemAudio: false });
   });
 
   it("drops a camera mode when the camera was off or the value is junk", () => {
@@ -56,12 +58,14 @@ describe("capture preferences", () => {
         cameraOn: false,
         micOn: false,
         mode: "screen",
+        systemAudio: true,
       },
     );
     expect(writes).toEqual([
       [CAPTURE_MODE_KEY, "screen"],
       [CAPTURE_CAMERA_KEY, "false"],
       [CAPTURE_MIC_KEY, "false"],
+      [CAPTURE_SYSTEM_AUDIO_KEY, "true"],
     ]);
     expect(() =>
       saveCaptureSetup(
