@@ -308,6 +308,24 @@ NodeTest.test("hide and dispose prevent in-flight loads from showing", async () 
   NodeAssert.equal(w.shown, 1);
   NodeAssert.equal(w.destroyed, true);
 });
+// The compact call offer is the other clickable card ("Take notes" / "Not now"): it needs the same
+// focusable-first-press treatment as the notice, or its buttons can never take a real click - and it was
+// left non-focusable when the notice was made focusable.
+NodeTest.test("the compact call offer is focusable and takes the first click", async () => {
+  const f = fixture(false, undefined, () => ({ x: -10000, y: -10000 }), undefined, true);
+  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  NodeAssert.equal(f.optionsSeen[0]!.focusable, true);
+  NodeAssert.equal(f.optionsSeen[0]!.acceptFirstMouse, true);
+  NodeAssert.equal(
+    f.windows[0]!.focusable.at(-1),
+    true,
+    "the focusable state is applied, not only requested",
+  );
+  NodeAssert.equal(f.windows[0]!.focused, 0, "and appearing still does not steal focus");
+  NodeAssert.match(decodeURIComponent(f.windows[0]!.loads[0]!), /Take notes/);
+  f.surfaces.dispose();
+});
+
 NodeTest.test("the focusable notice still never takes focus when it appears", async () => {
   // Making the panel focusable must not turn the card into a focus grabber: it is shown with
   // showInactive() and never focused, so the call app keeps the keyboard while it appears.
