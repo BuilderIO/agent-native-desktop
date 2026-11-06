@@ -143,6 +143,7 @@ export async function createRecorderHost(options: {
         // Source app.tsx 7359-7365 / clips/mod.rs:1156: "Edit" on Screen region guides opens the guide
         // editor overlay. That window belongs to this host, not to the settings services.
         onShowRegionGuideEditor: () => openGuidesEditor(),
+        onOpenFolder: (folder) => openStateFolder(folder),
         // Source app.tsx set_custom_shortcuts: the recorder's own shortcuts are saved through this
         // host and act through the recorder. Voice dictation belongs to the shell's Voice app, so
         // that key is refused here rather than registered as a dead accelerator.
@@ -301,6 +302,14 @@ export async function createRecorderHost(options: {
     } catch {
       return undefined;
     }
+  }
+  // Source app.tsx 4887/4895: the Troubleshooting rows open real folders. Drafts live in this state
+  // directory (the spool keeps them); logs are the app's own log directory.
+  async function openStateFolder(folder: "drafts" | "logs") {
+    const target = folder === "drafts" ? dir : Electron.app.getPath("logs");
+    await NodeFSP.mkdir(target, { recursive: true, mode: 0o700 }).catch(() => {});
+    const failure = await Electron.shell.openPath(target);
+    if (failure) throw new Error("The folder could not be opened.");
   }
   // Source show_region_guide_editor (clips/mod.rs:1156): one editor window on the monitor.
   async function openGuidesEditor() {

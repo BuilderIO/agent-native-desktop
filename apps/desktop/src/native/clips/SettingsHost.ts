@@ -68,6 +68,9 @@ export interface SettingsHostOptions {
   /** Source app.tsx:7363 sends the native command show_region_guide_editor, which opens the guide
    *  editor overlay; the host that owns the windows supplies it rather than the service layer. */
   onShowRegionGuideEditor?: () => Promise<void> | void;
+  /** Source app.tsx:4887/4895 and 7355/8913: the Troubleshooting rows open the drafts and log folders.
+   *  The host that owns the state directory opens them; services.action stays the fallback. */
+  onOpenFolder?: (folder: "drafts" | "logs") => Promise<void> | void;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
   login?: { get: () => boolean; set: (enabled: boolean) => void };
@@ -548,11 +551,16 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "rewind.prompt.copy":
       case "rewind.open":
       case "drafts.open":
-      case "logs.open":
+      case "logs.open": {
+        if (options.onOpenFolder) {
+          await options.onOpenFolder(input.operation === "drafts.open" ? "drafts" : "logs");
+          return;
+        }
         return services.fenced(
           (session) => options.services.action(session, input.operation as ServiceAction),
           true,
         );
+      }
       default:
         throw new SettingsError("invalid");
     }
