@@ -101,6 +101,43 @@ describe("native recording overlays", () => {
     expect(window.showInactive).not.toHaveBeenCalled();
     expect(window.destroy).toHaveBeenCalledOnce();
   });
+  it("never positions or shows guides that load after clear", async () => {
+    const f = fixture();
+    const loading = Promise.withResolvers<Electron.BrowserWindow>();
+    f.create.mockReturnValueOnce(loading.promise);
+    const guides = f.overlays.showGuides([
+      { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 },
+    ]);
+    const window = f.makeWindow("guides");
+    f.overlays.clear();
+    loading.resolve(window as unknown as Electron.BrowserWindow);
+    await guides;
+    expect(window.setBounds).not.toHaveBeenCalled();
+    expect(window.showInactive).not.toHaveBeenCalled();
+    expect(f.overlays.state().rects).toEqual([]);
+  });
+  it.each(["guides", "border"] as const)(
+    "does not show replaced %s after its old document loads",
+    async (mode) => {
+      const f = fixture();
+      const loading = Promise.withResolvers<Electron.BrowserWindow>();
+      f.create.mockReturnValueOnce(loading.promise);
+      const window = f.makeWindow(mode);
+      const rect = { x: 0.1, y: 0.1, width: 0.7, height: 0.6 };
+      const showing =
+        mode === "border"
+          ? f.overlays.showBorder(rect)
+          : f.overlays.showGuides([{ id: "guide-1", ...rect }]);
+      window.destroy();
+      const replacement = f.makeWindow(mode);
+      loading.resolve(window as unknown as Electron.BrowserWindow);
+      await showing;
+      expect(window.setBounds).not.toHaveBeenCalled();
+      expect(window.showInactive).not.toHaveBeenCalled();
+      expect(f.windows.get(mode)).toBe(replacement);
+      expect(replacement.destroy).not.toHaveBeenCalled();
+    },
+  );
   it("marks the recording border as click-through and drops stale pending borders", async () => {
     const f = fixture();
     const rect = { x: 0.1, y: 0.1, width: 0.7, height: 0.6 };

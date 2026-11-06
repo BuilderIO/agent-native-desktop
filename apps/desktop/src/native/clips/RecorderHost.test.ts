@@ -714,6 +714,124 @@ describe("recorder surfaces", () => {
     expect(f.windows).toHaveLength(2);
     expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
   });
+  it.each(["guides", "border"])(
+    "does not continue startup after finishing during a %s load",
+    async (mode) => {
+      const services = {
+        getFeatureConfig: async () => ({
+          regionGuides: {
+            enabled: true,
+            rects:
+              mode === "guides" ? [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }] : [],
+          },
+        }),
+      };
+      await using f = await fixture(false, {
+        services: services as never,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const loading = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementation((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.webContents.getURL().endsWith(`#${mode}`)) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", {
+        camera: true,
+        region: { x: 0.1, y: 0.1, width: 0.7, height: 0.6 },
+      });
+      const result = recording.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const overlay = f.windows[2]!;
+      await f.invoke(0, "finishing", { durationMs: 1000 });
+      loaded.resolve();
+      expect(await result).toBe("resolved");
+      expect(overlay.isDestroyed()).toBe(true);
+      expect(overlay.setBounds).not.toHaveBeenCalled();
+      expect(overlay.showInactive).not.toHaveBeenCalled();
+      expect(f.windows).toHaveLength(3);
+      expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+    },
+  );
+
+  it.each(["guides", "border"])(
+    "does not idle a newer capture after revocation during a %s load",
+    async (mode) => {
+      let showGuides = true;
+      const services = {
+        getFeatureConfig: async () => ({
+          regionGuides: {
+            enabled: true,
+            rects:
+              showGuides && mode === "guides"
+                ? [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }]
+                : [],
+          },
+        }),
+      };
+      await using f = await fixture(false, {
+        services: services as never,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const loading = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementation((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.webContents.getURL().endsWith(`#${mode}`)) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", {
+        camera: true,
+        region: { x: 0.1, y: 0.1, width: 0.7, height: 0.6 },
+      });
+      const result = recording.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const overlay = f.windows[2]!;
+      f.host.invalidate();
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      showGuides = false;
+      await f.invoke(0, "recording", { camera: false });
+      loaded.resolve();
+      expect(await result).toBe("rejected");
+      expect(overlay.isDestroyed()).toBe(true);
+      expect(overlay.setBounds).not.toHaveBeenCalled();
+      expect(overlay.showInactive).not.toHaveBeenCalled();
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect((await f.invoke(3, "overlayState")).lifetime).toBe("recording");
+    },
+  );
+
   it("draws the saved region guides while a recording runs and clears them after", async () => {
     const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
     const services = {

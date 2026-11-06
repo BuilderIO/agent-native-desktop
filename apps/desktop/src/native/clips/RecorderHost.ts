@@ -1239,6 +1239,11 @@ export async function createRecorderHost(options: {
         const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
         if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
       }
+      if (!current() || epoch !== uploadEpoch) {
+        if (epoch === uploadEpoch) idle();
+        throw new Error("Recording workspace changed");
+      }
+      if (!active()) return;
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);
@@ -1246,6 +1251,7 @@ export async function createRecorderHost(options: {
           if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active()) return;
       }
       if (payload.camera === true) {
         const deviceId =
