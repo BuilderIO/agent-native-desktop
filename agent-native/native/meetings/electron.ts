@@ -15,14 +15,6 @@ import {
 type Rectangle = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 export type MeetingElectronHost = {
-  Notification?: {
-    new (options: { title: string; body: string; silent: boolean }): {
-      on(event: "click" | "failed", callback: () => void): unknown;
-      show(): void;
-      close(): void;
-    };
-    isSupported(): boolean;
-  };
   BrowserWindow: new (options: SurfaceWindowOptions) => SurfaceWindow;
   Tray: new (icon: string) => {
     setTitle(title: string): void;
@@ -32,10 +24,30 @@ export type MeetingElectronHost = {
   };
   Menu: { buildFromTemplate(entries: MenuEntry[]): unknown };
   screen: {
+    on?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
+    removeListener?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
     getCursorScreenPoint(): Point;
     getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
 };
+
+export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
+  let anchor: Point | undefined;
+  return () => {
+    const display = screen.getDisplayNearestPoint(anchor ?? screen.getCursorScreenPoint());
+    anchor = {
+      x: display.bounds.x + Math.round(display.bounds.width / 2),
+      y: display.bounds.y + Math.round(display.bounds.height / 2),
+    };
+    return display;
+  };
+}
 /** Install from the desktop lifecycle after app ready. All account and app navigation
  * callbacks come from the existing trusted shell. No cookie or credentials are copied.
  */
@@ -43,7 +55,7 @@ export function bootMeetingDesktopElectron(
   options: Omit<DesktopMeetingOptions, "createSurfaces"> & {
     electron: MeetingElectronHost;
     trayIcon: string;
-    /** The host supplies isolated preload and scoped pointer registration. */
+    /** The host supplies a preload and registers pointer IPC for these windows. */
     createFloatingWindow?(config: SurfaceWindowOptions): SurfaceWindow;
     trayFeed?: Omit<MeetingSurfacesOptions["tray"], "destroy"> & { release(): void };
     backgroundProof?: boolean;
@@ -55,6 +67,7 @@ export function bootMeetingDesktopElectron(
   let sampling: ReturnType<typeof setInterval> | undefined;
   let auxiliary: MeetingAuxiliary | undefined;
   let terminated = false;
+  let stopGeometry = () => {};
   function auxiliarySurfaces() {
     if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
     auxiliary ??= bootMeetingAuxiliary({
@@ -75,29 +88,14 @@ export function bootMeetingDesktopElectron(
   }
   const desktop = createMeetingDesktop({
     ...options,
-    onState(state) {
-      const active = state === "recording" || state === "stopping";
-      if (options.auxiliary && (active || auxiliary)) {
-        void (active ? auxiliarySurfaces() : auxiliary)
-          ?.showListening({ active })
-          .catch((error) => {
-            try {
-              options.onError(
-                error instanceof Error ? error : new Error("Listening notice unavailable"),
-              );
-            } catch {
-              /* Reporting must not reject a lifecycle callback. */
-            }
-          });
-      }
-      options.onState?.(state);
-    },
     onRevoked() {
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
+      const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
         ? {
@@ -115,54 +113,16 @@ export function bootMeetingDesktopElectron(
               destroy: () => native.destroy(),
             };
           })();
-      return bootMeetingSurfaces({
+      const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
         createWindow: (config) =>
           options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,
-        ...(electron.Notification
-          ? {
-              notifications: {
-                show(title: string, start: () => void) {
-                  const Notification = electron.Notification!;
-                  let notification: InstanceType<typeof Notification> | undefined;
-                  let active = true;
-                  const report = () => {
-                    if (active && isOwnerCurrent())
-                      options.onError(new Error("Meeting notification unavailable"));
-                  };
-                  try {
-                    if (!Notification.isSupported()) throw new Error("Unavailable");
-                    notification = new Notification({
-                      title: "Take meeting notes?",
-                      body: title.slice(0, 500),
-                      silent: true,
-                    });
-                    notification.on("click", () => {
-                      if (active && isOwnerCurrent()) start();
-                    });
-                    notification.on("failed", report);
-                    notification.show();
-                  } catch {
-                    report();
-                  }
-                  return {
-                    close() {
-                      active = false;
-                      try {
-                        notification?.close();
-                      } catch {
-                        /* Invalidated before native teardown. */
-                      }
-                    },
-                  };
-                },
-              },
-            }
-          : {}),
         actions,
         isOwnerCurrent,
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
+        widgetDisplay,
+        compactCallOffers: options.compactCallOffers === true,
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         displayBounds: () =>
@@ -171,6 +131,18 @@ export function bootMeetingDesktopElectron(
           ? {}
           : { backgroundProof: options.backgroundProof }),
       });
+      stopGeometry();
+      if (electron.screen.on && electron.screen.removeListener) {
+        const events = ["display-added", "display-removed", "display-metrics-changed"] as const;
+        const refresh = () => {
+          if (!terminated) surfaces.refreshGeometry?.();
+        };
+        for (const event of events) electron.screen.on(event, refresh);
+        stopGeometry = () => {
+          for (const event of events) electron.screen.removeListener?.(event, refresh);
+        };
+      }
+      return surfaces;
     },
   });
   function stopSampling() {
@@ -201,6 +173,7 @@ export function bootMeetingDesktopElectron(
     },
     async dispose() {
       terminated = true;
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       await desktop.dispose();
