@@ -136,10 +136,17 @@ export function refreshHostState(trustUnauthed: boolean) {
     .catch(() => {});
 }
 
-/** Source app.tsx:1100: a stored mic-off survives a reopen. Split out so the decision is testable
- *  without a DOM: only turn a currently-on microphone off. */
-export function micSeedDecision(storedMicOn: boolean, currentUiState: string | null): boolean {
-  return !storedMicOn && currentUiState === "checked";
+/** Source app.tsx:1100: micOn is seeded from storage (default true) and the page enables or disables the
+ *  microphone to match. Returns which way the toggle has to move, or null when it already matches; split
+ *  out so the decision is testable without a DOM. */
+export function micSeedDecision(
+  storedMicOn: boolean,
+  currentUiState: string | null,
+): "on" | "off" | null {
+  const on = currentUiState === "checked";
+  if (storedMicOn && !on) return "on";
+  if (!storedMicOn && on) return "off";
+  return null;
 }
 /** The controller's install is the first thing that runs before a person can interact and it sits
  *  outside React's effect rules, so the stored mic choice is seeded here. */
@@ -150,6 +157,9 @@ function seedStoredMic() {
     toggle?.getAttribute("data-state") ?? null,
   );
   if (decision) toggle?.click();
+  // An observation point for the harness and for anyone debugging: the seed ran, and what it decided.
+  // Without this the click is invisible from outside the page (the row reflects engine state).
+  document.documentElement.dataset.clipsMicSeeded = decision ?? "kept";
 }
 export function installController() {
   refresh();
