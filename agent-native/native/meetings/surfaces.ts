@@ -144,6 +144,13 @@ export interface MeetingSurfacesOptions {
 export interface MeetingSurfaces {
   setAudioLevels?(levels: MeetingAudioLevels | null): void;
   refreshGeometry?(): void;
+  /**
+   * The app's main window took or lost focus. The reference hides the floating pill while its main
+   * window is focused, even mid-recording (main index.js 166041-166043: `u.on('focus', () =>
+   * { T9(), Uk() || Jk(), hD() })`, where `Uk()` is only the offer, the assistant and the off-record
+   * prompt - not the recording). The recording itself keeps running; only the pill goes away.
+   */
+  setAppFocused?(focused: boolean): void;
   update(state: {
     upcoming: MeetingItem[];
     recording: boolean;
@@ -215,6 +222,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
+  let appFocused = false;
   let noticeJoinApp: string | undefined;
   // The notice's primary action opens the meeting link and then starts the note, which is what the
   // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
@@ -355,7 +363,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     transcript: () => {
       expanded = !expanded;
       hoverSuppressed = !expanded;
-      if (lastState) void update(lastState).catch(() => {});
+      if (lastState) return update({ ...lastState });
     },
   };
   function hide(kind: Kind) {
@@ -577,6 +585,22 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (kind === "dock" || kind === "offer") widgetPosition = { x: bounds.x, y: bounds.y };
     surfaceBounds.set(kind, positioned);
     return positioned;
+  }
+  function setAppFocused(focused: boolean) {
+    if (appFocused === focused) return;
+    appFocused = focused;
+    if (focused) {
+      options.log?.("widget: the main window took focus; hiding the recording widget");
+      stopDockMeter();
+      stopPointerWatch("dock");
+      clearHoverClose();
+      expanded = false;
+      hoverSuppressed = false;
+      hide("dock");
+      return;
+    }
+    options.log?.("widget: the main window lost focus; the recording widget may return");
+    if (lastState) void update(lastState).catch(() => {});
   }
   function refreshGeometry() {
     if (!current()) return;
@@ -899,7 +923,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             }
           }
         }
-        if (options.backgroundProof) w.hide();
+        if (options.backgroundProof || (appFocused && (kind === "dock" || kind === "transcript")))
+          w.hide();
         else w.showInactive();
         if (kind === "dock" && latestLevels) setAudioLevels(latestLevels);
         else if (kind === "dock" && w.webContents.executeJavaScript) startDockMeter(w, version);
@@ -1103,6 +1128,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     update,
     setAudioLevels,
     refreshGeometry,
+    setAppFocused,
     async showAskToRecord(
       title,
       phase = "started",

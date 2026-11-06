@@ -1926,3 +1926,29 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "the pill goes away while the app window is focused, and the recording keeps going",
+  async () => {
+    // The reference hides the floating pill when its primary window is focused, mid-recording included
+    // (main index.js 166041-166043; Uk() there is the offer, the assistant and the off-record prompt -
+    // not the recording). The recording is unaffected: only the widget goes away, and it returns when
+    // the window loses focus.
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    NodeAssert.equal(pill.hidden, 0, "the pill is up while recording");
+    await f.surfaces.setAppFocused!(true);
+    NodeAssert.ok(pill.hidden >= 1, "focusing the app window hides the pill");
+    const shownWhileFocused = pill.shown;
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(pill.shown, shownWhileFocused, "a state update does not put it back on top");
+    await f.surfaces.setAppFocused!(false);
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.ok(
+      pill.shown > shownWhileFocused,
+      "once the window blurs, the recording surface renders again",
+    );
+    f.surfaces.dispose();
+  },
+);

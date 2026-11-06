@@ -760,7 +760,36 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let calendar: ReturnType<typeof bootCalendarForSession> | undefined;
   yield* fs.makeDirectory(environment.stateDir, { recursive: true, mode: 0o700 });
+  // Watch the primary window's focus for the meeting pill. The window is created by the shell, so
+  // this attaches to whatever window exists and re-attaches if the shell replaces it.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const main = mainWindow();
+    if (main && !main.isDestroyed()) {
+      main.on("focus", () => {
+        meetingWindowFocused = true;
+        publishMeetingFocus();
+      });
+      main.on("blur", () => {
+        meetingWindowFocused = false;
+        publishMeetingFocus();
+      });
+      break;
+    }
+    yield* Effect.sleep("250 millis");
+  }
   const pendingPaths = new Map<string, string>();
+  // The floating pill belongs to the call, not to the app window: the reference hides it while the
+  // primary window is focused and lets it return when the window loses focus (index.js 166041-166043).
+  let meetingWindowFocused = false;
+  const publishMeetingFocus = () => {
+    try {
+      meeting?.setAppFocused(meetingWindowFocused);
+    } catch (failure) {
+      logMeeting(
+        `main window focus -> meetings failed: ${failure instanceof Error ? failure.message : "unknown"}`,
+      );
+    }
+  };
   const openApp = (
     appId: "calendar" | "voice" | "meeting-notes" | "clips",
     requested: URL,

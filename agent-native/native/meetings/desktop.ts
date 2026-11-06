@@ -1061,6 +1061,16 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     enableHotCorner(enabled: boolean) {
       if (current()) surfaces?.enableHotCorner(enabled);
     },
+    /**
+     * The app's main window took or lost focus. The reference hides the floating pill while the main
+     * window is focused, mid-recording included (main index.js 166041-166043 with Uk() = offer,
+     * assistant or off-record prompt - not the recording); the recording keeps running.
+     */
+    setAppFocused(focused: boolean) {
+      if (!current()) return;
+      options.log?.(`meetings: main window ${focused ? "focused" : "blurred"}`);
+      surfaces?.setAppFocused?.(focused);
+    },
     async sampleCorner(point: { x: number; y: number }, now: number) {
       if (!current()) return;
       await surfaces?.sampleCorner(point, now);
