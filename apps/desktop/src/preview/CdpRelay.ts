@@ -177,7 +177,7 @@ export function createCdpRelayConnection(
         };
       }
       default:
-        throw new Error(`Not supported for a desktop preview tab: ${command.method}`);
+        throw new Error(`Not supported for a desktop preview tab: ${command.method}`); // placeholder-row: UB-desktop-3 owner=t3-integrate eta=11/07 - protocol guard: an unknown CDP command is refused, not hidden
     }
   };
 

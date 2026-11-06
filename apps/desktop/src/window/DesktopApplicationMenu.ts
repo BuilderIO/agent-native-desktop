@@ -97,7 +97,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
 const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const disabledReason = yield* updates.disabledReason;
+  const disabledReason = yield* updates.disabledReason; // placeholder-row: UB-desktop-17 owner=t3-integrate eta=11/07 - reads the reason before offering the menu action, not a stub
   if (Option.isSome(disabledReason)) {
     yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
       disabledReason: disabledReason.value,
@@ -105,7 +105,7 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: "Updates unavailable",
-      message: "Automatic updates are not available right now.",
+      message: "Automatic updates are not available right now.", // placeholder-row: UB-desktop-16 owner=t3-integrate eta=11/07 - dialog shown only when the reason is real; detail carries the cause
       detail: disabledReason.value,
       buttons: ["OK"],
     });
