@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   CAPTURE_CAMERA_KEY,
+  CAPTURE_MIC_KEY,
   CAPTURE_MODE_KEY,
   loadCaptureSetup,
   normalizeCaptureSetup,
@@ -11,40 +12,56 @@ const storage = (values: Record<string, string>) => ({
   getItem: (key: string) => values[key] ?? null,
   setItem: () => {},
 });
+const defaults = { cameraOn: true, micOn: true, mode: "screen-camera" } as const;
 
 describe("capture preferences", () => {
-  // Source app.tsx:1087-1095: a fresh account opens on screen+camera with the camera on.
-  it("defaults to screen-camera with the camera on, like the source", () => {
-    expect(loadCaptureSetup(storage({}))).toEqual({ cameraOn: true, mode: "screen-camera" });
-    expect(loadCaptureSetup(undefined)).toEqual({ cameraOn: true, mode: "screen-camera" });
+  // Source app.tsx:1087-1103: a fresh account opens on screen+camera, camera on, mic on.
+  it("defaults to the source's fresh-account setup", () => {
+    expect(loadCaptureSetup(storage({}))).toEqual(defaults);
+    expect(loadCaptureSetup(undefined)).toEqual(defaults);
   });
 
-  it("restores the last mode and camera choice", () => {
+  it("restores the saved mode, camera and mic", () => {
     expect(loadCaptureSetup(storage({ [CAPTURE_MODE_KEY]: "camera" }))).toEqual({
-      cameraOn: true,
+      ...defaults,
       mode: "camera",
     });
     expect(
       loadCaptureSetup(
-        storage({ [CAPTURE_MODE_KEY]: "screen-camera", [CAPTURE_CAMERA_KEY]: "false" }),
+        storage({
+          [CAPTURE_MODE_KEY]: "screen-camera",
+          [CAPTURE_CAMERA_KEY]: "false",
+          [CAPTURE_MIC_KEY]: "false",
+        }),
       ),
-    ).toEqual({ cameraOn: false, mode: "screen" });
+    ).toEqual({ cameraOn: false, micOn: false, mode: "screen" });
   });
 
   it("drops a camera mode when the camera was off or the value is junk", () => {
-    expect(normalizeCaptureSetup("camera", false)).toEqual({ cameraOn: false, mode: "screen" });
-    expect(normalizeCaptureSetup("nonsense", true)).toEqual({ cameraOn: false, mode: "screen" });
+    expect(normalizeCaptureSetup("camera", false)).toMatchObject({
+      cameraOn: false,
+      mode: "screen",
+    });
+    expect(normalizeCaptureSetup("nonsense", true)).toMatchObject({
+      cameraOn: false,
+      mode: "screen",
+    });
   });
 
-  it("writes both keys, and a blocked storage write does not throw", () => {
+  it("writes every key, and a blocked storage write does not throw", () => {
     const writes: [string, string][] = [];
     saveCaptureSetup(
       { setItem: (key, value) => writes.push([key, value]) },
-      { cameraOn: false, mode: "screen" },
+      {
+        cameraOn: false,
+        micOn: false,
+        mode: "screen",
+      },
     );
     expect(writes).toEqual([
       [CAPTURE_MODE_KEY, "screen"],
       [CAPTURE_CAMERA_KEY, "false"],
+      [CAPTURE_MIC_KEY, "false"],
     ]);
     expect(() =>
       saveCaptureSetup(
@@ -53,7 +70,7 @@ describe("capture preferences", () => {
             throw new Error("quota");
           },
         },
-        { cameraOn: true, mode: "camera" },
+        defaults,
       ),
     ).not.toThrow();
   });
