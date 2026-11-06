@@ -9,7 +9,7 @@ import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
-import { recordingShortcuts } from "./RecordingShortcuts.ts";
+import { DEFAULT_RECORDING_SHORTCUTS, recordingShortcuts } from "./RecordingShortcuts.ts";
 import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
@@ -97,7 +97,6 @@ export async function createRecorderHost(options: {
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
-  const controlShortcuts = new Set<string>();
   let disposed = false;
   let active = false;
   let settingsSession: Electron.Session | undefined;
@@ -144,14 +143,13 @@ export async function createRecorderHost(options: {
             return;
           }
           if (key === "recordShortcut") {
-            if (active) send("controls", "stop");
-            else void show().catch(options.onError);
+            recordShortcutAction();
             return;
           }
-          if (!active) return;
-          if (key === "pauseShortcut") send("popover", "toggle-pause");
-          if (key === "cancelShortcut") send("controls", "confirm-delete");
+          if (key === "pauseShortcut") pauseRecordingAction();
+          if (key === "cancelShortcut") cancelRecordingAction();
         },
+        onShortcutSaved: (key, value) => shortcutPreferenceSaved(key, value),
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -455,8 +453,6 @@ export async function createRecorderHost(options: {
   function idle() {
     active = false;
     overlays.clear();
-    for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-    controlShortcuts.clear();
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
@@ -1017,24 +1013,6 @@ export async function createRecorderHost(options: {
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
-      // Source app.tsx set_custom_shortcuts: pause and cancel come from the person's saved preferences.
-      const shortcuts = recordingShortcuts(
-        await readStoredPreferences(options.stateDir).catch(() => ({})),
-      );
-      for (const [shortcut, command] of [
-        [shortcuts.pause, "toggle-pause"],
-        [shortcuts.restart, "confirm-restart"],
-        [shortcuts.cancel, "confirm-delete"],
-      ] as const) {
-        if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
-          continue;
-        if (
-          Electron.globalShortcut.register(shortcut, () =>
-            command === "toggle-pause" ? send("popover", command) : send("controls", command),
-          )
-        )
-          controlShortcuts.add(shortcut);
-      }
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);
@@ -1088,8 +1066,6 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
       active = false;
       overlays.clear();
-      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-      controlShortcuts.clear();
       windows.get("bubble")?.destroy();
       windows.delete("bubble");
       completionState = {
@@ -1475,20 +1451,101 @@ export async function createRecorderHost(options: {
     throw new Error("Invalid recorder operation");
   };
   Electron.ipcMain.handle(channel, handler);
-  // Source shortcuts.rs record_start_stop_shortcuts: this accelerator is the START/STOP shortcut (not
-  // the popover one, whose default is empty). While a recording runs it stops it; otherwise it opens
-  // the recorder, which is what the source does when it will not start straight from a shortcut.
-  const shortcut = "CommandOrControl+Shift+L";
-  const registered =
-    !Electron.globalShortcut.isRegistered(shortcut) &&
-    Electron.globalShortcut.register(shortcut, () => {
-      if (active) {
-        send("controls", "stop");
-        return;
-      }
-      void show().catch(options.onError);
-    });
-  if (!registered) options.onError(new Error("Clips shortcut is already in use"));
+  // Source shortcuts.rs + app.tsx set_custom_shortcuts: registered at launch, not only after Settings
+  // opens. Start/stop stops a live recording, else opens the recorder; popover has no source default.
+  const startupShortcuts = recordingShortcuts(
+    await readStoredPreferences(options.stateDir).catch(() => ({})),
+  );
+  function recordShortcutAction() {
+    if (active) {
+      send("controls", "stop");
+      return;
+    }
+    void show().catch(options.onError);
+  }
+  // Source app.tsx 4517-4533 cancelStart: before capture has begun the cancel accelerator aborts the
+  // start attempt (countdown or region) - nothing is recorded yet, so it must not ask to discard.
+  function cancelRecordingAction() {
+    if (active) {
+      send("controls", "confirm-delete");
+      return;
+    }
+    overlays.cancel();
+  }
+  function pauseRecordingAction() {
+    if (active) send("popover", "toggle-pause");
+  }
+  function restartRecordingAction() {
+    if (active) send("controls", "confirm-restart");
+  }
+  // Restart has no settings row in the source, so it is registered with its default only.
+  type ShortcutPreference =
+    | "recordShortcut"
+    | "popoverShortcut"
+    | "pauseShortcut"
+    | "restartShortcut"
+    | "cancelShortcut";
+  const openPopoverAction = () => void show().catch(options.onError);
+  const shortcutActions: Record<ShortcutPreference, () => void> = {
+    recordShortcut: recordShortcutAction,
+    popoverShortcut: openPopoverAction,
+    pauseShortcut: pauseRecordingAction,
+    restartShortcut: restartRecordingAction,
+    cancelShortcut: cancelRecordingAction,
+  };
+  const shortcutDefaults: Record<ShortcutPreference, string | null> = {
+    recordShortcut: DEFAULT_RECORDING_SHORTCUTS.record,
+    popoverShortcut: null,
+    pauseShortcut: DEFAULT_RECORDING_SHORTCUTS.pause,
+    restartShortcut: DEFAULT_RECORDING_SHORTCUTS.restart,
+    cancelShortcut: DEFAULT_RECORDING_SHORTCUTS.cancel,
+  };
+  const shortcutAccelerators: Record<ShortcutPreference, string | null> = {
+    recordShortcut: startupShortcuts.record,
+    popoverShortcut: startupShortcuts.popover,
+    pauseShortcut: startupShortcuts.pause,
+    restartShortcut: startupShortcuts.restart,
+    cancelShortcut: startupShortcuts.cancel,
+  };
+  const persistentShortcuts = new Map<ShortcutPreference, string>();
+  let shortcutConflictReported = false;
+  function registerPersistentShortcut(
+    key: ShortcutPreference,
+    accelerator: string | null,
+    action: () => void,
+  ) {
+    if (!accelerator) return;
+    const conflict = () => {
+      if (!shortcutConflictReported) options.onError(new Error("Clips shortcut is already in use"));
+      shortcutConflictReported = true;
+    };
+    if (Electron.globalShortcut.isRegistered(accelerator)) {
+      conflict();
+      return;
+    }
+    if (Electron.globalShortcut.register(accelerator, action))
+      persistentShortcuts.set(key, accelerator);
+    else conflict();
+  }
+  function releasePersistentShortcut(key: ShortcutPreference) {
+    const accelerator = persistentShortcuts.get(key);
+    if (!accelerator) return;
+    Electron.globalShortcut.unregister(accelerator);
+    persistentShortcuts.delete(key);
+  }
+  for (const key of Object.keys(shortcutActions) as ShortcutPreference[])
+    registerPersistentShortcut(key, shortcutAccelerators[key], shortcutActions[key]);
+  // Settings saves a replacement: drop the launch registration so only the new value stays live, and
+  // restore the source's default when a value is cleared.
+  function shortcutPreferenceSaved(key: string, value: string) {
+    if (!(key in shortcutActions)) return;
+    const preference = key as ShortcutPreference;
+    releasePersistentShortcut(preference);
+    if (!value.trim()) {
+      const fallback = shortcutDefaults[preference];
+      if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
+    }
+  }
   function releaseCapture() {
     if (uploadInFlight) return;
     uploader.discardPending();
@@ -1648,9 +1705,9 @@ export async function createRecorderHost(options: {
       stopWatching();
       overlays.clear();
       bubbleHost.stop();
-      for (const shortcut of controlShortcuts) Electron.globalShortcut.unregister(shortcut);
-      controlShortcuts.clear();
-      if (registered) Electron.globalShortcut.unregister(shortcut);
+      for (const accelerator of persistentShortcuts.values())
+        Electron.globalShortcut.unregister(accelerator);
+      persistentShortcuts.clear();
       Electron.ipcMain.removeHandler(channel);
       captureSession.setDisplayMediaRequestHandler(null);
       captureSession.setPermissionCheckHandler(null);

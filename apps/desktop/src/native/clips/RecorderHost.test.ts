@@ -67,6 +67,7 @@ async function fixture(
   conflict = false,
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
+  preferences?: Record<string, string>,
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -119,6 +120,14 @@ async function fixture(
     return window;
   });
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recorder-test-"));
+  // Saved preferences must exist BEFORE the host is created: the host reads them at launch.
+  if (preferences) {
+    await NodeFSP.mkdir(NodePath.join(dir, "clips-recorder"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "clips-recorder", "settings.json"),
+      JSON.stringify(preferences),
+    );
+  }
   const openClip = vi.fn();
   const openLibrary = vi.fn();
   const openSettings = vi.fn();
@@ -541,11 +550,13 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.destroy).not.toHaveBeenCalled();
     f.host.dispose();
     f.host.dispose();
+    // The whole recording shortcut set is registered at launch and released on dispose (the
+    // popover accelerator has no default, so it is absent).
     expect(mocks.unregister.mock.calls).toEqual([
+      ["CommandOrControl+Shift+L"],
       ["Alt+Shift+P"],
       ["Alt+Shift+R"],
       ["Alt+Shift+C"],
-      ["CommandOrControl+Shift+L"],
     ]);
   });
   it("keeps camera controls on the camera window and closes only its camera", async () => {
@@ -586,6 +597,37 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
+  // Source app.tsx 4517-4533 cancelStart: the cancel accelerator during the countdown cancels the
+  // start attempt (nothing is recorded yet), instead of asking to discard a recording that never began.
+  it("cancels the start attempt when the cancel accelerator is pressed during the countdown", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const overlay = f.invoke(0, "countdown");
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    expect(press).toBeTypeOf("function");
+    press!();
+    await expect(overlay).resolves.toBe(false);
+    expect(f.windows[0]!.webContents.send).not.toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
+  // Once a recording is running the same accelerator asks before discarding what is on disk.
+  it("asks to discard when the cancel accelerator is pressed while recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const press = mocks.register.mock.calls.find(([value]) => value === "Alt+Shift+C")?.[1];
+    press!();
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith(
+      "desktop:clips-command",
+      "confirm-delete",
+    );
+  });
+
   // Source shortcuts.rs record_start_stop_shortcuts: Cmd/Ctrl+Shift+L is start/stop, not popover.
   it("stops a live recording from the record shortcut, and opens the recorder when idle", async () => {
     await using f = await fixture();
@@ -637,23 +679,85 @@ describe("recorder surfaces", () => {
     expect(mocks.register.mock.calls.find(([value]) => value === "Ctrl+Shift+9")).toBeTruthy();
   });
 
-  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
-  it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
-    await using f = await fixture();
-    await NodeFSP.mkdir(NodePath.join(f.dir, "clips-recorder"), { recursive: true });
-    await NodeFSP.writeFile(
-      NodePath.join(f.dir, "clips-recorder", "settings.json"),
-      JSON.stringify({ pauseShortcut: "Alt+Shift+9", cancelShortcut: "Alt+Shift+8" }),
+  // Source shortcuts.rs record_start_stop_shortcuts + app.tsx set_custom_shortcuts: the saved
+  // start/stop and popover accelerators belong to the app, not to the Settings window, which is created
+  // lazily - registering them there alone lost them until Clips Settings had been opened in that run.
+  it("registers the saved start/stop and popover accelerators at launch", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+      popoverShortcut: "Ctrl+Shift+8",
+    });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+9");
+    expect(accelerated).toContain("Ctrl+Shift+8");
+    expect(accelerated).not.toContain("CommandOrControl+Shift+L");
+    f.host.dispose();
+  });
+
+  // A saved replacement must not leave the launch accelerator live beside the new one.
+  it("keeps exactly one live start/stop accelerator when Settings saves a replacement", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
     );
     await f.host.show();
-    await f.invoke(0, "prepare");
-    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", {
+        operation: "preference.set",
+        key: "recordShortcut",
+        value: "Ctrl+Shift+5",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Ctrl+Shift+5");
+    expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
+  });
+
+  // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
+  it("restores the default start/stop accelerator when the saved one is cleared", async () => {
+    const services = {
+      readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+    } as unknown as import("./SettingsServices.ts").SettingsServices;
+    await using f = await fixture(
+      false,
+      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+      undefined,
+      {
+        recordShortcut: "Ctrl+Shift+9",
+      },
+    );
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(mocks.unregister).toHaveBeenCalledWith("Ctrl+Shift+9");
+    expect(mocks.register.mock.calls.map(([value]) => value)).toContain("CommandOrControl+Shift+L");
+  });
+
+  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults, and
+  // they are registered when the app starts rather than when a recording starts.
+  it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
+    await using f = await fixture(false, undefined, undefined, {
+      pauseShortcut: "Alt+Shift+9",
+      cancelShortcut: "Alt+Shift+8",
+    });
     const accelerated = mocks.register.mock.calls.map(([value]) => value);
     expect(accelerated).toContain("Alt+Shift+9");
     expect(accelerated).toContain("Alt+Shift+8");
     expect(accelerated).not.toContain("Alt+Shift+P");
     expect(accelerated).not.toContain("Alt+Shift+C");
     expect(accelerated).toContain("Alt+Shift+R");
+    f.host.dispose();
   });
 
   // Storage, local recording mode and the session can change while the popover is hidden, so showing
