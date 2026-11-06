@@ -53,12 +53,14 @@ describe("recorder controller phase", () => {
 });
 
 describe("stored microphone seeding", () => {
-  // Source app.tsx:1100: a stored mic-off is applied on open; a stored mic-on never turns a live mic off.
-  it("only turns a currently-on microphone off, and only when the stored value says off", () => {
-    expect(micSeedDecision(false, "checked")).toBe(true);
-    expect(micSeedDecision(false, "unchecked")).toBe(false);
-    expect(micSeedDecision(true, "checked")).toBe(false);
-    expect(micSeedDecision(true, null)).toBe(false);
-    expect(micSeedDecision(false, null)).toBe(false);
+  // Source app.tsx:1100: micOn is seeded from storage (default true), so the page turns the microphone
+  // on for a fresh account and off for someone who stored "off".
+  it("moves the microphone to the stored value and leaves a match alone", () => {
+    expect(micSeedDecision(true, "unchecked")).toBe("on");
+    expect(micSeedDecision(true, null)).toBe("on");
+    expect(micSeedDecision(false, "checked")).toBe("off");
+    expect(micSeedDecision(false, "unchecked")).toBeNull();
+    expect(micSeedDecision(true, "checked")).toBeNull();
+    expect(micSeedDecision(false, null)).toBeNull();
   });
 });
