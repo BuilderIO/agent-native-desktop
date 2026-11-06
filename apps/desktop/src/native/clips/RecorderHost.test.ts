@@ -664,6 +664,28 @@ describe("recorder surfaces", () => {
     await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
   });
 
+  // Orchestrator 11/6: the recording lifetime is observable through the controls window's overlayState, and the
+  // page's status command - the only thing that knows a recording paused - drives those transitions.
+  it("publishes the recording lifetime and follows the page's pause and resume", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    // overlayState is served to overlay windows only, so the controls window (index 1) is the caller.
+    const lifetime = () =>
+      f.invoke(1, "overlayState").then((state) => (state as { lifetime?: string }).lifetime);
+    expect(await lifetime()).toBe("recording");
+    await f.invoke(0, "status", { phase: "paused", elapsedMs: 1200, micLevel: 0 });
+    expect(await lifetime()).toBe("paused");
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 1500, micLevel: 0 });
+    expect(await lifetime()).toBe("recording");
+    await f.invoke(0, "finishing", { durationMs: 1500 });
+    expect(await lifetime()).toBe("finishing");
+    await f.invoke(0, "idle");
+    // The controls window is gone after idle, which is the observable end of the lifetime here.
+    expect(f.windows[1]!.destroy).toHaveBeenCalled();
+  });
+
   // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording the outlines stay up only
   // when "keep guides visible" is on, and every feature-config save re-runs the check (config.rs:388).
   it("keeps the guides on screen between recordings only when asked to", async () => {
@@ -1484,6 +1506,119 @@ describe("recorder surfaces", () => {
     const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
     expect(entries.some((file) => file.endsWith(".webm"))).toBe(false);
     expect(f.fetch.mock.calls.length).toBe(fetches);
+  });
+  it.each([false, true])("reports upload settlement in the lifetime (failure=%s)", async (fail) => {
+    await using f = await fixture();
+    const admitted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        admitted.resolve();
+        await release.promise;
+        if (fail) return Response.json({});
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const pending = f
+      .invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      })
+      .then(
+        () => "complete",
+        () => "failed",
+      );
+    await admitted.promise;
+    const uploading = await f.invoke(1, "overlayState");
+    release.resolve();
+    const settled = await pending;
+    expect(uploading.lifetime).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe(settled);
+    expect(settled).toBe(fail ? "failed" : "complete");
+  });
+  it("keeps a retained failed lifetime through refused prepare and a verification retry", async () => {
+    await using f = await fixture();
+    let recordingId = "";
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        recordingId = (JSON.parse(String(init?.body)) as { id: string }).id;
+        return Response.json({ result: { id: recordingId, uploadMode: "buffered" } });
+      }
+      if (url.includes("/status")) {
+        checking.resolve();
+        await release.promise;
+        return Response.json({
+          recording: { id: recordingId, status: "ready", sourceSizeBytes: 4, durationMs: 1000 },
+        });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          verificationPending: true,
+          status: "processing",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const payload = {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    };
+    await expect(f.invoke(0, "upload", payload)).rejects.toThrow("verification is pending");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("failed");
+    await expect(f.invoke(0, "prepare")).rejects.toThrow("Finish or discard");
+    const retained = (await f.invoke(1, "overlayState")).lifetime;
+    const retry = f.invoke(0, "upload", payload);
+    await checking.promise;
+    const uploading = (await f.invoke(1, "overlayState")).lifetime;
+    release.resolve();
+    await retry;
+    expect(retained).toBe("failed");
+    expect(uploading).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("complete");
+    expect(f.fetch.mock.calls.filter(([url]) => url.includes("create-recording"))).toHaveLength(1);
   });
   it("copies only the completed upload URL for the current session", async () => {
     await using f = await fixture();

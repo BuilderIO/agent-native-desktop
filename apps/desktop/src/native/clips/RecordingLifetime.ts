@@ -54,7 +54,7 @@ const TRANSITIONS: Record<RecordingState, Partial<Record<RecordingEvent, Recordi
   finishing: { uploading: "uploading", complete: "complete", failed: "failed", idle: "idle" },
   uploading: { complete: "complete", failed: "failed", idle: "idle" },
   complete: { discard: "idle", idle: "idle", prepare: "prepared" },
-  failed: { discard: "idle", idle: "idle", prepare: "prepared" },
+  failed: { discard: "idle", idle: "idle", prepare: "prepared", uploading: "uploading" },
 };
 
 export interface RecordingLifetime {
