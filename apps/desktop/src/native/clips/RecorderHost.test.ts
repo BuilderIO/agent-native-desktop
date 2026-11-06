@@ -1507,6 +1507,119 @@ describe("recorder surfaces", () => {
     expect(entries.some((file) => file.endsWith(".webm"))).toBe(false);
     expect(f.fetch.mock.calls.length).toBe(fetches);
   });
+  it.each([false, true])("reports upload settlement in the lifetime (failure=%s)", async (fail) => {
+    await using f = await fixture();
+    const admitted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        admitted.resolve();
+        await release.promise;
+        if (fail) return Response.json({});
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const pending = f
+      .invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      })
+      .then(
+        () => "complete",
+        () => "failed",
+      );
+    await admitted.promise;
+    const uploading = await f.invoke(1, "overlayState");
+    release.resolve();
+    const settled = await pending;
+    expect(uploading.lifetime).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe(settled);
+    expect(settled).toBe(fail ? "failed" : "complete");
+  });
+  it("keeps a retained failed lifetime through refused prepare and a verification retry", async () => {
+    await using f = await fixture();
+    let recordingId = "";
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        recordingId = (JSON.parse(String(init?.body)) as { id: string }).id;
+        return Response.json({ result: { id: recordingId, uploadMode: "buffered" } });
+      }
+      if (url.includes("/status")) {
+        checking.resolve();
+        await release.promise;
+        return Response.json({
+          recording: { id: recordingId, status: "ready", sourceSizeBytes: 4, durationMs: 1000 },
+        });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          verificationPending: true,
+          status: "processing",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const payload = {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    };
+    await expect(f.invoke(0, "upload", payload)).rejects.toThrow("verification is pending");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("failed");
+    await expect(f.invoke(0, "prepare")).rejects.toThrow("Finish or discard");
+    const retained = (await f.invoke(1, "overlayState")).lifetime;
+    const retry = f.invoke(0, "upload", payload);
+    await checking.promise;
+    const uploading = (await f.invoke(1, "overlayState")).lifetime;
+    release.resolve();
+    await retry;
+    expect(retained).toBe("failed");
+    expect(uploading).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("complete");
+    expect(f.fetch.mock.calls.filter(([url]) => url.includes("create-recording"))).toHaveLength(1);
+  });
   it("copies only the completed upload URL for the current session", async () => {
     await using f = await fixture();
     f.fetch.mockImplementation(async (url, init) => {
