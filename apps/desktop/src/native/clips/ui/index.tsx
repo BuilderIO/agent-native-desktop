@@ -75,7 +75,11 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const [captureMode, setCaptureState] = useState<CaptureMode>(restoredSetup.mode);
   const setCaptureMode = (mode: CaptureMode) => {
     setCaptureState(mode);
-    saveCaptureSetup(window.localStorage, { cameraOn: mode !== "screen", mode });
+    saveCaptureSetup(window.localStorage, {
+      cameraOn: mode !== "screen",
+      micOn: state.mic,
+      mode,
+    });
   };
   const [systemAudio, setSystemAudio] = useState(true);
   const [screenAccess, setScreenAccess] = useState<{
@@ -312,7 +316,14 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               else change("mic-device", state.micId);
             }}
             on={state.mic}
-            onToggle={() => click("mic")}
+            onToggle={() => {
+              saveCaptureSetup(window.localStorage, {
+                cameraOn: captureMode !== "screen",
+                micOn: !state.mic,
+                mode: captureMode,
+              });
+              click("mic");
+            }}
             systemAudio={captureMode !== "camera" && systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
