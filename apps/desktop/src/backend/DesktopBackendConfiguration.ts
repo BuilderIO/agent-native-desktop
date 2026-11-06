@@ -305,7 +305,7 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   if (!wslAvailable) {
     return {
       _tag: "Failed",
-      reason: "WSL is not available on this system",
+      reason: "WSL is not available on this system", // placeholder-row: UB-desktop-2 owner=t3-integrate eta=11/07 - WSL backend path only runs on Windows; honest environment message
       fatal: false,
     } as const;
   }
