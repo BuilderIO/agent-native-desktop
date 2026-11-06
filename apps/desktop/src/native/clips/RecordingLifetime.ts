@@ -32,17 +32,27 @@ const ACTIVE: ReadonlySet<RecordingState> = new Set(["recording", "paused", "sto
 
 /** The one legal move out of each state, per event. A missing entry is an illegal transition, never a guess. */
 const TRANSITIONS: Record<RecordingState, Partial<Record<RecordingEvent, RecordingState>>> = {
+  // idle is the host's reset and is legal from anywhere: every stop, discard and failure funnels through it.
   idle: { prepare: "prepared", countdown: "countdown" },
-  // Source app.tsx: a start attempt can be cancelled before capture begins, and the countdown can be reached
-  // directly when the mode skips source picking.
-  // The port may skip the countdown (the page offers "skip"), so a recording can start from prepared too.
   prepared: { countdown: "countdown", recording: "recording", discard: "idle", idle: "idle" },
   countdown: { recording: "recording", discard: "prepared", idle: "idle", failed: "failed" },
-  recording: { paused: "paused", stopping: "stopping", finishing: "finishing", failed: "failed" },
-  paused: { resumed: "recording", stopping: "stopping", finishing: "finishing", failed: "failed" },
-  stopping: { finishing: "finishing", failed: "failed" },
-  finishing: { uploading: "uploading", complete: "complete", failed: "failed" },
-  uploading: { complete: "complete", failed: "failed" },
+  recording: {
+    paused: "paused",
+    stopping: "stopping",
+    finishing: "finishing",
+    failed: "failed",
+    idle: "idle",
+  },
+  paused: {
+    resumed: "recording",
+    stopping: "stopping",
+    finishing: "finishing",
+    failed: "failed",
+    idle: "idle",
+  },
+  stopping: { finishing: "finishing", failed: "failed", idle: "idle" },
+  finishing: { uploading: "uploading", complete: "complete", failed: "failed", idle: "idle" },
+  uploading: { complete: "complete", failed: "failed", idle: "idle" },
   complete: { discard: "idle", idle: "idle", prepare: "prepared" },
   failed: { discard: "idle", idle: "idle", prepare: "prepared" },
 };
