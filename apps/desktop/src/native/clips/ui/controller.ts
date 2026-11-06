@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { loadCaptureSetup } from "./lib/capture-preferences.ts";
 import { compactVoiceShortcutLabel } from "./lib/voice-shortcut.ts";
 import { isMacPlatform } from "./lib/platform.ts";
 import {
@@ -135,10 +136,26 @@ export function refreshHostState(trustUnauthed: boolean) {
     .catch(() => {});
 }
 
+/** Source app.tsx:1100: a stored mic-off survives a reopen. Split out so the decision is testable
+ *  without a DOM: only turn a currently-on microphone off. */
+export function micSeedDecision(storedMicOn: boolean, currentUiState: string | null): boolean {
+  return !storedMicOn && currentUiState === "checked";
+}
+/** The controller's install is the first thing that runs before a person can interact and it sits
+ *  outside React's effect rules, so the stored mic choice is seeded here. */
+function seedStoredMic() {
+  const toggle = document.getElementById("mic");
+  const decision = micSeedDecision(
+    loadCaptureSetup(window.localStorage).micOn,
+    toggle?.getAttribute("data-state") ?? null,
+  );
+  if (decision) toggle?.click();
+}
 export function installController() {
   refresh();
   refreshHostState(true);
   installUpdateStore();
+  seedStoredMic();
   subscribeUpdateStore(() => {
     try {
       refresh();
