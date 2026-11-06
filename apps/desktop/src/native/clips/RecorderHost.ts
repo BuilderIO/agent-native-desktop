@@ -1126,6 +1126,15 @@ export async function createRecorderHost(options: {
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
+      // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: outlines
+      // from the feature config are drawn while a recording runs, and are capture-excluded so they never
+      // reach the clip. The setting existed and nothing drew it.
+      {
+        const config = await featureConfigForEditor();
+        const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+        const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
+        if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
+      }
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);

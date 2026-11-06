@@ -633,6 +633,37 @@ describe("recorder surfaces", () => {
     expect(opened[1]).toContain("logs");
   });
 
+  // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: the saved
+  // outlines are drawn while a recording runs. The setting and the editor existed; nothing drew them.
+  it("draws the saved region guides while a recording runs and clears them after", async () => {
+    const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+    const services = {
+      getFeatureConfig: async () => ({ regionGuides: { enabled: true, rects: [rect] } }),
+    };
+    await using f = await fixture(false, {
+      services: services as never,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const guides = await vi.waitFor(() => {
+      const window = f.windows.find((candidate) =>
+        candidate.webContents.getURL().endsWith("#guides"),
+      );
+      expect(window).toBeDefined();
+      return window!;
+    });
+    expect(guides.showInactive).toHaveBeenCalled();
+    await expect(f.invoke(f.windows.indexOf(guides), "overlayState")).resolves.toMatchObject({
+      rects: [rect],
+    });
+    await f.invoke(1, "idle").catch(() => {});
+    await f.invoke(0, "idle");
+    await vi.waitFor(() => expect(guides.destroy).toHaveBeenCalled());
+  });
+
   // Source clips/mod.rs:1156 + tray.rs:379: "Edit" opens a guide editor window; the editor reads the
   // saved guides and saves them back into the feature config. The port had the editable component but
   // nothing routed to it, so the settings button answered with the unavailable-services sentence.
