@@ -7,6 +7,7 @@ import {
   type SurfaceWindow,
   type SurfaceWindowOptions,
 } from "./surfaces.ts";
+import { surfaceStyles } from "./surface-styles.ts";
 
 function fixture(
   submit: boolean | ((prompt: string) => Promise<void>) = false,
@@ -1780,4 +1781,11 @@ NodeTest.test("visible notices accept input without a cursor poll or hover prelo
       f.surfaces.dispose();
     }
   }
+});
+
+NodeTest.test("the notice action is the source's 48 px segmented button", () => {
+  // The real notice card measures 380x66 pt inside its 404x104 window: 8 px card padding top and
+  // bottom, and a 48 px action row above them (chunk 1119-1210, the disclosure segment is `h-12`).
+  // At the previous 40 px the whole card came out 58.5 pt, visibly shorter than the real one.
+  NodeAssert.match(surfaceStyles, /\.notice-card \.primary\{min-height:48px;border-radius:12px;/);
 });
