@@ -88,3 +88,24 @@ Not built here on purpose: it needs a popover inside a 104 pt-tall transparent p
 resize path while the menu is open, and three new notice actions wired through the surface action
 allowlist. That is a flow restructure, not a style change. The action's height already matches the
 source's 48 px (`a93d219e2`), so the card geometry is correct without it.
+
+## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
+
+Read from the original's tray builder (main `T7`, index.js 162862-163005). In order, its menu is: meeting
+rows, separator, `Open Granola` → open app, `New Note` → new document from the tray, `Settings` →
+settings on the calendar page, the version row (disabled), update rows (`Check for updates`,
+`Downloading v… (%)`, `Install Latest Version (v…)`, `Latest version`), a `Troubleshooting` submenu
+(`Record Performance Trace (10s)`), `Quit`, and — when more than one window is open —
+`Don't show events in the menu bar`, `Quit Completely`, `Restart Granola`, `Quit Options`.
+
+Ours carries `Open Agent-Native` (the neutral name for `Open Granola`), `New Note`, `Settings`, the
+version row, `Voice` (the shared shell's section), `Quit`, `Updates managed by your team`, and three
+entries the original does not have: `Stop recording`, `Retry finishing` and
+`Some calendars unavailable — Retry`. The tray `Stop recording` came from an orchestrator request
+(11/4 05:15) whose premise was "where the original's tray/notice has it"; the original's tray has no
+stop entry at all, and stopping lives on the recording pill and the note page. Removing it is a
+product call for the menu-bar owner, not a silent edit here, so it is recorded rather than deleted.
+
+Not built, missing on our side: `Don't show events in the menu bar` (needs a persisted preference and a
+tray rebuild), the `Troubleshooting` trace submenu, and the multi-window quit options submenu. The
+menu bar is shared code that this lane does not own; this is the itemised diff for whoever does.
