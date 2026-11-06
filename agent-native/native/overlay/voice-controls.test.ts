@@ -90,6 +90,9 @@ function fixture() {
     measure(value: Promise<unknown>) {
       measurement = value;
     },
+    setMeasurement(value: unknown) {
+      measurement = Promise.resolve(value);
+    },
     setAction(value: typeof action) {
       action = value;
     },
@@ -171,6 +174,10 @@ NodeTest.test(
     f.controls.dispose();
   },
 );
+// oracle-change:11/6 — this test previously also asserted `["error", true]` returned undefined.
+// The error state now arms the original's TranscriptionError actions (main bundle
+// cda041f613de…js:145101-145112), so that one row moved to the dedicated test below. The
+// retired line, kept in the open: `["error", true]` → `document()` was undefined.
 NodeTest.test("held recording and non-recording documents never arm controls", async () => {
   const f = fixture();
   for (const [phase, locked] of [
@@ -178,12 +185,36 @@ NodeTest.test("held recording and non-recording documents never arm controls", a
     ["ready", true],
     ["disabled", true],
     ["transcribing", true],
-    ["error", true],
+    ["inserting", true],
+    ["starting", true],
   ] as const) {
     NodeAssert.equal(f.controls.document(phase, locked), undefined);
     await f.controls.arm();
     NodeAssert.equal(f.polling, false);
   }
+  f.controls.dispose();
+});
+
+NodeTest.test("the error notice arms its two source actions", async () => {
+  const f = fixture();
+  const urls = f.controls.document("error", false)!;
+  NodeAssert.deepEqual(Object.keys(urls).sort(), ["history", "retry"]);
+  NodeAssert.match(urls.retry!, /^agent-native-voice:\/\/control\/[0-9a-f-]+\/retry$/);
+  NodeAssert.match(urls.history!, /^agent-native-voice:\/\/control\/[0-9a-f-]+\/history$/);
+  await f.controls.arm();
+  NodeAssert.equal(f.polling, true);
+  f.controls.dispose();
+});
+
+NodeTest.test("the error notice rejects an oversized control rect", async () => {
+  const f = fixture();
+  // The notice's text buttons are wider than the pill's 32px glyphs but still bounded.
+  f.setMeasurement([
+    { x: 10, y: 10, width: 201, height: 20 },
+    { x: 50, y: 10, width: 60, height: 20 },
+  ]);
+  f.controls.document("error", false);
+  await NodeAssert.rejects(f.controls.arm(), /Voice controls unavailable/);
   f.controls.dispose();
 });
 NodeTest.test("a pending measurement cannot restore controls after revocation", async () => {
