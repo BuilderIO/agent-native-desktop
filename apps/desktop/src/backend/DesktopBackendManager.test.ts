@@ -632,6 +632,50 @@ describe("DesktopBackendManager", () => {
     ),
   );
 
+  // Two copies of the app can pick the same backend port when their scans overlap; the loser's
+  // server cannot bind and exits before ever becoming ready. Restarting that same configuration
+  // cannot succeed, so after the report the loop must stop instead of holding the window on a
+  // failure page forever.
+  it.effect("stops retrying a backend that never became ready once it reports", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let spawns = 0;
+        const firstExit = yield* Deferred.make<void>();
+        const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => {
+              spawns += 1;
+              return Effect.succeed(
+                makeProcess({ exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)) }),
+              );
+            }),
+          ),
+          httpClientLayer: layerHttpClient(() => Effect.never),
+          backendOutputLog: {
+            persistFailure: () => Deferred.succeed(firstExit, undefined).pipe(Effect.asVoid),
+          },
+          onStartupFailure: (failure) => Queue.offer(reports, failure).pipe(Effect.asVoid),
+        });
+
+        yield* instance.start;
+        yield* Deferred.await(firstExit);
+        yield* TestClock.adjust(Duration.minutes(1));
+        yield* Queue.take(reports);
+        const afterReport = spawns;
+        // A further minute of virtual time must not produce another attempt.
+        yield* TestClock.adjust(Duration.minutes(5));
+        const snapshot = yield* instance.snapshot;
+
+        assert.equal(afterReport, 3);
+        assert.equal(spawns, 3);
+        assert.isFalse(snapshot.desiredRunning);
+        assert.isFalse(snapshot.restartScheduled);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+  );
+
   it.effect("waits out a slow startup and reports one that never becomes ready", () =>
     Effect.scoped(
       Effect.gen(function* () {
