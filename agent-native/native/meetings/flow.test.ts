@@ -201,6 +201,97 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("a ten-minute recording survives refused and failed status checks", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  const recordingId = "00000000-0000-4000-8000-0000000000aa";
+  const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+    request(): Promise<unknown>;
+    stop(): Promise<void>;
+    terminateSession(): Promise<void>;
+  };
+  helper.request = async () => ({ status: "ok" });
+  helper.stop = async () => {};
+  helper.terminateSession = async () => {};
+  t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
+    helper.emit("capture.audio.levels", {
+      recordingId,
+      microphone: 0.4,
+      system: 0.2,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    });
+  });
+  t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+    clientRecordingId: recordingId,
+  }));
+  t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+  t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+
+  // The status endpoint answers normally, then refuses twice, times out twice, and recovers -
+  // the shape a real call sees when an edge or the network blips for a minute.
+  let mode: "ok" | "refused" | "timeout" | "server" = "ok";
+  const session = {
+    async fetch(url: string) {
+      if (new URL(url).pathname !== "/_agent-native/auth/session")
+        throw new Error(`Unexpected request ${new URL(url).pathname}`);
+      if (mode === "refused") return new Response(null, { status: 403 });
+      if (mode === "server") return new Response(null, { status: 503 });
+      if (mode === "timeout") throw new Error("The operation timed out");
+      return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+    },
+  };
+  const states: string[] = [];
+  const reasons: string[] = [];
+  let recovery = 0;
+  const flow = createMeetingFlow({
+    executable: "fixture",
+    stateDir: "fixture",
+    origin,
+    session: () => session,
+    selectedNoteId: () => "note-1",
+    createHost: () => helper as unknown as CaptureHelperHost,
+    onState: (state, message) => states.push(message ? `${state}:${message}` : state),
+    onRecoveryNeeded: () => recovery++,
+    log: (line) => reasons.push(line),
+  });
+  await flow.start("note-1");
+  NodeAssert.equal(states.at(-1), "recording");
+
+  // Ten minutes of wall clock at the flow's own 30 s check: pairs of bad checks that must not end
+  // anything, the shape a call sees when an edge or the network blips for a minute.
+  for (let tick = 0; tick < 20; tick++) {
+    const phase = tick % 5;
+    mode = phase === 2 ? "refused" : phase === 3 ? "server" : phase === 4 ? "timeout" : "ok";
+    t.mock.timers.tick(30_000);
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  mode = "ok";
+  t.mock.timers.tick(30_000);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  NodeAssert.equal(recovery, 0, "no recovery card and no pause");
+  NodeAssert.equal(
+    states.some((state) => state.startsWith("error")),
+    false,
+    "no error state was published",
+  );
+  NodeAssert.equal(states.at(-1), "recording", "the recording is still running");
+  NodeAssert.ok(
+    reasons.some((line) => line.includes("keeping the recording")),
+    "a tolerated failure leaves a reason line",
+  );
+  NodeAssert.ok(
+    reasons.some((line) => line.includes("recovered")),
+    "the recovery leaves a reason line",
+  );
+  await flow.stop();
+  await flow.dispose();
+});
+
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {
     spawn: (socket, token) =>

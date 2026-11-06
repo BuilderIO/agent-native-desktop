@@ -4,7 +4,6 @@ import {
   IconCalendar,
   IconCircleCheck,
   IconFlask,
-  IconHistory,
   IconMicrophone,
   IconTool,
   IconVideo,
@@ -14,14 +13,7 @@ import { Switch } from "../components/ui/switch.tsx";
 import { cn } from "../lib/utils.ts";
 import { SettingsActionButton, SettingsGroup, SettingsRow } from "./settings-ui.tsx";
 
-export type SettingsTab =
-  | "general"
-  | "recording"
-  | "rewind"
-  | "meetings"
-  | "dictation"
-  | "labs"
-  | "advanced";
+export type SettingsTab = "general" | "recording" | "meetings" | "dictation" | "labs" | "advanced";
 export interface SystemAccessRow {
   key: string;
   label: string;
@@ -55,11 +47,6 @@ export function Settings(props: SettingsProps) {
       id: "recording",
       label: "Recording",
       icon: <IconVideo size={16} stroke={1.7} aria-hidden="true" />,
-    },
-    {
-      id: "rewind",
-      label: "Rewind",
-      icon: <IconHistory size={16} stroke={1.7} aria-hidden="true" />,
     },
     ...(props.meetingsEnabled
       ? [

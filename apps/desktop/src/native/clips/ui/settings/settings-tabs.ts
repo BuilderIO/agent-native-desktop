@@ -16,7 +16,6 @@ export function settingsTabAvailable(
   return (
     tab === "general" ||
     tab === "recording" ||
-    tab === "rewind" ||
     tab === "advanced" ||
     (tab === "meetings" && meetingsEnabled) ||
     (tab === "dictation" && dictationEnabled)
