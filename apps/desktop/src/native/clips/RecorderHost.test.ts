@@ -586,9 +586,27 @@ describe("recorder surfaces", () => {
     handler({ getURL: () => "https://example.invalid" }, "media", foreign, { mediaTypes: [] });
     expect(foreign).toHaveBeenCalledWith(false);
   });
-  // Storage, the local recording mode and the session can all change while the popover is hidden
-  // (Connect storage in the browser, a Settings change, signing in), so showing it must ask for a
-  // re-read instead of leaving what was true at load.
+  // Source shortcuts.rs record_start_stop_shortcuts: Cmd/Ctrl+Shift+L is start/stop, not popover.
+  it("stops a live recording from the record shortcut, and opens the recorder when idle", async () => {
+    await using f = await fixture();
+    const press = () => {
+      const entry = mocks.register.mock.calls.find(
+        ([value]) => value === "CommandOrControl+Shift+L",
+      );
+      expect(entry).toBeTruthy();
+      entry![1]();
+    };
+    await f.host.show();
+    press();
+    expect(f.windows[0]!.showInactive).toHaveBeenCalled();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const controls = f.windows[1]!;
+    controls.webContents.send.mockClear();
+    press();
+    expect(controls.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
+  });
+
   // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
   it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
     await using f = await fixture();
@@ -608,6 +626,8 @@ describe("recorder surfaces", () => {
     expect(accelerated).toContain("Alt+Shift+R");
   });
 
+  // Storage, local recording mode and the session can change while the popover is hidden, so showing
+  // it must ask for a re-read instead of leaving what was true at load.
   it("asks the popover to re-read the host state when it is shown", async () => {
     const f = await fixture();
     await f.host.show();
