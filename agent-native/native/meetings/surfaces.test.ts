@@ -1446,6 +1446,42 @@ NodeTest.test("live meter updates the existing recording window without navigati
   f.surfaces.dispose();
 });
 
+NodeTest.test(
+  "the recording pill animates its meter on its own until a live level arrives",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const w = f.windows[0]!;
+    const frame = (script: string) =>
+      script.includes("data-meter-bar") && script.includes("translateY");
+    // The render writes the first frame itself; the source keeps animating every 200 ms while the
+    // mic level is unavailable (nub chunk 470-495), so three static dots are not the real state.
+    NodeAssert.ok(w.scripts.some(frame));
+    const first = w.scripts.length;
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+    NodeAssert.ok(w.scripts.length > first);
+    // A live level takes over and the fallback animation stops writing.
+    f.surfaces.setAudioLevels({
+      documentId: "n",
+      clientRecordingId: "r",
+      microphone: 0.8,
+      system: 0.2,
+      systemEnabled: true,
+      microphoneMuted: false,
+      systemMuted: null,
+    });
+    await Promise.resolve();
+    const withLevel = w.scripts.length;
+    NodeAssert.ok(w.scripts.some(frame));
+    t.mock.timers.tick(600);
+    await Promise.resolve();
+    NodeAssert.equal(w.scripts.length, withLevel);
+    f.surfaces.dispose();
+  },
+);
+
 NodeTest.test("meter silence turns warning colored and clear restores minimum", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 100000 });
   const f = fixture();
