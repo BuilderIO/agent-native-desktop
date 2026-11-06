@@ -9,6 +9,8 @@ import * as NodeCrypto from "node:crypto";
 import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./OverlayHost.ts";
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
+import { recordingShortcuts } from "./RecordingShortcuts.ts";
+import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
 import { SettingsError } from "./SettingsBackend.ts";
@@ -17,7 +19,6 @@ import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
-import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 
 const notifyRecordingFailure = createRecordingFailureNotifier();
 
@@ -998,10 +999,14 @@ export async function createRecorderHost(options: {
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
+      // Source app.tsx set_custom_shortcuts: pause and cancel come from the person's saved preferences.
+      const shortcuts = recordingShortcuts(
+        await readStoredPreferences(options.stateDir).catch(() => ({})),
+      );
       for (const [shortcut, command] of [
-        ["Alt+Shift+P", "toggle-pause"],
-        ["Alt+Shift+R", "confirm-restart"],
-        ["Alt+Shift+C", "confirm-delete"],
+        [shortcuts.pause, "toggle-pause"],
+        [shortcuts.restart, "confirm-restart"],
+        [shortcuts.cancel, "confirm-delete"],
       ] as const) {
         if (controlShortcuts.has(shortcut) || Electron.globalShortcut.isRegistered(shortcut))
           continue;

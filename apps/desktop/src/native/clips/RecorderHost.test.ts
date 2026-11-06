@@ -589,6 +589,25 @@ describe("recorder surfaces", () => {
   // Storage, the local recording mode and the session can all change while the popover is hidden
   // (Connect storage in the browser, a Settings change, signing in), so showing it must ask for a
   // re-read instead of leaving what was true at load.
+  // Source app.tsx set_custom_shortcuts: pause/cancel are saved preferences, not fixed defaults.
+  it("registers the saved pause and cancel shortcuts instead of the defaults", async () => {
+    await using f = await fixture();
+    await NodeFSP.mkdir(NodePath.join(f.dir, "clips-recorder"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(f.dir, "clips-recorder", "settings.json"),
+      JSON.stringify({ pauseShortcut: "Alt+Shift+9", cancelShortcut: "Alt+Shift+8" }),
+    );
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    const accelerated = mocks.register.mock.calls.map(([value]) => value);
+    expect(accelerated).toContain("Alt+Shift+9");
+    expect(accelerated).toContain("Alt+Shift+8");
+    expect(accelerated).not.toContain("Alt+Shift+P");
+    expect(accelerated).not.toContain("Alt+Shift+C");
+    expect(accelerated).toContain("Alt+Shift+R");
+  });
+
   it("asks the popover to re-read the host state when it is shown", async () => {
     const f = await fixture();
     await f.host.show();
