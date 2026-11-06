@@ -498,7 +498,15 @@ export async function createRecorderHost(options: {
       });
       options.registerWindow(window);
       windows.set(mode, window);
-      applyCaptureExclusion(mode, window, await captureExclusionVisible());
+      // Excluded until the stored setting says otherwise: the source's default is off (config.rs:239), and
+      // resolving it must not block window creation (an await here let a caller use a half-built window).
+      applyCaptureExclusion(mode, window, false);
+      void captureExclusionVisible()
+        .then((visible) => {
+          if (!visible || window.isDestroyed()) return;
+          applyCaptureExclusion(mode, window, true);
+        })
+        .catch(() => {});
       window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("will-navigate", (event) => event.preventDefault());
