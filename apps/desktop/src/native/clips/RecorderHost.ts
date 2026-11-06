@@ -145,6 +145,7 @@ export async function createRecorderHost(options: {
           setFeatureConfig: async (owner: never, config: never) => {
             await settingsSource.services.setFeatureConfig(owner, config);
             await reapplyCaptureExclusion();
+            await refreshAutoHidePopover();
             await reconcileGuides();
           },
         },
@@ -313,6 +314,23 @@ export async function createRecorderHost(options: {
   // captures" is on, and that setting takes effect the moment it changes (config.rs:383-388).
   const privateWindow = (mode: Mode) =>
     mode === "guides" || mode === "guides-editor" || mode === "border";
+  // Source auto_hide_popover_enabled (config.rs:340-341) defaults to true; the port also honours the
+  // older local preference so an existing settings file keeps working. Cached because the source reads it
+  // synchronously on blur (lib.rs:112); show() and every feature-config write refresh it.
+  let autoHidePopover = true;
+  async function refreshAutoHidePopover() {
+    const preferences: Record<string, unknown> = await readStoredPreferences(
+      options.stateDir,
+    ).catch(() => ({}));
+    if (preferences.hideWhenInactive === true) autoHidePopover = true;
+    else if (preferences.hideWhenInactive === false) autoHidePopover = false;
+    else {
+      const config = await featureConfigForEditor();
+      autoHidePopover = !(
+        object(config) && (config as Record<string, unknown>).autoHidePopoverEnabled === false
+      );
+    }
+  }
   async function captureExclusionVisible() {
     const config = await featureConfigForEditor();
     return object(config) && (config as Record<string, unknown>).showInScreenCapture === true;
@@ -497,10 +515,14 @@ export async function createRecorderHost(options: {
       });
       if (mode === "popover")
         window.on("blur", () => {
-          if (!active) {
-            send("popover", "hide");
-            window.hide();
-          }
+          if (active) return;
+          // Source lib.rs:107-160 schedule_popover_dismissal: a blur hides the popover only while
+          // "Hide when inactive" is on, which is the source default (config.rs:161-163). The port hid it
+          // unconditionally, so turning that row off changed nothing.
+          if (!autoHidePopover) return;
+          if (windows.get("popover") !== window || window.isDestroyed()) return;
+          send("popover", "hide");
+          window.hide();
         });
       await window.loadFile(document, {
         hash:
@@ -591,6 +613,7 @@ export async function createRecorderHost(options: {
     window.webContents.send(commandChannel, "refreshState");
     // Source lib.rs:486 reconciles the guides at startup; showing the recorder is the same moment for a
     // person who asked to keep the outlines visible between recordings.
+    await refreshAutoHidePopover();
     void reconcileGuides();
   }
   const publishCompletion = () => {
