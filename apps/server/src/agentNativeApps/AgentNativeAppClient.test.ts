@@ -251,6 +251,44 @@ describe("app calls", () => {
     }
   });
 
+  it("keeps blaming the edge when a retry is still in flight at the deadline", async () => {
+    // The 10 s deadline covers the whole rpc, not each attempt, so a retry can be cut off mid-request.
+    // That failure is the edge's, and reporting it as "the app did not answer" would send the agent
+    // after the wrong thing - which is the class of confusion this whole change exists to remove.
+    vi.useFakeTimers();
+    try {
+      let requests = 0;
+      const pending = callAppTool(
+        { ...connection, mcpUrl: "https://labs.agent-native.com/mail-2/mcp" },
+        "list-decks",
+        {},
+        async (_url, init) => {
+          requests += 1;
+          if (requests === 1)
+            return new Response("<html>blocked</html>", {
+              status: 403,
+              headers: { server: "Netlify", "content-type": "text/html" },
+            });
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          });
+        },
+      ).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await vi.advanceTimersByTimeAsync(15_000);
+      const settled = await pending;
+      expect(requests).toBe(2);
+      expect(settled).toMatchObject({ error: { kind: "unavailable" } });
+      expect((settled as { error: { message: string } }).error.message).toContain("Labs edge");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never retries the same page once the app's own build header is on it", async () => {
     let requests = 0;
     await expect(
