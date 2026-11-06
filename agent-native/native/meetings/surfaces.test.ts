@@ -1827,3 +1827,13 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
   NodeAssert.equal(noticePrimary(html), "Join Zoom");
   f.surfaces.dispose();
 });
+
+NodeTest.test(
+  "the hover transcript card fills its window with the original's 4 pt edge gap",
+  () => {
+    // The original's transcript window is 338x350 with a 330x342 card inside it: a 4 pt gap on every side
+    // (its own capture, 676x700 px at DPR 2, panel card x8-667 y8-691). At our previous 8 px the card
+    // would have come out 8 pt smaller in both directions.
+    NodeAssert.match(surfaceStyles, /body\.dock\.expanded\{padding:4px\}/);
+  },
+);
