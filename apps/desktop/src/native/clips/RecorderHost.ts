@@ -2,6 +2,7 @@
 import * as Electron from "electron";
 import { DateTime } from "effect";
 import { createBubbleHost } from "./BubbleHost.ts";
+import { createRecordingLifetime } from "./RecordingLifetime.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -105,7 +106,10 @@ export async function createRecorderHost(options: {
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
   let disposed = false;
-  let active = false;
+  // Orchestrator 11/6: the recording lifetime is a state machine (RecordingLifetime.ts); `active` is read from
+  // it, never assigned, so the transitions are testable without a window.
+  const lifetime = createRecordingLifetime();
+  const active = () => lifetime.active;
   let settingsSession: Electron.Session | undefined;
   let settingsHost: ReturnType<typeof createSettingsHost> | undefined;
   let stopSettingsWatching = () => {};
@@ -346,7 +350,7 @@ export async function createRecorderHost(options: {
   // Source clips/mod.rs:1140-1155 reconcile_region_guides: outside a recording, the outlines stay on
   // screen only when the person asked to keep them visible; every feature-config save re-runs this.
   async function reconcileGuides() {
-    if (active) return;
+    if (active()) return;
     const config = await featureConfigForEditor();
     const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
     const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
@@ -523,7 +527,7 @@ export async function createRecorderHost(options: {
       });
       if (mode === "popover")
         window.on("blur", () => {
-          if (active) return;
+          if (active()) return;
           // Source lib.rs:107-160 schedule_popover_dismissal: a blur hides the popover only while
           // "Hide when inactive" is on, which is the source default (config.rs:161-163). The port hid it
           // unconditionally, so turning that row off changed nothing.
@@ -562,7 +566,7 @@ export async function createRecorderHost(options: {
     },
   });
   function idle() {
-    active = false;
+    lifetime.send("idle");
     overlays.clear();
     void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
@@ -572,7 +576,7 @@ export async function createRecorderHost(options: {
   }
   async function show(anchor?: Bounds) {
     if (disposed) throw new Error("Recorder closed");
-    if (active) {
+    if (active()) {
       windows.get("controls")?.showInactive();
       return;
     }
@@ -968,11 +972,13 @@ export async function createRecorderHost(options: {
     if (command === "countdown" || command === "selectRegion") {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
+      if (command === "countdown") lifetime.send("countdown");
       return overlays.open(command === "countdown" ? "countdown" : "region");
     }
     if (command === "prepare") {
+      lifetime.send("prepare");
       if (
-        active ||
+        active() ||
         uploadInFlight ||
         (retainedCaptureIdentity && !current()) ||
         (spooled && !completed)
@@ -1024,7 +1030,7 @@ export async function createRecorderHost(options: {
       if (options.platform !== "darwin" || !options.relaunchApp)
         throw new Error("Quit and reopen Agent-Native to finish permission setup.");
       if (
-        active ||
+        active() ||
         uploadInFlight ||
         completionState?.doneStage === "finishing" ||
         (liveCaptureAttempted && !spooled) ||
@@ -1192,7 +1198,7 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
-      active = true;
+      lifetime.send("recording");
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
@@ -1262,7 +1268,7 @@ export async function createRecorderHost(options: {
       payload.durationMs >= 0
     ) {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
-      active = false;
+      lifetime.send("finishing");
       overlays.clear();
       windows.get("bubble")?.destroy();
       windows.delete("bubble");
@@ -1353,7 +1359,7 @@ export async function createRecorderHost(options: {
         const bound = await recoveryIdentity();
         const entries = await recovery.list(bound.identity);
         bound.assert();
-        return entries.filter((entry) => !(active && entry.id === captureId));
+        return entries.filter((entry) => !(active() && entry.id === captureId));
       } catch (error) {
         if (error instanceof Error && error.message === "Recorder workspace changed") return [];
         throw error;
@@ -1655,7 +1661,7 @@ export async function createRecorderHost(options: {
     await readStoredPreferences(options.stateDir).catch(() => ({})),
   );
   function recordShortcutAction() {
-    if (active) {
+    if (active()) {
       send("controls", "stop");
       return;
     }
@@ -1664,19 +1670,19 @@ export async function createRecorderHost(options: {
   // Source app.tsx 4517-4533 cancelStart: before capture has begun the cancel accelerator aborts the
   // start attempt (countdown or region) - nothing is recorded yet, so it must not ask to discard.
   function cancelRecordingAction() {
-    if (active) {
+    if (active()) {
       send("controls", "confirm-delete");
       return;
     }
     overlays.cancel();
   }
   function pauseRecordingAction() {
-    if (active) send("popover", "toggle-pause");
+    if (active()) send("popover", "toggle-pause");
   }
   // Source record.tsx 3775-3798: a restart during the countdown cancels that attempt and starts a new
   // one with the same options; once a recording runs it goes through the confirmed restart instead.
   function restartRecordingAction() {
-    if (active) {
+    if (active()) {
       send("controls", "confirm-restart");
       return;
     }
@@ -1764,7 +1770,7 @@ export async function createRecorderHost(options: {
     reconcilingSession = undefined;
   }
   function invalidate() {
-    const retainingActiveCapture = active || uploadInFlight || (liveCaptureAttempted && !spooled);
+    const retainingActiveCapture = active() || uploadInFlight || (liveCaptureAttempted && !spooled);
     stopWatching();
     stopWatching = () => {};
     restoreOperation?.controller.abort();
