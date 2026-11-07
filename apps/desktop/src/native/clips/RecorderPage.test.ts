@@ -162,7 +162,7 @@ function setup(
     upload?(attempt: number): Promise<{ url: string }>;
     permission?: Promise<Stream>;
     discard?: Promise<void>;
-    prepare?: Promise<void>;
+    prepare?: Promise<void> | (() => Promise<{ captureToken: string }>);
     recording?: Promise<void>;
     camera?: Stream;
     copyLink?: () => Promise<void>;
@@ -379,7 +379,8 @@ function setup(
             return options.upload?.(uploadAttempts) ?? { url: "https://example.test/r/qa" };
           }
           if (command === "discardPending") return options.discard;
-          if (command === "prepare") return options.prepare;
+          if (command === "prepare")
+            return typeof options.prepare === "function" ? options.prepare() : options.prepare;
           if (command === "recording") return options.recording;
           if (command === "copyLink") return options.copyLink?.();
           if (command === "saveLocal") return options.saveLocal?.();
@@ -777,6 +778,33 @@ describe("recorder page lifecycle", () => {
     expect(f.recorder()).toBeUndefined();
     expect(f.requests.some((request) => request.command === "recording")).toBe(false);
     expect(f.node("error").textContent).toContain("account or workspace changed");
+  });
+
+  it("keeps a new recording token when an old prepare reply arrives after revocation", async () => {
+    const oldPrepare = Promise.withResolvers<{ captureToken: string }>();
+    let attempts = 0;
+    const f = setup({
+      nativeUi: true,
+      prepare: () =>
+        ++attempts === 1
+          ? oldPrepare.promise
+          : Promise.resolve({ captureToken: "current-capture" }),
+    });
+    await f.changed("source", "value", "screen:qa");
+    f.confirmStart();
+    await f.requested("prepare");
+    f.command("revoke");
+    f.command("release-capture");
+    f.confirmStart();
+    await f.requested("recording");
+    oldPrepare.resolve({ captureToken: "cancelled-capture" });
+    await oldPrepare.promise;
+    await Promise.resolve();
+    f.recorder()!.emitChunk(12);
+    expect((await f.requested("appendCapture")).payload?.captureToken).toBe("current-capture");
+    f.command("stop");
+    expect((await f.requested("upload")).payload?.captureToken).toBe("current-capture");
+    await f.changed("copy", "hidden", false);
   });
 
   it("retains captured bytes when the account is revoked while controls are opening", async () => {
