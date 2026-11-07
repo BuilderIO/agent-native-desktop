@@ -1809,11 +1809,17 @@ export async function createRecorderHost(options: {
   function shortcutPreferenceSaved(key: string, value: string) {
     if (!(key in shortcutActions)) return;
     const preference = key as ShortcutPreference;
+    const previous = persistentShortcuts.get(preference);
     releasePersistentShortcut(preference);
     if (!value.trim()) {
       const fallback = shortcutDefaults[preference];
       if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
     }
+    return () => {
+      if (disposed) return;
+      releasePersistentShortcut(preference);
+      if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+    };
   }
   function releaseCapture() {
     if (uploadInFlight) return;

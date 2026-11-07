@@ -1217,6 +1217,64 @@ describe("recorder surfaces", () => {
     expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
   });
 
+  it.each([
+    { failure: "occupied", saved: "Ctrl+Shift+9" },
+    { failure: "refused", saved: "Ctrl+Shift+9" },
+    { failure: "occupied", saved: "" },
+    { failure: "refused", saved: "" },
+  ] as const)(
+    "preserves launch shortcut $saved when replacement is $failure",
+    async ({ failure, saved }) => {
+      const services = {} as import("./SettingsServices.ts").SettingsServices;
+      await using f = await fixture(
+        false,
+        { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+        undefined,
+        { recordShortcut: saved },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      const previous = saved || "CommandOrControl+Shift+L";
+      const original = live.get(previous);
+      expect(original).toBeTypeOf("function");
+      const other = vi.fn();
+      if (failure === "occupied") live.set("Ctrl+Shift+5", other);
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value) || (failure === "refused" && value === "Ctrl+Shift+5")) return false;
+        live.set(value, callback);
+        return true;
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      await expect(
+        f.invoke(1, "settings", {
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+5",
+        }),
+      ).resolves.toMatchObject({
+        ok: false,
+        code: failure === "occupied" ? "invalid" : "operation_failed",
+      });
+      expect(live.get(previous)).toBe(original);
+      expect(
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+        ),
+      ).toMatchObject({ recordShortcut: saved });
+      if (failure === "occupied") expect(live.get("Ctrl+Shift+5")).toBe(other);
+      const shown = f.windows[0]!.showInactive.mock.calls.length;
+      live.get(previous)!();
+      await vi.waitFor(() =>
+        expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+      );
+      f.host.dispose();
+      expect(live.has(previous)).toBe(false);
+      if (failure === "occupied") expect(live.get("Ctrl+Shift+5")).toBe(other);
+    },
+  );
+
   // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
   it("restores the default start/stop accelerator when the saved one is cleared", async () => {
     const services = {
