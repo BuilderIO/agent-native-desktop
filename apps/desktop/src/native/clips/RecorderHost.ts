@@ -178,7 +178,7 @@ export async function createRecorderHost(options: {
           if (key === "pauseShortcut") pauseRecordingAction();
           if (key === "cancelShortcut") cancelRecordingAction();
         },
-        onShortcutSaved: (key, value) => shortcutPreferenceSaved(key, value),
+        setShortcut: (key, value, previous) => shortcutPreferenceSaved(key, value, previous),
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -1807,28 +1807,39 @@ export async function createRecorderHost(options: {
   }
   for (const key of Object.keys(shortcutActions) as ShortcutPreference[])
     registerPersistentShortcut(key, shortcutAccelerators[key], shortcutActions[key]);
-  // Settings saves a replacement: drop the launch registration so only the new value stays live, and
-  // restore the source's default when a value is cleared.
-  function shortcutPreferenceSaved(key: string, value: string) {
-    if (!(key in shortcutActions)) return;
+  const shortcutRevisions = new Map<ShortcutPreference, number>();
+  function shortcutPreferenceSaved(key: string, value: string, savedPrevious?: string) {
+    if (!(key in shortcutActions) || disposed) throw new SettingsError("session_changed");
     const preference = key as ShortcutPreference;
     const previous = persistentShortcuts.get(preference);
-    releasePersistentShortcut(preference);
-    if (!value.trim()) {
-      const fallback = shortcutDefaults[preference];
+    const next = value || shortcutDefaults[preference];
+    const rollbackValue =
+      savedPrevious === undefined ? previous : savedPrevious || shortcutDefaults[preference];
+    const unchanged = previous === next || (!previous && !next);
+    if (unchanged && rollbackValue === previous) return;
+    if (!unchanged && value && Electron.globalShortcut.isRegistered(value))
+      throw new SettingsError("invalid");
+    if (!unchanged) releasePersistentShortcut(preference);
+    try {
       if (
-        fallback &&
-        !Electron.globalShortcut.isRegistered(fallback) &&
-        !registerPersistentShortcut(preference, fallback, shortcutActions[preference])
-      ) {
-        if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+        !unchanged &&
+        next &&
+        (value || !Electron.globalShortcut.isRegistered(next)) &&
+        !registerPersistentShortcut(preference, next, shortcutActions[preference])
+      )
         throw new SettingsError("operation_failed");
-      }
-    }
-    return () => {
-      if (disposed) return;
-      releasePersistentShortcut(preference);
+    } catch (error) {
       if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+      throw error;
+    }
+    const revision = (shortcutRevisions.get(preference) ?? 0) + 1;
+    shortcutRevisions.set(preference, revision);
+    return () => {
+      if (disposed || shortcutRevisions.get(preference) !== revision) return;
+      shortcutRevisions.set(preference, revision + 1);
+      releasePersistentShortcut(preference);
+      if (rollbackValue)
+        registerPersistentShortcut(preference, rollbackValue, shortcutActions[preference]);
     };
   }
   function releaseCapture() {
