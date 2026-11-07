@@ -1,7 +1,15 @@
+import * as NodeCrypto from "node:crypto";
+import {
+  createNotificationPreferencesAdapter,
+  type NotificationPreferencesBackend,
+} from "./notification-preferences.ts";
+import { isDetectedNotificationSilenced } from "./notification-applications.ts";
 import {
   createMeetingPreferencesStore,
   defaultMeetingPreferences,
   parseMeetingPreferences,
+  migrateMeetingPreferences,
+  type MeetingPreferencesV2,
   type MeetingPreferences,
 } from "./preferences.ts";
 import {
@@ -64,7 +72,12 @@ export type DesktopMeetingOptions = Omit<
   locale?(): string | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
-  preferencesStore?(identity: string): ReturnType<typeof createMeetingPreferencesStore>;
+  preferencesStore?(
+    identity: string,
+  ): Pick<ReturnType<typeof createMeetingPreferencesStore>, "load" | "save"> &
+    Partial<Pick<ReturnType<typeof createMeetingPreferencesStore>, "loadV2" | "saveV2">>;
+  /** Host policy only; absent means device-owner authentication is not enabled. */
+  notificationAuthentication?: NotificationPreferencesBackend["authentication"];
 };
 type Owner = { session: VoiceSession; identity: string; epoch: number };
 const sourceKey = detectionKeyFor;
@@ -91,12 +104,6 @@ const callAppNames: Record<string, string> = {
   webex: "Webex",
 };
 
-/**
- * The notice labels its primary button `Join <conference>` when the event carries a join link
- * (notification chunk 986/2228). The original reads that name from the calendar event's
- * `conferenceSolutionName`; our calendar rows carry the join URL instead, so the app is resolved
- * from the URL. Unrecognised hosts fall back to the source's "Take notes".
- */
 /** The meeting link itself, if it is one we are willing to open: https, no credentials. */
 function joinLink(value: unknown): string | undefined {
   if (typeof value !== "string" || !value) return;
@@ -157,7 +164,18 @@ export function meetingSettingsAdapter(options: {
 export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const origin = new URL(options.origin).origin;
   let preferences = defaultMeetingPreferences();
-  let preferenceStore: ReturnType<typeof createMeetingPreferencesStore> | undefined;
+  let preferenceStore:
+    | ReturnType<NonNullable<DesktopMeetingOptions["preferencesStore"]>>
+    | undefined;
+  let notificationPreferences = migrateMeetingPreferences(preferences);
+  let preferenceRevision = NodeCrypto.randomUUID();
+  const noticesEnabled = () =>
+    notificationPreferences.scheduledNotifications || notificationPreferences.detectedNotifications;
+  const noticeAllowed = (event: Record<string, unknown>) =>
+    event.source === "calendar"
+      ? notificationPreferences.scheduledNotifications
+      : notificationPreferences.detectedNotifications &&
+        !isDetectedNotificationSilenced(notificationPreferences.silencedAppIds, event);
   let settingsQueue: Promise<void> = Promise.resolve();
   let pausingDetection = false;
   let calendarSnapshot: Record<string, unknown>[] = [];
@@ -484,7 +502,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       options.createDetectionHelper ??
       (() => createDetectionHelper(options.executable, options.stateDir)),
     onNotice(notice) {
-      if (!current() || !preferences.autoDetect || recording || captureStarting || pendingFinish)
+      if (
+        !current() ||
+        !noticeAllowed(notice.event) ||
+        recording ||
+        captureStarting ||
+        pendingFinish
+      )
         return;
       const callNotice = notice.event.source !== "calendar";
       const configuredCooldown = options.callNoticeCooldownMs;
@@ -503,7 +527,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (
           !current() ||
           pendingNotice !== notice ||
-          !preferences.autoDetect ||
+          !noticeAllowed(notice.event) ||
           recording ||
           captureStarting ||
           pendingFinish
@@ -769,7 +793,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     if (disposed) throw new Error("Meeting desktop disposed");
     if (owner) {
       const run = await authorize();
-      if (preferences.autoDetect && !detection.owner()) {
+      if (noticesEnabled() && !detection.owner()) {
         await detection.enable();
         await authorize(run);
       }
@@ -787,11 +811,22 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         (options.stateDir
           ? createMeetingPreferencesStore(options.stateDir, options.origin, identity)
           : undefined);
-      const saved = store ? await store.load() : defaultMeetingPreferences();
+      const validateLoad = async () => {
+        if (disposed || token !== epoch || options.session() !== session)
+          throw new MeetingIdentityRevokedError();
+        if ((await readMeetingIdentity(session, origin)) !== identity)
+          throw new MeetingIdentityRevokedError();
+        if (disposed || token !== epoch || options.session() !== session)
+          throw new MeetingIdentityRevokedError();
+      };
+      const savedV2 = store?.loadV2
+        ? await store.loadV2(validateLoad)
+        : migrateMeetingPreferences(store ? await store.load() : defaultMeetingPreferences());
+      const saved = legacyPreferences(savedV2);
       if (disposed || token !== epoch || options.session() !== session)
         throw new MeetingIdentityRevokedError();
       if (
-        saved.autoDetect &&
+        (savedV2.scheduledNotifications || savedV2.detectedNotifications) &&
         !(await (options.detectionPermissionGranted ?? options.permissionGranted)())
       )
         throw new Error("Meeting detection permission required");
@@ -801,6 +836,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       owner = run;
       preferenceStore = store;
       preferences = saved;
+      notificationPreferences = savedV2;
+      preferenceRevision = NodeCrypto.randomUUID();
       try {
         await authorize(run);
         assertCurrent(run);
@@ -860,7 +897,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               : {}),
           },
         });
-        if (preferences.autoDetect) await detection.enable();
+        if (noticesEnabled()) await detection.enable();
         await authorize(run);
         assertCurrent(run);
         await draw();
@@ -895,8 +932,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         : snapshot.filter(
             (event) => typeof event.calendarId === "string" && selected.includes(event.calendarId),
           );
-    if (preferences.autoDetect && detection.owner()) {
-      const eligible = visible
+    if (detection.owner()) {
+      const eligible = (notificationPreferences.scheduledNotifications ? visible : [])
         .filter((event) => event.notificationEligible === true)
         .map(({ notificationEligible: _eligibility, ...event }) => event);
       await detection.updateCalendar(eligible);
@@ -1002,6 +1039,75 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         if (current(run) && flowOwner === run) captureStarting = false;
       }
     });
+  function legacyPreferences(value: MeetingPreferencesV2): MeetingPreferences {
+    return parseMeetingPreferences({
+      version: 1,
+      autoDetect: value.autoDetect,
+      notificationLeadSeconds: value.notificationLeadSeconds,
+      systemAudio: value.systemAudio,
+      calendarIds: value.calendarIds,
+    });
+  }
+  function settingsTransaction<T>(work: () => Promise<T>): Promise<T> {
+    const pending = settingsQueue.catch(() => {}).then(work);
+    settingsQueue = pending.then(
+      () => {},
+      () => {},
+    );
+    return pending;
+  }
+  async function persistPreferences(next: MeetingPreferencesV2, validate: () => Promise<void>) {
+    await validate();
+    const run = owner;
+    const store = preferenceStore;
+    if (store?.saveV2) await store.saveV2(next, validate);
+    else if (store) {
+      // Legacy injected stores cannot persist an independent notification schema.
+      if (
+        next.scheduledNotifications !== next.autoDetect ||
+        next.detectedNotifications !== next.autoDetect ||
+        next.silencedAppIds.length
+      )
+        throw new Error("Notification settings storage unavailable");
+      await store.save(legacyPreferences(next), validate);
+    }
+    await validate();
+    notificationPreferences = migrateMeetingPreferences(next);
+    preferences = legacyPreferences(next);
+    preferenceRevision = NodeCrypto.randomUUID();
+    if (pendingNotice && !noticeAllowed(pendingNotice.event)) {
+      pendingNotice = undefined;
+      clearCallNoticeTimer();
+      surfaces?.hideNotice();
+    }
+    if (!noticesEnabled() && detection.owner()) {
+      pausingDetection = true;
+      try {
+        await detection.disable();
+      } finally {
+        pausingDetection = false;
+      }
+    } else if (noticesEnabled() && !detection.owner()) {
+      await detection.enable();
+    }
+    await validate();
+    await updateCalendar(calendarSnapshot, run);
+    await validate();
+  }
+  const notificationAdapter = createNotificationPreferencesAdapter({
+    transaction: settingsTransaction,
+    async authorize() {
+      const run = await authorize();
+      return async () => {
+        await authorize(run);
+      };
+    },
+    read: () => ({ preferences: notificationPreferences, revision: preferenceRevision }),
+    persist: persistPreferences,
+    ...(options.notificationAuthentication
+      ? { authentication: options.notificationAuthentication }
+      : {}),
+  });
   return {
     enable,
     isEnabled: () => current(),
@@ -1017,40 +1123,26 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     async updatePreferences(input: unknown): Promise<MeetingPreferences> {
       const next = parseMeetingPreferences(input);
       const run = await authorize();
-      const store = preferenceStore;
-      const work = settingsQueue
-        .catch(() => {})
-        .then(async () => {
-          await authorize(run);
-          if (store)
-            await store.save(next, async () => {
-              await authorize(run);
-            });
-          await authorize(run);
-          preferences = next;
-          pendingNotice = undefined;
-          clearCallNoticeTimer();
-          surfaces?.hideNotice();
-          if (!next.autoDetect && detection.owner()) {
-            pausingDetection = true;
-            try {
-              await detection.disable();
-            } finally {
-              pausingDetection = false;
-            }
-          } else if (next.autoDetect && !detection.owner()) {
-            await detection.enable();
-          }
-          await authorize(run);
-          await updateCalendar(calendarSnapshot, run);
-          return parseMeetingPreferences(preferences);
-        });
-      settingsQueue = work.then(
-        () => {},
-        () => {},
-      );
-      return work;
+      return settingsTransaction(async () => {
+        await authorize(run);
+        const masterChanged = next.autoDetect !== preferences.autoDetect;
+        await persistPreferences(
+          {
+            ...notificationPreferences,
+            ...next,
+            version: 2,
+            ...(masterChanged
+              ? { scheduledNotifications: next.autoDetect, detectedNotifications: next.autoDetect }
+              : {}),
+          },
+          async () => {
+            await authorize(run);
+          },
+        );
+        return parseMeetingPreferences(preferences);
+      });
     },
+    ...notificationAdapter,
     startRecording: () => startRecording(),
     startRecordingNote,
     finish: () => finish(),
@@ -1066,11 +1158,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     enableHotCorner(enabled: boolean) {
       if (current()) surfaces?.enableHotCorner(enabled);
     },
-    /**
-     * The app's main window took or lost focus. The reference hides the floating pill while the main
-     * window is focused, mid-recording included (main index.js 166041-166043 with Uk() = offer,
-     * assistant or off-record prompt - not the recording); the recording keeps running.
-     */
+    /** Hide floating controls while the main window is focused; audio keeps recording. */
     setAppFocused(focused: boolean) {
       if (!current()) return;
       options.log?.(`meetings: main window ${focused ? "focused" : "blurred"}`);
