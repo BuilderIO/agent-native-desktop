@@ -568,6 +568,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
             joinAppName(meeting?.joinUrl ?? meeting?.join_url),
             joinLink(meeting?.joinUrl ?? meeting?.join_url),
+            typeof notice.event.browserBundleId === "string"
+              ? notice.event.browserBundleId
+              : typeof platform === "string" && callAppNames[platform]
+                ? platform
+                : undefined,
           )
           .then(() => {
             if (callNotice && current(presentationOwner) && pendingNotice === notice)

@@ -8,6 +8,7 @@ import {
   IconRotateClockwise,
   IconMessageCircle,
   IconArrowUp,
+  IconVideo,
 } from "@tabler/icons-react";
 import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
@@ -30,6 +31,8 @@ type Props = {
   noticePhase: "upcoming" | "started" | "ended";
   noticeBody?: string | undefined;
   noticeCalendar?: boolean | undefined;
+  noticeCanJoin?: boolean | undefined;
+  noticeAppIcon?: string | undefined;
 };
 function ActionLink({
   action,
@@ -183,12 +186,14 @@ function MeetingNotice(props: Props & { prefix: string }) {
   const primaryAction = props.links[0]!;
   const label =
     primaryAction[0] === "start"
-      ? "Take notes"
+      ? primaryAction[1]
       : primaryAction[0] === "notes"
         ? "Open note"
         : "Finish";
   const sublabel =
-    primaryAction[0] === "stop" || props.noticeCalendar === false ? null : "& open note";
+    primaryAction[0] === "start" && props.noticeCanJoin && props.noticeCalendar !== false
+      ? "& open Meeting Notes"
+      : null;
   return h(
     "section",
     { className: "notice-card", "aria-label": phase },
@@ -197,7 +202,21 @@ function MeetingNotice(props: Props & { prefix: string }) {
     h(
       ActionLink,
       { action: primaryAction, prefix: props.prefix, className: "primary" },
-      h(IconNotes, { size: 24, stroke: 1.7 }),
+      h(
+        "span",
+        { "data-notice-icon": "", style: { display: "contents" } },
+        props.noticeCanJoin &&
+          props.noticeAppIcon &&
+          /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(props.noticeAppIcon)
+          ? h("img", {
+              src: props.noticeAppIcon,
+              width: 24,
+              height: 24,
+              alt: "",
+              style: { borderRadius: 6 },
+            })
+          : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
+      ),
       h(
         "span",
         { className: "primary-copy" },
@@ -406,7 +425,8 @@ export function renderMeetingSurface(props: Props): string {
           h("meta", { charSet: "utf-8" }),
           h("meta", {
             httpEquiv: "Content-Security-Policy",
-            content: "default-src 'none'; style-src 'unsafe-inline'; form-action meeting-action:",
+            content:
+              "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action meeting-action:",
           }),
           h("style", null, surfaceStyles),
         ),

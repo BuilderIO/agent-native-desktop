@@ -47,6 +47,11 @@
       "item": "meeting-offer-mark",
       "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
       "render": "Local 16px notes icon rendered by React."
+    },
+    {
+      "item": "meeting-notice-app-icon",
+      "source": "Runtime AppKit running-application icon; Tabler Icons 3.50.0 (MIT), outline/video fallback",
+      "render": "32px in-memory PNG rendered at 24px. No application artwork is bundled or persisted."
     }
   ],
   "voiceStatus": [

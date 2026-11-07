@@ -6,6 +6,7 @@ import {
   type MenuEntry,
   type SurfaceWindow,
   type SurfaceWindowOptions,
+  type MeetingSurfacesOptions,
 } from "./surfaces.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
@@ -15,7 +16,11 @@ function fixture(
   cursorPoint?: () => { x: number; y: number },
   widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
   compactCallOffers = false,
-  pointerOptions: { noCursor?: boolean; backgroundProof?: boolean } = {},
+  pointerOptions: {
+    noCursor?: boolean;
+    backgroundProof?: boolean;
+    readMeetingAppIcon?: MeetingSurfacesOptions["readMeetingAppIcon"];
+  } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
 ) {
   let owner = true,
@@ -119,6 +124,9 @@ function fixture(
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
     compactCallOffers,
+    ...(pointerOptions.readMeetingAppIcon
+      ? { readMeetingAppIcon: pointerOptions.readMeetingAppIcon }
+      : {}),
     ...(pointerOptions.noCursor
       ? {}
       : { cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 } }),
@@ -2191,6 +2199,106 @@ NodeTest.test("late launch completion cannot start notes after owner loss", asyn
     finish();
     await launched;
     NodeAssert.deepEqual(f.calls, []);
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+
+NodeTest.test("late app icon cannot invalidate an in-flight Join capability", async () => {
+  let releaseIcon!: (icon: string) => void;
+  let releaseLaunch!: () => void;
+  const icon = new Promise<string>((resolve) => {
+    releaseIcon = resolve;
+  });
+  const launch = new Promise<void>((resolve) => {
+    releaseLaunch = resolve;
+  });
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    { readMeetingAppIcon: async () => icon },
+    async () => launch,
+  );
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA test join",
+      "started",
+      undefined,
+      undefined,
+      true,
+      undefined,
+      "Meeting",
+      "https://meeting.example/qa",
+      "meeting",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    const loads = notice.loads.length;
+    releaseIcon("data:image/png;base64,AAAA");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.equal(notice.loads.length, loads, "icon must preserve the live action version");
+    const script = notice.scripts.find((value) => value.includes("data-notice-icon"));
+    NodeAssert.ok(script, "icon patches its own slot in the existing document");
+    let installed = false;
+    NodeVM.runInNewContext(script, {
+      document: {
+        body: { dataset: { meterVersion: "notice:1" } },
+        querySelector: () => ({
+          replaceChildren() {
+            installed = true;
+          },
+        }),
+        createElement: () => ({ style: {} }),
+      },
+    });
+    NodeAssert.equal(installed, true, "the guarded DOM patch executes");
+    releaseLaunch();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.deepEqual(f.calls, ["start"], "notes start after the actual launch completes");
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+NodeTest.test("late icon from a replaced meeting never patches the new notice", async () => {
+  let release!: (icon: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const f = fixture(false, undefined, undefined, undefined, false, {
+    readMeetingAppIcon: async () => pending,
+  });
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA test old",
+      "started",
+      undefined,
+      undefined,
+      true,
+      undefined,
+      "Meeting",
+      "https://meeting.example/qa",
+      "meeting",
+    );
+    await f.surfaces.showReminder("QA test reminder");
+    release("data:image/png;base64,AAAA");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.equal(
+      f.windows[0]!.scripts.some((s) => s.includes("data-notice-icon")),
+      false,
+    );
+    NodeAssert.doesNotMatch(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /<img/);
   } finally {
     f.surfaces.dispose();
   }

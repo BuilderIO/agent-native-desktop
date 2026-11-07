@@ -118,6 +118,7 @@ export interface MenuEntry {
 }
 export interface MeetingSurfacesOptions {
   platform?: string;
+  readMeetingAppIcon?(key: string): Promise<string | undefined>;
   createWindow(options: SurfaceWindowOptions): SurfaceWindow;
   tray: {
     setTitle(title: string): void;
@@ -170,6 +171,7 @@ export interface MeetingSurfaces {
     callTitle?: string,
     joinApp?: string,
     joinUrl?: string,
+    detectedApp?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -228,6 +230,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // conference name, so the caller resolves the app from the URL.
   let appFocused = false;
   let noticeJoinApp: string | undefined;
+  let noticeAppIcon: string | undefined;
   // The notice's primary action opens the meeting link and then starts the note, which is what the
   // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
   // newDocument. Ours started the note and never opened the meeting.
@@ -245,7 +248,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function noticeLinks(): [string, string][] {
     return [
-      ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
+      ["start", noticeJoinUrl ? `Join ${noticeJoinApp ?? "Meeting"}` : "Take notes"],
       ["dismiss", "Dismiss notification"],
     ];
   }
@@ -309,6 +312,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     recordingOffer = false;
     noticeBody = undefined;
     noticeCalendar = undefined;
+    noticeAppIcon = undefined;
+    noticeJoinApp = undefined;
+    noticeJoinUrl = undefined;
   }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
@@ -762,6 +768,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               noticePhase,
               noticeBody,
               noticeCalendar,
+              noticeAppIcon,
+              noticeCanJoin: !!noticeJoinUrl,
             };
             // The recording pill and its transcript panel are long-lived: patch the page that is already
             // up so hover, scroll and running transitions survive a state change. Anything else, or a page
@@ -1217,6 +1225,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       callTitle,
       joinApp,
       joinUrl,
+      detectedApp,
     ) {
       if (pendingFinish) return;
       noticePhase = phase;
@@ -1226,6 +1235,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeJoinApp = joinApp;
       noticeJoinUrl = joinUrl;
       const token = noticeToken;
+      noticeAppIcon = undefined;
+      const iconKey = detectedApp ?? joinApp?.toLowerCase();
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
         compactOffer = true;
@@ -1244,6 +1255,35 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         return;
       }
       await render("notice", title, noticeLinks());
+      if (iconKey && noticeJoinUrl && options.readMeetingAppIcon) {
+        void options
+          .readMeetingAppIcon(iconKey)
+          .then((icon) => {
+            if (
+              !icon ||
+              !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(icon) ||
+              !current() ||
+              token !== noticeToken ||
+              !recordingOffer
+            )
+              return;
+            noticeAppIcon = icon;
+            const w = windows.get("notice");
+            const version = versions.get("notice");
+            if (!w || w.isDestroyed() || version === undefined || windowRoles.get(w) !== "notice")
+              return;
+            return w.webContents.executeJavaScript?.(`(() => {
+            if (document.body.dataset.meterVersion !== ${JSON.stringify(`notice:${version}`)}) return;
+            const slot = document.querySelector('[data-notice-icon]');
+            const src = ${JSON.stringify(icon)};
+            if (!slot || !src.startsWith('data:image/png;base64,')) return;
+            const img = document.createElement('img');
+            img.src = src; img.alt = ''; img.width = 24; img.height = 24;
+            img.style.borderRadius = '6px'; slot.replaceChildren(img);
+          })()`);
+          })
+          .catch(() => {});
+      }
       if (current() && token === noticeToken && recordingOffer) {
         // A calendar notice hides four minutes after the meeting starts, not four minutes after it
         // appeared: for a meeting 5-55 s away the old cap hid it up to 55 s early (oracle row, the

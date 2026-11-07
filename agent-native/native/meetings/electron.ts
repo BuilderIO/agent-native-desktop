@@ -1,3 +1,4 @@
+import { readMeetingAppIcon } from "./app-icon.ts";
 import {
   bootMeetingAuxiliary,
   type MeetingAuxiliaryOptions,
@@ -128,6 +129,7 @@ export function bootMeetingDesktopElectron(
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         widgetDisplay,
         compactCallOffers: options.compactCallOffers === true,
+        readMeetingAppIcon: (key) => readMeetingAppIcon(key, options.platform),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         displayBounds: () =>
