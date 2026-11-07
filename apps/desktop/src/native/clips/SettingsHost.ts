@@ -63,8 +63,8 @@ export interface SettingsHostOptions {
   handlesShortcut?: (key: ShortcutKey) => boolean;
   /** Called when a shortcut preference is saved, before this host registers the new value: a host that
    *  registered the launch-time value itself (Clips does, for start/stop and the popover accelerator)
-   *  drops it here so only the new value stays live. */
-  onShortcutSaved?: (key: ShortcutKey, value: string) => void;
+   *  drops it here so only the new value stays live; return a rollback for a refused replacement. */
+  onShortcutSaved?: (key: ShortcutKey, value: string) => void | (() => void);
   /** Source app.tsx:7363 sends the native command show_region_guide_editor, which opens the guide
    *  editor overlay; the host that owns the windows supplies it rather than the service layer. */
   onShowRegionGuideEditor?: () => Promise<void> | void;
@@ -139,21 +139,26 @@ export function createSettingsHost(options: SettingsHostOptions) {
       throw new SettingsError("invalid");
     // A host that registered this key at launch releases its own accelerator first, so the value is not
     // refused as "already registered" (and a replacement never leaves two live accelerators).
-    options.onShortcutSaved?.(key, value);
-    if (value && accelerators.isRegistered(value))
-      throw new SettingsError("invalid", needsDifferent);
-    if (
-      value &&
-      !accelerators.register(value, () => {
-        try {
-          current();
-        } catch {
-          return;
-        }
-        options.shortcutAction?.(key);
-      })
-    )
-      throw new SettingsError("operation_failed");
+    const rollback = options.onShortcutSaved?.(key, value);
+    try {
+      if (value && accelerators.isRegistered(value))
+        throw new SettingsError("invalid", needsDifferent);
+      if (
+        value &&
+        !accelerators.register(value, () => {
+          try {
+            current();
+          } catch {
+            return;
+          }
+          options.shortcutAction?.(key);
+        })
+      )
+        throw new SettingsError("operation_failed");
+    } catch (error) {
+      rollback?.();
+      throw error;
+    }
     if (old) accelerators.unregister(old);
     if (value) owned.set(key, value);
     else owned.delete(key);

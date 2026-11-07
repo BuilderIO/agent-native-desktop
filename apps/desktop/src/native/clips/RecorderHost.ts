@@ -1783,18 +1783,21 @@ export async function createRecorderHost(options: {
     accelerator: string | null,
     action: () => void,
   ) {
-    if (!accelerator) return;
+    if (!accelerator) return true;
     const conflict = () => {
       if (!shortcutConflictReported) options.onError(new Error("Clips shortcut is already in use"));
       shortcutConflictReported = true;
     };
     if (Electron.globalShortcut.isRegistered(accelerator)) {
       conflict();
-      return;
+      return false;
     }
-    if (Electron.globalShortcut.register(accelerator, action))
+    if (Electron.globalShortcut.register(accelerator, action)) {
       persistentShortcuts.set(key, accelerator);
-    else conflict();
+      return true;
+    }
+    conflict();
+    return false;
   }
   function releasePersistentShortcut(key: ShortcutPreference) {
     const accelerator = persistentShortcuts.get(key);
@@ -1809,11 +1812,24 @@ export async function createRecorderHost(options: {
   function shortcutPreferenceSaved(key: string, value: string) {
     if (!(key in shortcutActions)) return;
     const preference = key as ShortcutPreference;
+    const previous = persistentShortcuts.get(preference);
     releasePersistentShortcut(preference);
     if (!value.trim()) {
       const fallback = shortcutDefaults[preference];
-      if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
+      if (
+        fallback &&
+        !Electron.globalShortcut.isRegistered(fallback) &&
+        !registerPersistentShortcut(preference, fallback, shortcutActions[preference])
+      ) {
+        if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+        throw new SettingsError("operation_failed");
+      }
     }
+    return () => {
+      if (disposed) return;
+      releasePersistentShortcut(preference);
+      if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+    };
   }
   function releaseCapture() {
     if (uploadInFlight) return;
