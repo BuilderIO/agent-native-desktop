@@ -543,12 +543,17 @@ export async function createRecorderHost(options: {
           send("popover", "hide");
           window.hide();
         });
-      await window.loadFile(document, {
-        hash:
-          mode === "bubble" && cameraDeviceId
-            ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
-            : mode,
-      });
+      try {
+        await window.loadFile(document, {
+          hash:
+            mode === "bubble" && cameraDeviceId
+              ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
+              : mode,
+        });
+      } catch (error) {
+        if (!window.isDestroyed()) window.destroy();
+        throw error;
+      }
       if (disposed) {
         window.destroy();
         throw new Error("Recorder closed");

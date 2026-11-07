@@ -1770,6 +1770,47 @@ describe("recorder surfaces", () => {
     await f.host.show();
     expect(f.windows).toHaveLength(3);
   });
+  it("retries a popover document load with a fresh window after failure", async () => {
+    await using f = await fixture();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      window.loadFile.mockRejectedValueOnce(new Error("Document load failed"));
+      return window;
+    });
+    await expect(f.host.show()).rejects.toThrow("Document load failed");
+    expect(f.windows[0]!.isDestroyed()).toBe(true);
+    await f.host.show();
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[1]!.loadFile).toHaveBeenCalledOnce();
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
+  });
+  it("keeps a replacement popover when the old document load rejects late", async () => {
+    await using f = await fixture();
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      window.loadFile.mockImplementationOnce(() => loaded.promise);
+      return window;
+    });
+    const oldShow = f.host.show().then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.windows[0]!.webContents.emit("render-process-gone");
+    await f.host.show();
+    loaded.reject(new Error("Old document load failed"));
+    expect(await oldShow).toBe("rejected");
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[0]!.isDestroyed()).toBe(true);
+    expect(f.windows[1]!.isDestroyed()).toBe(false);
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
+    await f.host.show();
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledTimes(2);
+  });
   it("opens a fresh popover after its renderer crashes during document loading", async () => {
     await using f = await fixture();
     const loaded = Promise.withResolvers<void>();
