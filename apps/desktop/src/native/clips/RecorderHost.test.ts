@@ -1275,6 +1275,60 @@ describe("recorder surfaces", () => {
     },
   );
 
+  it.each([false, true])(
+    "preserves the custom shortcut if restoring its default fails (settings-owned %s)",
+    async (settingsOwned) => {
+      await using f = await fixture(
+        false,
+        {
+          services: {} as import("./SettingsServices.ts").SettingsServices,
+          openSignIn: async () => {},
+          login: { get: () => false, set: () => {} },
+        },
+        undefined,
+        { recordShortcut: "Ctrl+Shift+8" },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value) || value === "CommandOrControl+Shift+L") return false;
+        live.set(value, callback);
+        return true;
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      if (settingsOwned)
+        await expect(
+          f.invoke(1, "settings", {
+            operation: "preference.set",
+            key: "recordShortcut",
+            value: "Ctrl+Shift+9",
+          }),
+        ).resolves.toMatchObject({ ok: true });
+      const previous = settingsOwned ? "Ctrl+Shift+9" : "Ctrl+Shift+8";
+      const original = live.get(previous);
+      expect(original).toBeTypeOf("function");
+      await expect(
+        f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+      ).resolves.toMatchObject({ ok: false, code: "operation_failed" });
+      expect(live.get(previous)).toBe(original);
+      expect(live.has("CommandOrControl+Shift+L")).toBe(false);
+      expect(
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+        ),
+      ).toMatchObject({ recordShortcut: previous });
+      const shown = f.windows[0]!.showInactive.mock.calls.length;
+      live.get(previous)!();
+      await vi.waitFor(() =>
+        expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+      );
+      f.host.dispose();
+      expect(live.has(previous)).toBe(false);
+    },
+  );
+
   // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
   it("restores the default start/stop accelerator when the saved one is cleared", async () => {
     const services = {
