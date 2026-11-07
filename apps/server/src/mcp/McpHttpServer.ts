@@ -1,3 +1,4 @@
+import * as AppCustomization from "../agent-native/AppCustomization.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1194,6 +1195,9 @@ const layerChromeToolkit = Layer.unwrap(
 export const layerTools = Layer.mergeAll(
   layerChromeToolkit,
   layerNativeToolkit,
+  toolkitRegistration(Native.AppCustomizationToolkit, Native.appCustomizationHandlers).pipe(
+    Layer.provide(AppCustomization.layer),
+  ),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

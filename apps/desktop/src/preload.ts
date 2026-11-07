@@ -74,6 +74,12 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  onAppPresentationChanged: (listener) => {
+    const changed = () => listener();
+    ipcRenderer.on("desktop:app-presentation-changed", changed);
+    return () => ipcRenderer.removeListener("desktop:app-presentation-changed", changed);
+  },
+  appPresentation: (input) => ipcRenderer.invoke("desktop:app-presentation", input),
   scopedBrowserControl: {
     getState: () => ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_GET_CHANNEL),
     setEnabled: (enabled) =>

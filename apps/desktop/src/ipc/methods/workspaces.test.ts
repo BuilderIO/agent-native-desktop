@@ -1,11 +1,16 @@
 import * as Effect from "effect/Effect";
 import { it as effectIt } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, vi } from "vite-plus/test";
 import { WorkspaceService } from "@agent-native/workspaces/service";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { installAgentNativeRuntime } from "./agentNativeRuntime.ts";
+
+vi.mock("electron", () => ({
+  app: { on() {}, removeListener() {} },
+  webContents: { getAllWebContents: () => [] },
+}));
 
 const frame = {} as Electron.WebFrameMain;
 const iframe = {} as Electron.WebFrameMain;
@@ -91,6 +96,7 @@ describe("workspace IPC integration", () => {
         const env = {
           path: { join: (...parts: string[]) => parts.join("/") },
           stateDir: "/not-used",
+          resourcesPath: "/not-used",
         } as DesktopEnvironment.DesktopEnvironment["Service"];
         const invoke = (channel: string, event: DesktopIpc.DesktopIpcInvokeEvent, raw?: unknown) =>
           listeners.get(channel)!(event, raw);
@@ -129,6 +135,17 @@ describe("workspace IPC integration", () => {
                 { sender: { id: 87 }, senderFrame: iframe },
               ])
                 await expect(invoke("desktop:workspace-list", spoof, undefined)).rejects.toThrow();
+              for (const spoof of [
+                { sender: { id: 88 }, senderFrame: frame },
+                { sender: { id: 87 }, senderFrame: iframe },
+              ])
+                await expect(
+                  invoke("desktop:app-presentation", spoof, {
+                    environmentId: "local",
+                    profileId: "app",
+                    operation: "mine",
+                  }),
+                ).rejects.toThrow();
               notifyIdentity();
               expect(messages).toContain("desktop:workspace-changed");
               destroyed = true;

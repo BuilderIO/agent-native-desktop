@@ -1,3 +1,4 @@
+import { prepareAppPresentation } from "../agent-native-customizations.ts";
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
@@ -448,7 +449,13 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           }),
       });
     });
-    if (appOrigin !== undefined && persistent) appSessionOpened(scope, result);
+    if (appOrigin !== undefined && persistent) {
+      yield* Effect.tryPromise({
+        try: () => prepareAppPresentation(scope, result),
+        catch: (cause) => new BrowserSessionCreationError({ scope, partition, cause }),
+      });
+      appSessionOpened(scope, result);
+    }
     return result;
   });
 

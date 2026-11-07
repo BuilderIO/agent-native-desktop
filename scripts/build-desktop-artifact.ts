@@ -1030,6 +1030,8 @@ export const WINDOWS_SERVER_ASAR_UNPACK_GLOBS = [
   "**/*.so",
   "**/*.so.*",
   "**/*.dylib",
+  "**/node_modules/pnpm/**",
+  "**/node_modules/@pnpm/**",
 ] as const;
 // Keep sidecar exclusions aligned with the app; .bin symlinks are unused and unsupported by ASAR extraction.
 export const WINDOWS_SERVER_ASAR_IGNORE_GLOBS = [
@@ -2792,8 +2794,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     },
     // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
     ...(platform === "win"
-      ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }
-      : {}),
+      ? {
+          asar: { smartUnpack: false },
+          asarUnpack: [
+            WINDOWS_NATIVE_ASAR_UNPACK_GLOB,
+            "**/node_modules/pnpm/**/*",
+            "**/node_modules/@pnpm/**/*",
+          ],
+        }
+      : { asarUnpack: ["**/node_modules/pnpm/**/*", "**/node_modules/@pnpm/**/*"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...(localCompanionBundled

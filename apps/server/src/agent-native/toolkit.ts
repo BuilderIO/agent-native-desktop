@@ -1,4 +1,9 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import * as AppCustomization from "./AppCustomization.ts";
+import {
+  AppCustomizationInput,
+  AppCustomizationStatus,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -87,6 +92,37 @@ export const nativeHandlers = McpToolAccess.toLayer(NativeToolkit, {
       return outcome.status === "ok"
         ? { status: outcome.status, value: outcome.value }
         : { status: outcome.status };
+    }),
+  ),
+});
+
+export const AppCustomizationToolkit = Toolkit.make(
+  Tool.make("t3_customize_app", {
+    description:
+      "Prepare, build, or sync the editable Mail client in the desktop local environment. Source edits use a normal project and thread. Server edits need a separate runtime.",
+    parameters: AppCustomizationInput,
+    success: AppCustomizationStatus,
+    failure: OrchestratorMcpFailure,
+    failureMode: "return",
+    dependencies: [
+      AppCustomization.AppCustomization,
+      McpInvocationContext.McpInvocationContext,
+      ThreadManagementService.ThreadManagementService,
+    ],
+  }),
+);
+export const appCustomizationHandlers = McpToolAccess.toLayer(AppCustomizationToolkit, {
+  t3_customize_app: McpToolAccess.writesEnvironment((input) =>
+    Effect.gen(function* () {
+      const service = yield* AppCustomization.AppCustomization;
+      return yield* service
+        .execute(input)
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
+        );
     }),
   ),
 });

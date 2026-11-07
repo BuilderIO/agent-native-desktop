@@ -1,3 +1,4 @@
+import { useWorkspaceApp } from "@agent-native/shell";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -385,6 +386,7 @@ function OpenCommandPaletteDialog(props: {
 }) {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const selectedWorkspaceApp = useWorkspaceApp();
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -1581,6 +1583,17 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (selectedWorkspaceApp?.catalogId === "mail-2" && window.desktopBridge)
+    actionItems.push({
+      kind: "action",
+      value: "action:customize-app",
+      searchTerms: ["customize", "source", "edit", "mail"],
+      title: "Customize Mail",
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        window.dispatchEvent(new Event("agent-native-customize-app"));
+      },
+    });
   actionItems.push({
     kind: "action",
     value: "action:settings",

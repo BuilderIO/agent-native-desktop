@@ -1,5 +1,5 @@
 import { IconArrowsMaximize, IconMessageCircle, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 
@@ -75,8 +75,10 @@ export function WorkspaceAppSurface({
   environmentId,
   getConfig,
   mode = "fullPage",
+  actions,
 }: {
   entry: ShellAppEntry;
+  actions?: ReactNode;
   mode?: WorkspaceAppMode;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
@@ -144,11 +146,11 @@ export function WorkspaceAppSurface({
     <div className="flex h-full min-h-0 flex-col">
       <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
         <span className="font-medium">{entry.displayName}</span>
-        <div className="flex items-center gap-1">
+        <div className="no-drag flex items-center gap-1">
+          {actions}
           <button
             type="button"
             aria-label={modeLabel}
-            title={modeLabel}
             onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
             className={headerButton}
           >
@@ -161,7 +163,6 @@ export function WorkspaceAppSurface({
           <button
             type="button"
             aria-label="Close app"
-            title="Close app"
             onClick={closeWorkspaceApp}
             className={headerButton}
           >

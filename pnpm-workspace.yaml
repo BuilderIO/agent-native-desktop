@@ -21,6 +21,7 @@ allowBuilds:
   esbuild: true
   msgpackr-extract: true
   msw: false
+  pnpm: false
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false

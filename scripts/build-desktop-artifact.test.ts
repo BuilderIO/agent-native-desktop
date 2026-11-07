@@ -819,6 +819,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         });
         const sourceDir = path.join(tempDir, "server");
         const nativeFiles = [
+          "node_modules/pnpm/bin/pnpm.mjs",
+          "node_modules/@pnpm/exe.win32-x64/pnpm.exe",
           "node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe",
           "node_modules/node-pty/prebuilds/win32-arm64/conpty/OpenConsole.exe",
           "node_modules/node-pty/third_party/conpty/1.0.0/win10-x64/OpenConsole.exe",
@@ -836,6 +838,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const asarPath = path.join(tempDir, "server.asar");
         yield* packWindowsServerAsar({ sourceDir, asarPath, arch: "x64" });
         const unpackedRoot = `${asarPath}.unpacked`;
+        for (const file of [
+          "node_modules/pnpm/bin/pnpm.mjs",
+          "node_modules/@pnpm/exe.win32-x64/pnpm.exe",
+        ]) {
+          assert.isTrue(yield* fs.exists(path.join(unpackedRoot, file)));
+        }
 
         assert.isTrue(
           yield* fs.exists(

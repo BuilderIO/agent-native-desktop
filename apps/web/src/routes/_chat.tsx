@@ -1,3 +1,4 @@
+import { AppCustomizationControls } from "../agent-native/AppCustomizationControls";
 import {
   WorkspaceAppSurface,
   useWorkspaceApp,
@@ -112,6 +113,12 @@ function ChatRouteLayout() {
                 environmentId={primaryEnvironmentId}
                 getConfig={getWorkspaceAppConfig}
                 mode={appMode}
+                actions={
+                  <AppCustomizationControls
+                    entry={workspaceApp}
+                    environmentId={primaryEnvironmentId}
+                  />
+                }
               />
             </div>
           </div>

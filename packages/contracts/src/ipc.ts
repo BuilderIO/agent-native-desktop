@@ -1,3 +1,4 @@
+import type { AppPresentationInput, AppPresentationStatus } from "./appCustomization.ts";
 import * as Schema from "effect/Schema";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1309,6 +1310,8 @@ export interface DesktopBridge {
     complete: (response: DesktopAppActivationResponse) => Promise<void>;
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
+  onAppPresentationChanged: (listener: () => void) => () => void;
+  appPresentation: (input: typeof AppPresentationInput.Type) => Promise<AppPresentationStatus>;
   preview: DesktopPreviewBridge;
 }
 

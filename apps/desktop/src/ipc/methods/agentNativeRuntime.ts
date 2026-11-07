@@ -1,3 +1,5 @@
+import { AppPresentation, installAppPresentation } from "../../agent-native-customizations.ts";
+import { AppPresentationInput, AppPresentationStatus } from "@t3tools/contracts";
 import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
 import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";
 import * as Electron from "electron";
@@ -187,6 +189,35 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       )
         throw new Error("Untrusted native approval sender");
     };
+    const presentation = new AppPresentation(
+      environment.stateDir,
+      (cause) => {
+        Effect.runForkWith(context)(Effect.logError("App presentation failed", cause));
+      },
+      () => {
+        const window = getWindow();
+        if (window && !window.isDestroyed())
+          window.webContents.send("desktop:app-presentation-changed");
+      },
+    );
+    yield* Effect.acquireRelease(
+      Effect.sync(() => installAppPresentation(presentation)),
+      (stop) => Effect.sync(stop),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "desktop:app-presentation",
+        payload: AppPresentationInput,
+        result: AppPresentationStatus,
+        handler: (input, event) =>
+          Effect.tryPromise(async () => {
+            trusted(event);
+            const result = await presentation.execute(input);
+            trusted(event);
+            return result;
+          }),
+      }),
+    );
     if (!options.workspaces) yield* Effect.promise(() => locals.attach(workspaces));
     const updateOrigins = () =>
       registerLocalAppOrigins(
