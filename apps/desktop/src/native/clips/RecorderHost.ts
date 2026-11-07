@@ -187,13 +187,18 @@ export async function createRecorderHost(options: {
       owner.cookies.on("changed", changed);
       stopSettingsWatching = () => owner.cookies.removeListener("changed", changed);
     }
+    const host = settingsHost;
     windows.get(mode)?.destroy();
-    const window = await windowFor(mode);
-    if (!settingsCurrent()) {
-      window.destroy();
+    const window = await windowFor(mode, undefined, advanced ? "advanced" : undefined);
+    if (
+      !settingsCurrent() ||
+      settingsHost !== host ||
+      windows.get(mode) !== window ||
+      window.isDestroyed()
+    ) {
+      if (!window.isDestroyed()) window.destroy();
       throw new Error("Recorder workspace changed");
     }
-    if (advanced) await window.loadFile(document, { hash: "settings?tab=advanced" });
     window.showInactive();
     windows.get("popover")?.hide();
   }
@@ -430,7 +435,7 @@ export async function createRecorderHost(options: {
       Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
     );
   }
-  async function windowFor(mode: Mode, cameraDeviceId?: string) {
+  async function windowFor(mode: Mode, cameraDeviceId?: string, settingsTab?: "advanced") {
     const loadingWindow = loading.get(mode);
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
@@ -548,7 +553,9 @@ export async function createRecorderHost(options: {
           hash:
             mode === "bubble" && cameraDeviceId
               ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
-              : mode,
+              : mode === "settings" && settingsTab
+                ? `${mode}?tab=${settingsTab}`
+                : mode,
         });
       } catch (error) {
         if (!window.isDestroyed()) window.destroy();
