@@ -97,7 +97,7 @@ function fixture(
     }
     action(id: string) {
       const html = decodeURIComponent(this.loads.at(-1)!);
-      const href = [...html.matchAll(/href="([^"]+)"/g)]
+      const href = [...html.matchAll(/\s(?:href|action)="([^"]+)"/g)]
         .map((m) => m[1]!)
         .find((h) => h.endsWith("/" + id));
       NodeAssert.ok(href);
@@ -2303,3 +2303,32 @@ NodeTest.test("late icon from a replaced meeting never patches the new notice", 
     f.surfaces.dispose();
   }
 });
+
+NodeTest.test(
+  "compact offer form submissions retain action authority and expire after dismissal",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    try {
+      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      const offer = f.windows[0]!;
+      const start = offer.action("start");
+      const dismiss = offer.action("dismiss");
+      offer.navigate(start + "?unexpected=value");
+      NodeAssert.deepEqual(f.calls, []);
+      const hidden = offer.hidden;
+      offer.navigate(dismiss + "?");
+      NodeAssert.equal(offer.hidden, hidden + 1);
+      offer.navigate(start + "?");
+      NodeAssert.deepEqual(f.calls, []);
+      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      offer.navigate(start + "?");
+      NodeAssert.deepEqual(f.calls, []);
+      const currentStart = offer.action("start") + "?";
+      offer.navigate(currentStart);
+      offer.navigate(currentStart);
+      NodeAssert.deepEqual(f.calls, ["start"]);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);

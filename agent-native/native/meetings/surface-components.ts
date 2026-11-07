@@ -51,6 +51,23 @@ function ActionLink({
     children ?? action[1],
   );
 }
+function OfferButton({
+  action,
+  prefix,
+  label,
+  className,
+}: {
+  action: Action;
+  prefix: string;
+  label: string;
+  className: string;
+}) {
+  return h(
+    "form",
+    { method: "get", action: prefix + action[0] },
+    h("button", { type: "submit", className }, label),
+  );
+}
 function Transcript({
   note,
   pendingFinish,
@@ -129,7 +146,7 @@ function MeetingOffer(props: Props & { prefix: string }) {
     h(
       "div",
       { className: "offer-mark", "aria-hidden": true },
-      h(IconNotes, { size: 16, stroke: 1.7 }),
+      h(IconNotes, { size: 24, stroke: 1.7 }),
     ),
     h(
       "div",
@@ -143,14 +160,15 @@ function MeetingOffer(props: Props & { prefix: string }) {
         "div",
         { className: "offer-actions" },
         start
-          ? h(ActionLink, { action: start, prefix: props.prefix, className: "offer-start" }, label)
+          ? h(OfferButton, { action: start, prefix: props.prefix, className: "offer-start", label })
           : h("span", { className: "offer-start" }, label),
         dismiss
-          ? h(
-              ActionLink,
-              { action: dismiss, prefix: props.prefix, className: "offer-dismiss" },
-              "Not now",
-            )
+          ? h(OfferButton, {
+              action: dismiss,
+              prefix: props.prefix,
+              className: "offer-dismiss",
+              label: "Not now",
+            })
           : h("span", { className: "offer-dismiss" }, "Not now"),
       ),
     ),

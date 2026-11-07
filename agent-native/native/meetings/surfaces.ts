@@ -524,7 +524,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         return;
       }
-      const match = /^([a-z]+)\/?$/.exec(target);
+      // A nameless GET form may append an empty query. Only the offer uses these forms;
+      // arbitrary query fields still fail the allowlist, as do stale document versions.
+      const actionTarget = kind === "offer" && target.endsWith("?") ? target.slice(0, -1) : target;
+      const match = /^([a-z]+)\/?$/.exec(actionTarget);
       if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
         return;
       // Pressing the notice's primary control joins the meeting and starts the note, in that order.

@@ -46,7 +46,7 @@
     {
       "item": "meeting-offer-mark",
       "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
-      "render": "Local 16px notes icon rendered by React."
+      "render": "Local 24px notes icon rendered by React inside the compact offer mark slot. Existing MIT artwork; no reference path data or artwork used."
     },
     {
       "item": "meeting-notice-app-icon",
