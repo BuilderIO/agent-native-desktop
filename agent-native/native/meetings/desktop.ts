@@ -177,6 +177,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       : notificationPreferences.detectedNotifications &&
         !isDetectedNotificationSilenced(notificationPreferences.silencedAppIds, event);
   let settingsQueue: Promise<void> = Promise.resolve();
+  let preferenceOwner: Owner | undefined;
+  let initializingPreferences: Promise<Owner> | undefined;
   let pausingDetection = false;
   let calendarSnapshot: Record<string, unknown>[] = [];
   let epoch = 0,
@@ -267,6 +269,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     epoch++;
     preferences = defaultMeetingPreferences();
     preferenceStore = undefined;
+    preferenceOwner = undefined;
+    initializingPreferences = undefined;
     calendarSnapshot = [];
     recordingEpoch++;
     clearLive();
@@ -787,21 +791,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const safe = (action: () => Promise<unknown>) => () => {
     void action().catch(report);
   };
-  const enable = async () => {
-    if (disposed) throw new Error("Meeting desktop disposed");
+  const initializePreferences = async (): Promise<Owner> => {
     if (revoking) await revoking;
-    if (disposed) throw new Error("Meeting desktop disposed");
-    if (owner) {
-      const run = await authorize();
-      if (noticesEnabled() && !detection.owner()) {
-        await detection.enable();
-        await authorize(run);
-      }
-      return;
-    }
-    if (enabling) return enabling;
+    if (disposed) throw new MeetingIdentityRevokedError();
+    if (preferenceOwner) return authorizePreferences(preferenceOwner);
+    if (initializingPreferences) return initializingPreferences;
     const token = epoch;
-    const work = (async () => {
+    const work = settingsTransaction(async () => {
       const session = options.session();
       const identity = await readMeetingIdentity(session, origin);
       if (disposed || token !== epoch || options.session() !== session)
@@ -822,22 +818,67 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       const savedV2 = store?.loadV2
         ? await store.loadV2(validateLoad)
         : migrateMeetingPreferences(store ? await store.load() : defaultMeetingPreferences());
-      const saved = legacyPreferences(savedV2);
-      if (disposed || token !== epoch || options.session() !== session)
+      await validateLoad();
+      const run = { session, identity, epoch: token };
+      preferenceOwner = run;
+      preferenceStore = store;
+      preferences = legacyPreferences(savedV2);
+      notificationPreferences = savedV2;
+      preferenceRevision = NodeCrypto.randomUUID();
+      return run;
+    });
+    initializingPreferences = work;
+    try {
+      return await work;
+    } finally {
+      if (initializingPreferences === work) initializingPreferences = undefined;
+    }
+  };
+  const authorizePreferences = async (run: Owner): Promise<Owner> => {
+    const valid = () =>
+      !disposed &&
+      preferenceOwner === run &&
+      run.epoch === epoch &&
+      options.session() === run.session;
+    try {
+      if (!valid()) throw new MeetingIdentityRevokedError();
+      const identity = await readMeetingIdentity(run.session, origin);
+      if (!valid() || identity !== run.identity) throw new MeetingIdentityRevokedError();
+      return run;
+    } catch (error) {
+      if (!disposed && preferenceOwner === run && error instanceof MeetingIdentityRevokedError)
+        await revoke();
+      throw error;
+    }
+  };
+  const enable = async () => {
+    if (disposed) throw new Error("Meeting desktop disposed");
+    if (revoking) await revoking;
+    if (disposed) throw new Error("Meeting desktop disposed");
+    if (owner) {
+      const run = await authorize();
+      if (noticesEnabled() && !detection.owner()) {
+        await detection.enable();
+        await authorize(run);
+      }
+      return;
+    }
+    if (enabling) return enabling;
+    const token = epoch;
+    const work = (async () => {
+      const run = await initializePreferences();
+      await authorizePreferences(run);
+      const savedV2 = notificationPreferences;
+      if (disposed || token !== epoch || options.session() !== run.session)
         throw new MeetingIdentityRevokedError();
       if (
         (savedV2.scheduledNotifications || savedV2.detectedNotifications) &&
         !(await (options.detectionPermissionGranted ?? options.permissionGranted)())
       )
         throw new Error("Meeting detection permission required");
-      if (disposed || token !== epoch || options.session() !== session)
+      if (disposed || token !== epoch || options.session() !== run.session)
         throw new MeetingIdentityRevokedError();
-      const run = { session, identity, epoch: token };
       owner = run;
-      preferenceStore = store;
-      preferences = saved;
-      notificationPreferences = savedV2;
-      preferenceRevision = NodeCrypto.randomUUID();
       try {
         await authorize(run);
         assertCurrent(run);
@@ -1080,6 +1121,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       clearCallNoticeTimer();
       surfaces?.hideNotice();
     }
+    // Preferences can be edited before activation; never start native work on that path.
+    if (!current(run)) return;
     if (!noticesEnabled() && detection.owner()) {
       pausingDetection = true;
       try {
@@ -1097,9 +1140,10 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   const notificationAdapter = createNotificationPreferencesAdapter({
     transaction: settingsTransaction,
     async authorize() {
-      const run = await authorize();
+      const run = await initializePreferences();
+      await authorizePreferences(run);
       return async () => {
-        await authorize(run);
+        await authorizePreferences(run);
       };
     },
     read: () => ({ preferences: notificationPreferences, revision: preferenceRevision }),

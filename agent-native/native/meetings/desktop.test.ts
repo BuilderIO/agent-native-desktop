@@ -2119,3 +2119,130 @@ NodeTest.test("an unrelated detected preference does not dismiss a scheduled not
   NodeAssert.equal(f.hiddenNotices(), hidden);
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "notification fresh controller reads lists and updates without activation",
+  async () => {
+    const f = fixture();
+    f.deny();
+    try {
+      const [read, apps] = await Promise.all([
+        f.desktop.readNotificationPreferences(),
+        f.desktop.listNotificationApplications(),
+      ]);
+      NodeAssert.equal(read.status, "ok");
+      NodeAssert.equal(apps.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: read.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      const saved = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(saved.status, "ok");
+      if (saved.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(saved.snapshot.detectedNotifications, false);
+      NodeAssert.equal(saved.snapshot.scheduledNotifications, true);
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      NodeAssert.equal(f.views.length, 0);
+      NodeAssert.equal(f.snapshots.length, 0);
+      NodeAssert.deepEqual(f.calls, []);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "notification initialization fences owner switch during guarded store load",
+  async () => {
+    let enter!: () => void, release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let commits = 0;
+    const f = fixture({
+      preferencesStore: () => ({
+        load: async () => defaultMeetingPreferences(),
+        save: async () => {},
+        loadV2: async (validate) => {
+          enter();
+          await released;
+          await validate();
+          commits++;
+          return {
+            ...defaultMeetingPreferences(),
+            version: 2,
+            scheduledNotifications: true,
+            detectedNotifications: true,
+            silencedAppIds: [],
+          };
+        },
+      }),
+    });
+    const reading = f.desktop.readNotificationPreferences();
+    await entered;
+    f.switchAccount();
+    release();
+    NodeAssert.equal((await reading).status, "revoked");
+    NodeAssert.equal(commits, 0);
+    NodeAssert.equal(f.desktop.isEnabled(), false);
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    NodeAssert.equal(f.views.length, 0);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "explicit enable after preference initialization uses the saved notification state",
+  async () => {
+    const f = fixture();
+    try {
+      const read = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(read.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      const one = await f.desktop.updateNotificationPreferences(
+        {
+          expectedRevision: read.snapshot.revision,
+          scheduledNotifications: false,
+        },
+        () => true,
+      );
+      if (one.status !== "ok") throw new Error("Missing update");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: one.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      await f.desktop.enable();
+      NodeAssert.equal(f.desktop.isEnabled(), true);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      const after = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(after.status, "ok");
+      if (after.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(after.snapshot.scheduledNotifications, false);
+      NodeAssert.equal(after.snapshot.detectedNotifications, false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
