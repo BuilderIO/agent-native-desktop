@@ -1359,6 +1359,109 @@ describe("recorder surfaces", () => {
     );
     expect(readSignIn).toHaveBeenCalledOnce();
   });
+  it("opens advanced settings in its initial document load", async () => {
+    await using f = await fixture(false, {
+      services: {} as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+    await f.invoke(1, "settingsNavigate", { destination: "settings-server" });
+    expect(f.windows[2]!.loadFile).toHaveBeenCalledOnce();
+    expect(f.windows[2]!.webContents.getURL()).toMatch(/#settings\?tab=advanced$/);
+    expect(f.windows[2]!.showInactive).toHaveBeenCalledOnce();
+  });
+  it.each(["cookie", "replacement", "disposed"] as const)(
+    "does not show advanced settings after its document load outlives %s",
+    async (boundary) => {
+      await using f = await fixture(false, {
+        services: {} as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+        accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+      const loading = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.loadFile.mock.calls.length === 1) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const opening = f.invoke(1, "settingsNavigate", { destination: "settings-server" }).then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const stale = f.windows[2]!;
+      if (boundary === "cookie") f.cookies.emit("changed", {}, { httpOnly: true });
+      else if (boundary === "disposed") f.host.dispose();
+      else await f.invoke(0, "settings");
+      loaded.resolve();
+      await opening;
+      expect(stale.showInactive).not.toHaveBeenCalled();
+      expect(stale.isDestroyed()).toBe(true);
+      if (boundary === "replacement") {
+        expect(f.windows[3]!.isDestroyed()).toBe(false);
+        expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+      }
+    },
+  );
+  it.each([false, true])(
+    "recovers from a rejected advanced settings load with replacement=%s",
+    async (replace) => {
+      await using f = await fixture(false, {
+        services: {} as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+        accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+      const loading = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.loadFile.mock.calls.length === 1) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const opening = f.invoke(1, "settingsNavigate", { destination: "settings-server" });
+      const outcome = opening.catch((error: unknown) => error);
+      await loading.promise;
+      const stale = f.windows[2]!;
+      if (replace) await f.invoke(0, "settings");
+      loaded.reject(new Error("Advanced document failed"));
+      expect(await outcome).toEqual(new Error("Advanced document failed"));
+      expect(stale.isDestroyed()).toBe(true);
+      expect(stale.showInactive).not.toHaveBeenCalled();
+      if (!replace) await f.invoke(0, "settings");
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+    },
+  );
   it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
     await using f = await fixture();
     await f.host.show();
