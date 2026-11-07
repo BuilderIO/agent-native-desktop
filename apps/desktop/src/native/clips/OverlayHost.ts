@@ -109,7 +109,9 @@ export function createRecorderOverlays(options: {
         options.existing("guides")?.destroy();
         return;
       }
+      const epoch = generation;
       const window = await options.window("guides");
+      if (epoch !== generation || options.existing("guides") !== window) return;
       window.setBounds(options.display().bounds);
       window.setIgnoreMouseEvents(true);
       window.showInactive();
@@ -133,6 +135,7 @@ export function createRecorderOverlays(options: {
         window.destroy();
         return;
       }
+      if (options.existing("border") !== window) return;
       window.setBounds(options.display().bounds);
       window.setIgnoreMouseEvents(true);
       window.showInactive();
