@@ -1072,8 +1072,8 @@ export function runRecorderRuntime(nativeUi) {
     setPhase("preparing");
     try {
       const prepared = await bridge.request("prepare");
-      captureToken = prepared && prepared.captureToken;
       if (!current()) return;
+      captureToken = prepared && prepared.captureToken;
       recordingRevoked = false;
       $("save-copy").disabled = false;
       const captureMode = $("mode").value;

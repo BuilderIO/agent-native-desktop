@@ -438,6 +438,7 @@ export async function createRecorderHost(options: {
     const pending = Promise.withResolvers<Electron.BrowserWindow>();
     const work = pending.promise;
     loading.set(mode, work);
+    const epoch = uploadEpoch;
     void (async () => {
       const fullSurface = [
         "countdown",
@@ -459,6 +460,8 @@ export async function createRecorderHost(options: {
           bubbleCutout = false;
         }
       }
+      if (mode === "bubble" && (disposed || epoch !== uploadEpoch || !current() || !active()))
+        throw new Error("Camera preview is no longer active");
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
         width:
@@ -540,12 +543,17 @@ export async function createRecorderHost(options: {
           send("popover", "hide");
           window.hide();
         });
-      await window.loadFile(document, {
-        hash:
-          mode === "bubble" && cameraDeviceId
-            ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
-            : mode,
-      });
+      try {
+        await window.loadFile(document, {
+          hash:
+            mode === "bubble" && cameraDeviceId
+              ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
+              : mode,
+        });
+      } catch (error) {
+        if (!window.isDestroyed()) window.destroy();
+        throw error;
+      }
       if (disposed) {
         window.destroy();
         throw new Error("Recorder closed");
@@ -575,6 +583,7 @@ export async function createRecorderHost(options: {
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
+      loading.delete(mode);
     }
   }
   async function show(anchor?: Bounds) {

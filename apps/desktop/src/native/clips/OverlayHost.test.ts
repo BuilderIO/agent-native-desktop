@@ -138,6 +138,33 @@ describe("native recording overlays", () => {
       expect(replacement.destroy).not.toHaveBeenCalled();
     },
   );
+  it.each(["hide", "clear", "replace"] as const)(
+    "does not show a preparing window that finishes loading after %s",
+    async (boundary) => {
+      const f = fixture();
+      const loading = Promise.withResolvers<Electron.BrowserWindow>();
+      f.create.mockReturnValueOnce(loading.promise);
+      const window = f.makeWindow("preparing");
+      const showing = f.overlays.showPreparing();
+      if (boundary === "clear") f.overlays.clear();
+      else f.overlays.hidePreparing();
+      const replacement = boundary === "replace" ? f.makeWindow("preparing") : undefined;
+      if (replacement) {
+        f.create.mockResolvedValueOnce(replacement as unknown as Electron.BrowserWindow);
+        await f.overlays.showPreparing();
+      }
+      loading.resolve(window as unknown as Electron.BrowserWindow);
+      await showing;
+      expect(window.setBounds).not.toHaveBeenCalled();
+      expect(window.setIgnoreMouseEvents).not.toHaveBeenCalled();
+      expect(window.showInactive).not.toHaveBeenCalled();
+      if (replacement) {
+        expect(f.windows.get("preparing")).toBe(replacement);
+        expect(replacement.showInactive).toHaveBeenCalledOnce();
+        expect(replacement.destroy).not.toHaveBeenCalled();
+      }
+    },
+  );
   it("marks the recording border as click-through and drops stale pending borders", async () => {
     const f = fixture();
     const rect = { x: 0.1, y: 0.1, width: 0.7, height: 0.6 };
