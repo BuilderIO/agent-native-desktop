@@ -61,10 +61,8 @@ export interface SettingsHostOptions {
   /** Which shortcut keys this host can actually honour; an unhandled key is refused rather than
    *  registered as a dead global accelerator. Defaults to every key when a shortcutAction exists. */
   handlesShortcut?: (key: ShortcutKey) => boolean;
-  /** Called when a shortcut preference is saved, before this host registers the new value: a host that
-   *  registered the launch-time value itself (Clips does, for start/stop and the popover accelerator)
-   *  drops it here so only the new value stays live; return a rollback for a refused replacement. */
-  onShortcutSaved?: (key: ShortcutKey, value: string) => void | (() => void);
+  /** Recorder shortcuts outlive the account-scoped settings window. */
+  setShortcut?: (key: ShortcutKey, value: string, previous?: string) => void | (() => void);
   /** Source app.tsx:7363 sends the native command show_region_guide_editor, which opens the guide
    *  editor overlay; the host that owns the windows supplies it rather than the service layer. */
   onShowRegionGuideEditor?: () => Promise<void> | void;
@@ -111,7 +109,7 @@ export function createSettingsHost(options: SettingsHostOptions) {
     cancelShortcut: "Cancel recording",
     pauseShortcut: "Pause/resume recording",
   };
-  async function registerShortcut(key: PreferenceKey, value: string) {
+  async function registerShortcut(key: PreferenceKey, value: string, previous?: string) {
     current();
     if (!isShortcut(key) || !options.shortcutAction || !(options.handlesShortcut?.(key) ?? true))
       throw new SettingsError("unavailable");
@@ -137,28 +135,29 @@ export function createSettingsHost(options: SettingsHostOptions) {
       !/^(?:(?:Cmd|Ctrl|Alt|Shift|Super|CommandOrControl)\+)+[A-Za-z0-9 ]{1,24}$/.test(value)
     )
       throw new SettingsError("invalid");
-    // A host that registered this key at launch releases its own accelerator first, so the value is not
-    // refused as "already registered" (and a replacement never leaves two live accelerators).
-    const rollback = options.onShortcutSaved?.(key, value);
-    try {
-      if (value && accelerators.isRegistered(value))
-        throw new SettingsError("invalid", needsDifferent);
-      if (
-        value &&
-        !accelerators.register(value, () => {
-          try {
-            current();
-          } catch {
-            return;
-          }
-          options.shortcutAction?.(key);
-        })
-      )
-        throw new SettingsError("operation_failed");
-    } catch (error) {
-      rollback?.();
-      throw error;
+    if (options.setShortcut) {
+      try {
+        return options.setShortcut(key, value, previous);
+      } catch (error) {
+        if (error instanceof SettingsError && error.code === "invalid")
+          throw new SettingsError("invalid", needsDifferent);
+        throw error;
+      }
     }
+    if (value && accelerators.isRegistered(value))
+      throw new SettingsError("invalid", needsDifferent);
+    if (
+      value &&
+      !accelerators.register(value, () => {
+        try {
+          current();
+        } catch {
+          return;
+        }
+        options.shortcutAction?.(key);
+      })
+    )
+      throw new SettingsError("operation_failed");
     if (old) accelerators.unregister(old);
     if (value) owned.set(key, value);
     else owned.delete(key);

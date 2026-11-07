@@ -1275,6 +1275,138 @@ describe("recorder surfaces", () => {
     },
   );
 
+  it.each([
+    { key: "recordShortcut", boundary: "cookie" },
+    { key: "popoverShortcut", boundary: "cookie" },
+    { key: "recordShortcut", boundary: "invalidate" },
+    { key: "popoverShortcut", boundary: "invalidate" },
+  ] as const)("keeps $key live after settings scope $boundary", async ({ key, boundary }) => {
+    await using f = await fixture(false, {
+      services: {} as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+    mocks.isRegistered.mockImplementation((value) => live.has(value));
+    mocks.unregister.mockImplementation((value) => live.delete(value));
+    mocks.register.mockImplementation((value, callback) => {
+      if (live.has(value)) return false;
+      live.set(value, callback);
+      return true;
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+9" }),
+    ).resolves.toMatchObject({ ok: true });
+    if (boundary === "cookie") f.cookies.emit("changed", {}, { httpOnly: true });
+    else f.host.invalidate();
+    expect(f.windows[1]!.destroyed).toBe(true);
+    expect(live.get("Ctrl+Shift+9")).toBeTypeOf("function");
+    const shown = f.windows[0]!.showInactive.mock.calls.length;
+    live.get("Ctrl+Shift+9")!();
+    await vi.waitFor(() =>
+      expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+    );
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(2, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+9" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.invoke(2, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+8" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(live.has("Ctrl+Shift+9")).toBe(false);
+    expect(live.get("Ctrl+Shift+8")).toBeTypeOf("function");
+    expect(
+      JSON.parse(
+        await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+      ),
+    ).toMatchObject({ [key]: "Ctrl+Shift+8" });
+    f.host.dispose();
+    expect(live.has("Ctrl+Shift+8")).toBe(false);
+  });
+
+  it.each(["none", "same", "different"] as const)(
+    "rolls back an unpersisted shortcut with %s superseding save",
+    async (superseding) => {
+      await using f = await fixture(
+        false,
+        {
+          services: {} as import("./SettingsServices.ts").SettingsServices,
+          openSignIn: async () => {},
+          login: { get: () => false, set: () => {} },
+        },
+        undefined,
+        { recordShortcut: "Ctrl+Shift+8" },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value)) return false;
+        live.set(value, callback);
+        return true;
+      });
+      const original = live.get("Ctrl+Shift+8");
+      await f.host.show();
+      await f.invoke(0, "settings");
+      const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let blocked = false;
+      vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+        if (String(args[0]).endsWith(".tmp") && !blocked) {
+          blocked = true;
+          entered.resolve();
+          await release.promise;
+        }
+        return fs.open(...args);
+      });
+      try {
+        const saving = f.invoke(1, "settings", {
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+9",
+        });
+        await entered.promise;
+        f.cookies.emit("changed", {}, { httpOnly: true });
+        const expected =
+          superseding === "none"
+            ? "Ctrl+Shift+8"
+            : superseding === "same"
+              ? "Ctrl+Shift+9"
+              : "Ctrl+Shift+7";
+        if (superseding !== "none") {
+          await f.invoke(0, "settings");
+          await expect(
+            f.invoke(2, "settings", {
+              operation: "preference.set",
+              key: "recordShortcut",
+              value: expected,
+            }),
+          ).resolves.toMatchObject({ ok: true });
+        }
+        release.resolve();
+        await expect(saving).resolves.toMatchObject({ ok: false, code: "session_changed" });
+        if (superseding === "none") {
+          expect(live.has("Ctrl+Shift+9")).toBe(false);
+          expect(live.get("Ctrl+Shift+8")).toBe(original);
+        } else {
+          expect(live.has("Ctrl+Shift+8")).toBe(false);
+          expect(live.get(expected)).toBeTypeOf("function");
+        }
+        expect(
+          JSON.parse(
+            await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+          ),
+        ).toMatchObject({ recordShortcut: expected });
+      } finally {
+        release.resolve();
+        vi.mocked(NodeFSP.open).mockImplementation(fs.open);
+      }
+    },
+  );
+
   it.each([false, true])(
     "preserves the custom shortcut if restoring its default fails (settings-owned %s)",
     async (settingsOwned) => {

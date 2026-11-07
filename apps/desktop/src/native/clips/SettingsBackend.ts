@@ -112,7 +112,11 @@ export interface BackendOptions {
   ) => Promise<{ native: boolean; builder: boolean; gemini: boolean; groq: boolean }>;
   getLogin?: () => Promise<boolean>;
   setLogin?: (enabled: boolean) => Promise<void>;
-  registerShortcut?: (key: PreferenceKey, value: string) => Promise<void>;
+  registerShortcut?: (
+    key: PreferenceKey,
+    value: string,
+    previous?: string,
+  ) => Promise<void | (() => void)>;
 }
 const nativeOperations = new Set<NativeOperation>([
   "get_feature_config",
@@ -584,10 +588,15 @@ export function createSettingsBackend(options: BackendOptions) {
       try {
         const previous = await readPreferencesFile();
         check();
+        let rollbackShortcut: void | (() => void) = undefined;
         if (shortcutKeys.has(key)) {
           if (!options.registerShortcut) throw new SettingsError("unavailable");
           try {
-            await options.registerShortcut(key, value as string);
+            rollbackShortcut = await options.registerShortcut(
+              key,
+              value as string,
+              typeof previous[key] === "string" ? (previous[key] as string) : "",
+            );
           } catch (error) {
             if (error instanceof SettingsError) throw error;
             throw new SettingsError("operation_failed");
@@ -604,7 +613,13 @@ export function createSettingsBackend(options: BackendOptions) {
           // claim rollback: another owner may already observe or update the file.
           if (written || (error instanceof SettingsError && error.code === "outcome_uncertain"))
             throw new SettingsError("outcome_uncertain");
-          if (
+          if (rollbackShortcut) {
+            try {
+              rollbackShortcut();
+            } catch {
+              /* Preserve the original failure. */
+            }
+          } else if (
             shortcutKeys.has(key) &&
             options.registerShortcut &&
             options.isCurrent() &&
