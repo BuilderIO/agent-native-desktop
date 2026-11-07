@@ -1797,6 +1797,74 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
     expect(f.windows[1]!.isDestroyed()).toBe(false);
   });
+  it.each(["finishing", "disposed"] as const)(
+    "does not create a camera bubble after its preference read outlives %s",
+    async (boundary) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const reading = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const read = vi.spyOn(NodeFSP, "readFile").mockImplementationOnce(async () => {
+        reading.resolve();
+        await release.promise;
+        return '"small"';
+      });
+      try {
+        const recording = f.invoke(0, "recording", { camera: true }).then(
+          () => "resolved",
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        await reading.promise;
+        if (boundary === "finishing") await f.invoke(0, "finishing", { durationMs: 1000 });
+        else f.host.dispose();
+        release.resolve();
+        expect(await recording).toBe("Camera preview is no longer active");
+        expect(f.windows).toHaveLength(2);
+        if (boundary === "finishing")
+          expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+      } finally {
+        release.resolve();
+        read.mockRestore();
+      }
+    },
+  );
+  it("does not attach an old camera preference read to a replacement recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const read = vi.spyOn(NodeFSP, "readFile").mockImplementationOnce(async () => {
+      reading.resolve();
+      await release.promise;
+      return '"small"';
+    });
+    try {
+      const recording = f.invoke(0, "recording", { camera: true }).then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      await reading.promise;
+      f.host.invalidate();
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      const replacement = f.invoke(0, "recording", { camera: true }).then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      release.resolve();
+      expect(await recording).toBe("Camera preview is no longer active");
+      expect(await replacement).toBe("resolved");
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+      expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+    } finally {
+      release.resolve();
+      read.mockRestore();
+    }
+  });
   it("does not show a camera bubble that finishes loading after recording finishes", async () => {
     await using f = await fixture();
     await f.host.show();
