@@ -37,7 +37,12 @@ async function fixture(platform: NodeJS.Platform, executable: string) {
     root,
     upstream,
     runCommand,
-    compiler: new AppCompiler(NodePath.join(root, "state"), executable, platform),
+    compiler: new AppCompiler(
+      NodePath.join(root, "state"),
+      executable,
+      platform,
+      "unused-by-source-only-fixture",
+    ),
   };
 }
 
