@@ -1,8 +1,19 @@
 import * as Schema from "effect/Schema";
 import { ProjectId, EnvironmentId, ThreadId } from "./baseSchemas.ts";
 
+export const AppCustomizationAppId = Schema.Literals([
+  "mail-2",
+  "calendar-2",
+  "content-2",
+  "tasks-2",
+  "crm-2",
+  "analytics-2",
+  "meeting-notes-2",
+  "voice-2",
+  "clips",
+]);
 export const AppCustomizationInput = Schema.Struct({
-  appId: Schema.Literal("mail-2"),
+  appId: AppCustomizationAppId,
   operation: Schema.Literals(["status", "prepare", "select-thread", "apply", "sync"]),
   sourceRoot: Schema.optional(Schema.String),
   threadId: Schema.optional(ThreadId),

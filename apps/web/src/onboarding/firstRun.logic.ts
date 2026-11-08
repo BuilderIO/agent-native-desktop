@@ -34,6 +34,7 @@ interface FirstRunWorkspaceInput {
 }
 
 interface FirstRunDecisionInput {
+  readonly appOnboardingActive?: boolean;
   readonly enabled: boolean;
   readonly hydrated: boolean;
   readonly completed: boolean;
@@ -110,6 +111,8 @@ export function resolveFirstRunDecision(input: FirstRunDecisionInput): {
   readonly decision: FirstRunDecision;
   readonly persistCompletion: boolean;
 } {
+  if (input.enabled && input.hydrated && input.appOnboardingActive)
+    return { decision: "wizard", persistCompletion: false };
   if (!input.enabled || (input.hydrated && input.completed)) {
     return { decision: "app", persistCompletion: false };
   }

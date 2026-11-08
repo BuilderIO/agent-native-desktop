@@ -13,7 +13,13 @@ import {
   clientForkLocalPath,
   createClientForkHandler,
 } from "@agent-native/customizations/protocol";
-import { appOriginForProfile } from "@agent-native/shell/appProfile";
+import {
+  appOriginForProfile,
+  DESKTOP_WORKSPACES,
+  DESKTOP_ORIGIN_ALLOWLIST,
+  resolveWorkspaceApps,
+} from "@agent-native/shell/appProfile";
+const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 import { ClientPresentationInterceptor } from "./interceptor.ts";
 
 const decodeScope = Schema.decodeUnknownSync(
@@ -61,12 +67,13 @@ export class AppPresentation {
         navigation === generation &&
         this.loaded.get(guest.session) === scope &&
         this.activeArtifacts.get(guest.session) === artifact;
-      if (!scope || new URL(guest.getURL()).origin !== "https://beta.mail-2.agent-native.com")
-        return;
+      if (!scope) return;
+      const origin = appOriginForProfile(decodeScope(scope)[1]);
+      if (!origin || new URL(guest.getURL()).origin !== origin) return;
       if (
         clientForkLocalPath(
           new Request(guest.getURL(), { headers: { "sec-fetch-dest": "document" } }),
-          "https://beta.mail-2.agent-native.com",
+          origin,
         ) !== "index.html"
       )
         return;
@@ -108,9 +115,15 @@ export class AppPresentation {
     if (environmentId !== local)
       throw new Error("My version requires the desktop's local environment");
     const origin = appOriginForProfile(profileId);
-    if (origin !== "https://beta.mail-2.agent-native.com")
+    if (!origin || !catalog.some((entry) => entry.profileId === profileId && entry.catalogId))
       throw new Error("This app does not support customization yet");
     return origin;
+  }
+  private appId(scope: string) {
+    const profileId = decodeScope(scope)[1];
+    const entry = catalog.find((entry) => entry.profileId === profileId);
+    if (!entry?.catalogId) throw new Error("App source is not in the catalog");
+    return entry.catalogId;
   }
   private file(scope: string) {
     const [, profileId] = decodeScope(scope);
@@ -137,14 +150,14 @@ export class AppPresentation {
   async restore(scope: string, session: Session) {
     // Other apps and remote environment sessions never install a local presentation.
     const [, profile] = decodeScope(scope);
-    if (appOriginForProfile(profile) !== "https://beta.mail-2.agent-native.com") return;
+    if (!catalog.some((entry) => entry.profileId === profile && entry.catalogId)) return;
     const local = (
       await NodeFSP.readFile(NodePath.join(this.stateDir, "environment-id"), "utf8")
     ).trim();
     if (decodeScope(scope)[0] !== local) return;
     this.sessions.set(scope, session);
     if (!this.watchers.has(scope)) {
-      const directory = NodePath.join(this.stateDir, "app-customizations", "mail-2");
+      const directory = NodePath.join(this.stateDir, "app-customizations", this.appId(scope));
       await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
       const watcher = NodeFS.watch(directory, (_event, file) => {
         if (file !== "state.json" || this.closed) return;
@@ -245,13 +258,13 @@ export class AppPresentation {
     const state = decodeBuild(
       JSON.parse(
         await NodeFSP.readFile(
-          NodePath.join(this.stateDir, "app-customizations", "mail-2", "state.json"),
+          NodePath.join(this.stateDir, "app-customizations", this.appId(scope), "state.json"),
           "utf8",
         ),
       ),
     );
     const builds = await NodeFSP.realpath(
-      NodePath.join(this.stateDir, "app-customizations", "mail-2", "builds"),
+      NodePath.join(this.stateDir, "app-customizations", this.appId(scope), "builds"),
     );
     for (const artifact of [state.artifactPath, state.previousArtifactPath]) {
       if (artifact && !(await NodeFSP.realpath(artifact)).startsWith(`${builds}${NodePath.sep}`))

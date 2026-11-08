@@ -26,6 +26,15 @@ async function fixture(platform: NodeJS.Platform, executable: string) {
     NodePath.join(upstream, "templates", "mail-2", "inbox.ts"),
     "export const density = 32;",
   );
+  await NodeFSP.mkdir(NodePath.join(upstream, "templates", "tasks-2"), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(upstream, "templates", "tasks-2", "package.json"),
+    JSON.stringify({ name: "tasks-2" }),
+  );
+  await NodeFSP.writeFile(
+    NodePath.join(upstream, "templates", "tasks-2", "board.ts"),
+    "export const columns = 3;",
+  );
   await runCommand("git", ["init", "-q"], upstream);
   await runCommand("git", ["add", "."], upstream);
   await runCommand(
@@ -84,6 +93,22 @@ describe("app source lifecycle", () => {
             expect(await runCommand("git", ["rev-parse", "HEAD"], state.workspaceRoot)).toBe(
               state.baselineSha,
             );
+            const otherApp = await restarted.execute("tasks-2", "prepare");
+            expect(otherApp.sourceRoot).toBe(upstream);
+            expect(otherApp.workspaceRoot).not.toBe(state.workspaceRoot);
+            if (!otherApp.workspaceRoot) throw new Error("Missing second app source");
+            expect(
+              await NodeFSP.readFile(
+                NodePath.join(otherApp.workspaceRoot, "templates", "tasks-2", "board.ts"),
+                "utf8",
+              ),
+            ).toContain("columns = 3");
+            expect(
+              await NodeFSP.readFile(
+                NodePath.join(state.workspaceRoot, "templates", "mail-2", "inbox.ts"),
+                "utf8",
+              ),
+            ).toContain("24");
           } finally {
             await NodeFSP.rm(root, { recursive: true, force: true });
           }

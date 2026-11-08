@@ -76,9 +76,11 @@ export function WorkspaceAppSurface({
   getConfig,
   mode = "fullPage",
   actions,
+  showHeader = true,
 }: {
   entry: ShellAppEntry;
   actions?: ReactNode;
+  showHeader?: boolean;
   mode?: WorkspaceAppMode;
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
@@ -144,32 +146,34 @@ export function WorkspaceAppSurface({
   const modeLabel = mode === "fullPage" ? "Open chat" : "Full page";
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
-        <span className="font-medium">{entry.displayName}</span>
-        <div className="no-drag flex items-center gap-1">
-          {actions}
-          <button
-            type="button"
-            aria-label={modeLabel}
-            onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
-            className={headerButton}
-          >
-            {mode === "fullPage" ? (
-              <IconMessageCircle size={16} />
-            ) : (
-              <IconArrowsMaximize size={16} />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Close app"
-            onClick={closeWorkspaceApp}
-            className={headerButton}
-          >
-            <IconX size={16} />
-          </button>
-        </div>
-      </header>
+      {showHeader ? (
+        <header className="drag-region flex h-12 shrink-0 select-none items-center justify-between border-b border-border px-4">
+          <span className="font-medium">{entry.displayName}</span>
+          <div className="no-drag flex items-center gap-1">
+            {actions}
+            <button
+              type="button"
+              aria-label={modeLabel}
+              onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
+              className={headerButton}
+            >
+              {mode === "fullPage" ? (
+                <IconMessageCircle size={16} />
+              ) : (
+                <IconArrowsMaximize size={16} />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="Close app"
+              onClick={closeWorkspaceApp}
+              className={headerButton}
+            >
+              <IconX size={16} />
+            </button>
+          </div>
+        </header>
+      ) : null}
       {viewError?.key === key && (
         <div role="alert" className="p-4 text-sm">
           {viewError.message}

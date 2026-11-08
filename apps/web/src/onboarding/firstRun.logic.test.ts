@@ -23,6 +23,18 @@ const freshWorkspace = {
 } as const;
 
 describe("resolveFirstRunDecision", () => {
+  it("resumes app setup after its customization creates projects and threads", () => {
+    expect(
+      resolveFirstRunDecision({
+        ...freshWorkspace,
+        appOnboardingActive: true,
+        projectCount: 4,
+        threadCount: 5,
+        workspaceFresh: false,
+      }),
+    ).toEqual({ decision: "wizard", persistCompletion: false });
+  });
+
   it("opens the wizard for an authoritative fresh workspace", () => {
     expect(resolveFirstRunDecision(freshWorkspace)).toEqual({
       decision: "wizard",

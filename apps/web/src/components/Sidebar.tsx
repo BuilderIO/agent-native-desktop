@@ -1085,7 +1085,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const workspaceAppEntries = useWorkspaceAppEntries();
-  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
+  const selectedAppKeys = useClientSettings((settings) => settings.workspaceAppKeys);
+  const shellAppEntries =
+    isElectron && isPreviewSupportedInRuntime()
+      ? workspaceAppEntries.filter(
+          (entry) =>
+            selectedAppKeys === null ||
+            selectedAppKeys.includes(JSON.stringify([entry.workspaceId, entry.appId])),
+        )
+      : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -3644,6 +3652,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
         <AppCatalog entries={shellAppEntries} onOpen={openWorkspaceApp} />
+        {isElectron && isPreviewSupportedInRuntime() ? (
+          <div className="px-4 pb-2">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => void router.navigate({ to: "/welcome" })}
+            >
+              Choose apps
+            </Button>
+          </div>
+        ) : null}
       </SidebarContent>
       <SidebarChromeFooter />
     </>

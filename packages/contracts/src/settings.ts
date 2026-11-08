@@ -1,3 +1,4 @@
+import { MessageId, EnvironmentId } from "./baseSchemas.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -348,6 +349,21 @@ export type ModelPreferences = {
   readonly providerModelPreferences: typeof ProviderModelPreferences.Type;
 };
 
+const AppCustomizationJob = Schema.Struct({
+  environmentId: EnvironmentId,
+  appId: Schema.String,
+  profileId: Schema.String,
+  threadId: ThreadId,
+  messageId: MessageId,
+});
+
+const AppOnboardingDraft = Schema.Struct({
+  step: Schema.Literals(["apps", "agent", "customize", "done"]),
+  appKey: Schema.optional(Schema.String),
+  threadId: Schema.optional(ThreadId),
+  messageId: Schema.optional(MessageId),
+});
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -446,6 +462,15 @@ export const ClientSettingsSchema = Schema.Struct({
   fontSmoothing: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  appCustomizationRuns: Schema.Array(AppCustomizationJob).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  appOnboarding: Schema.NullOr(AppOnboardingDraft).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  workspaceAppKeys: Schema.NullOr(Schema.Array(Schema.String)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   persistComposerContextStrip: Schema.Boolean.pipe(
@@ -1750,6 +1775,9 @@ export const ClientSettingsPatch = Schema.Struct({
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  appCustomizationRuns: Schema.optionalKey(Schema.Array(AppCustomizationJob)),
+  appOnboarding: Schema.optionalKey(Schema.NullOr(AppOnboardingDraft)),
+  workspaceAppKeys: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
   fontSizeCode: Schema.optionalKey(CodeFontSize),

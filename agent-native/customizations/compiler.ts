@@ -4,11 +4,17 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
-import { AppCustomizationStatus, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import {
+  AppCustomizationStatus,
+  AppCustomizationAppId,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { createCommandRunner, buildEnvironment, type CommandRunner } from "./process.ts";
 import { sparseForkSource, verifyClientAssets } from "./source.ts";
 
 const decodeStatus = Schema.decodeUnknownSync(AppCustomizationStatus);
+const isCustomizationAppId = Schema.is(AppCustomizationAppId);
 const lanes = new Map<string, Promise<void>>();
 
 export class AppCompiler {
@@ -25,7 +31,7 @@ export class AppCompiler {
     this.nodePath = nodePath;
   }
   directory(appId: string) {
-    if (appId !== "mail-2") throw new Error("This app has no desktop client build yet");
+    if (!isCustomizationAppId(appId)) throw new Error("App is not in the customization catalog");
     return NodePath.join(this.root, appId);
   }
   async status(appId: string): Promise<AppCustomizationStatus> {
@@ -92,6 +98,17 @@ export class AppCompiler {
       if (target) await update(target);
       if (!state.workspaceRoot) {
         const copyStarted = NodePerfHooks.performance.now();
+        if (!sourceRoot) {
+          try {
+            sourceRoot = (
+              await NodeFSP.readFile(NodePath.join(this.root, "source-workspace"), "utf8")
+            ).trim();
+          } catch (error) {
+            if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
+              throw error;
+            sourceRoot = (await this.status("mail-2")).sourceRoot ?? undefined;
+          }
+        }
         if (!sourceRoot || !NodePath.isAbsolute(sourceRoot))
           throw new Error(
             "Choose the local app-source workspace first. This app's source is not publicly distributed yet.",
@@ -99,6 +116,9 @@ export class AppCompiler {
         const sha = await this.runCommand("git", ["rev-parse", "HEAD"], sourceRoot);
         const source = NodePath.join(this.directory(appId), "source");
         await update({ phase: "preparing", error: null });
+        await NodeFSP.writeFile(NodePath.join(this.root, "source-workspace"), sourceRoot, {
+          mode: 0o600,
+        });
         const temporary = `${source}-${NodeCrypto.randomUUID()}`;
         try {
           await this.runCommand(

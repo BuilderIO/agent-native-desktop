@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+import { AppCustomizationAppId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { readThreadShell } from "../state/entities";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -19,6 +21,8 @@ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { waitForProject } from "../state/entities";
 import { formatEnvironmentQueryError } from "../state/query";
 
+const isCustomizationAppId = Schema.is(AppCustomizationAppId);
+
 export function AppCustomizationControls({
   entry,
   environmentId,
@@ -26,10 +30,11 @@ export function AppCustomizationControls({
   entry: ShellAppEntry;
   environmentId: EnvironmentId | null;
 }) {
+  const appId = isCustomizationAppId(entry.catalogId) ? entry.catalogId : null;
   const run = useAtomCommand(customizeApp, { reportFailure: true });
   const readStatus = useEffectEvent(() => {
-    if (!environmentId) throw new Error("Local environment unavailable");
-    return run({ environmentId, input: { appId: "mail-2", operation: "status" } });
+    if (!environmentId || !appId) throw new Error("Local environment unavailable");
+    return run({ environmentId, input: { appId, operation: "status" } });
   });
   const allowed = useAtomValue(customizeApp.permissionAtom(environmentId));
   const newThread = useNewThreadHandler();
@@ -38,7 +43,7 @@ export function AppCustomizationControls({
   const [presentation, setPresentation] = useState<AppPresentationStatus | null>(null);
   const [activity, setActivity] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const supported = entry.catalogId === "mail-2";
+  const supported = appId !== null;
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const change = async (operation: "status" | "original" | "mine") => {
     if (!bridge || !environmentId)
@@ -55,10 +60,10 @@ export function AppCustomizationControls({
     operation: "status" | "prepare" | "apply" | "sync",
     sourceRoot?: string,
   ) => {
-    if (!environmentId) throw new Error("Local environment is unavailable");
+    if (!environmentId || !appId) throw new Error("Local environment is unavailable");
     const result = await run({
       environmentId,
-      input: { appId: "mail-2", operation, ...(sourceRoot ? { sourceRoot } : {}) },
+      input: { appId, operation, ...(sourceRoot ? { sourceRoot } : {}) },
     });
     if (result._tag !== "Success") throw new Error(formatEnvironmentQueryError(result.cause));
     setState(result.value);
@@ -71,18 +76,16 @@ export function AppCustomizationControls({
       await task();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "App operation failed");
-    } finally {
-      setActivity(null);
     }
+    setActivity(null);
   };
   const customize = () =>
     perform("Opening source…", async () => {
+      if (!appId) throw new Error("App source is unavailable");
       await change("status");
       let current = state ?? (await execute("status"));
       if (!current.workspaceRoot) {
-        const sourceRoot = await bridge?.pickFolder();
-        if (!sourceRoot) return;
-        current = await execute("prepare", sourceRoot);
+        current = await execute("prepare");
       }
       if (!environmentId || !current.projectId)
         throw new Error("Customization project is unavailable");
@@ -98,13 +101,12 @@ export function AppCustomizationControls({
       }
       const draft = await newThread(ref, {
         envMode: "worktree",
-        prompt:
-          "Customize Mail in this isolated worktree. You may edit any client file, including packages/core and packages/toolkit. Preserve AGENTS.md, hosted actions, authentication, routes, and localization. Do not start a dev server; use Apply in the app header to build and view your changes.",
+        prompt: `Customize ${entry.displayName} in this isolated worktree. You may edit any client file, including packages/core and packages/toolkit. Preserve AGENTS.md, hosted actions, authentication, routes, and localization. Do not start a dev server; use Apply in the app header to build and view your changes.`,
       });
       if (!draft) throw new Error("Could not open the customization thread");
       const result = await run({
         environmentId,
-        input: { appId: "mail-2", operation: "select-thread", threadId: draft.threadId },
+        input: { appId, operation: "select-thread", threadId: draft.threadId },
       });
       if (result._tag !== "Success") throw new Error("Could not retain the customization thread");
       setState(result.value);

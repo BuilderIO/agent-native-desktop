@@ -1,3 +1,5 @@
+import { isElectron } from "../env";
+import { AppOnboarding } from "../components/onboarding/AppOnboarding";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -32,6 +34,7 @@ function WelcomeRouteView() {
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
   const localAvailable = authGateState.status === "authenticated";
+  if (isElectron && !resumeEnvironmentId) return <AppOnboarding />;
   return (
     <>
       <NoProjectsHero />

@@ -78,6 +78,7 @@ export function FirstRunGate({
   const hydrationStatus = useClientSettingsHydrationStatus();
   const hydrated = hydrationStatus === "ready";
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
+  const appOnboarding = useClientSettings((settings) => settings.appOnboarding);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const { isReady: environmentCatalogReady } = useEnvironments();
   const projects = useProjects();
@@ -116,6 +117,7 @@ export function FirstRunGate({
     ? resolveHostedFirstRunDecision(hydrated)
     : resolveFirstRunDecision({
         enabled,
+        appOnboardingActive: appOnboarding !== null,
         hydrated,
         completed: onboardingCompletedAt !== null,
         bootstrapped,

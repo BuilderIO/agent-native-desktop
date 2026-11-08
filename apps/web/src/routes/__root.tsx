@@ -1,3 +1,4 @@
+import { AppCustomizationCoordinator } from "../agent-native/AppCustomizationCoordinator";
 import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -164,6 +165,15 @@ function RootRouteBranch() {
     return hostedPromptLinkLanding;
   }
 
+  if (pathname === "/welcome" && isElectron)
+    return (
+      <>
+        <ChatGptWelcomeCoordinator />
+        <ConfirmDialogHost />
+        <Outlet />
+      </>
+    );
+
   if (pathname === "/welcome") {
     return (
       <>
@@ -193,6 +203,7 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
+      {isElectron ? <AppCustomizationCoordinator /> : null}
       <FirstRunGate
         enabled={primaryEnvironmentAuthenticated}
         hostedStatic={authGateState.status === "hosted-static"}

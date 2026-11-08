@@ -104,7 +104,7 @@ const make = Effect.gen(function* () {
         .bootstrap({
           commandId: CommandId.make(`customize-app:${id}`),
           projectId: ProjectId.make(id),
-          title: "My Mail",
+          title: `My ${input.appId.replace(/-2$/, "").replaceAll("-", " ")}`,
           workspaceRoot: state.workspaceRoot,
         })
         .pipe(

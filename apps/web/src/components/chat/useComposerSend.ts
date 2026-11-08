@@ -1,3 +1,7 @@
+import { useAppCustomization } from "../../agent-native/useAppCustomization";
+import { matchAppCustomizationPrompt } from "../../agent-native/customizationIntent";
+import { workspaceAppEntries, openWorkspaceApp } from "@agent-native/shell";
+import { isElectron } from "../../env";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -337,6 +341,7 @@ export function useComposerSend(input: ComposerSendInput) {
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
+  const appCustomization = useAppCustomization();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const planModeEnabled = useEnvironmentSettings(environmentId, selectPlanModeEnabled);
@@ -908,6 +913,39 @@ export function useComposerSend(input: ComposerSendInput) {
       text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
     });
     if (composerRef.current?.validateProviderInput(outgoingMessageText) === false) {
+      return;
+    }
+
+    const customizationEntry =
+      isElectron &&
+      composerFiles.length === 0 &&
+      composerImages.length === 0 &&
+      multipleModelSelections === null
+        ? matchAppCustomizationPrompt(messageTextForSend, workspaceAppEntries())
+        : null;
+    if (customizationEntry) {
+      sendInFlightRef.current = true;
+      try {
+        const target = await appCustomization.start(
+          customizationEntry,
+          environmentId,
+          ctxSelectedModelSelection,
+          messageTextForSend,
+        );
+        promptRef.current = "";
+        clearComposerDraftContent(composerDraftTarget);
+        openWorkspaceApp(customizationEntry, "panel");
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId, threadId: target.threadId },
+        });
+      } catch (cause) {
+        setThreadError(
+          threadIdForSend,
+          cause instanceof Error ? cause.message : "Could not open this app’s source workspace",
+        );
+      }
+      sendInFlightRef.current = false;
       return;
     }
 

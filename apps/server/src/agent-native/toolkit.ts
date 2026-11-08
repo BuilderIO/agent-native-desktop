@@ -99,7 +99,7 @@ export const nativeHandlers = McpToolAccess.toLayer(NativeToolkit, {
 export const AppCustomizationToolkit = Toolkit.make(
   Tool.make("t3_customize_app", {
     description:
-      "Prepare, build, or sync the editable Mail client in the desktop local environment. Source edits use a normal project and thread. Server edits need a separate runtime.",
+      "Customize an installed app’s SOFTWARE: use when the user asks to change, redesign, or add a feature to an app (for example, combine inboxes in Mail). Prepare its source project, then start a normal coding thread in the returned projectId; edit the app source and Apply to build. This is not for app data operations such as archiving emails or scheduling events. Reuse the configured source workspace. Server edits need a separate runtime.",
     parameters: AppCustomizationInput,
     success: AppCustomizationStatus,
     failure: OrchestratorMcpFailure,
