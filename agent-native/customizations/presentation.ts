@@ -14,6 +14,7 @@ import {
   createClientForkHandler,
 } from "@agent-native/customizations/protocol";
 import { appOriginForProfile } from "@agent-native/shell/appProfile";
+import { ClientPresentationInterceptor } from "./interceptor.ts";
 
 const decodeScope = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
@@ -31,6 +32,8 @@ export class AppPresentation {
   private readonly watchers = new Map<string, NodeFS.FSWatcher>();
   private readonly refreshes = new Map<string, Promise<void>>();
   private readonly activeArtifacts = new Map<Session, string>();
+  private readonly activeBuilds = new Map<Session, AppCustomizationStatus>();
+  private readonly interceptors = new Map<Electron.WebContents, ClientPresentationInterceptor>();
   private closed = false;
   private readonly changed: () => void;
   private readonly onError: (error: unknown) => void;
@@ -42,9 +45,22 @@ export class AppPresentation {
   }
   private readonly created = (_event: unknown, guest: Electron.WebContents) => {
     if (guest.getType() !== "webview") return;
+    let navigation = 0;
+    guest.on("did-start-navigation", () => {
+      navigation++;
+    });
+    guest.once("destroyed", () => {
+      this.interceptors.delete(guest);
+    });
     guest.on("did-finish-load", () => {
       const scope = this.loaded.get(guest.session);
       const artifact = this.activeArtifacts.get(guest.session);
+      const generation = navigation;
+      const current = () =>
+        !guest.isDestroyed() &&
+        navigation === generation &&
+        this.loaded.get(guest.session) === scope &&
+        this.activeArtifacts.get(guest.session) === artifact;
       if (!scope || new URL(guest.getURL()).origin !== "https://beta.mail-2.agent-native.com")
         return;
       if (
@@ -65,11 +81,7 @@ export class AppPresentation {
         .executeJavaScript(probe)
         .then(
           (ready) => {
-            if (
-              !ready &&
-              this.loaded.get(guest.session) === scope &&
-              this.activeArtifacts.get(guest.session) === artifact
-            )
+            if (!ready && current())
               return this.fallback(
                 scope,
                 guest.session,
@@ -77,11 +89,13 @@ export class AppPresentation {
               );
           },
           (cause) =>
-            this.fallback(
-              scope,
-              guest.session,
-              cause instanceof Error ? cause : new Error("Client health check failed"),
-            ),
+            current()
+              ? this.fallback(
+                  scope,
+                  guest.session,
+                  cause instanceof Error ? cause : new Error("Client health check failed"),
+                )
+              : undefined,
         )
         .catch(this.onError);
     });
@@ -156,7 +170,7 @@ export class AppPresentation {
       try {
         await this.activate(scope, session);
       } catch (cause) {
-        this.detach(session);
+        await this.detach(session);
         await this.save(scope, {
           mode: "original",
           error: `Showing Original: ${cause instanceof Error ? cause.message : "custom client unavailable"}`,
@@ -170,11 +184,61 @@ export class AppPresentation {
         guest.reload();
     }
   }
-  private detach(session: Session) {
-    if (!this.loaded.has(session)) return;
-    session.protocol.unhandle("https");
+  private async detach(session: Session) {
+    for (const [guest, interceptor] of this.interceptors) {
+      if (guest.session !== session) continue;
+      this.interceptors.delete(guest);
+      if (!guest.isDestroyed()) await interceptor.close();
+    }
     this.loaded.delete(session);
     this.activeArtifacts.delete(session);
+    this.activeBuilds.delete(session);
+  }
+  async attachGuest(guest: Electron.WebContents) {
+    const scope = this.loaded.get(guest.session);
+    const build = this.activeBuilds.get(guest.session);
+    if (!scope || !build || this.interceptors.has(guest)) return false;
+    if (!guest.debugger.isAttached()) throw new Error("Desktop browser control is unavailable");
+    const origin = await this.identity(scope);
+    if (
+      this.closed ||
+      guest.isDestroyed() ||
+      this.interceptors.has(guest) ||
+      this.activeBuilds.get(guest.session) !== build
+    )
+      return false;
+    const interceptor = new ClientPresentationInterceptor(
+      guest.debugger,
+      origin,
+      createClientForkHandler({
+        origin,
+        status: () => ({
+          enabled: true,
+          buildPath: build.artifactPath,
+          previousBuildPath: build.previousArtifactPath ?? null,
+        }),
+        fail: (error) => {
+          if (this.activeArtifacts.get(guest.session) === build.artifactPath)
+            void this.fallback(scope, guest.session, error).catch(this.onError);
+        },
+      }),
+      (error) => {
+        if (this.activeArtifacts.get(guest.session) === build.artifactPath)
+          void this.fallback(scope, guest.session, error).catch(this.onError);
+      },
+    );
+    this.interceptors.set(guest, interceptor);
+    try {
+      await interceptor.start();
+    } catch (cause) {
+      this.interceptors.delete(guest);
+      throw cause;
+    }
+    return true;
+  }
+  needsLocalDocument(guest: Electron.WebContents) {
+    const interceptor = this.interceptors.get(guest);
+    return interceptor !== undefined && !interceptor.documentServed;
   }
   private async activate(scope: string, session: Session) {
     const origin = await this.identity(scope);
@@ -210,31 +274,20 @@ export class AppPresentation {
           "The hosted source version differs. Return to Original and use the matching source release before applying.",
         );
     }
-    this.detach(session);
+    await this.detach(session);
     if (this.closed) return;
-    session.protocol.handle(
-      "https",
-      createClientForkHandler({
-        origin,
-        status: () => ({
-          enabled: true,
-          buildPath: state.artifactPath,
-          previousBuildPath: state.previousArtifactPath,
-        }),
-        forward: (request) => session.fetch(request, { bypassCustomProtocolHandlers: true }),
-        fail: (error) => {
-          if (this.activeArtifacts.get(session) !== state.artifactPath) return;
-          void this.fallback(scope, session, error).catch((cause) => this.onError(cause));
-        },
-      }),
-    );
     this.activeArtifacts.set(session, state.artifactPath);
+    this.activeBuilds.set(session, state);
     this.loaded.set(session, scope);
+    for (const guest of webContents.getAllWebContents()) {
+      if (!guest.isDestroyed() && guest.session === session && guest.getType() === "webview")
+        await this.attachGuest(guest);
+    }
   }
   private async fallback(scope: string, session: Session, error: Error) {
     if (this.pending.has(scope)) return;
     this.pending.add(scope);
-    this.detach(session);
+    await this.detach(session);
     try {
       await this.save(scope, { mode: "original", error: `Showing Original: ${error.message}` });
       this.reload(session);
@@ -251,7 +304,7 @@ export class AppPresentation {
     const previousArtifact = this.activeArtifacts.get(session);
     if (input.operation === "mine") await this.activate(scope, session);
     else {
-      this.detach(session);
+      await this.detach(session);
     }
     const state = {
       mode: input.operation === "mine" ? ("mine" as const) : ("original" as const),
@@ -266,7 +319,7 @@ export class AppPresentation {
     for (const watcher of this.watchers.values()) watcher.close();
     this.watchers.clear();
     app.removeListener("web-contents-created", this.created);
-    for (const session of this.loaded.keys()) this.detach(session);
+    for (const session of this.loaded.keys()) void this.detach(session).catch(this.onError);
     this.sessions.clear();
   }
 }
@@ -280,4 +333,14 @@ export function installAppPresentation(value: AppPresentation) {
 }
 export async function prepareAppPresentation(scope: string, session: Session) {
   await owner?.restore(scope, session);
+}
+export async function prepareAppPresentationGuest(guest: Electron.WebContents) {
+  const current = owner;
+  if (await current?.attachGuest(guest)) {
+    if (guest.isLoadingMainFrame())
+      guest.once("dom-ready", () => {
+        if (!guest.isDestroyed() && current?.needsLocalDocument(guest)) guest.reload();
+      });
+    else if (current?.needsLocalDocument(guest)) guest.reload();
+  }
 }

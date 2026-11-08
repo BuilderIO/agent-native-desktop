@@ -6,6 +6,7 @@ import {
   unregisterAuthPopup,
   registerAppNavigationReporter,
 } from "@agent-native/shell/authPolicy";
+import { prepareAppPresentationGuest } from "../agent-native-customizations.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -637,7 +638,8 @@ export const make = Effect.gen(function* () {
         return { action: "deny" };
       });
       void runPromise(previewManager.prepareWebview(contents))
-        .then(() => {
+        .then(async () => {
+          if (!contents.isDestroyed()) await prepareAppPresentationGuest(contents);
           if (contents.isDestroyed() || window.isDestroyed() || !isAuthAppSession(contents.session))
             return;
           const expectedOrigin = appAuthOrigin(contents.session);

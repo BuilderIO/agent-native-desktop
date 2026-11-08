@@ -90,27 +90,29 @@ describe("client fork interception", () => {
     await NodeFSP.writeFile(NodePath.join(previous, "assets", "old-hash.js"), "old chunk");
     state.previousBuildPath = previous;
     const fail = vi.fn();
-    const forward = vi.fn(async () => new Response("hosted"));
     const handle = createClientForkHandler({
       origin: "https://app.example",
       status: () => state,
-      forward,
       fail,
     });
+    const action = new Request("https://app.example/_agent-native/actions/write", {
+      method: "POST",
+      body: "preserved action input",
+    });
+    expect(await handle(action)).toBeNull();
+    expect(await action.text()).toBe("preserved action input");
     const document = await handle(
       new Request("https://app.example/inbox", {
         headers: { "sec-fetch-dest": "document" },
       }),
     );
-    expect(await document.text()).toBe("custom client");
-    expect(document.headers.get("cache-control")).toBe("no-store");
-    expect(await (await handle(new Request("https://app.example/assets/old-hash.js"))).text()).toBe(
-      "old chunk",
-    );
+    expect(await document?.text()).toBe("custom client");
+    expect(document?.headers.get("cache-control")).toBe("no-store");
+    expect(
+      await (await handle(new Request("https://app.example/assets/old-hash.js")))?.text(),
+    ).toBe("old chunk");
     expect(fail).not.toHaveBeenCalled();
-    expect(await (await handle(new Request("https://app.example/assets/escape.js"))).text()).toBe(
-      "hosted",
-    );
+    expect(await handle(new Request("https://app.example/assets/escape.js"))).toBeNull();
     expect(fail).toHaveBeenCalledOnce();
   });
 });

@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import { it as effectIt } from "@effect/vitest";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, vi } from "vite-plus/test";
 import { createRootRuntime } from "@agent-native/runtime/root";
 import type { CallerContext, Result } from "@agent-native/runtime/core";
 import { createPairingOwner, type PendingNativeHostInstall } from "@agent-native/runtime/pairing";
@@ -10,6 +10,11 @@ import * as Channels from "../channels.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import { installAgentNativeRuntime } from "./agentNativeRuntime.ts";
+
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
+  return { app: new EventEmitter(), webContents: { getAllWebContents: () => [] } };
+});
 
 const frame = {} as Electron.WebFrameMain;
 const iframe = {} as Electron.WebFrameMain;

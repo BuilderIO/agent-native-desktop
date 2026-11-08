@@ -50,30 +50,15 @@ export function clientForkLocalPath(request: Request, origin: string): string | 
 export function createClientForkHandler(options: {
   origin: string | (() => string);
   status: () => ClientForkStatus;
-  forward: (request: Request) => Promise<Response>;
   fail: (error: Error) => void;
-}): (request: Request) => Promise<Response> {
+}): (request: Request) => Promise<Response | null> {
   return async (request) => {
     const status = options.status();
     const origin = typeof options.origin === "function" ? options.origin() : options.origin;
-    if (!status.enabled || !status.buildPath) return options.forward(request);
+    if (!status.enabled || !status.buildPath) return null;
     try {
       const relative = clientForkLocalPath(request, origin);
-      if (!relative) {
-        const response = await options.forward(request);
-        if (
-          new URL(request.url).origin === new URL(origin).origin &&
-          new URL(request.url).pathname.includes("/_agent-native/actions/") &&
-          response.headers.get("x-agent-native-client-mismatch") === "1"
-        ) {
-          options.fail(
-            new Error(
-              `Hosted action rejected this client (${response.status}). Return to Original and rebuild.`,
-            ),
-          );
-        }
-        return response;
-      }
+      if (!relative) return null;
       let target: string | null = null;
       for (const build of [
         status.buildPath,
@@ -105,7 +90,7 @@ export function createClientForkHandler(options: {
       });
     } catch (error) {
       options.fail(error instanceof Error ? error : new Error(String(error)));
-      return options.forward(request);
+      return null;
     }
   };
 }

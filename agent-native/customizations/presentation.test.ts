@@ -6,6 +6,8 @@ import { describe, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { AppPresentation } from "./presentation.ts";
+import { app, webContents } from "electron";
+import * as NodeEvents from "node:events";
 import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
@@ -13,10 +15,10 @@ import {
 } from "@agent-native/shell/appProfile";
 import type { AppCustomizationStatus, EnvironmentId } from "@t3tools/contracts";
 
-vi.mock("electron", () => ({
-  app: { on() {}, removeListener() {} },
-  webContents: { getAllWebContents: () => [] },
-}));
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
+  return { app: new EventEmitter(), webContents: { getAllWebContents: () => [] } };
+});
 const entry = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
   (entry) => entry.catalogId === "mail-2",
 );
@@ -24,10 +26,6 @@ if (!entry) throw new Error("Mail catalog entry missing");
 const profileId = entry.profileId;
 const environmentId = "local" as EnvironmentId;
 const scope = JSON.stringify([environmentId, profileId]);
-const document = () =>
-  new Request("https://beta.mail-2.agent-native.com/home", {
-    headers: { "sec-fetch-dest": "document" },
-  });
 
 describe("local app presentation", () => {
   it.effect(
@@ -35,34 +33,64 @@ describe("local app presentation", () => {
     () =>
       Effect.promise(async () => {
         const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "app-presentation-"));
-        const handlers = new Map<string, (request: Request) => Promise<Response>>();
+        const listeners = new Set<(event: unknown, method: string, params: unknown) => void>();
         let installed: (() => void) | undefined;
-        const session = {
-          protocol: {
-            isProtocolHandled: async (_scheme: string) => true,
-            handle: (scheme: string, handler: (request: Request) => Promise<Response>) => {
-              handlers.set(scheme, handler);
-              installed?.();
-            },
-            unhandle: (scheme: string) => {
-              if (!handlers.delete(scheme)) throw new Error("Failed to unhandle protocol");
-            },
-          },
-          fetch: async (
-            _request: Request | string,
-            options: { bypassCustomProtocolHandlers?: boolean },
+        let completed: ((value: string) => void) | undefined;
+        const commands: string[] = [];
+        const debuggerSession = {
+          isAttached: () => true,
+          on: (
+            _event: string,
+            listener: (event: unknown, method: string, params: unknown) => void,
           ) => {
-            expect(options.bypassCustomProtocolHandlers).toBe(true);
-            return new Response(JSON.stringify({ gitSha: null }), {
-              headers: { "content-type": "application/json" },
-            });
+            listeners.add(listener);
           },
-        } as unknown as Electron.Session;
-        const render = async () => {
-          const handler = handlers.get("https");
-          if (!handler) throw new Error("Custom presentation not installed");
-          return (await handler(document())).text();
+          off: (
+            _event: string,
+            listener: (event: unknown, method: string, params: unknown) => void,
+          ) => {
+            listeners.delete(listener);
+          },
+          sendCommand: async (method: string, params?: Record<string, unknown>) => {
+            commands.push(method);
+            if (method === "Fetch.enable") installed?.();
+            if (method === "Fetch.fulfillRequest" && typeof params?.body === "string")
+              completed?.(Buffer.from(params.body, "base64").toString());
+            if (method === "Fetch.continueRequest") completed?.("native network");
+            return {};
+          },
         };
+        const session = {
+          fetch: async () =>
+            new Response(JSON.stringify({ gitSha: null }), {
+              headers: { "content-type": "application/json" },
+            }),
+        } as unknown as Electron.Session;
+        let rejectProbe: ((error: Error) => void) | undefined;
+        const probe = new Promise<boolean>((_resolve, reject) => {
+          rejectProbe = reject;
+        });
+        const events = new NodeEvents.EventEmitter();
+        const guest = Object.assign(events, {
+          session,
+          debugger: debuggerSession,
+          isDestroyed: () => false,
+          getType: () => "webview",
+          getURL: () => "https://beta.mail-2.agent-native.com/home",
+          reload() {},
+          executeJavaScript: () => probe,
+        }) as unknown as Electron.WebContents;
+        using _guests = vi.spyOn(webContents, "getAllWebContents").mockReturnValue([]);
+        const render = (url = "https://beta.mail-2.agent-native.com/home") =>
+          new Promise<string>((resolve) => {
+            completed = resolve;
+            for (const listener of listeners)
+              listener({}, "Fetch.requestPaused", {
+                requestId: "fixture-request",
+                resourceType: "Document",
+                request: { url, method: "GET", headers: { "sec-fetch-dest": "document" } },
+              });
+          });
         const errors: unknown[] = [];
         let owner = new AppPresentation(
           root,
@@ -100,12 +128,25 @@ describe("local app presentation", () => {
             );
           };
           await write(state);
+          app.emit("web-contents-created", {}, guest);
           await owner.restore(scope, session);
-          expect(handlers.size).toBe(0);
+          expect(listeners.size).toBe(0);
           await owner.execute({ environmentId, profileId, operation: "mine" });
+          _guests.mockReturnValue([guest]);
+          await Promise.all([owner.attachGuest(guest), owner.attachGuest(guest)]);
+          expect(listeners.size).toBe(1);
           expect(await render()).toBe("first client");
+          expect(await render("https://beta.mail-2.agent-native.com/sign-in")).toBe(
+            "native network",
+          );
+          const disabled = commands.filter((command) => command === "Fetch.disable").length;
+          guest.emit("did-finish-load");
+          guest.emit("did-start-navigation");
+          rejectProbe?.(new Error("navigation replaced the old document"));
+          await probe.catch(() => undefined);
+          expect(commands.filter((command) => command === "Fetch.disable")).toHaveLength(disabled);
           await owner.execute({ environmentId, profileId, operation: "original" });
-          expect(handlers.size).toBe(0);
+          expect(listeners.size).toBe(0);
           await owner.execute({ environmentId, profileId, operation: "mine" });
           owner.close();
           owner = new AppPresentation(
