@@ -77,6 +77,7 @@ async function fixture(
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
   preferences?: Record<string, unknown>,
+  activeWindowContext?: Parameters<typeof createRecorderHost>[0]["activeWindowContext"],
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -164,6 +165,7 @@ async function fixture(
     onError,
     ...(settings ? { settings } : {}),
     ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
+    ...(activeWindowContext ? { activeWindowContext } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -2873,5 +2875,24 @@ describe("recorder surfaces", () => {
       code: "refused",
       message: "Incorrect password. Try again.",
     });
+  });
+
+  // Source lib/recording-title.ts: the recorder names a clip after the foreground window and never falls back to
+  // guessing; without a context it leaves the page's default title alone (null), which the page then keeps.
+  it("suggests a clip title from the foreground window, and null when there is none", async () => {
+    await using f = await fixture(false, undefined, undefined, undefined, async () => ({
+      appName: "Figma",
+      windowTitle: "Design file",
+    }));
+    await f.host.show();
+    const suggested = await f.invoke(0, "suggestedTitle", {
+      mode: "screen",
+      source: "full-screen",
+    });
+    expect(suggested).toMatch(/^Figma - Design file - \d{1,2} [A-Z][a-z]+ \d{4}$/);
+
+    await using none = await fixture(false, undefined, undefined, undefined, async () => null);
+    await none.host.show();
+    await expect(none.invoke(0, "suggestedTitle", {})).resolves.toBeNull();
   });
 });
