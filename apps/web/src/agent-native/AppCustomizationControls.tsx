@@ -3,6 +3,7 @@ import { readThreadShell } from "../state/entities";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useEffectEvent, useEffect, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type {
   AppCustomizationStatus,
@@ -11,10 +12,12 @@ import type {
 } from "@t3tools/contracts";
 import { setWorkspaceAppMode, type ShellAppEntry } from "@agent-native/shell";
 import { Button } from "../components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { customizeApp } from "../state/appCustomization";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { waitForProject } from "../state/entities";
+import { formatEnvironmentQueryError } from "../state/query";
 
 export function AppCustomizationControls({
   entry,
@@ -57,8 +60,7 @@ export function AppCustomizationControls({
       environmentId,
       input: { appId: "mail-2", operation, ...(sourceRoot ? { sourceRoot } : {}) },
     });
-    if (result._tag !== "Success")
-      throw new Error("App operation failed. Your last applied version is retained.");
+    if (result._tag !== "Success") throw new Error(formatEnvironmentQueryError(result.cause));
     setState(result.value);
     return result.value;
   };
@@ -160,11 +162,17 @@ export function AppCustomizationControls({
         Customization needs the local desktop app
       </span>
     );
+  const failure = error ?? presentation?.error ?? state?.error;
   return (
     <>
-      {(error || presentation?.error) && (
-        <span role="status" className="max-w-64 truncate text-xs text-destructive">
-          {error ?? presentation?.error}
+      {failure && (
+        <span role="status">
+          <Tooltip>
+            <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={failure} />}>
+              <TriangleAlertIcon className="size-4 text-destructive" />
+            </TooltipTrigger>
+            <TooltipPopup>{failure}</TooltipPopup>
+          </Tooltip>
         </span>
       )}
       {activity && (

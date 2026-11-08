@@ -93,7 +93,7 @@ function ChatRouteLayout() {
         <SidebarInset className="h-dvh min-w-0">
           <div className="flex h-full min-h-0 min-w-0">
             {appMode === "panel" ? (
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 [contain:layout]">
                 {shownTarget ? (
                   <ThreadRouteView target={shownTarget} background={false} />
                 ) : (
