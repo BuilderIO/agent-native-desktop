@@ -33,6 +33,19 @@ describe("recorder page contract", () => {
     ).toEqual([]);
   });
 
+  // A window whose hash is missing from the runtime's allowlist keeps its <main> hidden for ever, which is
+  // exactly what a blank recorder window looks like (native-qa 11/3). Pin the list to the markup.
+  it("unhides every window the runtime accepts, and accepts every window the markup has", () => {
+    const allowlist = runtime.match(/\[((?:"[a-z]+",?\s*)+)\]\.includes\(mode\)/)?.[1];
+    expect(allowlist, "the runtime has no mode allowlist").toBeDefined();
+    const modes = [...allowlist!.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+    expect(modes.slice().sort()).toEqual(["bubble", "controls", "popover"]);
+    for (const mode of modes) expect(markupIds, `no #${mode} window`).toContain(mode);
+    const mains = [...withAssets.matchAll(/<main id="([a-z]+)"/g)].map((m) => m[1]);
+    expect(mains.slice().sort()).toEqual(["bubble", "controls", "popover"]);
+    expect(runtime.replace(/\s+/g, "")).toContain("surface.hidden=false");
+  });
+
   it("keeps the three recorder windows and the engine's shared controls", () => {
     for (const id of ["popover", "controls", "bubble", "system-audio", "start", "error", "elapsed"])
       expect(markupIds, `missing #${id}`).toContain(id);
