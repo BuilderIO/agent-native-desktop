@@ -383,6 +383,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd;
   const desktopNativeFd = bootstrap?.desktopNativeFd;
   const desktopNativeControlFd = bootstrap?.desktopNativeControlFd;
+  const builderAuthRoute = bootstrap?.builderAuthRoute;
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;
   const autoBootstrapProjectFromCwd = Option.getOrElse(
     resolveOptionPrecedence(
@@ -518,6 +519,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     desktopBrowserControlFd,
     desktopNativeFd,
     desktopNativeControlFd,
+    ...(builderAuthRoute === undefined ? {} : { builderAuthRoute }),
     resourceMonitorPath,
     autoBootstrapProjectFromCwd,
     logWebSocketEvents,

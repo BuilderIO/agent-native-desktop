@@ -1,3 +1,4 @@
+import { createBuilderAuthTargetOwner } from "./BuilderAuthTargetOwner.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Random sign-in nonces and the pi agent directory path are plain Node values handed to Promise-based helpers.
 /**
  * Owns the Builder.io connection of this server: the private key from browser sign-in, the
@@ -16,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as DesktopNativeRouteHost from "../agent-native/DesktopNativeRouteHost.ts";
 import * as ServerConfig from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
@@ -23,6 +25,12 @@ import {
   startBuilderCallbackListener,
   type BuilderCallbackListener,
 } from "./connectCallback.ts";
+import {
+  BACKGROUND_AUTH_ROUTE_REFUSED,
+  dispatchBuilderAuthRoute,
+  releaseBuilderAuthTarget,
+  type BuilderAuthRouteHost,
+} from "./backgroundAuthRoute.ts";
 import { DEFAULT_BUILDER_GATEWAY_BASE_URL, fetchBuilderGatewayModels } from "./models.ts";
 import {
   BUILDER_PI_INSTANCE_ID,
@@ -47,8 +55,15 @@ const setupError = (operation: string, detail: string, cause?: unknown) =>
 export class BuilderGatewayService extends Context.Service<
   BuilderGatewayService,
   {
-    /** Starts browser sign-in and returns the page to open; the instance appears once it finishes. */
-    readonly beginConnect: Effect.Effect<{ readonly authUrl: string }, ProviderSetupError>;
+    /**
+     * Starts browser sign-in and returns the page to open; the instance appears once it finishes.
+     * `route: "host"` means the QA-only background target already holds this exact URL, so the
+     * renderer must not also open it in the OS browser. Absent keeps the shipped shape.
+     */
+    readonly beginConnect: Effect.Effect<
+      { readonly authUrl: string; readonly route?: "host" },
+      ProviderSetupError
+    >;
     readonly disconnect: Effect.Effect<void, ProviderSetupError>;
   }
 >()("t3/builderGateway/BuilderGatewayService") {}
@@ -58,6 +73,14 @@ export interface BuilderGatewayServiceOptions {
   readonly gatewayBaseUrl?: string;
   /** Installs the agent runtime; tests skip the npm install. */
   readonly ensureRuntime?: (runtimeDir: string) => Promise<string>;
+  /**
+   * QA-only route over the private desktop-native channel. Absent is the shipped browser flow;
+   * `refused` is terminal so a half-attested launch can never fall back to the OS browser.
+   */
+  readonly backgroundAuth?:
+    | { readonly launch: "host"; readonly host: BuilderAuthRouteHost }
+    | { readonly launch: "refused" }
+    | undefined;
 }
 
 export const make = Effect.fn("BuilderGatewayService.make")(function* (
@@ -74,11 +97,31 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
   let builderKey: string | undefined;
   let proxy: BuilderGatewayProxy | undefined;
   let pending: BuilderCallbackListener | undefined;
+  const ownedBackgroundTargets = createBuilderAuthTargetOwner({
+    release: (targetId) =>
+      releaseBuilderAuthTarget(
+        options.backgroundAuth?.launch === "host" ? options.backgroundAuth.host : undefined,
+        targetId,
+        new AbortController().signal,
+      ),
+  });
+
+  // The QA-only background target outlives no exit path: disconnect, a replaced or rejected sign-in
+  // and the service finalizer all release it. A close we cannot confirm is reported, not hidden.
+  const releaseOwnedBackgroundTarget: Effect.Effect<"none" | "closed" | "cleanup-failed"> =
+    Effect.promise(() => ownedBackgroundTargets.release());
 
   yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      pending?.close();
-      await proxy?.close();
+    Effect.gen(function* () {
+      // Infallible by construction (`releaseBuilderAuthTarget` absorbs transport errors), so the
+      // status is the only signal; it is logged as a fixed line with no target detail.
+      const released = yield* releaseOwnedBackgroundTarget;
+      if (released === "cleanup-failed")
+        yield* Effect.logWarning("Builder.io background target could not be closed");
+      yield* Effect.promise(async () => {
+        pending?.close();
+        await proxy?.close();
+      });
     }),
   );
 
@@ -172,8 +215,14 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
           : Effect.void,
       ),
       Effect.ensuring(
-        Effect.sync(() => {
-          if (pending === listener) pending = undefined;
+        Effect.gen(function* () {
+          // The route target belongs to this sign-in attempt and never outlives it.
+          const released = yield* Effect.promise(() => ownedBackgroundTargets.release(listener));
+          if (released === "cleanup-failed")
+            yield* Effect.logWarning("Builder.io background target could not be closed");
+          yield* Effect.sync(() => {
+            if (pending === listener) pending = undefined;
+          });
         }),
       ),
     );
@@ -181,6 +230,15 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
   const beginConnect = Effect.fn("BuilderGatewayService.beginConnect")(function* () {
     // Installing first means a missing Node.js fails here, in front of the user, not after sign-in.
     yield* ensureRuntime;
+    const route = options.backgroundAuth;
+    // A launch that asked for the route but cannot prove isolation is terminal here: never the
+    // product path and never a system browser, because either would open a foreground window.
+    if (route?.launch === "refused")
+      return yield* setupError("sign-in", "Builder.io background sign-in is unavailable.");
+    yield* Effect.tryPromise({
+      try: () => ownedBackgroundTargets.requireClean(),
+      catch: () => setupError("sign-in", "QA_BACKGROUND_AUTH_CLEANUP_FAILED"),
+    });
     pending?.close();
     const listener = yield* Effect.tryPromise({
       try: () =>
@@ -192,11 +250,50 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
         setupError("sign-in", "Could not open a local address for the Builder.io sign-in.", cause),
     });
     pending = listener;
+    const authUrl = buildBuilderCliAuthUrl({ callbackUrl: listener.callbackUrl });
     yield* Effect.forkIn(finishSignIn(listener), scope);
-    return { authUrl: buildBuilderCliAuthUrl({ callbackUrl: listener.callbackUrl }) };
+    // Daily launches return the same object as before; only a classified QA launch routes.
+    if (route?.launch !== "host") return { authUrl };
+    const dispatch = yield* Effect.tryPromise({
+      try: async () => {
+        const result = await dispatchBuilderAuthRoute({
+          launch: "host",
+          authUrl,
+          callbackUrl: listener.callbackUrl,
+          host: route.host,
+          // The server still owns this sign-in only while this listener is the pending one.
+          assertOwnedLease: async () => pending === listener,
+        });
+        if (result.route !== "host") throw new Error(BACKGROUND_AUTH_ROUTE_REFUSED);
+        return result;
+      },
+      catch: () => setupError("sign-in", "Builder.io background sign-in did not open."),
+    }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          // No orphan loopback listener when the route refuses or the broker is unavailable.
+          if (pending === listener) {
+            pending = undefined;
+            listener.close();
+          }
+        }),
+      ),
+    );
+    ownedBackgroundTargets.adopt(dispatch.targetId, listener);
+    if (pending !== listener) {
+      const released = yield* Effect.promise(() => ownedBackgroundTargets.release(listener));
+      return yield* setupError(
+        "sign-in",
+        released === "cleanup-failed"
+          ? "QA_BACKGROUND_AUTH_CLEANUP_FAILED"
+          : "Builder.io background sign-in is no longer current.",
+      );
+    }
+    return { authUrl, route: "host" as const };
   });
 
   const disconnect = Effect.fn("BuilderGatewayService.disconnect")(function* () {
+    const released = yield* releaseOwnedBackgroundTarget;
     pending?.close();
     pending = undefined;
     builderKey = undefined;
@@ -213,6 +310,12 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
         Effect.mapError((cause) =>
           setupError("disconnect", "Could not remove the Builder.io connection.", cause),
         ),
+      );
+    // Reported after the provider is removed, so a leaked target never blocks signing out.
+    if (released === "cleanup-failed")
+      return yield* setupError(
+        "disconnect",
+        "Builder.io disconnected, but its background target could not be closed.",
       );
   });
 
@@ -231,4 +334,24 @@ export const make = Effect.fn("BuilderGatewayService.make")(function* (
   return BuilderGatewayService.of({ beginConnect: beginConnect(), disconnect: disconnect() });
 });
 
-export const layer = Layer.effect(BuilderGatewayService, make());
+// The QA route needs the one shared desktop-native endpoint; when it is absent the classification
+// degrades to "refused" (terminal), never to the product browser path.
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const routeHost = yield* Effect.serviceOption(DesktopNativeRouteHost.DesktopNativeRouteHost);
+    const declared = config.builderAuthRoute;
+    const backgroundAuth =
+      declared === "refused"
+        ? ({ launch: "refused" } as const)
+        : declared === "host" && Option.isSome(routeHost)
+          ? ({ launch: "host", host: routeHost.value } as const)
+          : declared === "host"
+            ? ({ launch: "refused" } as const)
+            : undefined;
+    return Layer.effect(
+      BuilderGatewayService,
+      make(backgroundAuth === undefined ? {} : { backgroundAuth }),
+    );
+  }),
+);

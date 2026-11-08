@@ -1,6 +1,13 @@
+import { disposeBuilderAuthResources } from "../../native/BuilderAuthFinalizer.ts";
 import { bootLocalNative } from "../../native/LocalNative.ts";
 import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
 import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";
+import { classifyBuilderAuthLaunch } from "../../native/BuilderAuthBackground.ts";
+import { builderAuthLeaseId } from "../../native/BuilderAuthLeaseV3.ts";
+import {
+  builderAuthLauncherDescriptors,
+  createBuilderAuthLauncherStream,
+} from "../../native/BuilderAuthLauncherStream.ts";
 import * as Electron from "electron";
 import { LocalConnections } from "@agent-native/workspaces/localConnections";
 import { registerLocalAppOrigins } from "@agent-native/shell/appProfile";
@@ -107,14 +114,62 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
     const context = yield* Effect.context<never>();
     const getWindow = () => Option.getOrNull(Effect.runSyncWith(context)(windowOwner.main));
 
+    // QA-only, default OFF: the launcher must have set the dedicated flag on an isolated launch and
+    // handed this process the private descriptor pair. Product launches take none of these branches,
+    // so no descriptor is wrapped or closed on the daily path.
+    const builderAuthLaunch = options.runtime
+      ? undefined
+      : (() => {
+          const classification = classifyBuilderAuthLaunch({
+            argv: process.argv,
+            env: process.env,
+          });
+          // A product or half-attested launch never wraps a descriptor and never reads a lease.
+          if (classification.kind !== "qa-background") return undefined;
+          // Every failure below leaves the QA declaration in place without a usable broker, so the
+          // connect is terminal-unavailable. It must never become the daily browser path.
+          const leaseId = builderAuthLeaseId(process.argv);
+          const descriptors = builderAuthLauncherDescriptors(process.argv);
+          if (leaseId === undefined || descriptors === undefined)
+            return { classification, terminal: true as const };
+          try {
+            const launcher = createBuilderAuthLauncherStream(descriptors);
+            return { classification, terminal: false as const, leaseId, launcher };
+          } catch {
+            // A protected/duplicate descriptor or a failed wrap is terminal, never a fallback.
+            return { classification, terminal: true as const };
+          }
+        })();
     const hosted = options.runtime
       ? undefined
       : createDesktopHostedExecution({
           getWindow: () => getWindow(),
           resourcesPath: environment.resourcesPath,
           stateDir: environment.stateDir,
+          ...(builderAuthLaunch === undefined
+            ? {}
+            : {
+                builderAuth: {
+                  classification: builderAuthLaunch.classification,
+                  ...(builderAuthLaunch.terminal ? {} : { leaseId: builderAuthLaunch.leaseId }),
+                  ...(builderAuthLaunch.terminal
+                    ? {}
+                    : { stream: builderAuthLaunch.launcher.stream }),
+                },
+              }),
         });
-    yield* Effect.addFinalizer(() => Effect.sync(() => hosted?.close()));
+    // One ordered exit path: close owned targets (and report what could not be confirmed), then
+    // release the QA descriptor pair. Never the other way round, or in-flight closes are cut off.
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(() =>
+        disposeBuilderAuthResources({
+          ...(hosted ? { host: hosted } : {}),
+          ...(builderAuthLaunch?.terminal === false
+            ? { launcher: builderAuthLaunch.launcher }
+            : {}),
+        }),
+      ),
+    );
     const privateChannel = yield* Effect.serviceOption(DesktopNativeChannel.DesktopNativeChannel);
     if (hosted && Option.isSome(privateChannel)) {
       const stop = privateChannel.value.install(hosted.handle);

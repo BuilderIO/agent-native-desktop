@@ -103,6 +103,8 @@ export class ServerConfig extends Context.Service<
     readonly desktopBrowserControlFd?: number | undefined;
     readonly desktopNativeFd?: number | undefined;
     readonly desktopNativeControlFd?: number | undefined;
+    /** QA-only bootstrap classification; absent on every shipped launch. */
+    readonly builderAuthRoute?: "host" | "refused" | undefined;
     readonly resourceMonitorPath?: string | undefined;
     readonly autoBootstrapProjectFromCwd: boolean;
     readonly logWebSocketEvents: boolean;

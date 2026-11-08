@@ -1,6 +1,9 @@
 // @effect-diagnostics globalDate:off globalTimers:off - The native transport is an imperative Electron boundary with run-scoped leases.
 // @effect-diagnostics nodeBuiltinImport:off - Desktop main owns native process identity and authenticated guest sessions.
 import { createCompanionIngress } from "./CompanionIngress.ts";
+import type { BuilderAuthLaunchClassification } from "./BuilderAuthBackground.ts";
+import { createBuilderAuthBroker, type InheritedDescriptorStream } from "./BuilderAuthBrokerV3.ts";
+import { createBuilderAuthHostRoute } from "./BuilderAuthHostRouteV3.ts";
 import { chromeProfileRoot } from "./ChromeProfileRoot.ts";
 import * as Electron from "electron";
 import * as NodePath from "node:path";
@@ -14,6 +17,7 @@ import { createHostedExecution, type HostedTarget } from "@agent-native/runtime/
 import type { CallerContext, Result } from "@agent-native/runtime/core";
 import { compiledNativeApps } from "@agent-native/native/server";
 import { createComputerHandlers, createPidTransport } from "@agent-native/native/computer";
+import { parseBuilderCliAuthMint } from "@t3tools/shared/builderAuthMint";
 
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -23,6 +27,16 @@ export function createDesktopHostedExecution(options: {
   getWindow(): Electron.BrowserWindow | null;
   resourcesPath: string;
   stateDir: string;
+  /**
+   * Only the QA composition root supplies this; absent on every product launch. `leaseId` and
+   * `stream` are optional so a half-configured QA launch reaches the route as a terminal refusal
+   * instead of being silently treated as a product launch.
+   */
+  builderAuth?: {
+    readonly classification: BuilderAuthLaunchClassification;
+    readonly leaseId?: string;
+    readonly stream?: InheritedDescriptorStream;
+  };
 }) {
   let generation = 0;
   let computerGeneration = 0;
@@ -349,10 +363,39 @@ export function createDesktopHostedExecution(options: {
       startingChrome.delete(credential);
     }
   };
+  const builderAuth =
+    options.builderAuth?.classification.kind === "qa-background" ? options.builderAuth : undefined;
+  const builderAuthRoute =
+    builderAuth === undefined
+      ? undefined
+      : createBuilderAuthHostRoute({
+          classify: () => builderAuth.classification,
+          validateMint: parseBuilderCliAuthMint,
+          // The measurement lease is attested by the QA launcher over the private descriptor pair,
+          // never by this process's signed-in Labs session or native app target.
+          broker:
+            builderAuth.stream === undefined
+              ? undefined
+              : createBuilderAuthBroker({ stream: builderAuth.stream }),
+          leaseId: builderAuth.leaseId,
+        });
   const host = createHostedExecution({
     target,
     handlers: { ...handlers, "clips.record@1": (context, signal) => companion(context, signal) },
     compiledApps: compiledNativeApps,
+    ...(builderAuthRoute === undefined
+      ? {}
+      : {
+          builderAuth: {
+            route: (
+              mint: Readonly<{ authUrl: string; callbackUrl: string }>,
+              signal: AbortSignal,
+            ) => builderAuthRoute.route(mint, signal),
+            release: (targetId: string, signal: AbortSignal) =>
+              builderAuthRoute.release(targetId, signal),
+            dispose: () => builderAuthRoute.dispose(),
+          },
+        }),
     scopedChrome: {
       async request(credential, context) {
         const owner = await chromeOwner(credential, context);
@@ -409,9 +452,22 @@ export function createDesktopHostedExecution(options: {
         return this.getState();
       },
     },
+    /**
+     * Closes every owned background target and reports what it could not confirm. The composition
+     * root awaits this before it closes the launcher stream, so a close is never cut short.
+     */
+    builderAuthCleanup() {
+      return builderAuthRoute?.dispose() ?? Promise.resolve({ failed: [] as readonly string[] });
+    },
+    /** Clears the persistent cleanup report only when the caller echoes exactly what it saw. */
+    consumeBuilderAuthCleanup(observed: readonly string[]) {
+      return builderAuthRoute?.consumeCleanupFailures(observed) ?? { status: "mismatch" as const };
+    },
     close() {
       if (closed) return;
       closed = true;
+      // The composition root awaits `builderAuthCleanup` before closing launcher descriptors.
+      // Repeated hardened disposal preserves the same outstanding cleanup report.
       mainCleanup?.();
       for (const stop of watched.values()) stop();
       for (const stop of contents.values()) stop();

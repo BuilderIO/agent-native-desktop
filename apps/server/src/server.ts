@@ -747,7 +747,6 @@ const layerMakeRoutes = Layer.mergeAll(
     Ws.layer,
   ),
   McpHttpServer.layer.pipe(
-    Layer.provideMerge(DesktopNativeHost.layer),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
   ),
@@ -1107,6 +1106,9 @@ const layerMakeServer = Layer.unwrap(
         ),
       ),
       Layer.provide(layerActivation),
+      // One inherited descriptor pair, one endpoint, one finalizer, shared by the MCP native
+      // toolkit and the QA-only Builder auth route (they used to be siblings with no common owner).
+      Layer.provideMerge(DesktopNativeHost.layer),
       Layer.provideMerge(RelayTracing.layerServerRelayBroker),
       Layer.provideMerge(layerHttpServer),
       Layer.provide(layerApplicationObservability),

@@ -676,7 +676,12 @@ const WsProviderConsumeResetCreditRpc = Rpc.make(WS_METHODS.providerConsumeReset
 
 const WsProviderBuilderConnectRpc = Rpc.make(WS_METHODS.providerBuilderConnect, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({ authUrl: Schema.String }),
+  // "host" means this exact URL is already open in the desktop's owned background target, so the
+  // renderer must not also hand it to the OS browser. Absent keeps today's shape byte-for-byte.
+  success: Schema.Struct({
+    authUrl: Schema.String,
+    route: Schema.optionalKey(Schema.Literal("host")),
+  }),
   error: ProviderSetupRpcError,
 });
 

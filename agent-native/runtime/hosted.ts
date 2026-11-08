@@ -60,6 +60,18 @@ export function createHostedExecution(options: {
     context: CallerContext,
     runtime: ReturnType<typeof createRootRuntime>,
   ): Promise<Result<PendingNativeHostInstall>>;
+  /**
+   * QA-only, server-initiated over the inherited descriptors. Absent on product and remote hosts, so
+   * the method answers unavailable and the server fails the connect instead of opening a browser.
+   */
+  builderAuth?: {
+    route(
+      mint: Readonly<{ authUrl: string; callbackUrl: string }>,
+      signal: AbortSignal,
+    ): Promise<unknown>;
+    release(targetId: string, signal: AbortSignal): Promise<unknown>;
+    dispose?(): Promise<unknown>;
+  };
 }) {
   const events = new TrustEvents();
   const invocations = new Map<
@@ -194,6 +206,22 @@ export function createHostedExecution(options: {
       if (method === "disconnect") {
         for (const [id, item] of invocations) if (item.connection === connection) revoke(id);
         return { status: "ok", value: undefined };
+      }
+      if (method === "builderAuth.route" || method === "builderAuth.release") {
+        // Server-initiated over the private inherited descriptors only. The host re-checks its own
+        // launch classification and the minted URL before anything opens; no renderer reaches this.
+        if (!options.builderAuth || closed || signal.aborted) return { status: "unavailable" };
+        if (!record(raw)) return { status: "invalid" };
+        if (method === "builderAuth.release")
+          return string(raw.targetId)
+            ? options.builderAuth.release(raw.targetId, signal)
+            : { status: "invalid" };
+        if (typeof raw.authUrl !== "string" || typeof raw.callbackUrl !== "string")
+          return { status: "invalid" };
+        return options.builderAuth.route(
+          { authUrl: raw.authUrl, callbackUrl: raw.callbackUrl },
+          signal,
+        );
       }
       if (method === "resolve") {
         const provider = scope(raw);

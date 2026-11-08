@@ -14,6 +14,7 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Native from "./toolkit.ts";
+import * as DesktopNativeRouteHost from "./DesktopNativeRouteHost.ts";
 import type { createAuthenticatedBridge } from "./bridge.ts";
 
 type Bridge = ReturnType<typeof createAuthenticatedBridge>;
@@ -275,9 +276,14 @@ const makeLayer = Effect.gen(function* () {
     );
   }
 
-  return Layer.succeed(
-    Native.NativeHost,
-    makeDesktopNativeBridge({ registry, projections, endpoint }),
+  // One endpoint, one descriptor pair, one finalizer: the native toolkit and the QA-only auth
+  // route read the same inherited channel rather than opening a second one.
+  return Layer.merge(
+    Layer.succeed(Native.NativeHost, makeDesktopNativeBridge({ registry, projections, endpoint })),
+    Layer.succeed(
+      DesktopNativeRouteHost.DesktopNativeRouteHost,
+      DesktopNativeRouteHost.fromEndpoint(endpoint),
+    ),
   );
 });
 

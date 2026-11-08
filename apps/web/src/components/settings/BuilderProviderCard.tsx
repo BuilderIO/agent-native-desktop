@@ -65,7 +65,11 @@ function useBuilderConnection(input: {
     }
     setPhase("waiting");
     try {
-      await ensureLocalApi().shell.openExternal(result.value.authUrl);
+      // "host" means the desktop already opened this run's exact minted URL in its owned background
+      // target; handing it to the OS browser would break the no-foreground rule.
+      if (result.value.route !== "host") {
+        await ensureLocalApi().shell.openExternal(result.value.authUrl);
+      }
     } catch {
       setPhase("idle");
       toastManager.add({

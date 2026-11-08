@@ -29,6 +29,9 @@ export const DesktopBackendBootstrap = Schema.Struct({
   // Private inherited descriptors for the desktop-owned native capability broker.
   desktopNativeFd: Schema.optionalKey(PositiveInt),
   desktopNativeControlFd: Schema.optionalKey(PositiveInt),
+  // QA-only classification from the desktop main process. Absent is the shipped launch; "refused"
+  // is terminal for that connect and must never fall back to the product browser flow.
+  builderAuthRoute: Schema.optionalKey(Schema.Literals(["host", "refused"])),
   resourceMonitorPath: Schema.optionalKey(TrimmedNonEmptyString),
 });
 

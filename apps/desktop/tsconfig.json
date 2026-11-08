@@ -6,5 +6,11 @@
     "types": ["node", "electron"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]
   },
-  "include": ["src", "vite.config.ts", "../../scripts/lib"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "../../scripts/lib",
+    "../server/src/builderGateway/backgroundAuthRoute.ts",
+    "../../packages/shared/src/builderAuthMint.ts"
+  ]
 }

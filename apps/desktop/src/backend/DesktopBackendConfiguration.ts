@@ -24,6 +24,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+import { classifyBuilderAuthLaunch } from "../native/BuilderAuthBackground.ts";
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
   "DesktopBackendObservabilitySettingsReadError",
@@ -496,6 +497,19 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const backendExposure = yield* serverExposure.backendConfig;
 
+    // Decided once, in the main process, from argv/env only. WSL and remote backends never inherit
+    // it: the route needs the desktop-owned background target. Absent is the shipped launch.
+    const builderAuthLaunch = classifyBuilderAuthLaunch({
+      argv: process.argv,
+      env: process.env,
+    });
+    const builderAuthRoute =
+      builderAuthLaunch.kind === "qa-background"
+        ? ("host" as const)
+        : builderAuthLaunch.kind === "refused"
+          ? ("refused" as const)
+          : undefined;
+
     const bootstrap = {
       mode: "desktop" as const,
       noBrowser: true,
@@ -511,6 +525,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       desktopTelemetryControlFd: 5,
       desktopBrowserFd: 6,
       desktopBrowserControlFd: 7,
+      ...(builderAuthRoute === undefined ? {} : { builderAuthRoute }),
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
