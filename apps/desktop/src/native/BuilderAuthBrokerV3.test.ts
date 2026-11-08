@@ -130,7 +130,12 @@ NodeTest.test("a reply for an id this adapter never issued breaks the transport"
   NodeAssert.deepEqual(await open, { status: "unavailable" });
   // Nothing was closed: a foreign id is never treated as our target.
   NodeAssert.deepEqual(fake.requests(BROKER_CLOSE_METHOD), []);
-  NodeAssert.deepEqual(await broker.settleCleanup(), []);
+  const obligations = await broker.settleCleanup();
+  NodeAssert.equal(obligations.length, 1);
+  NodeAssert.match(obligations[0]!, /^unconfirmed-open-/);
+  NodeAssert.equal(obligations.includes("evil"), false);
+  await broker.dispose();
+  NodeAssert.deepEqual(await broker.settleCleanup(), obligations);
 });
 
 NodeTest.test("a late target for our own cancelled open is closed exactly once", async () => {
