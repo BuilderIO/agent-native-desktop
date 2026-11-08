@@ -1,4 +1,8 @@
-import { renderMeetingSurface } from "./surface-components.ts";
+import {
+  renderMeetingSurface,
+  renderMeetingSurfaceBody,
+  surfaceMorphScript,
+} from "./surface-components.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
@@ -105,6 +109,12 @@ export interface SurfaceActions {
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
   openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
+  /** The person said they are still there; the host re-arms its inactivity timers. */
+  inactivityKeep?(): void;
+  /** Resume transcribing after an inactivity auto-stop. */
+  inactivityResume?(): void;
+  /** Dismiss the auto-stop toast. */
+  inactivityDismiss?(): void;
 }
 export interface MenuEntry {
   label: string;
@@ -114,6 +124,7 @@ export interface MenuEntry {
 }
 export interface MeetingSurfacesOptions {
   platform?: string;
+  readMeetingAppIcon?(key: string): Promise<string | undefined>;
   createWindow(options: SurfaceWindowOptions): SurfaceWindow;
   tray: {
     setTitle(title: string): void;
@@ -134,7 +145,7 @@ export interface MeetingSurfacesOptions {
   /** One line per lifecycle decision, so a vanished widget always says why. */
   log?(line: string): void;
   /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
-  openJoinUrl?(url: string): void;
+  openJoinUrl?(url: string): void | Promise<void>;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -156,6 +167,14 @@ export interface MeetingSurfaces {
     recording: boolean;
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
+    /**
+     * "Are you still there?" - the original warns after a quiet period and can stop on its own.
+     * `autoStopAt` is the epoch ms it will stop at, or null when no auto-stop is configured
+     * (90616dbf…:301066-301160 arms both timers; the warning body picks its copy from this).
+     */
+    inactivityWarning?: { autoStopAt: number | null } | null;
+    /** The auto-stop toast: `Transcription stopped after N minutes of inactivity`. */
+    inactivityStop?: { minutes: number } | null;
   }): Promise<void>;
   showAskToRecord(
     title: string,
@@ -166,6 +185,7 @@ export interface MeetingSurfaces {
     callTitle?: string,
     joinApp?: string,
     joinUrl?: string,
+    detectedApp?: string,
   ): Promise<void>;
   showReminder(title: string): Promise<void>;
   showEndPrompt(title: string): Promise<void>;
@@ -222,8 +242,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
+  let inactivityWarning: { autoStopAt: number | null } | null = null;
+  let inactivityStop: { minutes: number } | null = null;
   let appFocused = false;
   let noticeJoinApp: string | undefined;
+  let noticeAppIcon: string | undefined;
   // The notice's primary action opens the meeting link and then starts the note, which is what the
   // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
   // newDocument. Ours started the note and never opened the meeting.
@@ -232,6 +255,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
+  function leftoverBody() {
+    return inactivityWarning?.autoStopAt === null
+      ? "We haven't heard anything in a while."
+      : "We haven't heard anything in a while so we will stop transcribing shortly.";
+  }
   function joinHost(url: string): string {
     try {
       return new URL(url).host;
@@ -241,7 +269,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function noticeLinks(): [string, string][] {
     return [
-      ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
+      ["start", noticeJoinUrl ? `Join ${noticeJoinApp ?? "Meeting"}` : "Take notes"],
       ["dismiss", "Dismiss notification"],
     ];
   }
@@ -305,6 +333,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     recordingOffer = false;
     noticeBody = undefined;
     noticeCalendar = undefined;
+    noticeAppIcon = undefined;
+    noticeJoinApp = undefined;
+    noticeJoinUrl = undefined;
   }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
@@ -343,6 +374,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
   const windowRoles = new WeakMap<SurfaceWindow, Kind>();
+  // The document each window is showing, as `<kind>:<version>`. Set only by a successful load or in-place
+  // patch, and cleared when the surface hides, so the next show starts from a fresh document (and its
+  // entrance animation) while updates to a visible one keep the page alive.
+  const shownDocument = new WeakMap<SurfaceWindow, string>();
   let widgetPosition: { x: number; y: number } | undefined;
   const versions = new Map<Kind, number>();
   const pending = new Map<Kind, Promise<void>>();
@@ -360,6 +395,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     settings: () => options.actions.openSettings(),
     quick: () => options.actions.openQuickChat?.(),
     dismiss: () => hide("notice"),
+    "inactivity-keep": () => options.actions.inactivityKeep?.(),
+    "inactivity-stop": () => options.actions.stopRecording(),
+    "inactivity-resume": () => options.actions.inactivityResume?.(),
+    "inactivity-dismiss": () => options.actions.inactivityDismiss?.(),
     transcript: () => {
       expanded = !expanded;
       hoverSuppressed = !expanded;
@@ -382,6 +421,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     versions.set(kind, (versions.get(kind) ?? 0) + 1);
     active.delete(kind);
     const w = windows.get(kind);
+    if (w) shownDocument.delete(w);
     if (w && !w.isDestroyed() && windowRoles.get(w) === kind) w.hide();
   }
   function assignWindowRole(window: SurfaceWindow, kind: Kind) {
@@ -509,13 +549,40 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
         return;
       }
-      const match = /^([a-z]+)\/?$/.exec(target);
+      // A nameless GET form may append an empty query. Only the offer uses these forms;
+      // arbitrary query fields still fail the allowlist, as do stale document versions.
+      const actionTarget = kind === "offer" && target.endsWith("?") ? target.slice(0, -1) : target;
+      const match = /^([a-z]+)\/?$/.exec(actionTarget);
       if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
         return;
       // Pressing the notice's primary control joins the meeting and starts the note, in that order.
       if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
         options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);
-        options.openJoinUrl(noticeJoinUrl);
+        const epoch = generation;
+        const stillCurrent = () =>
+          current() &&
+          generation === epoch &&
+          !w.isDestroyed() &&
+          windowRoles.get(w) === kind &&
+          active.get(kind) === capability &&
+          versions.get(kind) === capability.version;
+        capability.actions.delete("start");
+        const failed = () => {
+          if (stillCurrent()) capability.actions.add("start");
+          options.log?.("notice: meeting link launch failed");
+        };
+        try {
+          const launched = options.openJoinUrl(noticeJoinUrl);
+          if (launched) {
+            void launched.then(() => {
+              if (stillCurrent()) actions.start!();
+            }, failed);
+            return;
+          }
+        } catch {
+          failed();
+          return;
+        }
       }
       actions[match[1]!]!();
     });
@@ -712,10 +779,58 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
             )
               return;
           }
-          if (!updatedConsent)
-            await w.loadURL(
-              `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface({ kind, title, links, canSubmit: !!options.actions.submitQuickChat, prompt, failed, version, liveNote: lastState?.liveNote, expanded: kind === "transcript", recording: !!lastState?.recording, pendingFinish, offerConsent, noticePhase, noticeBody, noticeCalendar }))}`,
-            );
+          if (!updatedConsent) {
+            const surfaceProps = {
+              kind,
+              title,
+              links,
+              canSubmit: !!options.actions.submitQuickChat,
+              prompt,
+              failed,
+              version,
+              liveNote: lastState?.liveNote,
+              expanded: kind === "transcript",
+              recording: !!lastState?.recording,
+              pendingFinish,
+              offerConsent,
+              noticePhase,
+              noticeBody,
+              noticeCalendar,
+              noticeAppIcon,
+              noticeCanJoin: !!noticeJoinUrl,
+            };
+            // The recording pill and its transcript panel are long-lived: patch the page that is already
+            // up so hover, scroll and running transitions survive a state change. Anything else, or a page
+            // that is not the one this host last drew, gets a fresh document.
+            const shown = shownDocument.get(w);
+            let patched = false;
+            if (
+              (kind === "dock" || kind === "transcript") &&
+              shown?.startsWith(`${kind}:`) &&
+              w.webContents.executeJavaScript
+            ) {
+              patched =
+                (await w.webContents.executeJavaScript(
+                  surfaceMorphScript(shown, renderMeetingSurfaceBody(surfaceProps)),
+                )) === true;
+              if (!current()) {
+                revoke();
+                return;
+              }
+              if (
+                epoch !== generation ||
+                versions.get(kind) !== version ||
+                windowRoles.get(w) !== kind ||
+                w.isDestroyed()
+              )
+                return;
+            }
+            if (!patched)
+              await w.loadURL(
+                `data:text/html;charset=utf-8,${encodeURIComponent(renderMeetingSurface(surfaceProps))}`,
+              );
+            shownDocument.set(w, `${kind}:${version}`);
+          }
         } catch (error) {
           if (
             !current() ||
@@ -1058,6 +1173,36 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    inactivityWarning = state.inactivityWarning ?? null;
+    inactivityStop = state.inactivityStop ?? null;
+    if (inactivityStop) {
+      hide("dock");
+      await render(
+        "notice",
+        `Transcription stopped after ${inactivityStop.minutes} minutes of inactivity`,
+        [
+          ["inactivity-dismiss", "Dismiss"],
+          ["inactivity-resume", "Resume"],
+        ],
+      );
+      return;
+    }
+    if (inactivityWarning) {
+      await render(
+        "notice",
+        "Are you still there?",
+        [
+          ["inactivity-keep", "I'm still here"],
+          ["inactivity-stop", "Stop transcribing"],
+        ],
+        leftoverBody(),
+      );
+      if (current()) {
+        const notice = windows.get("notice");
+        if (notice && !notice.isDestroyed()) notice.showInactive();
+      }
+      return;
+    }
     if (offerConsent && (state.pendingFinish || (consentReady && state.recording))) hide("notice");
     if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
     if (!state.recording && !state.pendingFinish) {
@@ -1138,6 +1283,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       callTitle,
       joinApp,
       joinUrl,
+      detectedApp,
     ) {
       if (pendingFinish) return;
       noticePhase = phase;
@@ -1147,6 +1293,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeJoinApp = joinApp;
       noticeJoinUrl = joinUrl;
       const token = noticeToken;
+      noticeAppIcon = undefined;
+      const iconKey = detectedApp ?? joinApp?.toLowerCase();
       recordingOffer = true;
       if (calendar === false && options.compactCallOffers === true) {
         compactOffer = true;
@@ -1165,6 +1313,35 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         return;
       }
       await render("notice", title, noticeLinks());
+      if (iconKey && noticeJoinUrl && options.readMeetingAppIcon) {
+        void options
+          .readMeetingAppIcon(iconKey)
+          .then((icon) => {
+            if (
+              !icon ||
+              !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(icon) ||
+              !current() ||
+              token !== noticeToken ||
+              !recordingOffer
+            )
+              return;
+            noticeAppIcon = icon;
+            const w = windows.get("notice");
+            const version = versions.get("notice");
+            if (!w || w.isDestroyed() || version === undefined || windowRoles.get(w) !== "notice")
+              return;
+            return w.webContents.executeJavaScript?.(`(() => {
+            if (document.body.dataset.meterVersion !== ${JSON.stringify(`notice:${version}`)}) return;
+            const slot = document.querySelector('[data-notice-icon]');
+            const src = ${JSON.stringify(icon)};
+            if (!slot || !src.startsWith('data:image/png;base64,')) return;
+            const img = document.createElement('img');
+            img.src = src; img.alt = ''; img.width = 24; img.height = 24;
+            img.style.borderRadius = '6px'; slot.replaceChildren(img);
+          })()`);
+          })
+          .catch(() => {});
+      }
       if (current() && token === noticeToken && recordingOffer) {
         // A calendar notice hides four minutes after the meeting starts, not four minutes after it
         // appeared: for a meeting 5-55 s away the old cap hid it up to 55 s early (oracle row, the
