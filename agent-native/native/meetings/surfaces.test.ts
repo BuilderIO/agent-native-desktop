@@ -2337,3 +2337,37 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "the quiet-call warning and the auto-stop toast carry the original's copy",
+  async () => {
+    // 3f46a989…:4840-4912 - title "Are you still there?", body picked by whether an auto-stop is
+    // configured, actions "I'm still here" / "Stop transcribing"; the toast after an auto-stop reads
+    // "Transcription stopped after N minutes of inactivity" with "Dismiss" / "Resume"
+    // (90616dbf…:301140-301160).
+    const f = fixture();
+    await f.surfaces.update({
+      upcoming: [],
+      recording: true,
+      inactivityWarning: { autoStopAt: 1_120_000 },
+    });
+    const warned = f.windows.find((w) =>
+      decodeURIComponent(w.loads.at(-1) ?? "").includes("still there"),
+    );
+    NodeAssert.ok(warned, "the warning is rendered");
+    NodeAssert.match(decodeURIComponent(warned.loads.at(-1)!), /Are you still there\?/);
+    NodeAssert.ok(warned.action("inactivity-keep"), "I'm still here is a control");
+    NodeAssert.ok(warned.action("inactivity-stop"), "Stop transcribing is a control");
+    f.surfaces.dispose();
+
+    const g = fixture();
+    await g.surfaces.update({ upcoming: [], recording: true, inactivityStop: { minutes: 2 } });
+    const stopped = g.windows.find((w) =>
+      decodeURIComponent(w.loads.at(-1) ?? "").includes("minutes of inactivity"),
+    );
+    NodeAssert.ok(stopped, "the auto-stop toast is rendered");
+    NodeAssert.ok(stopped.action("inactivity-dismiss"), "Dismiss is a control");
+    NodeAssert.ok(stopped.action("inactivity-resume"), "Resume is a control");
+    g.surfaces.dispose();
+  },
+);

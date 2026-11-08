@@ -70,6 +70,12 @@ export type DesktopMeetingOptions = Omit<
   compactCallOffers?: boolean;
   /** The app locale for notice times; absent uses the process locale. */
   locale?(): string | undefined;
+  /**
+   * The inactivity pair the account configures, in ms: `warningMs` shows "Are you still there?"
+   * and `autoStopMs` stops on its own. Absent (the default) leaves the feature off, which is what
+   * the original does when the two timeouts are unconfigured (90616dbf…:301066-301160, s3()).
+   */
+  inactivityTimeouts?(): { warningMs?: number; autoStopMs?: number } | undefined;
   /** QA profiles use a tagged title; ordinary profiles default to an untitled note. */
   newNoteTitle?: string;
   preferencesStore?(
@@ -197,6 +203,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
+  let inactivityWarning: { autoStopAt: number | null } | null = null;
+  let inactivityStop: { minutes: number } | null = null;
+  let inactivityWarningTimer: ReturnType<typeof setTimeout> | undefined;
+  let inactivityStopTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastActivityAt = 0;
   let recordingNote: string | undefined;
   let recordingId: string | undefined;
   let timingDeniedRecordingId: string | undefined;
@@ -204,7 +215,56 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let liveOffset = 0;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let liveAbort: AbortController | undefined;
+  const clearInactivity = () => {
+    if (inactivityWarningTimer) clearTimeout(inactivityWarningTimer);
+    if (inactivityStopTimer) clearTimeout(inactivityStopTimer);
+    inactivityWarningTimer = undefined;
+    inactivityStopTimer = undefined;
+  };
+  const armInactivity = () => {
+    clearInactivity();
+    const configured = options.inactivityTimeouts?.();
+    if (!recording || !configured) return;
+    const { warningMs, autoStopMs } = configured;
+    const autoStopAt = autoStopMs ? lastActivityAt + autoStopMs : null;
+    if (autoStopMs)
+      inactivityStopTimer = setTimeout(
+        () => {
+          options.log?.("meetings: auto-stopping transcription after inactivity");
+          inactivityStop = { minutes: Math.round(autoStopMs / 60_000) };
+          inactivityWarning = null;
+          clearInactivity();
+          void finish().catch(report);
+          void draw();
+        },
+        Math.max(0, autoStopAt! - Date.now()),
+      );
+    if (warningMs)
+      inactivityWarningTimer = setTimeout(
+        () => {
+          inactivityWarning = { autoStopAt };
+          options.log?.("meetings: warning that the call has gone quiet");
+          void draw();
+        },
+        Math.max(0, lastActivityAt + warningMs - Date.now()),
+      );
+  };
+  const noteActivity = () => {
+    lastActivityAt = Date.now();
+    if (inactivityWarning) {
+      inactivityWarning = null;
+      void draw();
+    }
+    armInactivity();
+  };
   const publishLevels = (levels: MeetingAudioLevels | null) => {
+    const gain = levels
+      ? Math.max(
+          levels.microphoneMuted === true ? 0 : levels.microphone,
+          levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
+        )
+      : 0;
+    if (gain > 0.02) noteActivity();
     try {
       surfaces?.setAudioLevels?.(levels);
     } catch (error) {
@@ -215,6 +275,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     } catch (error) {
       report(error);
     }
+  };
+  const clearInactivityState = () => {
+    clearInactivity();
+    inactivityWarning = null;
+    inactivityStop = null;
   };
   const clearLive = () => {
     if (liveTimer) clearTimeout(liveTimer);
@@ -262,10 +327,18 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   const draw = () =>
     surfaces
-      ?.update({ upcoming, recording, pendingFinish, ...(liveNote ? { liveNote } : {}) })
+      ?.update({
+        upcoming,
+        recording,
+        pendingFinish,
+        ...(liveNote ? { liveNote } : {}),
+        ...(inactivityWarning ? { inactivityWarning } : {}),
+        ...(inactivityStop ? { inactivityStop } : {}),
+      })
       .catch(report);
   const revoke = async () => {
     options.log?.("meetings: revoking surfaces and recording");
+    clearInactivityState();
     epoch++;
     preferences = defaultMeetingPreferences();
     preferenceStore = undefined;
@@ -476,6 +549,8 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
+      // A recording that has just started is activity: the quiet period counts from here.
+      if (state === "recording") noteActivity();
       if (state === "stopping") {
         if (liveTimer) clearTimeout(liveTimer);
         liveTimer = undefined;
@@ -895,6 +970,26 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               }
             }),
             stopRecording: safe(() => finish(run)),
+            // "I'm still here": the person answered, so the quiet period restarts.
+            inactivityKeep: safe(async () => {
+              await authorize(run);
+              assertCurrent(run);
+              inactivityWarning = null;
+              noteActivity();
+              await draw();
+            }),
+            // "Resume" after an auto-stop starts a fresh recording for the same note.
+            inactivityResume: safe(async () => {
+              await authorize(run);
+              assertCurrent(run);
+              inactivityStop = null;
+              await draw();
+              await startRecording(run);
+            }),
+            inactivityDismiss: safe(async () => {
+              inactivityStop = null;
+              await draw();
+            }),
             openNotes: safe(async () => {
               await authorize(run);
               assertCurrent(run);

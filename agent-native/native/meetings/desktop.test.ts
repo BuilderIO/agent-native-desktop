@@ -122,6 +122,7 @@ function fixture(
   let viewHook: (() => void) | undefined;
   let openHook: (() => void) | undefined;
   const views: Parameters<import("./surfaces.ts").MeetingSurfaces["update"]>[0][] = [];
+  let inactivityTimeouts: { warningMs?: number; autoStopMs?: number } | undefined;
   helper.request = async (method?: string, params?: Record<string, unknown>) => {
     if (method === "meetings.detect.updateCalendar") {
       calendarOwner = String(params?.owner);
@@ -171,6 +172,7 @@ function fixture(
   const desktop = createMeetingDesktop({
     // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
     ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0, callNoticeCooldownMs: 0 }),
+    inactivityTimeouts: () => inactivityTimeouts,
     ...options,
     executable: "fixture",
     calendarPolling: false,
@@ -293,6 +295,9 @@ function fixture(
       audioLevelsCleared?.(session),
     captureSources: () => captureSources?.(),
     helper,
+    setInactivityTimeouts: (value: typeof inactivityTimeouts) => {
+      inactivityTimeouts = value;
+    },
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
     },
@@ -2246,3 +2251,56 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "a quiet call warns, then stops itself, when the timeouts are configured",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    await f.desktop.enable();
+    // The timeouts have to be configured before the recording starts: starting is the activity that
+    // arms them, which is what the original's s3() does after each transcription event.
+    f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+    await f.desktop.startRecording();
+    t.mock.timers.tick(59_000);
+    await tick();
+    NodeAssert.equal(
+      f.views.some((view) => view.inactivityWarning),
+      false,
+      "no warning before the configured quiet period",
+    );
+    t.mock.timers.tick(2_000);
+    await tick();
+    const warning = f.views.findLast((view) => view.inactivityWarning)?.inactivityWarning;
+    NodeAssert.deepEqual(
+      warning,
+      { autoStopAt: 1_000_000 + 120_000 },
+      "the warning carries the epoch it will stop at, so the card can name the countdown",
+    );
+    t.mock.timers.tick(120_000);
+    await tick();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1, "it stopped on its own");
+    NodeAssert.deepEqual(
+      f.views.at(-1)?.inactivityStop,
+      { minutes: 2 },
+      "and the toast says how long",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the feature stays off when the account configures no timeouts", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 3_000_000 });
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  await f.desktop.enable();
+  f.setInactivityTimeouts(undefined);
+  await f.desktop.startRecording();
+  t.mock.timers.tick(30 * 60_000);
+  await tick();
+  NodeAssert.equal(
+    f.views.some((view) => view.inactivityWarning || view.inactivityStop),
+    false,
+    "unconfigured leaves nothing showing, like the original",
+  );
+  await f.desktop.dispose();
+});

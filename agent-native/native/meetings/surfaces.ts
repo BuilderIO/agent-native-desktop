@@ -109,6 +109,12 @@ export interface SurfaceActions {
   /** Optional: the shell owns no product widget, so it no longer wires a Chat action here. */
   openQuickChat?(): void;
   submitQuickChat?(prompt: string): void | Promise<void>;
+  /** The person said they are still there; the host re-arms its inactivity timers. */
+  inactivityKeep?(): void;
+  /** Resume transcribing after an inactivity auto-stop. */
+  inactivityResume?(): void;
+  /** Dismiss the auto-stop toast. */
+  inactivityDismiss?(): void;
 }
 export interface MenuEntry {
   label: string;
@@ -161,6 +167,14 @@ export interface MeetingSurfaces {
     recording: boolean;
     pendingFinish?: boolean;
     liveNote?: LiveMeetingNote;
+    /**
+     * "Are you still there?" - the original warns after a quiet period and can stop on its own.
+     * `autoStopAt` is the epoch ms it will stop at, or null when no auto-stop is configured
+     * (90616dbf…:301066-301160 arms both timers; the warning body picks its copy from this).
+     */
+    inactivityWarning?: { autoStopAt: number | null } | null;
+    /** The auto-stop toast: `Transcription stopped after N minutes of inactivity`. */
+    inactivityStop?: { minutes: number } | null;
   }): Promise<void>;
   showAskToRecord(
     title: string,
@@ -228,6 +242,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // event carries a join link, otherwise "Take notes" (notification chunk 986 and 2228,
   // `M ? \`Join ${P ?? "Meeting"}\` : \`Take notes\``). Our calendar rows carry a join URL, not the
   // conference name, so the caller resolves the app from the URL.
+  let inactivityWarning: { autoStopAt: number | null } | null = null;
+  let inactivityStop: { minutes: number } | null = null;
   let appFocused = false;
   let noticeJoinApp: string | undefined;
   let noticeAppIcon: string | undefined;
@@ -239,6 +255,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   let offerHovered = false;
   let offerRemaining = 20_000;
   let offerRunStarted: number | undefined;
+  function leftoverBody() {
+    return inactivityWarning?.autoStopAt === null
+      ? "We haven't heard anything in a while."
+      : "We haven't heard anything in a while so we will stop transcribing shortly.";
+  }
   function joinHost(url: string): string {
     try {
       return new URL(url).host;
@@ -374,6 +395,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     settings: () => options.actions.openSettings(),
     quick: () => options.actions.openQuickChat?.(),
     dismiss: () => hide("notice"),
+    "inactivity-keep": () => options.actions.inactivityKeep?.(),
+    "inactivity-stop": () => options.actions.stopRecording(),
+    "inactivity-resume": () => options.actions.inactivityResume?.(),
+    "inactivity-dismiss": () => options.actions.inactivityDismiss?.(),
     transcript: () => {
       expanded = !expanded;
       hoverSuppressed = !expanded;
@@ -1148,6 +1173,36 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    inactivityWarning = state.inactivityWarning ?? null;
+    inactivityStop = state.inactivityStop ?? null;
+    if (inactivityStop) {
+      hide("dock");
+      await render(
+        "notice",
+        `Transcription stopped after ${inactivityStop.minutes} minutes of inactivity`,
+        [
+          ["inactivity-dismiss", "Dismiss"],
+          ["inactivity-resume", "Resume"],
+        ],
+      );
+      return;
+    }
+    if (inactivityWarning) {
+      await render(
+        "notice",
+        "Are you still there?",
+        [
+          ["inactivity-keep", "I'm still here"],
+          ["inactivity-stop", "Stop transcribing"],
+        ],
+        leftoverBody(),
+      );
+      if (current()) {
+        const notice = windows.get("notice");
+        if (notice && !notice.isDestroyed()) notice.showInactive();
+      }
+      return;
+    }
     if (offerConsent && (state.pendingFinish || (consentReady && state.recording))) hide("notice");
     if (recordingOffer && (state.recording || state.pendingFinish)) hide("notice");
     if (!state.recording && !state.pendingFinish) {
