@@ -1,0 +1,51 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { recorderHtml } from "./RecorderPage.ts";
+
+// The document and its runtime are two files that only meet at run time (RecorderRuntime.js is inlined into the
+// page as a string), so a renamed id in either one is a silent null lookup in the app and nothing fails. This
+// contract pins them to each other, which is the page-side test orchestrator 11/6 asked for.
+const runtime = NodeFS.readFileSync(
+  NodePath.join(import.meta.dirname, "RecorderRuntime.js"),
+  "utf8",
+);
+const withAssets = recorderHtml({
+  script: "/fixture/recorder.js",
+  styles: "/fixture/recorder.css",
+});
+const engineOnly = recorderHtml();
+
+const idsIn = (html: string) =>
+  new Set([...html.matchAll(/id="([A-Za-z0-9_-]+)"/g)].map((m) => m[1]));
+const markupIds = idsIn(withAssets);
+const queriedIds = new Set([
+  ...[...runtime.matchAll(/\$\(\s*['"]([A-Za-z0-9_-]+)['"]\s*\)/g)].map((m) => m[1]),
+  ...[...runtime.matchAll(/getElementById\(\s*['"]([A-Za-z0-9_-]+)['"]\s*\)/g)].map((m) => m[1]),
+]);
+
+describe("recorder page contract", () => {
+  it("contains every element the runtime looks up", () => {
+    const missing = [...queriedIds].filter((id) => !markupIds.has(id)).sort();
+    expect(
+      missing,
+      `queried by the runtime, absent from the markup: ${missing.join(", ")}`,
+    ).toEqual([]);
+  });
+
+  it("keeps the three recorder windows and the engine's shared controls", () => {
+    for (const id of ["popover", "controls", "bubble", "system-audio", "start", "error", "elapsed"])
+      expect(markupIds, `missing #${id}`).toContain(id);
+    expect(withAssets).toContain('aria-label="Recording controls"');
+    expect(withAssets).toContain("Microphone is off");
+  });
+
+  it("inlines the runtime once and tells it which chrome is live", () => {
+    // Two inlined copies would run the runtime twice; the flag decides whether the page drives its own chrome.
+    expect((withAssets.match(/runRecorderRuntime/g) ?? []).length).toBe(1);
+    expect(withAssets).toContain(")(true)");
+    expect(engineOnly).toContain(")(false)");
+    expect(idsIn(engineOnly).has("recorder-root")).toBe(false);
+    expect(markupIds.has("recorder-root")).toBe(true);
+  });
+});
