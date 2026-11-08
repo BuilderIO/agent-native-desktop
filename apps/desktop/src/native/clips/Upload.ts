@@ -12,6 +12,11 @@ export interface ClipUploadInput {
   mimeType: string;
   durationMs: number;
   title?: string;
+  // Source lib/recording-start.ts `buildCreateRecordingRequestBody`: the clip is created with where its name came
+  // from, the app and the window, so the library can attribute it instead of showing a bare title.
+  titleSource?: string;
+  sourceAppName?: string | null;
+  sourceWindowTitle?: string | null;
   hasCamera?: boolean;
   hasAudio?: boolean;
   width?: number;
@@ -472,6 +477,9 @@ export function createClipUpload(options: {
               body: JSON.stringify({
                 id: state.id,
                 title: input.title?.trim() || "Desktop recording",
+                ...(input.titleSource ? { titleSource: input.titleSource } : {}),
+                ...(input.sourceAppName ? { sourceAppName: input.sourceAppName } : {}),
+                ...(input.sourceWindowTitle ? { sourceWindowTitle: input.sourceWindowTitle } : {}),
                 visibility: "private",
                 expectedOwnerEmail: state.email,
                 recordingPlatform: "desktop",

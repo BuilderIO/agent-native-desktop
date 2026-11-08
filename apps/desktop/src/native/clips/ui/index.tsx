@@ -17,7 +17,11 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
-import { loadCaptureSetup, saveCaptureSetup } from "./lib/capture-preferences.ts";
+import {
+  loadCaptureSetup,
+  normalizeCaptureSource,
+  saveCaptureSetup,
+} from "./lib/capture-preferences.ts";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
@@ -73,12 +77,18 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   // fresh profile starts on screen + camera. The port always reopened on screen-only.
   const [restoredSetup] = useState(() => loadCaptureSetup(window.localStorage));
   const [captureMode, setCaptureState] = useState<CaptureMode>(restoredSetup.mode);
+  // Source app.tsx:3758 saves the source too, so the region/window a person picked survives a reopen.
+  const savedSource = () =>
+    normalizeCaptureSource(
+      state.capture === "region" ? "region" : state.capture === "window" ? "window" : "full-screen",
+    );
   const setCaptureMode = (mode: CaptureMode) => {
     setCaptureState(mode);
     saveCaptureSetup(window.localStorage, {
       cameraOn: mode !== "screen",
       micOn: state.mic,
       mode,
+      source: savedSource(),
       systemAudio: mode === "camera" ? systemAudio : systemAudio,
     });
   };
@@ -126,6 +136,50 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [state.phase]);
+  // Source lib/recording-title.ts: the title input opens with the foreground window's name, and a title the
+  // person typed is never overwritten. A null answer (no accessibility access, no foreground window) leaves
+  // the page's own default in place.
+  const titleTouched = useRef(false);
+  useEffect(() => {
+    const input = element<HTMLInputElement>("title");
+    if (!input) return;
+    const touched = () => {
+      titleTouched.current = true;
+    };
+    input.addEventListener("input", touched);
+    return () => input.removeEventListener("input", touched);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void bridge()
+      .request("suggestedTitle", { mode: captureMode, source: savedSource() })
+      .then((suggested) => {
+        if (cancelled || !suggested || typeof suggested !== "object") return;
+        const { title, titleSource, sourceAppName, sourceWindowTitle } = suggested as {
+          title?: unknown;
+          titleSource?: unknown;
+          sourceAppName?: unknown;
+          sourceWindowTitle?: unknown;
+        };
+        if (typeof title !== "string" || !title.trim()) return;
+        const input = element<HTMLInputElement>("title");
+        if (!input) return;
+        // The engine reads these off the input when it builds the create-recording request, and they describe the
+        // suggestion itself, so they are recorded even when the person typed their own title.
+        const dataset = input.dataset as Record<string, string | undefined>;
+        if (typeof titleSource === "string") dataset.titleSource = titleSource;
+        if (typeof sourceAppName === "string") dataset.sourceAppName = sourceAppName;
+        if (typeof sourceWindowTitle === "string") dataset.sourceWindowTitle = sourceWindowTitle;
+        if (!titleTouched.current) input.value = title;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // One request per recorder window; the mode/source at open are what the source uses to name the clip.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, []);
+
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     change("mode", mode === "camera" ? "camera" : "screen");
@@ -142,9 +196,13 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   useEffect(() => {
     if (restoredSetupApplied.current || state.phase !== "idle") return;
     restoredSetupApplied.current = true;
-    if (!restoredSetup.cameraOn || restoredSetup.mode === "screen") return;
-    change("mode", restoredSetup.mode === "camera" ? "camera" : "screen");
-    if (!state.camera) click("camera");
+    if (restoredSetup.cameraOn && restoredSetup.mode !== "screen") {
+      change("mode", restoredSetup.mode === "camera" ? "camera" : "screen");
+      if (!state.camera) click("camera");
+    }
+    // Source app.tsx:1105 restores the saved source as well; a camera-only setup has no source row.
+    if (restoredSetup.mode !== "camera" && restoredSetup.source !== "full-screen")
+      change("mode", restoredSetup.source);
     // One pass on mount: the restore must not re-fire when the engine state changes (the ref guards repeats),
     // so the extra dependencies the rule sees here are deliberate.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
@@ -289,10 +347,28 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           {captureMode !== "camera" ? (
             <SourceRow
               value={state.capture === "window" && state.sourceId ? state.sourceId : source}
-              onChange={(next) => change("mode", next === "full-screen" ? "screen" : next)}
+              onChange={(next) => {
+                change("mode", next === "full-screen" ? "screen" : next);
+                saveCaptureSetup(window.localStorage, {
+                  cameraOn: captureMode !== "screen",
+                  micOn: state.mic,
+                  mode: captureMode,
+                  source: normalizeCaptureSource(next),
+                  systemAudio,
+                });
+              }}
               includeRegion
               recentWindows={state.capture === "window" ? state.sources : []}
-              onWindowSelect={(id) => change("source", id)}
+              onWindowSelect={(id) => {
+                change("source", id);
+                saveCaptureSetup(window.localStorage, {
+                  cameraOn: captureMode !== "screen",
+                  micOn: state.mic,
+                  mode: captureMode,
+                  source: "window",
+                  systemAudio,
+                });
+              }}
             />
           ) : null}
           <MediaDeviceRow
@@ -326,6 +402,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 cameraOn: captureMode !== "screen",
                 micOn: !state.mic,
                 mode: captureMode,
+                source: savedSource(),
                 systemAudio,
               });
               click("mic");
@@ -339,6 +416,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 cameraOn: captureMode !== "screen",
                 micOn: state.mic,
                 mode: captureMode,
+                source: savedSource(),
                 systemAudio: enabled,
               });
             }}
