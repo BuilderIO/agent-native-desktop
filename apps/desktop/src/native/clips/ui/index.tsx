@@ -154,10 +154,23 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     void bridge()
       .request("suggestedTitle", { mode: captureMode, source: savedSource() })
       .then((suggested) => {
-        if (cancelled || typeof suggested !== "string" || !suggested.trim()) return;
+        if (cancelled || !suggested || typeof suggested !== "object") return;
+        const { title, titleSource, sourceAppName, sourceWindowTitle } = suggested as {
+          title?: unknown;
+          titleSource?: unknown;
+          sourceAppName?: unknown;
+          sourceWindowTitle?: unknown;
+        };
+        if (typeof title !== "string" || !title.trim()) return;
         const input = element<HTMLInputElement>("title");
-        if (!input || titleTouched.current) return;
-        input.value = suggested;
+        if (!input) return;
+        // The engine reads these off the input when it builds the create-recording request, and they describe the
+        // suggestion itself, so they are recorded even when the person typed their own title.
+        const dataset = input.dataset as Record<string, string | undefined>;
+        if (typeof titleSource === "string") dataset.titleSource = titleSource;
+        if (typeof sourceAppName === "string") dataset.sourceAppName = sourceAppName;
+        if (typeof sourceWindowTitle === "string") dataset.sourceWindowTitle = sourceWindowTitle;
+        if (!titleTouched.current) input.value = title;
       })
       .catch(() => {});
     return () => {

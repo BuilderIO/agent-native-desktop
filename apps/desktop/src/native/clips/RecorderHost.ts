@@ -1149,7 +1149,7 @@ export async function createRecorderHost(options: {
           windowTitle: context.windowTitle,
           displaySurface,
           mode,
-        }).title;
+        });
       } catch {
         return null;
       }
@@ -1681,6 +1681,13 @@ export async function createRecorderHost(options: {
         ...(typeof payload.width === "number" ? { width: payload.width } : {}),
         ...(typeof payload.height === "number" ? { height: payload.height } : {}),
         ...(title === undefined ? {} : { title }),
+        ...(typeof payload.titleSource === "string" ? { titleSource: payload.titleSource } : {}),
+        ...(typeof payload.sourceAppName === "string"
+          ? { sourceAppName: payload.sourceAppName }
+          : {}),
+        ...(typeof payload.sourceWindowTitle === "string"
+          ? { sourceWindowTitle: payload.sourceWindowTitle }
+          : {}),
       };
       uploadInFlight = true;
       try {

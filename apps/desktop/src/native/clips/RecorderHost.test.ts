@@ -2877,6 +2877,58 @@ describe("recorder surfaces", () => {
     });
   });
 
+  // Source lib/recording-start.ts `buildCreateRecordingRequestBody`: the create request carries where the title came
+  // from, the app and the window, so the library can attribute a clip. The session-expiry test above proves the
+  // upload path; this one asserts the body fields themselves.
+  it("sends the title's context with the create-recording request", async () => {
+    await using f = await fixture();
+    let body: Record<string, unknown> | undefined;
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await f.invoke(0, "upload", {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "Figma - Design file - 8 November 2026",
+      titleSource: "context",
+      sourceAppName: "Figma",
+      sourceWindowTitle: "Design window",
+    });
+    expect(body).toMatchObject({
+      title: "Figma - Design file - 8 November 2026",
+      titleSource: "context",
+      sourceAppName: "Figma",
+      sourceWindowTitle: "Design window",
+    });
+  });
+
   // Source lib/recording-title.ts: the recorder names a clip after the foreground window and never falls back to
   // guessing; without a context it leaves the page's default title alone (null), which the page then keeps.
   it("suggests a clip title from the foreground window, and null when there is none", async () => {
@@ -2889,7 +2941,16 @@ describe("recorder surfaces", () => {
       mode: "screen",
       source: "full-screen",
     });
-    expect(suggested).toMatch(/^Figma - Design file - \d{1,2} [A-Z][a-z]+ \d{4}$/);
+    const title = suggested as {
+      title: string;
+      titleSource: string;
+      sourceAppName: string;
+      sourceWindowTitle: string;
+    };
+    expect(title.title).toMatch(/^Figma - Design file - \d{1,2} [A-Z][a-z]+ \d{4}$/);
+    expect(title.titleSource).toBe("context");
+    expect(title.sourceAppName).toBe("Figma");
+    expect(title.sourceWindowTitle).toBe("Design file");
 
     await using none = await fixture(false, undefined, undefined, undefined, async () => null);
     await none.host.show();
