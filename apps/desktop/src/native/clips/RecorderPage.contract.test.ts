@@ -40,6 +40,16 @@ describe("recorder page contract", () => {
     expect(withAssets).toContain("Microphone is off");
   });
 
+  // The page inlines the runtime with Function.prototype.toString, so the function must be self-contained:
+  // one top-level export and no module-scope imports or declarations it could close over. If someone hoists a
+  // helper out of the function, the inlined copy in the real page loses it and every recorder surface breaks.
+  it("keeps the runtime self-contained so inlining cannot drop a dependency", () => {
+    const topLevel = runtime.match(/^(import|export|const|let|var|function|class) /gm) ?? [];
+    expect(topLevel).toHaveLength(1);
+    expect(runtime).not.toMatch(/^import /m);
+    expect(runtime.match(/^export function /gm) ?? []).toHaveLength(1);
+  });
+
   it("inlines the runtime once and tells it which chrome is live", () => {
     // Two inlined copies would run the runtime twice; the flag decides whether the page drives its own chrome.
     expect((withAssets.match(/runRecorderRuntime/g) ?? []).length).toBe(1);
