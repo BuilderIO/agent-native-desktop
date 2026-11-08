@@ -644,7 +644,8 @@ NodeTest.test("notice primary shares the source action button size", async () =>
   const primary = html.slice(start, html.indexOf("</a>", start));
   NodeAssert.match(primary, /width="24"/);
   NodeAssert.doesNotMatch(primary, /width="20"/);
-  NodeAssert.match(primary, /&amp; open note/);
+  // Source notification bundle 1180-1191: no open-app subtitle without a join URI.
+  NodeAssert.doesNotMatch(primary, /class="primary-sub"/);
   NodeAssert.match(primary, /Take notes/);
   f.surfaces.dispose();
 });
@@ -804,7 +805,8 @@ NodeTest.test("the notice rail is dashed without a calendar event", async () => 
   const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.match(html, /class="notice-mark"/);
   NodeAssert.equal(html.includes("notice-mark dashed"), false);
-  NodeAssert.match(html, /open note/);
+  // Source notification bundle 1180-1191: a calendar event alone supplies no join URI.
+  NodeAssert.doesNotMatch(html, /class="primary-sub"/);
   f.surfaces.dispose();
 });
 
@@ -1071,7 +1073,8 @@ NodeTest.test(
     const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
     NodeAssert.match(html, /class="notice-mark"/);
     NodeAssert.equal(html.includes("notice-mark dashed"), false);
-    NodeAssert.match(html, /open note/);
+    // Source notification bundle 1180-1191: a calendar event alone supplies no join URI.
+    NodeAssert.doesNotMatch(html, /class="primary-sub"/);
     NodeAssert.equal(offer.hidden, 1);
     f.surfaces.dispose();
   },
@@ -1844,6 +1847,8 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
     true,
     undefined,
     "Zoom",
+    // Source notification bundle 977-986: the Join label requires a join URI.
+    "https://example.com/qa-meeting",
   );
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
   NodeAssert.equal(noticePrimary(html), "Join Zoom");
