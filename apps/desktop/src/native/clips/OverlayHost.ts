@@ -37,6 +37,7 @@ export function createRecorderOverlays(options: {
   let region: NormalizedRegion | null = null;
   let guides: RegionGuideRect[] = [];
   let generation = 0;
+  let preparingGeneration = 0;
   const complete = (mode: "countdown" | "region", value: unknown) => {
     if (!pending || pending.mode !== mode) throw new Error("Recording overlay is no longer active");
     const result = mode === "region" && value !== false ? normalizedRegion(value) : value;
@@ -109,18 +110,29 @@ export function createRecorderOverlays(options: {
         options.existing("guides")?.destroy();
         return;
       }
+      const epoch = generation;
       const window = await options.window("guides");
+      if (epoch !== generation || options.existing("guides") !== window) return;
       window.setBounds(options.display().bounds);
       window.setIgnoreMouseEvents(true);
       window.showInactive();
     },
     async showPreparing() {
+      const epoch = generation;
+      const attempt = ++preparingGeneration;
       const window = await options.window("preparing");
+      if (
+        epoch !== generation ||
+        attempt !== preparingGeneration ||
+        options.existing("preparing") !== window
+      )
+        return;
       window.setBounds(options.display().bounds);
       window.setIgnoreMouseEvents(true);
       window.showInactive();
     },
     hidePreparing() {
+      preparingGeneration++;
       options.existing("preparing")?.destroy();
     },
     async showBorder(value: unknown) {
@@ -133,6 +145,7 @@ export function createRecorderOverlays(options: {
         window.destroy();
         return;
       }
+      if (options.existing("border") !== window) return;
       window.setBounds(options.display().bounds);
       window.setIgnoreMouseEvents(true);
       window.showInactive();

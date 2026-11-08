@@ -178,7 +178,7 @@ export async function createRecorderHost(options: {
           if (key === "pauseShortcut") pauseRecordingAction();
           if (key === "cancelShortcut") cancelRecordingAction();
         },
-        onShortcutSaved: (key, value) => shortcutPreferenceSaved(key, value),
+        setShortcut: (key, value, previous) => shortcutPreferenceSaved(key, value, previous),
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -187,13 +187,18 @@ export async function createRecorderHost(options: {
       owner.cookies.on("changed", changed);
       stopSettingsWatching = () => owner.cookies.removeListener("changed", changed);
     }
+    const host = settingsHost;
     windows.get(mode)?.destroy();
-    const window = await windowFor(mode);
-    if (!settingsCurrent()) {
-      window.destroy();
+    const window = await windowFor(mode, undefined, advanced ? "advanced" : undefined);
+    if (
+      !settingsCurrent() ||
+      settingsHost !== host ||
+      windows.get(mode) !== window ||
+      window.isDestroyed()
+    ) {
+      if (!window.isDestroyed()) window.destroy();
       throw new Error("Recorder workspace changed");
     }
-    if (advanced) await window.loadFile(document, { hash: "settings?tab=advanced" });
     window.showInactive();
     windows.get("popover")?.hide();
   }
@@ -430,12 +435,16 @@ export async function createRecorderHost(options: {
       Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
     );
   }
-  async function windowFor(mode: Mode, cameraDeviceId?: string) {
+  async function windowFor(mode: Mode, cameraDeviceId?: string, settingsTab?: "advanced") {
     const loadingWindow = loading.get(mode);
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
-    const work = (async () => {
+    const pending = Promise.withResolvers<Electron.BrowserWindow>();
+    const work = pending.promise;
+    loading.set(mode, work);
+    const epoch = uploadEpoch;
+    void (async () => {
       const fullSurface = [
         "countdown",
         "region",
@@ -456,6 +465,8 @@ export async function createRecorderHost(options: {
           bubbleCutout = false;
         }
       }
+      if (mode === "bubble" && (disposed || epoch !== uploadEpoch || !current() || !active()))
+        throw new Error("Camera preview is no longer active");
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
         width:
@@ -524,6 +535,7 @@ export async function createRecorderHost(options: {
       window.on("closed", () => {
         if (mode === "bubble") bubbleHost.stop();
         if (windows.get(mode) === window) windows.delete(mode);
+        if (loading.get(mode) === work) loading.delete(mode);
       });
       if (mode === "popover")
         window.on("blur", () => {
@@ -536,23 +548,29 @@ export async function createRecorderHost(options: {
           send("popover", "hide");
           window.hide();
         });
-      await window.loadFile(document, {
-        hash:
-          mode === "bubble" && cameraDeviceId
-            ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
-            : mode,
-      });
+      try {
+        await window.loadFile(document, {
+          hash:
+            mode === "bubble" && cameraDeviceId
+              ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
+              : mode === "settings" && settingsTab
+                ? `${mode}?tab=${settingsTab}`
+                : mode,
+        });
+      } catch (error) {
+        if (!window.isDestroyed()) window.destroy();
+        throw error;
+      }
       if (disposed) {
         window.destroy();
         throw new Error("Recorder closed");
       }
       return window;
-    })();
-    loading.set(mode, work);
+    })().then(pending.resolve, pending.reject);
     try {
       return await work;
     } finally {
-      loading.delete(mode);
+      if (loading.get(mode) === work) loading.delete(mode);
     }
   }
   const overlays = createRecorderOverlays({
@@ -572,12 +590,22 @@ export async function createRecorderHost(options: {
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
+      loading.delete(mode);
     }
   }
   async function show(anchor?: Bounds) {
     if (disposed) throw new Error("Recorder closed");
     if (active()) {
-      windows.get("controls")?.showInactive();
+      const epoch = uploadEpoch;
+      const controls = await windowFor("controls");
+      if (
+        disposed ||
+        epoch !== uploadEpoch ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
+      controls.showInactive();
       return;
     }
     if (options.settings) {
@@ -608,6 +636,7 @@ export async function createRecorderHost(options: {
         throw new Error("Could not verify sign-in. Please try again.");
     }
     const window = await windowFor("popover");
+    if (disposed || window.isDestroyed() || windows.get("popover") !== window) return;
     const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
     const target = anchor ??
       options.anchor?.() ?? {
@@ -818,6 +847,9 @@ export async function createRecorderHost(options: {
         ...JSON.parse(lastStatus),
         ...completionState,
         ...overlays.state(),
+        // Orchestrator 11/6: the recording lifetime is observable, so it can be asserted end to end instead of
+        // inferred from window visibility.
+        lifetime: lifetime.state,
         visible: mode ? windows.get(mode)?.isVisible() === true : false,
       };
     if (
@@ -976,7 +1008,6 @@ export async function createRecorderHost(options: {
       return overlays.open(command === "countdown" ? "countdown" : "region");
     }
     if (command === "prepare") {
-      lifetime.send("prepare");
       if (
         active() ||
         uploadInFlight ||
@@ -1018,6 +1049,7 @@ export async function createRecorderHost(options: {
         value.orgId ?? null,
       ]);
       retainedCaptureIdentity = captureIdentity;
+      lifetime.send("prepare");
       completionState = undefined;
       windows.get("controls")?.destroy();
       windows.delete("controls");
@@ -1198,13 +1230,14 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
-      lifetime.send("recording");
+      if (lifetime.send("recording") === null) return;
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
-        idle();
+        if (epoch === uploadEpoch) idle();
         throw new Error("Recording workspace changed");
       }
+      if (!active() || controls.isDestroyed() || windows.get("controls") !== controls) return;
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
@@ -1213,17 +1246,28 @@ export async function createRecorderHost(options: {
       // reach the clip. The setting existed and nothing drew it.
       {
         const config = await featureConfigForEditor();
+        if (!current() || epoch !== uploadEpoch) {
+          if (epoch === uploadEpoch) idle();
+          throw new Error("Recording workspace changed");
+        }
+        if (!active()) return;
         const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
         const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
         if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
       }
+      if (!current() || epoch !== uploadEpoch) {
+        if (epoch === uploadEpoch) idle();
+        throw new Error("Recording workspace changed");
+      }
+      if (!active()) return;
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active()) return;
       }
       if (payload.camera === true) {
         const deviceId =
@@ -1232,9 +1276,10 @@ export async function createRecorderHost(options: {
             : undefined;
         const bubble = await windowFor("bubble", deviceId);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active() || bubble.isDestroyed() || windows.get("bubble") !== bubble) return;
         bubble.setPosition(area.x + 28, area.y + area.height - 220);
         bubble.showInactive();
       }
@@ -1249,6 +1294,9 @@ export async function createRecorderHost(options: {
       Number.isFinite(payload.elapsedMs) &&
       payload.elapsedMs >= 0
     ) {
+      // The page is the only thing that knows a recording was paused or resumed, so it drives those two events.
+      if (payload.phase === "paused") lifetime.send("paused");
+      if (payload.phase === "recording") lifetime.send("resumed");
       lastStatus = JSON.stringify({
         phase: payload.phase,
         elapsedMs: payload.elapsedMs,
@@ -1268,6 +1316,7 @@ export async function createRecorderHost(options: {
       payload.durationMs >= 0
     ) {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
+      const epoch = uploadEpoch;
       lifetime.send("finishing");
       overlays.clear();
       windows.get("bubble")?.destroy();
@@ -1279,6 +1328,13 @@ export async function createRecorderHost(options: {
       };
       const controls = await windowFor("controls");
       if (!current()) throw new Error("Recorder workspace changed");
+      if (
+        epoch !== uploadEpoch ||
+        lifetime.state !== "finishing" ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
       controls.setSize(340, 79);
       controls.showInactive();
       publishCompletion();
@@ -1588,6 +1644,7 @@ export async function createRecorderHost(options: {
           const window = await windowFor("popover");
           window.showInactive();
         } else {
+          lifetime.send("uploading");
           completionState = { ...completionState, doneStage: "uploading" };
           publishCompletion();
         }
@@ -1629,6 +1686,7 @@ export async function createRecorderHost(options: {
           if (disposed || epoch !== uploadEpoch) throw new Error("Recorder workspace changed");
           completed = { id: result.id, url: result.url, epoch };
           if (completionState) {
+            lifetime.send("complete");
             completionState = { ...completionState, doneStage: "uploaded", viewUrl: result.url };
             windows.get("controls")?.setSize(340, 161);
             publishCompletion();
@@ -1643,6 +1701,7 @@ export async function createRecorderHost(options: {
         });
       } catch (error) {
         if (completionState && epoch === uploadEpoch) {
+          lifetime.send("failed");
           completionState = { ...completionState, doneStage: "failed" };
           publishCompletion();
         }
@@ -1724,18 +1783,21 @@ export async function createRecorderHost(options: {
     accelerator: string | null,
     action: () => void,
   ) {
-    if (!accelerator) return;
+    if (!accelerator) return true;
     const conflict = () => {
       if (!shortcutConflictReported) options.onError(new Error("Clips shortcut is already in use"));
       shortcutConflictReported = true;
     };
     if (Electron.globalShortcut.isRegistered(accelerator)) {
       conflict();
-      return;
+      return false;
     }
-    if (Electron.globalShortcut.register(accelerator, action))
+    if (Electron.globalShortcut.register(accelerator, action)) {
       persistentShortcuts.set(key, accelerator);
-    else conflict();
+      return true;
+    }
+    conflict();
+    return false;
   }
   function releasePersistentShortcut(key: ShortcutPreference) {
     const accelerator = persistentShortcuts.get(key);
@@ -1745,16 +1807,40 @@ export async function createRecorderHost(options: {
   }
   for (const key of Object.keys(shortcutActions) as ShortcutPreference[])
     registerPersistentShortcut(key, shortcutAccelerators[key], shortcutActions[key]);
-  // Settings saves a replacement: drop the launch registration so only the new value stays live, and
-  // restore the source's default when a value is cleared.
-  function shortcutPreferenceSaved(key: string, value: string) {
-    if (!(key in shortcutActions)) return;
+  const shortcutRevisions = new Map<ShortcutPreference, number>();
+  function shortcutPreferenceSaved(key: string, value: string, savedPrevious?: string) {
+    if (!(key in shortcutActions) || disposed) throw new SettingsError("session_changed");
     const preference = key as ShortcutPreference;
-    releasePersistentShortcut(preference);
-    if (!value.trim()) {
-      const fallback = shortcutDefaults[preference];
-      if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
+    const previous = persistentShortcuts.get(preference);
+    const next = value || shortcutDefaults[preference];
+    const rollbackValue =
+      savedPrevious === undefined ? previous : savedPrevious || shortcutDefaults[preference];
+    const unchanged = previous === next || (!previous && !next);
+    if (unchanged && rollbackValue === previous) return;
+    if (!unchanged && value && Electron.globalShortcut.isRegistered(value))
+      throw new SettingsError("invalid");
+    if (!unchanged) releasePersistentShortcut(preference);
+    try {
+      if (
+        !unchanged &&
+        next &&
+        (value || !Electron.globalShortcut.isRegistered(next)) &&
+        !registerPersistentShortcut(preference, next, shortcutActions[preference])
+      )
+        throw new SettingsError("operation_failed");
+    } catch (error) {
+      if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+      throw error;
     }
+    const revision = (shortcutRevisions.get(preference) ?? 0) + 1;
+    shortcutRevisions.set(preference, revision);
+    return () => {
+      if (disposed || shortcutRevisions.get(preference) !== revision) return;
+      shortcutRevisions.set(preference, revision + 1);
+      releasePersistentShortcut(preference);
+      if (rollbackValue)
+        registerPersistentShortcut(preference, rollbackValue, shortcutActions[preference]);
+    };
   }
   function releaseCapture() {
     if (uploadInFlight) return;
