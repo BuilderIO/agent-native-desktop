@@ -11,6 +11,8 @@ import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./Ov
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
 import { DEFAULT_RECORDING_SHORTCUTS, recordingShortcuts } from "./RecordingShortcuts.ts";
+import { buildCaptureTitle } from "./CaptureTitle.ts";
+import { activeWindow } from "../../snapShot/ActiveWindow.ts";
 import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
@@ -60,6 +62,20 @@ export function recorderPosition(anchor: Bounds, area: Bounds, width = 320, heig
   };
 }
 
+/** Default resolver: the OS foreground window, wrapped so a failure can never break the popover. */
+async function defaultActiveWindowContext(): Promise<{
+  appName?: string;
+  windowTitle?: string;
+} | null> {
+  try {
+    const window = await activeWindow("darwin");
+    if (!window) return null;
+    return { appName: window.owner.name, windowTitle: window.title };
+  } catch {
+    return null;
+  }
+}
+
 export async function createRecorderHost(options: {
   stateDir: string;
   platform: string;
@@ -73,6 +89,8 @@ export async function createRecorderHost(options: {
   openSettings?(): void;
   relaunchApp?(): Promise<void>;
   settings?: Omit<SettingsHostOptions, "stateDir" | "platform" | "session" | "isCurrent">;
+  /** Foreground window used for the suggested clip title; injectable so tests never touch the OS. */
+  activeWindowContext?(): Promise<{ appName?: string; windowTitle?: string } | null>;
   registerWindow(window: Electron.BrowserWindow): void;
   onError(error: unknown): void;
 }) {
@@ -1109,6 +1127,33 @@ export async function createRecorderHost(options: {
       await openGuidesEditor();
       return;
     }
+    if (command === "suggestedTitle") {
+      // (handled below; the resolver keeps the OS lookup out of the command body so tests can stub it)
+    }
+    // Source lib/recording-title.ts + app.tsx:5266: the recorder names itself after the foreground window, so a
+    // clip reads "Figma - Design file - 8 November 2026" instead of the fixed "Desktop recording" label. Any
+    // failure (no accessibility access, no foreground window) returns null and the page keeps its default.
+    if (command === "suggestedTitle") {
+      try {
+        const context = await (options.activeWindowContext ?? defaultActiveWindowContext)();
+        if (!context) return null;
+        const setup = object(payload) ? payload : {};
+        const requestedMode = setup.mode;
+        const mode =
+          requestedMode === "camera" || requestedMode === "screen-camera"
+            ? requestedMode
+            : "screen";
+        const displaySurface = setup.source === "window" ? "window" : "monitor";
+        return buildCaptureTitle({
+          appName: context.appName,
+          windowTitle: context.windowTitle,
+          displaySurface,
+          mode,
+        });
+      } catch {
+        return null;
+      }
+    }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
@@ -1636,6 +1681,13 @@ export async function createRecorderHost(options: {
         ...(typeof payload.width === "number" ? { width: payload.width } : {}),
         ...(typeof payload.height === "number" ? { height: payload.height } : {}),
         ...(title === undefined ? {} : { title }),
+        ...(typeof payload.titleSource === "string" ? { titleSource: payload.titleSource } : {}),
+        ...(typeof payload.sourceAppName === "string"
+          ? { sourceAppName: payload.sourceAppName }
+          : {}),
+        ...(typeof payload.sourceWindowTitle === "string"
+          ? { sourceWindowTitle: payload.sourceWindowTitle }
+          : {}),
       };
       uploadInFlight = true;
       try {

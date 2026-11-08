@@ -136,6 +136,50 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [state.phase]);
+  // Source lib/recording-title.ts: the title input opens with the foreground window's name, and a title the
+  // person typed is never overwritten. A null answer (no accessibility access, no foreground window) leaves
+  // the page's own default in place.
+  const titleTouched = useRef(false);
+  useEffect(() => {
+    const input = element<HTMLInputElement>("title");
+    if (!input) return;
+    const touched = () => {
+      titleTouched.current = true;
+    };
+    input.addEventListener("input", touched);
+    return () => input.removeEventListener("input", touched);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void bridge()
+      .request("suggestedTitle", { mode: captureMode, source: savedSource() })
+      .then((suggested) => {
+        if (cancelled || !suggested || typeof suggested !== "object") return;
+        const { title, titleSource, sourceAppName, sourceWindowTitle } = suggested as {
+          title?: unknown;
+          titleSource?: unknown;
+          sourceAppName?: unknown;
+          sourceWindowTitle?: unknown;
+        };
+        if (typeof title !== "string" || !title.trim()) return;
+        const input = element<HTMLInputElement>("title");
+        if (!input) return;
+        // The engine reads these off the input when it builds the create-recording request, and they describe the
+        // suggestion itself, so they are recorded even when the person typed their own title.
+        const dataset = input.dataset as Record<string, string | undefined>;
+        if (typeof titleSource === "string") dataset.titleSource = titleSource;
+        if (typeof sourceAppName === "string") dataset.sourceAppName = sourceAppName;
+        if (typeof sourceWindowTitle === "string") dataset.sourceWindowTitle = sourceWindowTitle;
+        if (!titleTouched.current) input.value = title;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // One request per recorder window; the mode/source at open are what the source uses to name the clip.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, []);
+
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     change("mode", mode === "camera" ? "camera" : "screen");

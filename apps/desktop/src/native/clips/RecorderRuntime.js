@@ -1186,12 +1186,21 @@ export function runRecorderRuntime(nativeUi) {
       }
       recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const settings = video.getVideoTracks()[0].getSettings();
+      // Source lib/recording-title.ts keeps where the name came from; the React chrome writes it onto the title
+      // input so the engine can carry it into the create-recording request without another bridge round trip.
+      const titleElement = $("title");
+      const titleSource = titleElement?.dataset?.titleSource || undefined;
+      const sourceAppName = titleElement?.dataset?.sourceAppName || undefined;
+      const sourceWindowTitle = titleElement?.dataset?.sourceWindowTitle || undefined;
       pendingMetadata = {
         hasCamera: !!cameraStream,
         hasAudio: audioTracks.length > 0,
         width: regionCapture ? regionCapture.width : settings.width,
         height: regionCapture ? regionCapture.height : settings.height,
         title,
+        ...(titleSource ? { titleSource } : {}),
+        ...(sourceAppName ? { sourceAppName } : {}),
+        ...(sourceWindowTitle ? { sourceWindowTitle } : {}),
       };
       chunks = [];
       recordedBytes = 0;
