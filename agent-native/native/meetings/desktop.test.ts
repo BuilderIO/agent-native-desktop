@@ -122,6 +122,7 @@ function fixture(
   let viewHook: (() => void) | undefined;
   let openHook: (() => void) | undefined;
   const views: Parameters<import("./surfaces.ts").MeetingSurfaces["update"]>[0][] = [];
+  let inactivityTimeouts: { warningMs?: number; autoStopMs?: number } | undefined;
   helper.request = async (method?: string, params?: Record<string, unknown>) => {
     if (method === "meetings.detect.updateCalendar") {
       calendarOwner = String(params?.owner);
@@ -171,6 +172,7 @@ function fixture(
   const desktop = createMeetingDesktop({
     // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
     ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0, callNoticeCooldownMs: 0 }),
+    inactivityTimeouts: () => inactivityTimeouts,
     ...options,
     executable: "fixture",
     calendarPolling: false,
@@ -293,6 +295,9 @@ function fixture(
       audioLevelsCleared?.(session),
     captureSources: () => captureSources?.(),
     helper,
+    setInactivityTimeouts: (value: typeof inactivityTimeouts) => {
+      inactivityTimeouts = value;
+    },
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
     },
@@ -605,7 +610,7 @@ NodeTest.test("dispose keeps the recording spool instead of discarding it", asyn
 });
 
 // Retired contract from 6571b2f41: matching call exit alone is not a finish decision.
-// Assertions retained; the source-aligned case below keeps cross-source safety.
+// Assertions retained; the current case below keeps cross-source safety.
 NodeTest.skip("browser and native signals on same platform do not end each other", async () => {
   const f = fixture();
   await f.desktop.enable();
@@ -1863,9 +1868,7 @@ NodeTest.test(
     });
     await tick();
     NodeAssert.equal(f.notices.length, 1);
-    // The notice labels its primary button `Join <conference>` when the event carries a join link and
-    // "Take notes" otherwise (notification chunk 986/2228). The original reads the conference name off
-    // the event; our calendar rows carry the URL, so the app is resolved from its host.
+    // Resolve the conferencing application from the calendar link host.
     NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
     await f.desktop.dispose();
   },
@@ -1934,5 +1937,370 @@ NodeTest.test("a joinnable notice hands the surface the meeting link itself", as
   // a link that is not https is refused rather than opened.
   NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
   NodeAssert.equal(f.noticeJoinUrls[0], "https://us02web.zoom.us/j/1234567890");
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "notification toggles remain independent and CAS fences legacy audio changes",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const first = await f.desktop.readNotificationPreferences();
+    NodeAssert.equal(first.status, "ok");
+    if (first.status !== "ok") throw new Error("Missing snapshot");
+    const disabled = await f.desktop.updateNotificationPreferences(
+      {
+        expectedRevision: first.snapshot.revision,
+        detectedNotifications: false,
+      },
+      () => true,
+    );
+    NodeAssert.equal(disabled.status, "ok");
+    if (disabled.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(disabled.snapshot.scheduledNotifications, true);
+    NodeAssert.equal(f.desktop.isDetecting(), true);
+    await f.desktop.updateCalendar([
+      { id: "allowed", notificationEligible: true, scheduledStart: "2026-11-07T12:00:00Z" },
+    ]);
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+      ["allowed"],
+    );
+    await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), systemAudio: false });
+    const stale = await f.desktop.updateNotificationPreferences(
+      { expectedRevision: disabled.snapshot.revision, scheduledNotifications: false },
+      () => true,
+    );
+    NodeAssert.equal(stale.status, "stale_revision");
+    const after = await f.desktop.readNotificationPreferences();
+    NodeAssert.equal(after.status, "ok");
+    if (after.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(after.snapshot.detectedNotifications, false);
+    NodeAssert.equal(after.snapshot.scheduledNotifications, true);
+    NodeAssert.equal(f.desktop.captureSources().systemAudio, false);
+    const off = await f.desktop.updateNotificationPreferences(
+      { expectedRevision: after.snapshot.revision, scheduledNotifications: false },
+      () => true,
+    );
+    NodeAssert.equal(off.status, "ok");
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "notification producer matrix gates each source without losing eligible-calendar checks",
+  async () => {
+    for (const scheduled of [false, true])
+      for (const detected of [false, true]) {
+        const f = fixture();
+        await f.desktop.enable();
+        const patch = async (value: Record<string, unknown>) => {
+          const read = await f.desktop.readNotificationPreferences();
+          if (read.status !== "ok") throw new Error("Missing snapshot");
+          NodeAssert.equal(
+            (
+              await f.desktop.updateNotificationPreferences(
+                { expectedRevision: read.snapshot.revision, ...value },
+                () => true,
+              )
+            ).status,
+            "ok",
+          );
+        };
+        await patch({ scheduledNotifications: scheduled });
+        await patch({ detectedNotifications: detected });
+        const meeting = {
+          notificationEligible: true,
+          id: "qa-matrix",
+          title: "QA test",
+          scheduled_start: "2027-01-05T17:30:00.000Z",
+        };
+        await f.desktop.updateCalendar([
+          meeting,
+          { ...meeting, id: "ineligible", notificationEligible: false },
+        ]);
+        if (scheduled || detected)
+          NodeAssert.deepEqual(
+            (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+            scheduled ? ["qa-matrix"] : [],
+          );
+        f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+        await tick();
+        NodeAssert.equal(f.notices.length, detected ? 1 : 0);
+        f.helper.emit("meetings.detect.detected", {
+          source: "calendar",
+          owner: f.calendarOwner(),
+          meeting,
+        });
+        await tick();
+        NodeAssert.equal(f.notices.length, (detected ? 1 : 0) + (scheduled ? 1 : 0));
+        await f.desktop.dispose();
+      }
+  },
+);
+
+NodeTest.test(
+  "muting a detected app suppresses its offer while recording and calendar remain independent",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const read = await f.desktop.readNotificationPreferences();
+    if (read.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(
+      (
+        await f.desktop.updateNotificationPreferences(
+          { expectedRevision: read.snapshot.revision, silencedAppIds: ["us.zoom.xos"] },
+          () => true,
+        )
+      ).status,
+      "ok",
+    );
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    const meeting = {
+      notificationEligible: true,
+      id: "qa-muted-calendar",
+      title: "QA test",
+      scheduled_start: "2027-01-05T17:30:00.000Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    await f.desktop.startRecording();
+    const active = await f.desktop.readNotificationPreferences();
+    if (active.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(
+      (
+        await f.desktop.updateNotificationPreferences(
+          { expectedRevision: active.snapshot.revision, detectedNotifications: false },
+          () => true,
+        )
+      ).status,
+      "ok",
+    );
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    NodeAssert.equal(f.calls.includes("cancel"), false);
+    await f.desktop.finish();
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("an unrelated detected preference does not dismiss a scheduled notice", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "qa-pending",
+    title: "QA test",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  const hidden = f.hiddenNotices();
+  const read = await f.desktop.readNotificationPreferences();
+  if (read.status !== "ok") throw new Error("Missing snapshot");
+  NodeAssert.equal(
+    (
+      await f.desktop.updateNotificationPreferences(
+        { expectedRevision: read.snapshot.revision, detectedNotifications: false },
+        () => true,
+      )
+    ).status,
+    "ok",
+  );
+  NodeAssert.equal(f.hiddenNotices(), hidden);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "notification fresh controller reads lists and updates without activation",
+  async () => {
+    const f = fixture();
+    f.deny();
+    try {
+      const [read, apps] = await Promise.all([
+        f.desktop.readNotificationPreferences(),
+        f.desktop.listNotificationApplications(),
+      ]);
+      NodeAssert.equal(read.status, "ok");
+      NodeAssert.equal(apps.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: read.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      const saved = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(saved.status, "ok");
+      if (saved.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(saved.snapshot.detectedNotifications, false);
+      NodeAssert.equal(saved.snapshot.scheduledNotifications, true);
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      NodeAssert.equal(f.views.length, 0);
+      NodeAssert.equal(f.snapshots.length, 0);
+      NodeAssert.deepEqual(f.calls, []);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "notification initialization fences owner switch during guarded store load",
+  async () => {
+    let enter!: () => void, release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let commits = 0;
+    const f = fixture({
+      preferencesStore: () => ({
+        load: async () => defaultMeetingPreferences(),
+        save: async () => {},
+        loadV2: async (validate) => {
+          enter();
+          await released;
+          await validate();
+          commits++;
+          return {
+            ...defaultMeetingPreferences(),
+            version: 2,
+            scheduledNotifications: true,
+            detectedNotifications: true,
+            silencedAppIds: [],
+          };
+        },
+      }),
+    });
+    const reading = f.desktop.readNotificationPreferences();
+    await entered;
+    f.switchAccount();
+    release();
+    NodeAssert.equal((await reading).status, "revoked");
+    NodeAssert.equal(commits, 0);
+    NodeAssert.equal(f.desktop.isEnabled(), false);
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    NodeAssert.equal(f.views.length, 0);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "explicit enable after preference initialization uses the saved notification state",
+  async () => {
+    const f = fixture();
+    try {
+      const read = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(read.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      const one = await f.desktop.updateNotificationPreferences(
+        {
+          expectedRevision: read.snapshot.revision,
+          scheduledNotifications: false,
+        },
+        () => true,
+      );
+      if (one.status !== "ok") throw new Error("Missing update");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: one.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      await f.desktop.enable();
+      NodeAssert.equal(f.desktop.isEnabled(), true);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      const after = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(after.status, "ok");
+      if (after.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(after.snapshot.scheduledNotifications, false);
+      NodeAssert.equal(after.snapshot.detectedNotifications, false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "a quiet call warns, then stops itself, when the timeouts are configured",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    await f.desktop.enable();
+    // The timeouts have to be configured before the recording starts: starting is the activity that
+    // arms them, which is what the original's s3() does after each transcription event.
+    f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+    await f.desktop.startRecording();
+    t.mock.timers.tick(59_000);
+    await tick();
+    NodeAssert.equal(
+      f.views.some((view) => view.inactivityWarning),
+      false,
+      "no warning before the configured quiet period",
+    );
+    t.mock.timers.tick(2_000);
+    await tick();
+    const warning = f.views.findLast((view) => view.inactivityWarning)?.inactivityWarning;
+    NodeAssert.deepEqual(
+      warning,
+      { autoStopAt: 1_000_000 + 120_000 },
+      "the warning carries the epoch it will stop at, so the card can name the countdown",
+    );
+    t.mock.timers.tick(120_000);
+    await tick();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1, "it stopped on its own");
+    NodeAssert.deepEqual(
+      f.views.at(-1)?.inactivityStop,
+      { minutes: 2 },
+      "and the toast says how long",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the feature stays off when the account configures no timeouts", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 3_000_000 });
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  await f.desktop.enable();
+  f.setInactivityTimeouts(undefined);
+  await f.desktop.startRecording();
+  t.mock.timers.tick(30 * 60_000);
+  await tick();
+  NodeAssert.equal(
+    f.views.some((view) => view.inactivityWarning || view.inactivityStop),
+    false,
+    "unconfigured leaves nothing showing, like the original",
+  );
   await f.desktop.dispose();
 });
