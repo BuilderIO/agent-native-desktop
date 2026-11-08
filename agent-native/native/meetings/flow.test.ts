@@ -292,6 +292,133 @@ NodeTest.test("a ten-minute recording survives refused and failed status checks"
   await flow.dispose();
 });
 
+// Row 273: a 403 in the consent window must not leave a card that never comes back. A refused
+// consent read has to end in a reportable error the person can retry, and a refusal on the FIRST
+// status check after consent must keep the recording. Before IDENTITY_POLL_MS 30 s and three
+// tolerated failures, a 403 blip ended the call.
+NodeTest.test(
+  "a refusal in the consent window and on the first status check does not freeze the card",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const recordingId = "00000000-0000-4000-8000-0000000000ab";
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request(): Promise<unknown>;
+      stop(): Promise<void>;
+      terminateSession(): Promise<void>;
+    };
+    helper.request = async () => ({ status: "ok" });
+    helper.stop = async () => {};
+    helper.terminateSession = async () => {};
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {
+      helper.emit("capture.audio.levels", {
+        recordingId,
+        microphone: 0.4,
+        system: 0.2,
+        systemEnabled: true,
+        microphoneMuted: null,
+        systemMuted: null,
+      });
+    });
+    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+      clientRecordingId: recordingId,
+    }));
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "discard", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+
+    let mode: "ok" | "refused" = "ok";
+    const session = {
+      async fetch(url: string) {
+        if (new URL(url).pathname !== "/_agent-native/auth/session")
+          throw new Error(`Unexpected request ${new URL(url).pathname}`);
+        if (mode === "refused") return new Response(null, { status: 403 });
+        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+      },
+    };
+    const states: string[] = [];
+    const reasons: string[] = [];
+    let recovery = 0;
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: "fixture",
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      createHost: () => helper as unknown as CaptureHelperHost,
+      onState: (state, message) => states.push(message ? `${state}:${message}` : state),
+      onRecoveryNeeded: () => recovery++,
+      log: (line) => reasons.push(line),
+    });
+
+    // Consent window: the identity read itself is refused. The card must report it and be usable again.
+    // The message text is deliberately not pinned: on this build a refused read with an empty body
+    // surfaces the reader's own parse text, and the flow still owes the person a reported error rather
+    // than a card stuck in `starting`. What matters here is that the error is reported and the card works.
+    mode = "refused";
+    await NodeAssert.rejects(flow.start("note-1"));
+    NodeAssert.ok(
+      states.at(-1)?.startsWith("error") ?? false,
+      "a refused consent read ends in a reported error, not a card left in starting",
+    );
+    mode = "ok";
+    await flow.start("note-1");
+    NodeAssert.equal(
+      states.at(-1),
+      "recording",
+      "the retried start runs: the card was never frozen",
+    );
+
+    // Each status check is an async chain (identity read -> promise handlers -> log), so one microtask
+    // turn is not enough to observe it; drain them instead of guessing a count.
+    const flush = async () => {
+      for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+    };
+
+    // First status check after consent refuses: the call keeps going.
+    mode = "refused";
+    t.mock.timers.tick(30_000);
+    await flush();
+    NodeAssert.equal(recovery, 0, "one refused first check does not pause the call");
+    NodeAssert.equal(
+      states.at(-1),
+      "recording",
+      "the recording is still running after the first refusal",
+    );
+    NodeAssert.ok(
+      reasons.some((line) => line.includes("keeping the recording")),
+      "the tolerated refusal leaves a reason line",
+    );
+    NodeAssert.equal(
+      reasons.some((line) => line.startsWith("pause:")),
+      false,
+      "nothing was paused on the first refusal",
+    );
+
+    // Three in a row is the designed limit: the widget goes to its recovery state WITH a reason
+    // instead of staying on a spinner nobody can act on.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      t.mock.timers.tick(30_000);
+      await flush();
+    }
+    NodeAssert.equal(recovery, 1, "the third refused check moves the widget to its recovery state");
+    NodeAssert.ok(
+      reasons.some((line) => line.startsWith("pause:")),
+      "the recovery state is entered with a reason line",
+    );
+    NodeAssert.equal(
+      states.filter((state) => state.startsWith("error")).length,
+      2,
+      "the tolerated refusals publish no error of their own; only the consent refusal and the third strike do",
+    );
+    NodeAssert.ok(
+      states.at(-1)?.startsWith("error") ?? false,
+      "the widget is left on a described error next to its recovery state, not on a spinner",
+    );
+    await flow.dispose();
+  },
+);
+
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {
     spawn: (socket, token) =>
