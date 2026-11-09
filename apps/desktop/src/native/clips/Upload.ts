@@ -271,21 +271,46 @@ export function createClipUpload(options: {
     });
     delete state.blocked;
   };
+  // Source lib/upload-verification.ts `verifyFinalizeReceipt`: the same checks, and the same sentences a person
+  // sees when one of them fails.
   const verify = (state: Pending, receipt: Record<string, unknown>) => {
     if (receipt.status === "failed" || receipt.status === "waiting_storage")
       throw new Error("Recording could not finish saving; the local recording was kept");
+    const ready = receipt.ok === true && receipt.finalized === true && receipt.status === "ready";
+    const processing =
+      receipt.ok === true &&
+      receipt.finalized === false &&
+      receipt.status === "processing" &&
+      receipt.verificationPending === true;
+    if (!ready && !processing)
+      throw new Error(
+        "Clip may be incomplete. Finalization was not confirmed; the local backup was kept.",
+      );
+    const sourceSizeBytes = Number(receipt.sourceSizeBytes);
     if (
-      receipt.sourceSizeBytes !== state.bytes.byteLength ||
-      typeof receipt.durationMs !== "number" ||
-      receipt.durationMs <= 0 ||
-      Math.abs(receipt.durationMs - state.input.durationMs) >
-        Math.max(5000, state.input.durationMs * 0.02)
+      !Number.isFinite(sourceSizeBytes) ||
+      sourceSizeBytes <= 0 ||
+      sourceSizeBytes !== state.bytes.byteLength
     )
       throw new Error(
-        "Uploaded recording did not match the local copy; the local recording was kept",
+        `Clip may be incomplete. The server confirmed ${
+          Number.isFinite(sourceSizeBytes) ? sourceSizeBytes : "an unknown number of"
+        } of ${state.bytes.byteLength} source bytes; the local backup was kept.`,
       );
-    if (receipt.status !== "ready" || receipt.verificationPending === true)
-      throw new Error("Recording verification is pending; retry to check the same recording");
+    const durationMs = Number(receipt.durationMs);
+    const toleranceMs = Math.max(5000, state.input.durationMs * 0.02);
+    if (
+      !Number.isFinite(durationMs) ||
+      durationMs <= 0 ||
+      Math.abs(durationMs - state.input.durationMs) > toleranceMs
+    )
+      throw new Error(
+        "Clip may be incomplete. The uploaded duration did not match the local recording; the local backup was kept.",
+      );
+    if (!ready)
+      throw new Error(
+        "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+      );
   };
   const checkStatus = async (state: Pending) => {
     await recheck(state);
@@ -307,7 +332,17 @@ export function createClipUpload(options: {
         );
       return false;
     }
-    verify(state, result.recording);
+    // Source `readyRecordingFromPublicPayload`: a status record is normalised into the same receipt shape before it
+    // is verified, so both paths share one set of checks and one set of sentences.
+    const recordStatus = result.recording.status;
+    verify(state, {
+      ok: true,
+      finalized: recordStatus === "ready",
+      status: recordStatus,
+      verificationPending: result.recording.verificationPending,
+      sourceSizeBytes: result.recording.sourceSizeBytes,
+      durationMs: result.recording.durationMs,
+    });
     return true;
   };
   const sameInput = (state: Pending, input: ClipUploadInput, sha256: string) => {
