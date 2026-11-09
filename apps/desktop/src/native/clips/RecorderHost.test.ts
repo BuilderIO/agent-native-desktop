@@ -2656,6 +2656,30 @@ describe("recorder surfaces", () => {
     expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
   });
 
+  // Source clips-local-export: a MediaRecorder webm has no Duration, so the saved copy gets one written into it
+  // while the retained spool stays byte-identical. Both hex strings are the reference implementation's own bytes
+  // for this fixture (see WebmDuration.test.ts).
+  it("writes the recording's duration into the saved copy and leaves the spool alone", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const inputHex =
+      "1a45dfa3884286810142f78101185380679e1549a966922ad7b1830f42404d808878313030303030301f43b67582434c";
+    // The spool upload below reports 1000 ms, so this is the reference implementation's bytes for 1000 ms.
+    const expectedHex =
+      "1a45dfa3884286810142f78101185380679e1549a9669d2ad7b1830f42404d80887831303030303030448988408f4000000000001f43b67582434c";
+    const source = await stoppedUpload(
+      f,
+      Uint8Array.from(inputHex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)).buffer,
+    );
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "patched-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "saved" });
+    const saved = await NodeFSP.readFile(destination);
+    expect(saved.toString("hex")).toBe(expectedHex);
+    expect((await NodeFSP.readFile(source!)).toString("hex")).toBe(inputHex);
+  });
+
   it("returns cancelled for a cancelled dialog without touching the spool", async () => {
     await using f = await fixture();
     await f.host.show();
