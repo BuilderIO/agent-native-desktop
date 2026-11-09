@@ -12,6 +12,7 @@ import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
 import { DEFAULT_RECORDING_SHORTCUTS, recordingShortcuts } from "./RecordingShortcuts.ts";
 import { buildCaptureTitle } from "./CaptureTitle.ts";
+import { injectWebmDuration, shouldPatchWebmDuration } from "./WebmDuration.ts";
 import { activeWindow } from "../../snapShot/ActiveWindow.ts";
 import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
@@ -228,6 +229,8 @@ export async function createRecorderHost(options: {
   let captureIdentity: string | undefined;
   let retainedCaptureIdentity: string | undefined;
   let captureId: string | undefined;
+  // Source clips-local-export: the saved copy needs the recording's own duration to patch its container.
+  let captureDurationMs = 0;
   let spooled = false;
   let completed: { id: string; url: string; epoch: number } | undefined;
   let completionState:
@@ -723,7 +726,12 @@ export async function createRecorderHost(options: {
   }
   async function copyRecording(
     assertBound: () => void,
-    openSource: () => Promise<{ handle: NodeFSP.FileHandle; size: number }>,
+    openSource: () => Promise<{
+      handle: NodeFSP.FileHandle;
+      size: number;
+      mimeType: string;
+      durationMs: number;
+    }>,
   ) {
     if (saving) throw new Error("A local recording save is already running");
     saving = true;
@@ -739,6 +747,24 @@ export async function createRecorderHost(options: {
       const source = await openSource();
       try {
         await exportRecordingFile(choice.filePath, source, assertBound);
+        // Source clips-local-export: a MediaRecorder webm has no Duration, so the saved copy cannot be scrubbed.
+        // Patch it here, and on any failure keep the file exactly as exported rather than failing the save.
+        if (shouldPatchWebmDuration(source.mimeType, source.durationMs, source.size)) {
+          try {
+            const exported = await NodeFSP.readFile(choice.filePath);
+            assertBound();
+            const original = new Uint8Array(
+              exported.buffer,
+              exported.byteOffset,
+              exported.byteLength,
+            );
+            const patched = injectWebmDuration(original, source.durationMs);
+            // The transform hands back the same array when it did nothing; only write a real change.
+            if (patched !== original) await NodeFSP.writeFile(choice.filePath, patched);
+          } catch {
+            // Keep the exported copy untouched.
+          }
+        }
       } catch {
         assertBound();
         throw new Error("Could not save a local copy; the recording was kept");
@@ -772,7 +798,7 @@ export async function createRecorderHost(options: {
         stat.size !== initial.size
       )
         throw new Error("Local recording copy unavailable");
-      return { handle, size: stat.size };
+      return { handle, size: stat.size, mimeType: "video/webm", durationMs: captureDurationMs };
     } catch (error) {
       await handle.close();
       throw error;
@@ -1458,6 +1484,9 @@ export async function createRecorderHost(options: {
     if (command === "recoveryList" && payload === undefined) {
       try {
         const bound = await recoveryIdentity();
+        // Source native_fullscreen_recording_clear_upload: an already-uploaded backup is dead weight, so the list a
+        // person is about to see also drops those files. The capture in progress is never pruned.
+        await recovery.pruneCompleted(bound.identity, captureId).catch(() => {});
         const entries = await recovery.list(bound.identity);
         bound.assert();
         return entries.filter((entry) => !(active() && entry.id === captureId));
@@ -1521,7 +1550,12 @@ export async function createRecorderHost(options: {
           const file = await recovery.openExport(id, bound.identity);
           try {
             bound.assert();
-            return file;
+            return {
+              handle: file.handle,
+              size: file.size,
+              mimeType: file.metadata.mimeType,
+              durationMs: file.metadata.durationMs,
+            };
           } catch (error) {
             await file.handle.close();
             throw error;
@@ -1619,6 +1653,7 @@ export async function createRecorderHost(options: {
           throw new Error("Recording workspace changed");
       };
       liveCaptureAttempted = true;
+      if (Number.isFinite(payload.durationMs)) captureDurationMs = payload.durationMs;
       return liveSpool.append(
         {
           captureId: id,
@@ -1661,6 +1696,8 @@ export async function createRecorderHost(options: {
       payload.durationMs > 0
     ) {
       const title = normalizeTitle(payload.title);
+      if (Number.isFinite(payload.durationMs) && payload.durationMs > 0)
+        captureDurationMs = payload.durationMs;
       if (!retainedCaptureIdentity) throw new Error("Recording workspace changed");
       if (uploadInFlight) throw new Error("An upload is already running");
       const epoch = uploadEpoch;

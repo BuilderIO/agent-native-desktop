@@ -1,8 +1,14 @@
+// @effect-diagnostics globalTimers:off -- the source's chunk backoff is a plain timer in an injectable adapter.
 // @effect-diagnostics nodeBuiltinImport:off - Main owns recording identifiers; this injectable adapter has no Effect runtime.
 import * as NodeCrypto from "node:crypto";
 
 const defaultServiceBaseUrl = "https://beta.clips.agent-native.com";
 const chunkBytes = 15 * 256 * 1024;
+// Source clips-local-export's uploadChunk: a chunk is retried three times with a short exponential backoff, and only
+// for a rate-limit, a server error or a network failure - never for a refusal or a bad request.
+const CHUNK_UPLOAD_MAX_ATTEMPTS = 3;
+const CHUNK_UPLOAD_RETRY_BASE_MS = 250;
+const rawChunkRetry = (status: number) => status === 429 || status >= 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -131,12 +137,21 @@ export function createClipUpload(options: {
   };
   const readJson = async (session: UploadSession, url: string, init?: RequestInit) => {
     scope(session);
-    const response = await session.fetch(url, {
-      ...init,
-      ...(options.signal ? { signal: options.signal } : {}),
-      credentials: "include",
-      redirect: "error",
-    });
+    let response: Response;
+    try {
+      response = await session.fetch(url, {
+        ...init,
+        ...(options.signal ? { signal: options.signal } : {}),
+        credentials: "include",
+        redirect: "error",
+      });
+    } catch (error) {
+      // A caller cancel must stay a cancel; anything else is the network and may be retried.
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+        network: true,
+      });
+    }
     scope(session);
     const value: unknown = await response.json().catch(() => undefined);
     scope(session);
@@ -167,8 +182,9 @@ export function createClipUpload(options: {
       throw stopped;
     }
     if (!response.ok)
-      throw new Error(
-        `Recording request failed (${response.status}); the local recording was kept`,
+      throw Object.assign(
+        new Error(`Recording request failed (${response.status}); the local recording was kept`),
+        { status: response.status },
       );
     if (!record(value)) throw new Error("Invalid recording response; the local recording was kept");
     return value;
@@ -515,14 +531,27 @@ export function createClipUpload(options: {
               if (input.width) params.set("width", String(input.width));
               if (input.height) params.set("height", String(input.height));
             }
-            return write(
-              state,
-              app(`api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`),
-              {
-                headers: { "Content-Type": "application/octet-stream" },
-                body: state.bytes.slice(state.offset, end),
-              },
-            );
+            const path = app(`api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`);
+            const init = {
+              headers: { "Content-Type": "application/octet-stream" },
+              body: state.bytes.slice(state.offset, end),
+            };
+            let lastError: unknown;
+            for (let attempt = 1; attempt <= CHUNK_UPLOAD_MAX_ATTEMPTS; attempt++) {
+              try {
+                return await write(state, path, init);
+              } catch (error) {
+                lastError = error;
+                const status = (error as { status?: unknown }).status;
+                const network = (error as { network?: unknown }).network === true;
+                const retriable = network || (typeof status === "number" && rawChunkRetry(status));
+                if (!retriable || attempt === CHUNK_UPLOAD_MAX_ATTEMPTS) throw error;
+                await new Promise((resolve) =>
+                  setTimeout(resolve, CHUNK_UPLOAD_RETRY_BASE_MS * 2 ** (attempt - 1)),
+                );
+              }
+            }
+            throw lastError ?? new Error("chunk upload failed");
           };
           while (
             state.offset < state.bytes.byteLength &&
