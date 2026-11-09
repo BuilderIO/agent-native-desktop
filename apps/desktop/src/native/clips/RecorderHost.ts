@@ -1484,6 +1484,9 @@ export async function createRecorderHost(options: {
     if (command === "recoveryList" && payload === undefined) {
       try {
         const bound = await recoveryIdentity();
+        // Source native_fullscreen_recording_clear_upload: an already-uploaded backup is dead weight, so the list a
+        // person is about to see also drops those files. The capture in progress is never pruned.
+        await recovery.pruneCompleted(bound.identity, captureId).catch(() => {});
         const entries = await recovery.list(bound.identity);
         bound.assert();
         return entries.filter((entry) => !(active() && entry.id === captureId));
