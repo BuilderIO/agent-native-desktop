@@ -8,6 +8,11 @@ const chunkBytes = 15 * 256 * 1024;
 // for a rate-limit, a server error or a network failure - never for a refusal or a bad request.
 const CHUNK_UPLOAD_MAX_ATTEMPTS = 3;
 const CHUNK_UPLOAD_RETRY_BASE_MS = 250;
+// Source uploadChunk: every chunk request is bounded, so a stalled connection fails and can be retried instead of
+// leaving the completion card on "Uploading" for ever.
+const CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
+// Source recording-start-guard RECORDING_START_TIMEOUT_MS: a request that never answers is a failure, not a wait.
+const REQUEST_TIMEOUT_MS = 90_000;
 const rawChunkRetry = (status: number) => status === 429 || status >= 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -89,6 +94,10 @@ export function createClipUpload(options: {
   save(bytes: ArrayBuffer, metadata: ClipUploadBackup): Promise<void>;
   /** Must atomically replace and durably sync checkpoint before resolving. */
   checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
+  /** Bound for one chunk request; the source uses 60 s. Injectable so tests need not wait. */
+  chunkTimeoutMs?: number;
+  /** Bound for every other request; the source's start guard uses 90 s. Injectable for tests. */
+  requestTimeoutMs?: number;
 }) {
   // Labs mounts apps at their path with app-prefixed actions/APIs, while the workspace
   // auth session stays at the origin root (verified against HostedNative/VoiceRuntimeOwner);
@@ -135,25 +144,53 @@ export function createClipUpload(options: {
     if (!options.isCurrent() || options.session() !== session)
       throw new Error("Recording session changed; the local recording was kept");
   };
-  const readJson = async (session: UploadSession, url: string, init?: RequestInit) => {
+  const readJson = async (
+    session: UploadSession,
+    url: string,
+    init?: RequestInit,
+    timeoutMs?: number,
+  ) => {
     scope(session);
+    const bound = timeoutMs ?? options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+    const signal = AbortSignal.any([
+      ...(options.signal ? [options.signal] : []),
+      AbortSignal.timeout(bound),
+    ]);
     let response: Response;
     try {
       response = await session.fetch(url, {
         ...init,
-        ...(options.signal ? { signal: options.signal } : {}),
+        ...(signal ? { signal } : {}),
         credentials: "include",
         redirect: "error",
       });
     } catch (error) {
       // A caller cancel must stay a cancel; anything else is the network and may be retried.
       if (error instanceof Error && error.name === "AbortError") throw error;
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw Object.assign(
+          new Error(
+            `The server did not answer within ${Math.ceil(bound / 1000)} seconds; the local recording was kept`,
+          ),
+          { network: true, timedOut: true },
+        );
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
         network: true,
       });
     }
     scope(session);
-    const value: unknown = await response.json().catch(() => undefined);
+    // Source uploadChunk: a platform page (a proxy or CDN error) is not a recording result, and saying so beats a
+    // generic parse failure. Read the body once and decide from it rather than calling json() twice.
+    const contentType = response.headers.get("content-type") ?? "";
+    const text = await response.text().catch(() => "");
+    let value: unknown;
+    try {
+      value = text ? JSON.parse(text) : undefined;
+    } catch {
+      value = undefined;
+    }
+    const htmlResponse =
+      contentType.includes("text/html") === true || /^\s*(?:<!doctype html|<html\b)/i.test(text);
     scope(session);
     const refusal =
       record(value) &&
@@ -181,6 +218,13 @@ export function createClipUpload(options: {
       }
       throw stopped;
     }
+    if (htmlResponse)
+      throw Object.assign(
+        new Error(
+          `The server answered with a page instead of a result (${response.status}); the local recording was kept`,
+        ),
+        { status: response.status, html: true },
+      );
     if (!response.ok)
       throw Object.assign(
         new Error(`Recording request failed (${response.status}); the local recording was kept`),
@@ -209,12 +253,12 @@ export function createClipUpload(options: {
     if (current.key !== state.identity)
       throw new Error("Recording session changed; the local recording was kept");
   };
-  const write = async (state: Pending, path: string, init: RequestInit) => {
+  const write = async (state: Pending, path: string, init: RequestInit, timeoutMs?: number) => {
     await recheck(state);
     // Fence before both the durable write and the network request.
     state.blocked = new Error("Upload outcome is uncertain; the local recording was kept");
     await checkpoint(state, { state: "in-flight" });
-    const value = await readJson(state.session, path, { ...init, method: "POST" });
+    const value = await readJson(state.session, path, { ...init, method: "POST" }, timeoutMs);
     await recheck(state);
     return value;
   };
@@ -539,7 +583,12 @@ export function createClipUpload(options: {
             let lastError: unknown;
             for (let attempt = 1; attempt <= CHUNK_UPLOAD_MAX_ATTEMPTS; attempt++) {
               try {
-                return await write(state, path, init);
+                return await write(
+                  state,
+                  path,
+                  init,
+                  options.chunkTimeoutMs ?? CHUNK_UPLOAD_TIMEOUT_MS,
+                );
               } catch (error) {
                 lastError = error;
                 const status = (error as { status?: unknown }).status;

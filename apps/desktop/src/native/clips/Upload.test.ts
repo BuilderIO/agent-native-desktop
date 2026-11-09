@@ -13,6 +13,11 @@ function fixture(
     finalFailureOnce?: boolean;
     finalFailureAlways?: boolean;
     rejectChunkStatus?: number;
+    hangFinalOnce?: boolean;
+    chunkTimeoutMs?: number;
+    htmlFinalStatus?: number;
+    hangCreate?: boolean;
+    requestTimeoutMs?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -41,6 +46,14 @@ function fixture(
         return Response.json({ email, userId: email, orgId: "qa" });
       if (refusal) return Response.json({ error: "refused" }, { status: refusal });
       if (options.refusalBody) return Response.json(options.refusalBody);
+      if (url.endsWith("/create-recording") && options.hangCreate)
+        // A real fetch rejects when its signal aborts; without that this bound could never fire.
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = (init as RequestInit | undefined)?.signal;
+          if (!signal) return;
+          if (signal.aborted) return reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
       if (url.endsWith("/create-recording")) {
         createCalls++;
         if (options.createFailureOnce && createCalls === 1) throw new Error("Create response lost");
@@ -69,6 +82,19 @@ function fixture(
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
+        if (options.hangFinalOnce && finalCalls === 1)
+          // A real fetch rejects when its signal aborts; this mock has to do the same or the bound cannot fire.
+          return new Promise<Response>((_resolve, reject) => {
+            const signal = (init as RequestInit | undefined)?.signal;
+            if (!signal) return;
+            if (signal.aborted) return reject(signal.reason);
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        if (options.htmlFinalStatus)
+          return new Response("<!doctype html><html><body>gateway</body></html>", {
+            status: options.htmlFinalStatus,
+            headers: { "Content-Type": "text/html" },
+          });
         if (options.rejectChunkStatus)
           return new Response("bad request", { status: options.rejectChunkStatus });
         if (options.finalFailureAlways || (options.finalFailureOnce && finalCalls === 1))
@@ -89,6 +115,10 @@ function fixture(
     ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
     ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
+    ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
+    ...(options.requestTimeoutMs === undefined
+      ? {}
+      : { requestTimeoutMs: options.requestTimeoutMs }),
     session: () => session,
     isCurrent: () => current,
     open: (id) => {
@@ -359,6 +389,40 @@ describe("desktop clip upload", () => {
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(creates).toHaveLength(1);
     expect(finals).toHaveLength(2);
+  });
+
+  it("bounds a chunk request, so a stalled connection fails and is retried", async () => {
+    const f = fixture({ hangFinalOnce: true, chunkTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(2);
+  });
+
+  // Source uploadChunk: an HTML page from a proxy or CDN is reported as such, not as a generic parse failure.
+  // Source recording-start-guard: a create request that never answers is a failure, not an indefinite wait.
+  it("gives up on a create request that never answers, and keeps the recording", async () => {
+    const f = fixture({ hangCreate: true, requestTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server did not answer within 1 seconds; the local recording was kept",
+    );
+  });
+
+  it("names a platform page instead of pretending the result was malformed", async () => {
+    const f = fixture({ htmlFinalStatus: 200 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (200)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(1);
+  });
+
+  it("retries a platform page when it comes with a server error", async () => {
+    const f = fixture({ htmlFinalStatus: 503 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (503)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(3);
   });
 
   it("does not retry a chunk the server rejected as a bad request", async () => {
