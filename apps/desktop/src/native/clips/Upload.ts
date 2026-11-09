@@ -1,8 +1,19 @@
+// @effect-diagnostics globalTimers:off -- the source's chunk backoff is a plain timer in an injectable adapter.
 // @effect-diagnostics nodeBuiltinImport:off - Main owns recording identifiers; this injectable adapter has no Effect runtime.
 import * as NodeCrypto from "node:crypto";
 
 const defaultServiceBaseUrl = "https://beta.clips.agent-native.com";
 const chunkBytes = 15 * 256 * 1024;
+// Source clips-local-export's uploadChunk: a chunk is retried three times with a short exponential backoff, and only
+// for a rate-limit, a server error or a network failure - never for a refusal or a bad request.
+const CHUNK_UPLOAD_MAX_ATTEMPTS = 3;
+const CHUNK_UPLOAD_RETRY_BASE_MS = 250;
+// Source uploadChunk: every chunk request is bounded, so a stalled connection fails and can be retried instead of
+// leaving the completion card on "Uploading" for ever.
+const CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
+// Source recording-start-guard RECORDING_START_TIMEOUT_MS: a request that never answers is a failure, not a wait.
+const REQUEST_TIMEOUT_MS = 90_000;
+const rawChunkRetry = (status: number) => status === 429 || status >= 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -83,6 +94,10 @@ export function createClipUpload(options: {
   save(bytes: ArrayBuffer, metadata: ClipUploadBackup): Promise<void>;
   /** Must atomically replace and durably sync checkpoint before resolving. */
   checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
+  /** Bound for one chunk request; the source uses 60 s. Injectable so tests need not wait. */
+  chunkTimeoutMs?: number;
+  /** Bound for every other request; the source's start guard uses 90 s. Injectable for tests. */
+  requestTimeoutMs?: number;
 }) {
   // Labs mounts apps at their path with app-prefixed actions/APIs, while the workspace
   // auth session stays at the origin root (verified against HostedNative/VoiceRuntimeOwner);
@@ -129,16 +144,53 @@ export function createClipUpload(options: {
     if (!options.isCurrent() || options.session() !== session)
       throw new Error("Recording session changed; the local recording was kept");
   };
-  const readJson = async (session: UploadSession, url: string, init?: RequestInit) => {
+  const readJson = async (
+    session: UploadSession,
+    url: string,
+    init?: RequestInit,
+    timeoutMs?: number,
+  ) => {
     scope(session);
-    const response = await session.fetch(url, {
-      ...init,
-      ...(options.signal ? { signal: options.signal } : {}),
-      credentials: "include",
-      redirect: "error",
-    });
+    const bound = timeoutMs ?? options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+    const signal = AbortSignal.any([
+      ...(options.signal ? [options.signal] : []),
+      AbortSignal.timeout(bound),
+    ]);
+    let response: Response;
+    try {
+      response = await session.fetch(url, {
+        ...init,
+        ...(signal ? { signal } : {}),
+        credentials: "include",
+        redirect: "error",
+      });
+    } catch (error) {
+      // A caller cancel must stay a cancel; anything else is the network and may be retried.
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw Object.assign(
+          new Error(
+            `The server did not answer within ${Math.ceil(bound / 1000)} seconds; the local recording was kept`,
+          ),
+          { network: true, timedOut: true },
+        );
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+        network: true,
+      });
+    }
     scope(session);
-    const value: unknown = await response.json().catch(() => undefined);
+    // Source uploadChunk: a platform page (a proxy or CDN error) is not a recording result, and saying so beats a
+    // generic parse failure. Read the body once and decide from it rather than calling json() twice.
+    const contentType = response.headers.get("content-type") ?? "";
+    const text = await response.text().catch(() => "");
+    let value: unknown;
+    try {
+      value = text ? JSON.parse(text) : undefined;
+    } catch {
+      value = undefined;
+    }
+    const htmlResponse =
+      contentType.includes("text/html") === true || /^\s*(?:<!doctype html|<html\b)/i.test(text);
     scope(session);
     const refusal =
       record(value) &&
@@ -166,9 +218,17 @@ export function createClipUpload(options: {
       }
       throw stopped;
     }
+    if (htmlResponse)
+      throw Object.assign(
+        new Error(
+          `The server answered with a page instead of a result (${response.status}); the local recording was kept`,
+        ),
+        { status: response.status, html: true },
+      );
     if (!response.ok)
-      throw new Error(
-        `Recording request failed (${response.status}); the local recording was kept`,
+      throw Object.assign(
+        new Error(`Recording request failed (${response.status}); the local recording was kept`),
+        { status: response.status },
       );
     if (!record(value)) throw new Error("Invalid recording response; the local recording was kept");
     return value;
@@ -193,12 +253,12 @@ export function createClipUpload(options: {
     if (current.key !== state.identity)
       throw new Error("Recording session changed; the local recording was kept");
   };
-  const write = async (state: Pending, path: string, init: RequestInit) => {
+  const write = async (state: Pending, path: string, init: RequestInit, timeoutMs?: number) => {
     await recheck(state);
     // Fence before both the durable write and the network request.
     state.blocked = new Error("Upload outcome is uncertain; the local recording was kept");
     await checkpoint(state, { state: "in-flight" });
-    const value = await readJson(state.session, path, { ...init, method: "POST" });
+    const value = await readJson(state.session, path, { ...init, method: "POST" }, timeoutMs);
     await recheck(state);
     return value;
   };
@@ -211,21 +271,46 @@ export function createClipUpload(options: {
     });
     delete state.blocked;
   };
+  // Source lib/upload-verification.ts `verifyFinalizeReceipt`: the same checks, and the same sentences a person
+  // sees when one of them fails.
   const verify = (state: Pending, receipt: Record<string, unknown>) => {
     if (receipt.status === "failed" || receipt.status === "waiting_storage")
       throw new Error("Recording could not finish saving; the local recording was kept");
+    const ready = receipt.ok === true && receipt.finalized === true && receipt.status === "ready";
+    const processing =
+      receipt.ok === true &&
+      receipt.finalized === false &&
+      receipt.status === "processing" &&
+      receipt.verificationPending === true;
+    if (!ready && !processing)
+      throw new Error(
+        "Clip may be incomplete. Finalization was not confirmed; the local backup was kept.",
+      );
+    const sourceSizeBytes = Number(receipt.sourceSizeBytes);
     if (
-      receipt.sourceSizeBytes !== state.bytes.byteLength ||
-      typeof receipt.durationMs !== "number" ||
-      receipt.durationMs <= 0 ||
-      Math.abs(receipt.durationMs - state.input.durationMs) >
-        Math.max(5000, state.input.durationMs * 0.02)
+      !Number.isFinite(sourceSizeBytes) ||
+      sourceSizeBytes <= 0 ||
+      sourceSizeBytes !== state.bytes.byteLength
     )
       throw new Error(
-        "Uploaded recording did not match the local copy; the local recording was kept",
+        `Clip may be incomplete. The server confirmed ${
+          Number.isFinite(sourceSizeBytes) ? sourceSizeBytes : "an unknown number of"
+        } of ${state.bytes.byteLength} source bytes; the local backup was kept.`,
       );
-    if (receipt.status !== "ready" || receipt.verificationPending === true)
-      throw new Error("Recording verification is pending; retry to check the same recording");
+    const durationMs = Number(receipt.durationMs);
+    const toleranceMs = Math.max(5000, state.input.durationMs * 0.02);
+    if (
+      !Number.isFinite(durationMs) ||
+      durationMs <= 0 ||
+      Math.abs(durationMs - state.input.durationMs) > toleranceMs
+    )
+      throw new Error(
+        "Clip may be incomplete. The uploaded duration did not match the local recording; the local backup was kept.",
+      );
+    if (!ready)
+      throw new Error(
+        "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+      );
   };
   const checkStatus = async (state: Pending) => {
     await recheck(state);
@@ -247,7 +332,17 @@ export function createClipUpload(options: {
         );
       return false;
     }
-    verify(state, result.recording);
+    // Source `readyRecordingFromPublicPayload`: a status record is normalised into the same receipt shape before it
+    // is verified, so both paths share one set of checks and one set of sentences.
+    const recordStatus = result.recording.status;
+    verify(state, {
+      ok: true,
+      finalized: recordStatus === "ready",
+      status: recordStatus,
+      verificationPending: result.recording.verificationPending,
+      sourceSizeBytes: result.recording.sourceSizeBytes,
+      durationMs: result.recording.durationMs,
+    });
     return true;
   };
   const sameInput = (state: Pending, input: ClipUploadInput, sha256: string) => {
@@ -515,14 +610,32 @@ export function createClipUpload(options: {
               if (input.width) params.set("width", String(input.width));
               if (input.height) params.set("height", String(input.height));
             }
-            return write(
-              state,
-              app(`api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`),
-              {
-                headers: { "Content-Type": "application/octet-stream" },
-                body: state.bytes.slice(state.offset, end),
-              },
-            );
+            const path = app(`api/uploads/${encodeURIComponent(state.id)}/chunk?${params}`);
+            const init = {
+              headers: { "Content-Type": "application/octet-stream" },
+              body: state.bytes.slice(state.offset, end),
+            };
+            let lastError: unknown;
+            for (let attempt = 1; attempt <= CHUNK_UPLOAD_MAX_ATTEMPTS; attempt++) {
+              try {
+                return await write(
+                  state,
+                  path,
+                  init,
+                  options.chunkTimeoutMs ?? CHUNK_UPLOAD_TIMEOUT_MS,
+                );
+              } catch (error) {
+                lastError = error;
+                const status = (error as { status?: unknown }).status;
+                const network = (error as { network?: unknown }).network === true;
+                const retriable = network || (typeof status === "number" && rawChunkRetry(status));
+                if (!retriable || attempt === CHUNK_UPLOAD_MAX_ATTEMPTS) throw error;
+                await new Promise((resolve) =>
+                  setTimeout(resolve, CHUNK_UPLOAD_RETRY_BASE_MS * 2 ** (attempt - 1)),
+                );
+              }
+            }
+            throw lastError ?? new Error("chunk upload failed");
           };
           while (
             state.offset < state.bytes.byteLength &&
