@@ -11,6 +11,8 @@ const CHUNK_UPLOAD_RETRY_BASE_MS = 250;
 // Source uploadChunk: every chunk request is bounded, so a stalled connection fails and can be retried instead of
 // leaving the completion card on "Uploading" for ever.
 const CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
+// Source recording-start-guard RECORDING_START_TIMEOUT_MS: a request that never answers is a failure, not a wait.
+const REQUEST_TIMEOUT_MS = 90_000;
 const rawChunkRetry = (status: number) => status === 429 || status >= 500;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -94,6 +96,8 @@ export function createClipUpload(options: {
   checkpoint?(checkpoint: ClipUploadCheckpoint): Promise<void>;
   /** Bound for one chunk request; the source uses 60 s. Injectable so tests need not wait. */
   chunkTimeoutMs?: number;
+  /** Bound for every other request; the source's start guard uses 90 s. Injectable for tests. */
+  requestTimeoutMs?: number;
 }) {
   // Labs mounts apps at their path with app-prefixed actions/APIs, while the workspace
   // auth session stays at the origin root (verified against HostedNative/VoiceRuntimeOwner);
@@ -147,13 +151,11 @@ export function createClipUpload(options: {
     timeoutMs?: number,
   ) => {
     scope(session);
-    const signal =
-      timeoutMs === undefined
-        ? options.signal
-        : AbortSignal.any([
-            ...(options.signal ? [options.signal] : []),
-            AbortSignal.timeout(timeoutMs),
-          ]);
+    const bound = timeoutMs ?? options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+    const signal = AbortSignal.any([
+      ...(options.signal ? [options.signal] : []),
+      AbortSignal.timeout(bound),
+    ]);
     let response: Response;
     try {
       response = await session.fetch(url, {
@@ -165,6 +167,13 @@ export function createClipUpload(options: {
     } catch (error) {
       // A caller cancel must stay a cancel; anything else is the network and may be retried.
       if (error instanceof Error && error.name === "AbortError") throw error;
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw Object.assign(
+          new Error(
+            `The server did not answer within ${Math.ceil(bound / 1000)} seconds; the local recording was kept`,
+          ),
+          { network: true, timedOut: true },
+        );
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
         network: true,
       });

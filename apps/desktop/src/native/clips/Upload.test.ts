@@ -16,6 +16,8 @@ function fixture(
     hangFinalOnce?: boolean;
     chunkTimeoutMs?: number;
     htmlFinalStatus?: number;
+    hangCreate?: boolean;
+    requestTimeoutMs?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -44,6 +46,14 @@ function fixture(
         return Response.json({ email, userId: email, orgId: "qa" });
       if (refusal) return Response.json({ error: "refused" }, { status: refusal });
       if (options.refusalBody) return Response.json(options.refusalBody);
+      if (url.endsWith("/create-recording") && options.hangCreate)
+        // A real fetch rejects when its signal aborts; without that this bound could never fire.
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = (init as RequestInit | undefined)?.signal;
+          if (!signal) return;
+          if (signal.aborted) return reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
       if (url.endsWith("/create-recording")) {
         createCalls++;
         if (options.createFailureOnce && createCalls === 1) throw new Error("Create response lost");
@@ -106,6 +116,9 @@ function fixture(
     ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
     ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
+    ...(options.requestTimeoutMs === undefined
+      ? {}
+      : { requestTimeoutMs: options.requestTimeoutMs }),
     session: () => session,
     isCurrent: () => current,
     open: (id) => {
@@ -386,6 +399,14 @@ describe("desktop clip upload", () => {
   });
 
   // Source uploadChunk: an HTML page from a proxy or CDN is reported as such, not as a generic parse failure.
+  // Source recording-start-guard: a create request that never answers is a failure, not an indefinite wait.
+  it("gives up on a create request that never answers, and keeps the recording", async () => {
+    const f = fixture({ hangCreate: true, requestTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server did not answer within 1 seconds; the local recording was kept",
+    );
+  });
+
   it("names a platform page instead of pretending the result was malformed", async () => {
     const f = fixture({ htmlFinalStatus: 200 });
     await expect(f.uploader.upload(f.input)).rejects.toThrow(
