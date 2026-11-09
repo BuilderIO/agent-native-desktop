@@ -15,6 +15,7 @@ function fixture(
     rejectChunkStatus?: number;
     hangFinalOnce?: boolean;
     chunkTimeoutMs?: number;
+    htmlFinalStatus?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -78,6 +79,11 @@ function fixture(
             if (!signal) return;
             if (signal.aborted) return reject(signal.reason);
             signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        if (options.htmlFinalStatus)
+          return new Response("<!doctype html><html><body>gateway</body></html>", {
+            status: options.htmlFinalStatus,
+            headers: { "Content-Type": "text/html" },
           });
         if (options.rejectChunkStatus)
           return new Response("bad request", { status: options.rejectChunkStatus });
@@ -377,6 +383,25 @@ describe("desktop clip upload", () => {
     await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(finals).toHaveLength(2);
+  });
+
+  // Source uploadChunk: an HTML page from a proxy or CDN is reported as such, not as a generic parse failure.
+  it("names a platform page instead of pretending the result was malformed", async () => {
+    const f = fixture({ htmlFinalStatus: 200 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (200)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(1);
+  });
+
+  it("retries a platform page when it comes with a server error", async () => {
+    const f = fixture({ htmlFinalStatus: 503 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (503)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(3);
   });
 
   it("does not retry a chunk the server rejected as a bad request", async () => {

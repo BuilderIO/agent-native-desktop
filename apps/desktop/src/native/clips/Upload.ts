@@ -170,7 +170,18 @@ export function createClipUpload(options: {
       });
     }
     scope(session);
-    const value: unknown = await response.json().catch(() => undefined);
+    // Source uploadChunk: a platform page (a proxy or CDN error) is not a recording result, and saying so beats a
+    // generic parse failure. Read the body once and decide from it rather than calling json() twice.
+    const contentType = response.headers.get("content-type") ?? "";
+    const text = await response.text().catch(() => "");
+    let value: unknown;
+    try {
+      value = text ? JSON.parse(text) : undefined;
+    } catch {
+      value = undefined;
+    }
+    const htmlResponse =
+      contentType.includes("text/html") === true || /^\s*(?:<!doctype html|<html\b)/i.test(text);
     scope(session);
     const refusal =
       record(value) &&
@@ -198,6 +209,13 @@ export function createClipUpload(options: {
       }
       throw stopped;
     }
+    if (htmlResponse)
+      throw Object.assign(
+        new Error(
+          `The server answered with a page instead of a result (${response.status}); the local recording was kept`,
+        ),
+        { status: response.status, html: true },
+      );
     if (!response.ok)
       throw Object.assign(
         new Error(`Recording request failed (${response.status}); the local recording was kept`),
