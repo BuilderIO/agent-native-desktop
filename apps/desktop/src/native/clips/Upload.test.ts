@@ -11,6 +11,8 @@ function fixture(
     beforeSave?: () => Promise<void>;
     expectedIdentity?: () => string | undefined;
     finalFailureOnce?: boolean;
+    finalFailureAlways?: boolean;
+    rejectChunkStatus?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -57,13 +59,19 @@ function fixture(
         verificationPending: !ready,
       };
       if (url.endsWith("/status")) {
-        if ((options.finalFailureOnce && finalCalls === 1) || options.createFailureOnce)
+        if (
+          options.finalFailureAlways ||
+          (options.finalFailureOnce && finalCalls === 1) ||
+          options.createFailureOnce
+        )
           return Response.json({ recording: { id: serverId, status: "uploading" } });
         return Response.json({ recording: { id: serverId, ...receipt } });
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
-        if (options.finalFailureOnce && finalCalls === 1)
+        if (options.rejectChunkStatus)
+          return new Response("bad request", { status: options.rejectChunkStatus });
+        if (options.finalFailureAlways || (options.finalFailureOnce && finalCalls === 1))
           throw new Error("Final request not accepted");
       }
       const params = new URL(url).searchParams;
@@ -325,19 +333,39 @@ describe("desktop clip upload", () => {
   });
 
   it("never resends an uncertain final request after a user retry", async () => {
-    const f = fixture({ finalFailureOnce: true });
+    // The source retries a chunk up to three times, so this scenario now needs a failure that outlasts that
+    // budget: the point of the test - an uncertain final request is never resent on a user retry - is unchanged.
+    const f = fixture({ finalFailureAlways: true });
     await expect(f.uploader.upload(f.input)).rejects.toThrow("Final request not accepted");
     await expect(f.uploader.upload(f.input)).rejects.toThrow("uncertain");
     const creates = f.requests.filter((r) => r.url.pathname.endsWith("/create-recording"));
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(creates).toHaveLength(1);
-    expect(finals).toHaveLength(1);
+    // One attempt per retry budget (source clips-local-export uploadChunk: 3 attempts), then it gives up. What
+    // this test guards is unchanged: the user retry above never created a second recording or a fourth final.
+    expect(finals).toHaveLength(3);
     expect(
       f.requests.filter(
         (r) => r.url.pathname.endsWith("/chunk") && r.url.searchParams.get("isFinal") === "0",
       ),
     ).toHaveLength(1);
     expect(f.opened).toHaveLength(0);
+  });
+
+  it("retries a chunk the network dropped, and keeps exactly one recording", async () => {
+    const f = fixture({ finalFailureOnce: true });
+    await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
+    const creates = f.requests.filter((r) => r.url.pathname.endsWith("create-recording"));
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(creates).toHaveLength(1);
+    expect(finals).toHaveLength(2);
+  });
+
+  it("does not retry a chunk the server rejected as a bad request", async () => {
+    const f = fixture({ rejectChunkStatus: 400 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("Recording request failed (400)");
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(1);
   });
 
   it("keeps an uncertain creation recover-only when upload mode cannot be recovered", async () => {
