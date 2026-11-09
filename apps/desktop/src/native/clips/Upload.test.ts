@@ -200,7 +200,9 @@ describe("desktop clip upload", () => {
 
   it("rechecks a pending finalization without creating or uploading another clip", async () => {
     const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     expect(f.opened).toHaveLength(0);
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
     await expect(
@@ -215,7 +217,9 @@ describe("desktop clip upload", () => {
 
   it("checks status only after a checkpointed final acknowledgment is pending", async () => {
     const f = fixture({ pending: true, checkpoint: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
     const originalId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
     f.setReady();
@@ -260,7 +264,10 @@ describe("desktop clip upload", () => {
 
   it("does not open a ready receipt with missing source bytes", async () => {
     const f = fixture({ wrongBytes: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("did not match");
+    // Source lib/upload-verification.ts `verifyFinalizeReceipt` names the confirmed byte count in this sentence.
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "Clip may be incomplete. The server confirmed 2 of 3 source bytes; the local backup was kept.",
+    );
     expect(f.opened).toHaveLength(0);
     expect(f.saved).toHaveLength(1);
   });
@@ -299,7 +306,9 @@ describe("desktop clip upload", () => {
 
   it("discards only pending memory and preserves the durable backup", async () => {
     const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     const firstId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
     f.uploader.discardPending();
     f.setReady();
