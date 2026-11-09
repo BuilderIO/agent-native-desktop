@@ -13,6 +13,8 @@ function fixture(
     finalFailureOnce?: boolean;
     finalFailureAlways?: boolean;
     rejectChunkStatus?: number;
+    hangFinalOnce?: boolean;
+    chunkTimeoutMs?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -69,6 +71,14 @@ function fixture(
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
+        if (options.hangFinalOnce && finalCalls === 1)
+          // A real fetch rejects when its signal aborts; this mock has to do the same or the bound cannot fire.
+          return new Promise<Response>((_resolve, reject) => {
+            const signal = (init as RequestInit | undefined)?.signal;
+            if (!signal) return;
+            if (signal.aborted) return reject(signal.reason);
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
         if (options.rejectChunkStatus)
           return new Response("bad request", { status: options.rejectChunkStatus });
         if (options.finalFailureAlways || (options.finalFailureOnce && finalCalls === 1))
@@ -89,6 +99,7 @@ function fixture(
     ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
     ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
+    ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
     session: () => session,
     isCurrent: () => current,
     open: (id) => {
@@ -358,6 +369,13 @@ describe("desktop clip upload", () => {
     const creates = f.requests.filter((r) => r.url.pathname.endsWith("create-recording"));
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(creates).toHaveLength(1);
+    expect(finals).toHaveLength(2);
+  });
+
+  it("bounds a chunk request, so a stalled connection fails and is retried", async () => {
+    const f = fixture({ hangFinalOnce: true, chunkTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(finals).toHaveLength(2);
   });
 
