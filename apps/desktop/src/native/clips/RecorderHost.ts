@@ -93,6 +93,10 @@ export async function createRecorderHost(options: {
   /** Foreground window used for the suggested clip title; injectable so tests never touch the OS. */
   activeWindowContext?(): Promise<{ appName?: string; windowTitle?: string } | null>;
   registerWindow(window: Electron.BrowserWindow): void;
+  /** Source tray.rs `tray_recording_status`: the menu bar shows the timer and the stop glyph while a recording runs. */
+  onRecordingStatus?(status: { active: boolean; paused: boolean; elapsedMs: number }): void;
+  /** Source tray.rs 421-434: a menu-bar click toggles the popover when nothing is recording. */
+  toggle?(): void;
   onError(error: unknown): void;
 }) {
   const screenRecovery = createScreenPermissionRecovery(
@@ -1378,6 +1382,11 @@ export async function createRecorderHost(options: {
             : 0,
       });
       send("controls", lastStatus);
+      options.onRecordingStatus?.({
+        active: true,
+        paused: payload.phase === "paused",
+        elapsedMs: payload.elapsedMs,
+      });
       return;
     }
     if (
@@ -1414,6 +1423,7 @@ export async function createRecorderHost(options: {
     }
     if (command === "idle") {
       idle();
+      options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
       await show();
       return;
     }
@@ -2060,6 +2070,15 @@ export async function createRecorderHost(options: {
   }
   return {
     show,
+    /** Source tray.rs `toggle_popover`: the menu-bar icon hides the popover when it is already up. */
+    toggle() {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed() && window.isVisible()) {
+        window.hide();
+        return;
+      }
+      void show().catch(options.onError);
+    },
     /**
      * What the Clips menu-bar menu needs (src-tauri/src/tray.rs `build_menu_with_meetings`): whether a recording is
      * running, which decides the stop item's label and enabled state. This desktop build has no meetings section inside

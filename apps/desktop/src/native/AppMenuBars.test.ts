@@ -160,3 +160,80 @@ describe("clips menu-bar menu", () => {
     expect(calls).toEqual(["open", "stop", "guides", "devtools", "quit"]);
   });
 });
+
+// Source src-tauri/src/tray.rs 111-150 apply_tray_mode + 421-434 click handling: while a recording runs the menu-bar item
+// shows a stop glyph, the recording tooltip and the elapsed title, and a click stops instead of opening the recorder.
+describe("clips menu-bar recording state", () => {
+  it("swaps the glyph, tooltip and title with the recording, and routes a click to the caller", () => {
+    const trays: {
+      icon: unknown;
+      titles: string[];
+      tooltips: string[];
+      images: unknown[];
+      clicks: (() => void)[];
+    }[] = [];
+    class Tray {
+      readonly state = {
+        icon: undefined as unknown,
+        titles: [] as string[],
+        tooltips: [] as string[],
+        images: [] as unknown[],
+        clicks: [] as (() => void)[],
+      };
+      constructor(icon: string) {
+        this.state.icon = icon;
+        trays.push(this.state);
+      }
+      setTitle(title: string) {
+        this.state.titles.push(title);
+      }
+      setToolTip(tip: string) {
+        this.state.tooltips.push(tip);
+      }
+      setContextMenu() {}
+      destroy() {}
+      setImage(image: unknown) {
+        this.state.images.push(image);
+      }
+      on(event: string, callback: () => void) {
+        if (event === "click") this.state.clicks.push(callback);
+      }
+      getBounds() {
+        return { x: 0, y: 0, width: 22, height: 22 };
+      }
+    }
+    const calls: string[] = [];
+    const bars = bootAppMenuBars({
+      menu: { buildFromTemplate: (entries) => entries },
+      meeting: {
+        electron: { Tray, Menu: { buildFromTemplate: (entries) => entries } },
+        icon: "notes",
+        version: "test",
+        schedule: false,
+        actions: { open() {}, newNote() {}, settings() {}, quit() {}, openMeeting() {} },
+        onError(error) {
+          throw error;
+        },
+      },
+      icons: { calendar: "calendar", clips: "clips-idle" },
+      clipsIcons: { idle: "idle-image", recording: "recording-image" },
+      clipsClick: () => calls.push("click"),
+      openCalendar() {},
+      openClips() {
+        calls.push("open");
+      },
+    });
+    const clips = trays[1]!;
+    expect(clips.icon).toBe("idle-image");
+    bars.clipsTray.setRecording(true, "⏸ 00:07");
+    expect(clips.images).toEqual(["recording-image"]);
+    expect(clips.tooltips.at(-1)).toBe("Clips — Recording (click to stop)");
+    expect(clips.titles.at(-1)).toBe("⏸ 00:07");
+    bars.clipsTray.setRecording(false, null);
+    expect(clips.images).toEqual(["recording-image", "idle-image"]);
+    expect(clips.tooltips.at(-1)).toBe("Clips");
+    expect(clips.titles.at(-1)).toBe("");
+    clips.clicks[0]!();
+    expect(calls).toEqual(["click"]);
+  });
+});

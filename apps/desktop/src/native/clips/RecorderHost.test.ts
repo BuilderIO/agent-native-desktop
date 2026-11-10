@@ -78,6 +78,9 @@ async function fixture(
   serviceBaseUrl?: string,
   preferences?: Record<string, unknown>,
   activeWindowContext?: Parameters<typeof createRecorderHost>[0]["activeWindowContext"],
+  hostOptions?: {
+    onRecordingStatus?: Parameters<typeof createRecorderHost>[0]["onRecordingStatus"];
+  },
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -166,6 +169,7 @@ async function fixture(
     ...(settings ? { settings } : {}),
     ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
     ...(activeWindowContext ? { activeWindowContext } : {}),
+    ...(hostOptions?.onRecordingStatus ? { onRecordingStatus: hostOptions.onRecordingStatus } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -3052,5 +3056,36 @@ describe("clips menu-bar state", () => {
     await expect(f.host.regionGuidesVisible()).resolves.toBe(false);
     config = { regionGuides: { enabled: true, alwaysVisible: true, rects: [{ id: "a" }] } };
     await expect(f.host.regionGuidesVisible()).resolves.toBe(true);
+  });
+});
+
+// Source src-tauri/src/tray.rs 111-150/421-434: the menu bar learns the live timer from the runtime's own status command,
+// and a menu-bar click toggles the popover when nothing is recording.
+describe("clips menu-bar live state", () => {
+  it("forwards the recording clock and clears it when the recording ends", async () => {
+    const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+    await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+      onRecordingStatus: (status) => void statuses.push(status),
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 7000, micLevel: 0 });
+    expect(statuses.at(-1)).toEqual({ active: true, paused: false, elapsedMs: 7000 });
+    await f.invoke(0, "status", { phase: "paused", elapsedMs: 9000, micLevel: 0 });
+    expect(statuses.at(-1)).toEqual({ active: true, paused: true, elapsedMs: 9000 });
+    await f.invoke(0, "idle");
+    expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+  });
+
+  it("hides a visible popover on toggle and shows it again", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    f.windows[0]!.isVisible.mockReturnValue(true);
+    f.host.toggle();
+    expect(f.windows[0]!.hide).toHaveBeenCalled();
+    f.windows[0]!.isVisible.mockReturnValue(false);
+    f.host.toggle();
+    expect(f.windows[0]!.showInactive).toHaveBeenCalled();
   });
 });

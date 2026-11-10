@@ -74,20 +74,40 @@ export function bootAppMenuBars(options: {
   openClips(bounds?: { x: number; y: number; width: number; height: number }): void;
   /** Built fresh on every right-click so the stop label, its enabled state and the guides check are current. */
   clipsMenu?(openRecording: () => void): ClipsMenuItemTemplate[];
+  /** Source src-tauri/src/tray.rs 111-137: idle uses the template icon, a recording swaps in a stop glyph. */
+  clipsIcons?: { idle: unknown; recording: unknown };
+  /** Source tray.rs 421-434: a click while a recording runs stops it; otherwise the popover toggles. */
+  clipsClick?(): void;
 }) {
   let preferences = { ...menuBarDefaults, ...options.preferences };
   const meeting = bootMeetingMenuBar({ ...options.meeting, enabled: preferences.meetings });
   type Tray = InstanceType<MeetingOptions["electron"]["Tray"]>;
   let calendar: Tray | undefined;
-  let clips:
-    | (Tray & {
-        on?(event: string, callback: () => void): unknown;
-        popUpContextMenu?(menu: unknown): void;
-      })
-    | undefined;
+  type ClipsTray = Tray & {
+    on?(event: string, callback: () => void): unknown;
+    popUpContextMenu?(menu: unknown): void;
+    setImage?(image: unknown): void;
+  };
+  let clips: ClipsTray | undefined;
+  let clipsRecording = false;
   let calendarTitle = "";
   let calendarMenu: unknown;
   let disposed = false;
+  /** Source tray.rs 111-150 `apply_tray_mode`: icon, macOS title and tooltip follow the live recording. */
+  const applyClipsRecording = (active: boolean, title: string | null) => {
+    if (!clips) return;
+    if (clipsRecording !== active) {
+      clipsRecording = active;
+      const image = active ? options.clipsIcons?.recording : options.clipsIcons?.idle;
+      if (image) clips.setImage?.(image);
+      // The current Clips tray tooltip is this exact string (src-tauri/src/tray.rs 140-146); a tooltip is functional
+      // UI text, so it keeps the source punctuation.
+      // oxlint-disable-next-line t3code/no-em-dash-copy -- source tooltip verbatim
+      clips.setToolTip(active ? "Clips — Recording (click to stop)" : "Clips");
+    }
+    if (title === null) clips.setTitle("");
+    else clips.setTitle(title);
+  };
   const draw = () => {
     if (disposed) return;
     meeting.setEnabled(preferences.meetings);
@@ -117,13 +137,15 @@ export function bootAppMenuBars(options: {
       clips?.destroy();
       clips = undefined;
     } else if (!clips) {
-      clips = new options.meeting.electron.Tray(options.icons.clips);
+      clips = new options.meeting.electron.Tray(
+        (options.clipsIcons?.idle ?? options.icons.clips) as never,
+      ) as ClipsTray;
       clips.setTitle("");
       clips.setToolTip("Clips");
       const openRecorder = () => {
         if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
       };
-      clips.on?.("click", openRecorder);
+      clips.on?.("click", () => options.clipsClick?.() ?? openRecorder());
       const recordingMenu = () => {
         const items: ClipsMenuItemTemplate[] = options.clipsMenu?.(openRecorder) ?? [
           { label: "Start recording…", click: openRecorder },
@@ -158,6 +180,14 @@ export function bootAppMenuBars(options: {
         calendarTitle = "";
         calendarMenu = undefined;
         draw();
+      },
+    },
+    clipsTray: {
+      /** `active` drives the icon and tooltip; `title` is the macOS menu-bar text (null clears it). */
+      setRecording(active: boolean, title: string | null) {
+        if (disposed) return;
+        applyClipsRecording(active, title);
+        if (clips && clipsRecording !== active) clipsRecording = active;
       },
     },
     inspectItems: () => ({

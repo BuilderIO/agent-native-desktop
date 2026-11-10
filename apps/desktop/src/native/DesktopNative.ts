@@ -110,6 +110,31 @@ class NativePreferencesError extends Schema.TaggedError<NativePreferencesError>(
   {},
 ) {}
 
+/**
+ * The menu-bar glyph a recording shows: source src-tauri/src/tray.rs 24-53 draws a filled rounded square over the base
+ * template icon. Drawn here from pixels (a 16x16 black template with alpha), so no artwork ships from anywhere else.
+ */
+function clipsRecordingIcon(nativeImage: {
+  createFromBuffer(buffer: Buffer, options: { width: number; height: number }): unknown;
+}): unknown {
+  const size = 16;
+  const rgba = Buffer.alloc(size * size * 4);
+  const inset = 3;
+  const radius = 2;
+  for (let y = inset; y < size - inset; y++) {
+    for (let x = inset; x < size - inset; x++) {
+      const nearCornerX = Math.min(x - inset, size - inset - 1 - x);
+      const nearCornerY = Math.min(y - inset, size - inset - 1 - y);
+      if (nearCornerX + nearCornerY < radius - 1) continue;
+      const offset = (y * size + x) * 4;
+      rgba[offset + 3] = 255;
+    }
+  }
+  const image = nativeImage.createFromBuffer(rgba, { width: size, height: size });
+  (image as { setTemplateImage?(value: boolean): void }).setTemplateImage?.(true);
+  return image;
+}
+
 export const installDesktopNative = Effect.fn("desktop.native.install")(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const args = yield* HostProcess.Arguments;
@@ -420,6 +445,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openCalendar: () => hostReady && openCalendar(),
     openClips: (bounds) => {
       if (hostReady) void recorder?.show(bounds).catch(report);
+    },
+    // Source src-tauri/src/tray.rs 111-150: idle draws the template icon, a recording draws a stop glyph; the tooltip and
+    // the macOS title follow too. The glyph is drawn here (16x16 template pixels) rather than shipped as artwork.
+    clipsIcons: {
+      idle: Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")),
+      recording: clipsRecordingIcon(Electron.nativeImage),
+    },
+    // Source tray.rs 421-434: a click while a recording runs stops it, otherwise the popover toggles.
+    clipsClick: () => {
+      if (!hostReady) return;
+      if (recorder?.menuState().recordingActive) recorder.stopFromMenu();
+      else recorder?.toggle();
     },
     // Source src-tauri/src/tray.rs build_menu_with_meetings: the Clips menu-bar menu, rebuilt on every right-click so the
     // stop item and the region-guides check show what is true now.
@@ -884,6 +921,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       relaunchApp: () =>
         Effect.runPromiseWith(lifecycleContext)(lifecycle.relaunch("clips-screen-permission")),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
+      // Source overlays/record-pill.tsx 1219-1236 liveTrayTitle: "⏸ " while paused, then the elapsed timer.
+      onRecordingStatus: (status) => {
+        if (!hostReady) return;
+        const seconds = Math.max(0, Math.floor(status.elapsedMs / 1000));
+        const timer = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+        menuBar.clipsTray.setRecording(
+          status.active,
+          status.active ? `${status.paused ? "⏸ " : ""}${timer}` : null,
+        );
+      },
       onError: report,
     }),
   );
