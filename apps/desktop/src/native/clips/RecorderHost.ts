@@ -1416,6 +1416,27 @@ export async function createRecorderHost(options: {
       await show();
       return;
     }
+    // Source app.tsx 4504-4517 `reconnectSession`, which is what the SessionExpiredBanner's button calls: check the
+    // shared session again, open the sign-in surface when it is still signed out, and otherwise return the recorder to
+    // idle so the banner clears. The port used to answer that button with "idle", so it never re-checked anything.
+    if (command === "reconnectSession") {
+      const owner = options.session();
+      const response = await owner
+        .fetch(authSessionUrl, {
+          credentials: "include",
+          redirect: "error",
+        })
+        .catch(() => undefined);
+      if (disposed || options.session() !== owner) throw new Error("Recorder workspace changed");
+      if (response?.status === 401) {
+        await openSettingsSurface("sign-in");
+        return;
+      }
+      if (!response || !response.ok) throw new Error("Could not verify sign-in. Please try again.");
+      idle();
+      await show();
+      return;
+    }
     if (command === "pendingCaptureState" && payload === undefined)
       return { savedLocally: spooled };
     if (command === "releasePending" && payload === undefined) {

@@ -1563,6 +1563,28 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "revoke");
     expect(f.cookies.listenerCount("changed")).toBe(0);
   });
+  // Source app.tsx 4504-4517: the SessionExpiredBanner's button re-checks the shared session, opens sign-in when it
+  // is still signed out, and otherwise returns the recorder to idle so the banner clears. Answering it with "idle"
+  // (the previous wiring) never re-checked anything, which makes the button a label with no effect.
+  it("re-checks the shared session when the session-expired banner asks to sign in again", async () => {
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    f.fetch.mockImplementation(async () => Response.json({ email: "qa-test@example.invalid" }));
+    await f.host.show();
+    expect(f.windows[0]!.webContents.getURL()).toMatch(/#popover$/);
+    const before = f.fetch.mock.calls.length;
+    await f.invoke(0, "reconnectSession");
+    // The button re-checks the shared session instead of only idling the recorder.
+    expect(f.fetch.mock.calls.length).toBeGreaterThan(before);
+    expect(f.windows[0]!.webContents.getURL()).toMatch(/#popover$/);
+  });
+
   it("opens the source sign-in surface when the selected shared session is signed out", async () => {
     await using f = await fixture(false, {
       services: {

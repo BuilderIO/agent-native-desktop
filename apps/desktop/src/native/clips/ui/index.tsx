@@ -445,7 +445,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
             ) : failure.kind === "session-expired" ? (
-              <SessionExpiredBanner onReconnect={() => request("idle")} />
+              <SessionExpiredBanner onReconnect={() => request("reconnectSession")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : permissionRecording || failure.kind === "speech" ? (
