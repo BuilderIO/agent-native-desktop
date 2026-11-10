@@ -34,6 +34,8 @@ type Props = {
   liveNote?: LiveMeetingNote | undefined;
   expanded: boolean;
   recording: boolean;
+  /** The pill is up because Start was pressed and the note/capture are still being created. */
+  starting?: boolean | undefined;
   pendingFinish: boolean;
   offerConsent?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
@@ -320,9 +322,11 @@ function RecordingPill(props: Props & { prefix: string }) {
   const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
-    : props.recording
-      ? "Recording"
-      : "Meeting Notes";
+    : props.starting
+      ? "Starting…"
+      : props.recording
+        ? "Recording"
+        : "Meeting Notes";
   if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
