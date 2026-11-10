@@ -472,13 +472,13 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             )}
           </>
         ) : null}
+        {/* Source app.tsx:5537-5542: the standalone storage banner is the LAST child of the scrollable content region
+            (it ends at 5555), not a sibling of it - so it scrolls with the rows and sits above the bottom bar. */}
+        {!state.error && state.authed && state.storageMissing ? (
+          <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+        ) : null}
       </div>
       {recoveryEntry}
-      {/* Source app.tsx:5537-5542: the standalone storage banner shows only when there is no
-          capture error, the account is signed in, and local recording mode is off. */}
-      {!state.error && state.authed && state.storageMissing ? (
-        <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
-      ) : null}
       <div className="bottom-row">
         {state.voiceDictationEnabled ? (
           <BottomHint label="Dictate" shortcut={state.voiceShortcutLabel} />
