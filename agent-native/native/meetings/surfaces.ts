@@ -856,7 +856,16 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           ),
         });
         let transcriptScrollTop: number | undefined;
-        if (kind === "transcript" && !pendingFinish && w.webContents.executeJavaScript) {
+        // Only a window that already carries our transcript document has a page to read. On the first
+        // hover the window was just created with no document at all, and asking it for a scroll position
+        // queues a call that can never run: the render then waits forever and the panel never paints, so
+        // the first hover of a session showed nothing.
+        if (
+          kind === "transcript" &&
+          !pendingFinish &&
+          w.webContents.executeJavaScript &&
+          shownDocument.get(w)?.startsWith("transcript:")
+        ) {
           const previous = await w.webContents.executeJavaScript(
             "(()=>{const e=document.querySelector('.bubble-viewport');return e?{scrollTop:e.scrollTop,scrollHeight:e.scrollHeight,clientHeight:e.clientHeight}:null})()",
           );
