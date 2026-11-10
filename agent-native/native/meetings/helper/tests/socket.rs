@@ -322,7 +322,7 @@ fn call_and_server_push_over_socket() {
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","id":1,"result":{"ready":true}})
+        json!({"jsonrpc":"2.0","id":1,"result":{"ready":true}})
     );
     writeln!(
         stream,
@@ -334,13 +334,13 @@ fn call_and_server_push_over_socket() {
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","method":"events.test","params":{"message":"ready"}})
+        json!({"jsonrpc":"2.0","method":"events.test","params":{"message":"ready"}})
     );
     line.clear();
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","id":2,"result":{"sent":true}})
+        json!({"jsonrpc":"2.0","id":2,"result":{"sent":true}})
     );
     writeln!(
         stream,
@@ -352,7 +352,7 @@ fn call_and_server_push_over_socket() {
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"outputDir is required"}})
+        json!({"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"outputDir is required"}})
     );
     writeln!(
         stream,
@@ -364,7 +364,7 @@ fn call_and_server_push_over_socket() {
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"no capture active"}})
+        json!({"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"no capture active"}})
     );
     writeln!(
         stream,
@@ -375,25 +375,28 @@ fn call_and_server_push_over_socket() {
     reader.read_line(&mut line).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
-        json!({"token":TOKEN,"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"outputDir must be absolute"}})
+        json!({"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"outputDir must be absolute"}})
     );
     writeln!(
         stream,
         "{}",
         json!([
-            {"jsonrpc":"2.0","id":6,"method":"health.ping"},
-            {"jsonrpc":"2.0","id":7,"method":"unknown"},
+            {"token":TOKEN,"jsonrpc":"2.0","id":6,"method":"health.ping"},
+            {"token":TOKEN,"jsonrpc":"2.0","id":7,"method":"unknown"},
             {"jsonrpc":"2.0","method":"health.ping"}
         ])
     )
     .unwrap();
     line.clear();
     reader.read_line(&mut line).unwrap();
+    // A batch is authorized per request: the third element carries no token, so it is refused and answered
+    // with a null id (the helper never echoes its token back).
     assert_eq!(
         serde_json::from_str::<Value>(&line).unwrap(),
         json!([
             {"jsonrpc":"2.0","id":6,"result":{"ready":true}},
-            {"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"Method not found"}}
+            {"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"Method not found"}},
+            {"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Unauthorized"}}
         ])
     );
     drop(helper);
