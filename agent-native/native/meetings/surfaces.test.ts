@@ -2678,6 +2678,75 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("the warning badge stays inside the 42x70 dock window", async () => {
+  // Steve 11/10: the yellow `!` was clipped by the dock window's top-right edge. The badge is
+  // 18 px at -4/-4 of the pill (nub 6025-6033), and the pill sits in the window's 4 px body
+  // padding, so the overhang must anchor to the pill and fit inside that inset.
+  const inset = /body\.dock\{padding:(\d+)px\}/.exec(surfaceStyles)?.[1];
+  NodeAssert.equal(inset, "4", "the dock body keeps the window's 4 px inset");
+  const pad = Number(inset);
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill\{position:relative;/,
+    "the badge must anchor to the pill, not to the window viewport",
+  );
+  const badge = /\.transcription-warning\{([^}]*)\}/.exec(surfaceStyles)?.[1] ?? "";
+  const top = Number(/top:(-?\d+)px/.exec(badge)?.[1]);
+  const right = Number(/right:(-?\d+)px/.exec(badge)?.[1]);
+  const size = Number(/width:(\d+)px/.exec(badge)?.[1]);
+  NodeAssert.equal(size, 18, "the badge is 18 px, the reference's size-4.5");
+  NodeAssert.ok(-top <= pad, `top overhang ${-top}px must fit the ${pad}px inset`);
+  NodeAssert.ok(-right <= pad, `right overhang ${-right}px must fit the ${pad}px inset`);
+  NodeAssert.doesNotMatch(badge, /left:/, "one side offset, not two");
+  // The pill is 34x62 in a 42x70 window: with a 4 px overhang the badge's outer edges land on the
+  // window edge, never past it (18 px badge, pill right edge 4+34=38, +4 = 42).
+  const pill = /\.recording-pill\{[^}]*width:(\d+)px/.exec(surfaceStyles)?.[1];
+  const windowWidth = 42; // surfaces.ts dimensions.dock
+  NodeAssert.ok(
+    pad + Number(pill) + -right <= windowWidth,
+    `badge right edge ${pad + Number(pill) + -right} must fit the ${windowWidth}px window`,
+  );
+});
+
+NodeTest.test("an error state swaps the frozen meter for the reference's spinner", async () => {
+  // The reference replaces the capture meter with a 12 px spinner while transcription is starting or in an
+  // error state (nub 6959-6972). Ours kept drawing the meter, so a dead capture channel showed a frozen row
+  // of green dots - Steve's "bars stop -> three static green dots" - next to the `!`.
+  const live = fixture();
+  await live.surfaces.update({ upcoming: [], recording: true });
+  const liveHtml = decodeURIComponent(live.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(liveHtml, /class="live-meter"/, "a live recording still draws the meter");
+  NodeAssert.doesNotMatch(liveHtml, /class="pill-spinner"/);
+  live.surfaces.dispose();
+
+  const errored = fixture();
+  await errored.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+  const html = decodeURIComponent(errored.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="pill-spinner"/, "the error state shows the spinner");
+  NodeAssert.doesNotMatch(html, /class="live-meter"/, "and not a meter that can never move again");
+  NodeAssert.match(surfaceStyles, /\.pill-spinner\{[^}]*animation:pill-spin 1s linear infinite/);
+  NodeAssert.match(
+    surfaceStyles,
+    /prefers-reduced-motion:reduce\)\{\.pill-spinner\{animation:none\}/,
+  );
+  errored.surfaces.dispose();
+
+  const starting = fixture();
+  await starting.surfaces.showAskToRecord("QA spinner", "started", undefined, "Zoom", true);
+  const notice = starting.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const optimistic = starting.windows.find((w) => w !== notice)!;
+  const optimisticHtml = decodeURIComponent(optimistic.loads.at(-1)!);
+  NodeAssert.match(optimisticHtml, /Starting/);
+  NodeAssert.match(
+    optimisticHtml,
+    /class="pill-spinner"/,
+    "the optimistic Starting… pill spins too",
+  );
+  starting.surfaces.dispose();
+});
+
 NodeTest.test("an idle state without a warning still clears the pill", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });

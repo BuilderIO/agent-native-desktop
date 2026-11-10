@@ -514,15 +514,18 @@ NodeTest.skip(
     NodeAssert.equal(notifications[0]!.closed, 1);
     flowState?.("recording");
     for (let i = 0; i < 24; i++) await Promise.resolve();
-    const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));
-    NodeAssert.ok(listening);
+    // Steve's 11/10 P0: no separate "Meeting audio is being captured." banner; the capsule bars
+    // carry the state (the reference's only "Listening" is the pill's aria-label, nub 6315).
+    NodeAssert.equal(
+      windows.filter((w) => w.html.includes("Meeting audio is being captured")).length,
+      0,
+      "recording must not raise a separate listening banner",
+    );
+    const dockMarkup = windows.filter((w) => w.html.includes("recording-pill"));
+    NodeAssert.ok(dockMarkup.length > 0, "the recording dock still draws");
     NodeAssert.ok(floatingWindows > 0, "product windows use the host factory");
-
-    NodeAssert.equal(listening.hidden, false);
-    flowState?.("ready");
-    for (let i = 0; i < 24; i++) await Promise.resolve();
-    NodeAssert.equal(listening.hidden, true);
     NodeAssert.equal(trays, 1);
+
     NodeAssert.ok(menus > 0);
     const initialSamples = samples;
     desktop.setHotCorner(true);
@@ -718,12 +721,11 @@ NodeTest.skip(
     NodeAssert.equal(starts, 1);
     flowState?.("recording");
     for (let i = 0; i < 24; i++) await Promise.resolve();
-    const listening = windows.find((w) => w.html.includes("Meeting audio is being captured"));
-    NodeAssert.ok(listening);
-    NodeAssert.equal(listening.hidden, false);
-    flowState?.("ready");
-    for (let i = 0; i < 24; i++) await Promise.resolve();
-    NodeAssert.equal(listening.hidden, true);
+    NodeAssert.equal(
+      windows.filter((w) => w.html.includes("Meeting audio is being captured")).length,
+      0,
+      "recording must not raise a separate listening banner",
+    );
     NodeAssert.equal(trays, 1);
     NodeAssert.ok(menus > 0);
     const initialSamples = samples;
