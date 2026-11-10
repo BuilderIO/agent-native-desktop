@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { surfaceStyles } from "@agent-native/native/meeting-surface-styles";
 import type * as Fiber from "effect/Fiber";
 
 import * as Electron from "electron";
@@ -128,7 +129,7 @@ function createWindow(
   return window;
 }
 
-function transitionHtml(
+export function transitionHtml(
   sourceBounds: Electron.Rectangle,
   overlayBounds: Electron.Rectangle,
   flash: boolean,
@@ -139,7 +140,7 @@ function transitionHtml(
     width: sourceBounds.width,
     height: sourceBounds.height,
   };
-  return `<!doctype html><style>
+  return `<!doctype html><style>${surfaceStyles}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 #card{position:absolute;left:${source.x}px;top:${source.y}px;width:${source.width}px;height:${source.height}px;contain:strict;overflow:hidden;border-radius:12px;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.24);transform-origin:center;will-change:transform}
 #content{position:absolute;inset:0;overflow:hidden;border-radius:inherit;transform-origin:center;will-change:transform}
