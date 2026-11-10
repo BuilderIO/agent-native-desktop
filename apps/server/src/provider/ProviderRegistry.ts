@@ -26,6 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
+import { applyBuilderModelCatalog } from "./builderModelCatalog.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -414,7 +415,7 @@ export const layer = Layer.effect(
       manifest: ModelManifest.ModelManifestData,
     ) =>
       applyProviderCompatibility(
-        provider,
+        applyBuilderModelCatalog(provider, manifest),
         manifest.compatibility,
         ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
       );
