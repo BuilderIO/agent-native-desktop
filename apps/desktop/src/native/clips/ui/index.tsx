@@ -114,11 +114,21 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     [],
   );
   const appRef = useRef<HTMLDivElement>(null);
+  // The host creates this window hidden and shows it afterwards, so visibility has to be tracked as state: reading
+  // `document.visibilityState` during render would leave auto-size disabled for ever when the page mounted hidden.
+  const [popoverVisible, setPopoverVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState === "visible",
+  );
+  useEffect(() => {
+    const onVisibility = () => setPopoverVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
   // Source app.tsx usePopoverAutoSize (987-1030) + lib/popover-sizing.ts: the recorder view sizes to 320 and stops asking
   // for a resize while the popover is hidden or a start is pending, where the host would move a window nobody is looking at.
   const popoverAutoSize = getPopoverAutoSizeOptions(
     "recorder",
-    typeof document !== "undefined" && document.visibilityState === "visible",
+    popoverVisible,
     recorderStartPending(state.phase),
   );
   useLayoutEffect(() => {

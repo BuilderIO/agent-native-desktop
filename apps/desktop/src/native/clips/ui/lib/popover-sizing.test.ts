@@ -7,6 +7,8 @@ import {
 
 // Source lib/popover-sizing.ts 3-17 and app.tsx 1004-1018.
 describe("popover auto-size", () => {
+  // The host creates the popover hidden and shows it later, so a page that mounts hidden must still start resizing
+  // once it becomes visible - that is why the component tracks visibility as state instead of reading it per render.
   it("only resizes while the recorder is visible and not starting", () => {
     expect(getPopoverAutoSizeOptions("recorder", true, false)).toEqual({
       disabled: false,
