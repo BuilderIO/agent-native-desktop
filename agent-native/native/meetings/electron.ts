@@ -1,3 +1,4 @@
+import { readMeetingAppIcon } from "./app-icon.ts";
 import {
   bootMeetingAuxiliary,
   type MeetingAuxiliaryOptions,
@@ -62,7 +63,7 @@ export function bootMeetingDesktopElectron(
     platform?: string;
     log?(line: string): void;
     /** Opens the meeting link a notice offers to join. */
-    openJoinUrl?(url: string): void;
+    openJoinUrl?(url: string): void | Promise<void>;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -128,6 +129,7 @@ export function bootMeetingDesktopElectron(
         cursorPoint: () => electron.screen.getCursorScreenPoint(),
         widgetDisplay,
         compactCallOffers: options.compactCallOffers === true,
+        readMeetingAppIcon: (key) => readMeetingAppIcon(key, options.platform),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
         displayBounds: () =>

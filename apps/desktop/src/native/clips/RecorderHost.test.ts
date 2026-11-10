@@ -7,6 +7,8 @@ import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
 import { SettingsError } from "./SettingsBackend.ts";
+import { createLocalFeatureConfigServices } from "./LocalFeatureConfigServices.ts";
+import type { FeatureConfig } from "./SettingsServices.ts";
 
 vi.mock("node:fs/promises", async (loadFs) => {
   const actual = await loadFs<typeof import("node:fs/promises")>();
@@ -75,6 +77,7 @@ async function fixture(
   settings?: Parameters<typeof createRecorderHost>[0]["settings"],
   serviceBaseUrl?: string,
   preferences?: Record<string, unknown>,
+  activeWindowContext?: Parameters<typeof createRecorderHost>[0]["activeWindowContext"],
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -162,6 +165,7 @@ async function fixture(
     onError,
     ...(settings ? { settings } : {}),
     ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
+    ...(activeWindowContext ? { activeWindowContext } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -635,6 +639,201 @@ describe("recorder surfaces", () => {
 
   // Source lib/recorder.ts showRegionGuidesForRecording + clips/mod.rs show_region_guides: the saved
   // outlines are drawn while a recording runs. The setting and the editor existed; nothing drew them.
+  it("rejects an old settings read without idling a newer recording", async () => {
+    const config = Promise.withResolvers<FeatureConfig>();
+    const reading = Promise.withResolvers<void>();
+    let delay = false;
+    const services = {
+      ...createLocalFeatureConfigServices({ stateDir: "/unused-fixture" }),
+      getFeatureConfig: async () => {
+        if (!delay) return {};
+        reading.resolve();
+        return config.promise;
+      },
+    };
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    delay = true;
+    const recording = f.invoke(0, "recording", { camera: true });
+    const result = recording.then(
+      () => "resolved",
+      () => "rejected",
+    );
+    await reading.promise;
+    await vi.waitFor(() => expect(f.windows[1]!.showInactive).toHaveBeenCalled());
+    f.host.invalidate();
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "prepare");
+    delay = false;
+    await f.invoke(0, "recording", { camera: false });
+    config.resolve({
+      regionGuides: {
+        enabled: true,
+        rects: [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }],
+      },
+    });
+    expect(await result).toBe("rejected");
+    expect(f.windows).toHaveLength(3);
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+  });
+  it("does not recreate recording overlays after finishing during a settings read", async () => {
+    const config = Promise.withResolvers<FeatureConfig>();
+    const reading = Promise.withResolvers<void>();
+    let delay = false;
+    const services = {
+      ...createLocalFeatureConfigServices({ stateDir: "/unused-fixture" }),
+      getFeatureConfig: async () => {
+        if (!delay) return {};
+        reading.resolve();
+        return config.promise;
+      },
+    };
+    await using f = await fixture(false, {
+      services,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    delay = true;
+    const recording = f.invoke(0, "recording", { camera: true });
+    await reading.promise;
+    await vi.waitFor(() => expect(f.windows[1]!.showInactive).toHaveBeenCalled());
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    config.resolve({
+      regionGuides: {
+        enabled: true,
+        rects: [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }],
+      },
+    });
+    await recording;
+    expect(f.windows).toHaveLength(2);
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+  });
+  it.each(["guides", "border"])(
+    "does not continue startup after finishing during a %s load",
+    async (mode) => {
+      const services = {
+        getFeatureConfig: async () => ({
+          regionGuides: {
+            enabled: true,
+            rects:
+              mode === "guides" ? [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }] : [],
+          },
+        }),
+      };
+      await using f = await fixture(false, {
+        services: services as never,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const loading = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementation((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.webContents.getURL().endsWith(`#${mode}`)) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", {
+        camera: true,
+        region: { x: 0.1, y: 0.1, width: 0.7, height: 0.6 },
+      });
+      const result = recording.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const overlay = f.windows[2]!;
+      await f.invoke(0, "finishing", { durationMs: 1000 });
+      loaded.resolve();
+      expect(await result).toBe("resolved");
+      expect(overlay.isDestroyed()).toBe(true);
+      expect(overlay.setBounds).not.toHaveBeenCalled();
+      expect(overlay.showInactive).not.toHaveBeenCalled();
+      expect(f.windows).toHaveLength(3);
+      expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+    },
+  );
+
+  it.each(["guides", "border"])(
+    "does not idle a newer capture after revocation during a %s load",
+    async (mode) => {
+      let showGuides = true;
+      const services = {
+        getFeatureConfig: async () => ({
+          regionGuides: {
+            enabled: true,
+            rects:
+              showGuides && mode === "guides"
+                ? [{ id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 }]
+                : [],
+          },
+        }),
+      };
+      await using f = await fixture(false, {
+        services: services as never,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const loading = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementation((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.webContents.getURL().endsWith(`#${mode}`)) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", {
+        camera: true,
+        region: { x: 0.1, y: 0.1, width: 0.7, height: 0.6 },
+      });
+      const result = recording.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const overlay = f.windows[2]!;
+      f.host.invalidate();
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      showGuides = false;
+      await f.invoke(0, "recording", { camera: false });
+      loaded.resolve();
+      expect(await result).toBe("rejected");
+      expect(overlay.isDestroyed()).toBe(true);
+      expect(overlay.setBounds).not.toHaveBeenCalled();
+      expect(overlay.showInactive).not.toHaveBeenCalled();
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect((await f.invoke(3, "overlayState")).lifetime).toBe("recording");
+    },
+  );
+
   it("draws the saved region guides while a recording runs and clears them after", async () => {
     const rect = { id: "guide-1", x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
     const services = {
@@ -666,6 +865,24 @@ describe("recorder surfaces", () => {
 
   // Orchestrator 11/6: the recording lifetime is observable through the controls window's overlayState, and the
   // page's status command - the only thing that knows a recording paused - drives those transitions.
+  it.each(["recording", "paused", "finishing"])(
+    "ignores repeated recording admission while %s",
+    async (phase) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      const controls = f.windows[1]!;
+      if (phase === "paused") await f.invoke(0, "status", { phase: "paused", elapsedMs: 1000 });
+      if (phase === "finishing") await f.invoke(0, "finishing", { durationMs: 1000 });
+      const positions = controls.setPosition.mock.calls.length;
+      const requests = f.fetch.mock.calls.length;
+      await f.invoke(0, "recording", { camera: false });
+      expect(controls.setPosition).toHaveBeenCalledTimes(positions);
+      expect(f.fetch).toHaveBeenCalledTimes(requests);
+      expect((await f.invoke(1, "overlayState")).lifetime).toBe(phase);
+    },
+  );
   it("publishes the recording lifetime and follows the page's pause and resume", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -1002,6 +1219,250 @@ describe("recorder surfaces", () => {
     expect(accelerated.filter((value) => value === "Ctrl+Shift+5")).toHaveLength(1);
   });
 
+  it.each([
+    { failure: "occupied", saved: "Ctrl+Shift+9" },
+    { failure: "refused", saved: "Ctrl+Shift+9" },
+    { failure: "occupied", saved: "" },
+    { failure: "refused", saved: "" },
+  ] as const)(
+    "preserves launch shortcut $saved when replacement is $failure",
+    async ({ failure, saved }) => {
+      const services = {} as import("./SettingsServices.ts").SettingsServices;
+      await using f = await fixture(
+        false,
+        { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
+        undefined,
+        { recordShortcut: saved },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      const previous = saved || "CommandOrControl+Shift+L";
+      const original = live.get(previous);
+      expect(original).toBeTypeOf("function");
+      const other = vi.fn();
+      if (failure === "occupied") live.set("Ctrl+Shift+5", other);
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value) || (failure === "refused" && value === "Ctrl+Shift+5")) return false;
+        live.set(value, callback);
+        return true;
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      await expect(
+        f.invoke(1, "settings", {
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+5",
+        }),
+      ).resolves.toMatchObject({
+        ok: false,
+        code: failure === "occupied" ? "invalid" : "operation_failed",
+      });
+      expect(live.get(previous)).toBe(original);
+      expect(
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+        ),
+      ).toMatchObject({ recordShortcut: saved });
+      if (failure === "occupied") expect(live.get("Ctrl+Shift+5")).toBe(other);
+      const shown = f.windows[0]!.showInactive.mock.calls.length;
+      live.get(previous)!();
+      await vi.waitFor(() =>
+        expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+      );
+      f.host.dispose();
+      expect(live.has(previous)).toBe(false);
+      if (failure === "occupied") expect(live.get("Ctrl+Shift+5")).toBe(other);
+    },
+  );
+
+  it.each([
+    { key: "recordShortcut", boundary: "cookie" },
+    { key: "popoverShortcut", boundary: "cookie" },
+    { key: "recordShortcut", boundary: "invalidate" },
+    { key: "popoverShortcut", boundary: "invalidate" },
+  ] as const)("keeps $key live after settings scope $boundary", async ({ key, boundary }) => {
+    await using f = await fixture(false, {
+      services: {} as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+    });
+    const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+    mocks.isRegistered.mockImplementation((value) => live.has(value));
+    mocks.unregister.mockImplementation((value) => live.delete(value));
+    mocks.register.mockImplementation((value, callback) => {
+      if (live.has(value)) return false;
+      live.set(value, callback);
+      return true;
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(1, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+9" }),
+    ).resolves.toMatchObject({ ok: true });
+    if (boundary === "cookie") f.cookies.emit("changed", {}, { httpOnly: true });
+    else f.host.invalidate();
+    expect(f.windows[1]!.destroyed).toBe(true);
+    expect(live.get("Ctrl+Shift+9")).toBeTypeOf("function");
+    const shown = f.windows[0]!.showInactive.mock.calls.length;
+    live.get("Ctrl+Shift+9")!();
+    await vi.waitFor(() =>
+      expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+    );
+    await f.invoke(0, "settings");
+    await expect(
+      f.invoke(2, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+9" }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.invoke(2, "settings", { operation: "preference.set", key, value: "Ctrl+Shift+8" }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(live.has("Ctrl+Shift+9")).toBe(false);
+    expect(live.get("Ctrl+Shift+8")).toBeTypeOf("function");
+    expect(
+      JSON.parse(
+        await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+      ),
+    ).toMatchObject({ [key]: "Ctrl+Shift+8" });
+    f.host.dispose();
+    expect(live.has("Ctrl+Shift+8")).toBe(false);
+  });
+
+  it.each(["none", "same", "different"] as const)(
+    "rolls back an unpersisted shortcut with %s superseding save",
+    async (superseding) => {
+      await using f = await fixture(
+        false,
+        {
+          services: {} as import("./SettingsServices.ts").SettingsServices,
+          openSignIn: async () => {},
+          login: { get: () => false, set: () => {} },
+        },
+        undefined,
+        { recordShortcut: "Ctrl+Shift+8" },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value)) return false;
+        live.set(value, callback);
+        return true;
+      });
+      const original = live.get("Ctrl+Shift+8");
+      await f.host.show();
+      await f.invoke(0, "settings");
+      const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let blocked = false;
+      vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
+        if (String(args[0]).endsWith(".tmp") && !blocked) {
+          blocked = true;
+          entered.resolve();
+          await release.promise;
+        }
+        return fs.open(...args);
+      });
+      try {
+        const saving = f.invoke(1, "settings", {
+          operation: "preference.set",
+          key: "recordShortcut",
+          value: "Ctrl+Shift+9",
+        });
+        await entered.promise;
+        f.cookies.emit("changed", {}, { httpOnly: true });
+        const expected =
+          superseding === "none"
+            ? "Ctrl+Shift+8"
+            : superseding === "same"
+              ? "Ctrl+Shift+9"
+              : "Ctrl+Shift+7";
+        if (superseding !== "none") {
+          await f.invoke(0, "settings");
+          await expect(
+            f.invoke(2, "settings", {
+              operation: "preference.set",
+              key: "recordShortcut",
+              value: expected,
+            }),
+          ).resolves.toMatchObject({ ok: true });
+        }
+        release.resolve();
+        await expect(saving).resolves.toMatchObject({ ok: false, code: "session_changed" });
+        if (superseding === "none") {
+          expect(live.has("Ctrl+Shift+9")).toBe(false);
+          expect(live.get("Ctrl+Shift+8")).toBe(original);
+        } else {
+          expect(live.has("Ctrl+Shift+8")).toBe(false);
+          expect(live.get(expected)).toBeTypeOf("function");
+        }
+        expect(
+          JSON.parse(
+            await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+          ),
+        ).toMatchObject({ recordShortcut: expected });
+      } finally {
+        release.resolve();
+        vi.mocked(NodeFSP.open).mockImplementation(fs.open);
+      }
+    },
+  );
+
+  it.each([false, true])(
+    "preserves the custom shortcut if restoring its default fails (settings-owned %s)",
+    async (settingsOwned) => {
+      await using f = await fixture(
+        false,
+        {
+          services: {} as import("./SettingsServices.ts").SettingsServices,
+          openSignIn: async () => {},
+          login: { get: () => false, set: () => {} },
+        },
+        undefined,
+        { recordShortcut: "Ctrl+Shift+8" },
+      );
+      const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
+      mocks.isRegistered.mockImplementation((value) => live.has(value));
+      mocks.unregister.mockImplementation((value) => live.delete(value));
+      mocks.register.mockImplementation((value, callback) => {
+        if (live.has(value) || value === "CommandOrControl+Shift+L") return false;
+        live.set(value, callback);
+        return true;
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      if (settingsOwned)
+        await expect(
+          f.invoke(1, "settings", {
+            operation: "preference.set",
+            key: "recordShortcut",
+            value: "Ctrl+Shift+9",
+          }),
+        ).resolves.toMatchObject({ ok: true });
+      const previous = settingsOwned ? "Ctrl+Shift+9" : "Ctrl+Shift+8";
+      const original = live.get(previous);
+      expect(original).toBeTypeOf("function");
+      await expect(
+        f.invoke(1, "settings", { operation: "preference.set", key: "recordShortcut", value: "" }),
+      ).resolves.toMatchObject({ ok: false, code: "operation_failed" });
+      expect(live.get(previous)).toBe(original);
+      expect(live.has("CommandOrControl+Shift+L")).toBe(false);
+      expect(
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(f.dir, "clips-recorder", "settings.json"), "utf8"),
+        ),
+      ).toMatchObject({ recordShortcut: previous });
+      const shown = f.windows[0]!.showInactive.mock.calls.length;
+      live.get(previous)!();
+      await vi.waitFor(() =>
+        expect(f.windows[0]!.showInactive.mock.calls.length).toBeGreaterThan(shown),
+      );
+      f.host.dispose();
+      expect(live.has(previous)).toBe(false);
+    },
+  );
+
   // Clearing the saved value falls back to the source default rather than leaving no start/stop key.
   it("restores the default start/stop accelerator when the saved one is cleared", async () => {
     const services = {
@@ -1144,6 +1605,109 @@ describe("recorder surfaces", () => {
     );
     expect(readSignIn).toHaveBeenCalledOnce();
   });
+  it("opens advanced settings in its initial document load", async () => {
+    await using f = await fixture(false, {
+      services: {} as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await f.host.show();
+    await f.invoke(0, "settings");
+    expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+    await f.invoke(1, "settingsNavigate", { destination: "settings-server" });
+    expect(f.windows[2]!.loadFile).toHaveBeenCalledOnce();
+    expect(f.windows[2]!.webContents.getURL()).toMatch(/#settings\?tab=advanced$/);
+    expect(f.windows[2]!.showInactive).toHaveBeenCalledOnce();
+  });
+  it.each(["cookie", "replacement", "disposed"] as const)(
+    "does not show advanced settings after its document load outlives %s",
+    async (boundary) => {
+      await using f = await fixture(false, {
+        services: {} as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+        accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+      const loading = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.loadFile.mock.calls.length === 1) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const opening = f.invoke(1, "settingsNavigate", { destination: "settings-server" }).then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await loading.promise;
+      const stale = f.windows[2]!;
+      if (boundary === "cookie") f.cookies.emit("changed", {}, { httpOnly: true });
+      else if (boundary === "disposed") f.host.dispose();
+      else await f.invoke(0, "settings");
+      loaded.resolve();
+      await opening;
+      expect(stale.showInactive).not.toHaveBeenCalled();
+      expect(stale.isDestroyed()).toBe(true);
+      if (boundary === "replacement") {
+        expect(f.windows[3]!.isDestroyed()).toBe(false);
+        expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+      }
+    },
+  );
+  it.each([false, true])(
+    "recovers from a rejected advanced settings load with replacement=%s",
+    async (replace) => {
+      await using f = await fixture(false, {
+        services: {} as import("./SettingsServices.ts").SettingsServices,
+        openSignIn: async () => {},
+        login: { get: () => false, set: () => {} },
+        accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+      });
+      await f.host.show();
+      await f.invoke(0, "settings");
+      expect(f.windows[1]!.webContents.getURL()).toMatch(/#settings$/);
+      const loading = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          if (window.loadFile.mock.calls.length === 1) {
+            loading.resolve();
+            await loaded.promise;
+          }
+        });
+        return window;
+      });
+      const opening = f.invoke(1, "settingsNavigate", { destination: "settings-server" });
+      const outcome = opening.catch((error: unknown) => error);
+      await loading.promise;
+      const stale = f.windows[2]!;
+      if (replace) await f.invoke(0, "settings");
+      loaded.reject(new Error("Advanced document failed"));
+      expect(await outcome).toEqual(new Error("Advanced document failed"));
+      expect(stale.isDestroyed()).toBe(true);
+      expect(stale.showInactive).not.toHaveBeenCalled();
+      if (!replace) await f.invoke(0, "settings");
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+    },
+  );
   it("keeps capture bound when a background session notification leaves the selected session unchanged", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -1444,6 +2008,309 @@ describe("recorder surfaces", () => {
     expect(f.fetch).toHaveBeenCalledOnce();
     expect(f.openClip).not.toHaveBeenCalled();
   });
+  it("keeps finishing controls when an earlier recording admission finishes loading", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: false });
+    const finishing = f.invoke(0, "finishing", { durationMs: 1000 });
+    loaded.resolve();
+    await Promise.all([recording, finishing]);
+    const controls = f.windows[1]!;
+    expect(controls.setPosition).not.toHaveBeenCalled();
+    expect(controls.showInactive).toHaveBeenCalledOnce();
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+  });
+  it.each(["idle", "replacement", "revocation"])(
+    "does not finish on stale controls after %s",
+    async (change) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const loaded = Promise.withResolvers<void>();
+      const make = mocks.window.getMockImplementation()!;
+      mocks.window.mockImplementationOnce((config) => {
+        const window = make(config);
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          await loaded.promise;
+        });
+        return window;
+      });
+      const recording = f.invoke(0, "recording", { camera: false }).catch(() => {});
+      const finishing = f.invoke(0, "finishing", { durationMs: 1000 }).catch(() => {});
+      const oldControls = f.windows[1]!;
+      if (change === "idle") await f.invoke(0, "idle");
+      else if (change === "replacement") {
+        oldControls.destroy();
+        await f.host.show();
+      } else {
+        f.host.invalidate();
+        await f.invoke(0, "prepare");
+        await f.invoke(0, "recording", { camera: false });
+      }
+      loaded.resolve();
+      await Promise.all([recording, finishing]);
+      expect(oldControls.setSize).not.toHaveBeenCalled();
+      expect(oldControls.showInactive).not.toHaveBeenCalled();
+    },
+  );
+  it("does not let an older loading job erase or close a new recording's controls", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const oldStart = f.invoke(0, "recording", { camera: false });
+    const oldResult = oldStart.then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.host.invalidate();
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "prepare");
+    const newLoaded = Promise.withResolvers<void>();
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await newLoaded.promise;
+      });
+      return window;
+    });
+    const newStart = f.invoke(0, "recording", { camera: false });
+    loaded.resolve();
+    expect(await oldResult).toBe("rejected");
+    let shown = false;
+    const showing = f.host.show().then(() => {
+      shown = true;
+    });
+    for (let n = 0; n < 6; n++) await Promise.resolve();
+    const shownBeforeLoad = shown;
+    newLoaded.resolve();
+    await Promise.all([newStart, showing]);
+    expect(shownBeforeLoad).toBe(false);
+    expect(f.windows).toHaveLength(3);
+    expect(f.windows[1]!.isDestroyed()).toBe(true);
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+    await f.host.show();
+    expect(f.windows).toHaveLength(3);
+  });
+  it("retries a popover document load with a fresh window after failure", async () => {
+    await using f = await fixture();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      window.loadFile.mockRejectedValueOnce(new Error("Document load failed"));
+      return window;
+    });
+    await expect(f.host.show()).rejects.toThrow("Document load failed");
+    expect(f.windows[0]!.isDestroyed()).toBe(true);
+    await f.host.show();
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[1]!.loadFile).toHaveBeenCalledOnce();
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
+  });
+  it("keeps a replacement popover when the old document load rejects late", async () => {
+    await using f = await fixture();
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      window.loadFile.mockImplementationOnce(() => loaded.promise);
+      return window;
+    });
+    const oldShow = f.host.show().then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.windows[0]!.webContents.emit("render-process-gone");
+    await f.host.show();
+    loaded.reject(new Error("Old document load failed"));
+    expect(await oldShow).toBe("rejected");
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[0]!.isDestroyed()).toBe(true);
+    expect(f.windows[1]!.isDestroyed()).toBe(false);
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledOnce();
+    await f.host.show();
+    expect(f.windows).toHaveLength(2);
+    expect(f.windows[1]!.showInactive).toHaveBeenCalledTimes(2);
+  });
+  it("opens a fresh popover after its renderer crashes during document loading", async () => {
+    await using f = await fixture();
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const oldShow = f.host.show().then(
+      () => "resolved",
+      () => "rejected",
+    );
+    f.windows[0]!.webContents.emit("render-process-gone");
+    const replacement = f.host.show();
+    for (let n = 0; n < 6; n++) await Promise.resolve();
+    const countBeforeOldLoad = f.windows.length;
+    loaded.resolve();
+    await Promise.all([oldShow, replacement]);
+    expect(countBeforeOldLoad).toBe(2);
+    expect(f.windows[0]!.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[1]!.isDestroyed()).toBe(false);
+  });
+  it.each(["finishing", "disposed"] as const)(
+    "does not create a camera bubble after its preference read outlives %s",
+    async (boundary) => {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      const reading = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const read = vi.spyOn(NodeFSP, "readFile").mockImplementationOnce(async () => {
+        reading.resolve();
+        await release.promise;
+        return '"small"';
+      });
+      try {
+        const recording = f.invoke(0, "recording", { camera: true }).then(
+          () => "resolved",
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+        await reading.promise;
+        if (boundary === "finishing") await f.invoke(0, "finishing", { durationMs: 1000 });
+        else f.host.dispose();
+        release.resolve();
+        expect(await recording).toBe("Camera preview is no longer active");
+        expect(f.windows).toHaveLength(2);
+        if (boundary === "finishing")
+          expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+      } finally {
+        release.resolve();
+        read.mockRestore();
+      }
+    },
+  );
+  it("does not attach an old camera preference read to a replacement recording", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const read = vi.spyOn(NodeFSP, "readFile").mockImplementationOnce(async () => {
+      reading.resolve();
+      await release.promise;
+      return '"small"';
+    });
+    try {
+      const recording = f.invoke(0, "recording", { camera: true }).then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      await reading.promise;
+      f.host.invalidate();
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      const replacement = f.invoke(0, "recording", { camera: true }).then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      release.resolve();
+      expect(await recording).toBe("Camera preview is no longer active");
+      expect(await replacement).toBe("resolved");
+      expect(f.windows).toHaveLength(4);
+      expect(f.windows[3]!.isDestroyed()).toBe(false);
+      expect(f.windows[3]!.showInactive).toHaveBeenCalledOnce();
+      expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+    } finally {
+      release.resolve();
+      read.mockRestore();
+    }
+  });
+  it("does not show a camera bubble that finishes loading after recording finishes", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const created = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementation((config) => {
+      const window = make(config);
+      if (config.width === 216) {
+        const load = window.loadFile.getMockImplementation()!;
+        window.loadFile.mockImplementation(async (...args: unknown[]) => {
+          await load(...args);
+          created.resolve();
+          await loaded.promise;
+        });
+      }
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: true });
+    await created.promise;
+    const bubble = f.windows[2]!;
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    loaded.resolve();
+    await recording;
+    expect(bubble.isDestroyed()).toBe(true);
+    expect(bubble.setPosition).not.toHaveBeenCalled();
+    expect(bubble.showInactive).not.toHaveBeenCalled();
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("finishing");
+  });
+  it("does not finish setup on replaced controls within the same capture epoch", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    const loaded = Promise.withResolvers<void>();
+    const make = mocks.window.getMockImplementation()!;
+    mocks.window.mockImplementationOnce((config) => {
+      const window = make(config);
+      const load = window.loadFile.getMockImplementation()!;
+      window.loadFile.mockImplementation(async (...args: unknown[]) => {
+        await load(...args);
+        await loaded.promise;
+      });
+      return window;
+    });
+    const recording = f.invoke(0, "recording", { camera: false });
+    const oldControls = f.windows[1]!;
+    oldControls.destroy();
+    await f.host.show();
+    loaded.resolve();
+    await recording;
+    expect(oldControls.setPosition).not.toHaveBeenCalled();
+    expect(oldControls.showInactive).not.toHaveBeenCalled();
+    expect(f.windows[2]!.isDestroyed()).toBe(false);
+    expect((await f.invoke(2, "overlayState")).lifetime).toBe("recording");
+  });
   it("does not show controls that finish loading after revocation", async () => {
     await using f = await fixture();
     await f.host.show();
@@ -1506,6 +2373,123 @@ describe("recorder surfaces", () => {
     const entries = await NodeFSP.readdir(NodePath.join(f.dir, "clips-recorder"));
     expect(entries.some((file) => file.endsWith(".webm"))).toBe(false);
     expect(f.fetch.mock.calls.length).toBe(fetches);
+  });
+  it.each([false, true])("reports upload settlement in the lifetime (failure=%s)", async (fail) => {
+    await using f = await fixture();
+    const admitted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        admitted.resolve();
+        await release.promise;
+        if (fail) return Response.json({});
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const pending = f
+      .invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      })
+      .then(
+        () => "complete",
+        () => "failed",
+      );
+    await admitted.promise;
+    const uploading = await f.invoke(1, "overlayState");
+    release.resolve();
+    const settled = await pending;
+    expect(uploading.lifetime).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe(settled);
+    expect(settled).toBe(fail ? "failed" : "complete");
+  });
+  it("keeps a retained failed lifetime through refused prepare and a verification retry", async () => {
+    await using f = await fixture();
+    let recordingId = "";
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        recordingId = (JSON.parse(String(init?.body)) as { id: string }).id;
+        return Response.json({ result: { id: recordingId, uploadMode: "buffered" } });
+      }
+      if (url.includes("/status")) {
+        checking.resolve();
+        await release.promise;
+        return Response.json({
+          recording: { id: recordingId, status: "ready", sourceSizeBytes: 4, durationMs: 1000 },
+        });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        // A processing receipt is not finalised (source lib/upload-verification.ts treats the two as exclusive);
+        // the previous fixture said both, which the source's verifier never accepts.
+        return Response.json({
+          ok: true,
+          finalized: false,
+          verificationPending: true,
+          status: "processing",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error("Unexpected fixture request");
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    const payload = {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+    };
+    await expect(f.invoke(0, "upload", payload)).rejects.toThrow(
+      "The server could not finish verifying this upload",
+    );
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("failed");
+    await expect(f.invoke(0, "prepare")).rejects.toThrow("Finish or discard");
+    const retained = (await f.invoke(1, "overlayState")).lifetime;
+    const retry = f.invoke(0, "upload", payload);
+    await checking.promise;
+    const uploading = (await f.invoke(1, "overlayState")).lifetime;
+    release.resolve();
+    await retry;
+    expect(retained).toBe("failed");
+    expect(uploading).toBe("uploading");
+    expect((await f.invoke(1, "overlayState")).lifetime).toBe("complete");
+    expect(f.fetch.mock.calls.filter(([url]) => url.includes("create-recording"))).toHaveLength(1);
   });
   it("copies only the completed upload URL for the current session", async () => {
     await using f = await fixture();
@@ -1674,6 +2658,30 @@ describe("recorder surfaces", () => {
     expect(options.defaultPath).toBe("Recording.webm");
     expect([...(await NodeFSP.readFile(destination))]).toEqual([9, 8, 7, 6, 5]);
     expect([...(await NodeFSP.readFile(source!))]).toEqual([9, 8, 7, 6, 5]);
+  });
+
+  // Source clips-local-export: a MediaRecorder webm has no Duration, so the saved copy gets one written into it
+  // while the retained spool stays byte-identical. Both hex strings are the reference implementation's own bytes
+  // for this fixture (see WebmDuration.test.ts).
+  it("writes the recording's duration into the saved copy and leaves the spool alone", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    const inputHex =
+      "1a45dfa3884286810142f78101185380679e1549a966922ad7b1830f42404d808878313030303030301f43b67582434c";
+    // The spool upload below reports 1000 ms, so this is the reference implementation's bytes for 1000 ms.
+    const expectedHex =
+      "1a45dfa3884286810142f78101185380679e1549a9669d2ad7b1830f42404d80887831303030303030448988408f4000000000001f43b67582434c";
+    const source = await stoppedUpload(
+      f,
+      Uint8Array.from(inputHex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16)).buffer,
+    );
+    expect(source).toBeDefined();
+    const destination = NodePath.join(f.dir, "patched-copy.webm");
+    mocks.dialog.mockResolvedValueOnce({ canceled: false, filePath: destination });
+    await expect(f.invoke(0, "saveLocal")).resolves.toEqual({ status: "saved" });
+    const saved = await NodeFSP.readFile(destination);
+    expect(saved.toString("hex")).toBe(expectedHex);
+    expect((await NodeFSP.readFile(source!)).toString("hex")).toBe(inputHex);
   });
 
   it("returns cancelled for a cancelled dialog without touching the spool", async () => {
@@ -1895,5 +2903,85 @@ describe("recorder surfaces", () => {
       code: "refused",
       message: "Incorrect password. Try again.",
     });
+  });
+
+  // Source lib/recording-start.ts `buildCreateRecordingRequestBody`: the create request carries where the title came
+  // from, the app and the window, so the library can attribute a clip. The session-expiry test above proves the
+  // upload path; this one asserts the body fields themselves.
+  it("sends the title's context with the create-recording request", async () => {
+    await using f = await fixture();
+    let body: Record<string, unknown> | undefined;
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0")
+        return Response.json({
+          ok: true,
+          finalized: false,
+          index: Number(new URL(url).searchParams.get("index")),
+          bytes: (init!.body as Uint8Array).byteLength,
+        });
+      if (url.includes("/chunk"))
+        return Response.json({
+          ok: true,
+          finalized: true,
+          status: "ready",
+          sourceSizeBytes: 4,
+          durationMs: 1000,
+        });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.replaceSession();
+    await f.host.reconcileSession();
+    await f.invoke(0, "upload", {
+      bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: "video/webm",
+      durationMs: 1000,
+      title: "Figma - Design file - 8 November 2026",
+      titleSource: "context",
+      sourceAppName: "Figma",
+      sourceWindowTitle: "Design window",
+    });
+    expect(body).toMatchObject({
+      title: "Figma - Design file - 8 November 2026",
+      titleSource: "context",
+      sourceAppName: "Figma",
+      sourceWindowTitle: "Design window",
+    });
+  });
+
+  // Source lib/recording-title.ts: the recorder names a clip after the foreground window and never falls back to
+  // guessing; without a context it leaves the page's default title alone (null), which the page then keeps.
+  it("suggests a clip title from the foreground window, and null when there is none", async () => {
+    await using f = await fixture(false, undefined, undefined, undefined, async () => ({
+      appName: "Figma",
+      windowTitle: "Design file",
+    }));
+    await f.host.show();
+    const suggested = await f.invoke(0, "suggestedTitle", {
+      mode: "screen",
+      source: "full-screen",
+    });
+    const title = suggested as {
+      title: string;
+      titleSource: string;
+      sourceAppName: string;
+      sourceWindowTitle: string;
+    };
+    expect(title.title).toMatch(/^Figma - Design file - \d{1,2} [A-Z][a-z]+ \d{4}$/);
+    expect(title.titleSource).toBe("context");
+    expect(title.sourceAppName).toBe("Figma");
+    expect(title.sourceWindowTitle).toBe("Design file");
+
+    await using none = await fixture(false, undefined, undefined, undefined, async () => null);
+    await none.host.show();
+    await expect(none.invoke(0, "suggestedTitle", {})).resolves.toBeNull();
   });
 });

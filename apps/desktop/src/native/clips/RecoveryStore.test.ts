@@ -97,6 +97,43 @@ test("retains completed and refused phases distinctly", async () => {
   });
 });
 
+test("prunes only the backups whose upload already completed, and never the one in flight", async () => {
+  await fixture(async (dir, row) => {
+    const store = createRecoveryStore(dir);
+    const doneId = "cccccccc-cccc-4ccc-cccc-cccccccccccc";
+    const doneCapture = "dddddddd-dddd-4ddd-dddd-dddddddddddd";
+    await NodeFSP.writeFile(NodePath.join(dir, `${doneCapture}.webm`), Buffer.from([7, 7, 7]));
+    await NodeFSP.writeFile(
+      NodePath.join(dir, `${doneId}.json`),
+      JSON.stringify({ ...row, id: doneId, localFile: `${doneCapture}.webm`, phase: "completed" }),
+    );
+    // The in-flight capture keeps its backup, and so does the one the caller protects.
+    NodeAssert.equal(await store.pruneCompleted(identity, id), 1);
+    await NodeAssert.rejects(NodeFSP.stat(NodePath.join(dir, `${doneId}.json`)));
+    await NodeAssert.rejects(NodeFSP.stat(NodePath.join(dir, `${doneCapture}.webm`)));
+    await NodeFSP.stat(NodePath.join(dir, `${id}.json`));
+    await NodeFSP.stat(NodePath.join(dir, `${capture}.webm`));
+    NodeAssert.equal((await store.list(identity)).length, 1);
+
+    // Turning the remaining one into a completed upload lets it be pruned too, with nothing kept.
+    await NodeFSP.writeFile(
+      NodePath.join(dir, `${id}.json`),
+      JSON.stringify({ ...row, phase: "completed" }),
+    );
+    NodeAssert.equal(await store.pruneCompleted(identity), 1);
+    NodeAssert.deepEqual(await store.list(identity), []);
+
+    // Another identity's backups are not touched, and a missing directory is not an error.
+    NodeAssert.equal(
+      await store.pruneCompleted(JSON.stringify(["a@example.test", "user-b", "org-a"])),
+      0,
+    );
+  });
+  const missing = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "recording-recovery-gone-"));
+  await NodeFSP.rm(missing, { recursive: true, force: true });
+  await NodeAssert.rejects(createRecoveryStore(missing).pruneCompleted(identity));
+});
+
 test("publishes exact export bytes after short writes without replacing an existing destination", async () => {
   await fixture(async (dir) => {
     const source = await createRecoveryStore(dir).openExport(id, identity);

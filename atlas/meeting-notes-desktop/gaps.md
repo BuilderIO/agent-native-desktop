@@ -72,7 +72,7 @@ from the calendar `joinUrl` would be wrong in a visible way (a calendar join lin
 conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
 (`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
 
-## Notice action is a split button in the original (recorded, not built)
+## Notice action is a split button in the original (built 11/10; two rows still open)
 
 Measured 11/6 against the real notice capture (`granola-states/2-call-detected/real-notice-zoom-1104/`):
 the original's action row is a **segmented control** — a primary segment (icon + label + second line)
@@ -83,11 +83,38 @@ notice was not triggered by a mic app), `Cancel` (only while auto-start is count
 button and its `menuItems` at notification chunk 1154-1265 (group `flex shrink-0 rounded-xl shadow-xs`,
 disclosure `h-12 rounded-l-none border-l-0 p-1.5`, menu items at 1208-1265).
 
-Ours is a single button with no disclosure and no menu, so three of those four actions have no control.
-Not built here on purpose: it needs a popover inside a 104 pt-tall transparent panel window, a window
-resize path while the menu is open, and three new notice actions wired through the surface action
-allowlist. That is a flow restructure, not a style change. The action's height already matches the
-source's 48 px (`a93d219e2`), so the card geometry is correct without it.
+Ours used to be a single button with no disclosure and no menu. Built 11/10: the card now renders the
+segmented group (primary `rounded-r-none` + disclosure `rounded-l-none` with a chevron), the menu under
+the card, and the window grows to `card + menu + 6 + 24` while it is open, keeping its top edge and its
+404 pt width — the same shape as the original's `notification-dropdown-open` resize, which changes only
+the height (`i.setSize(404, o + 24)`, main index.js 157675-157683).
+
+Rows, and how each is backed now: `Join Meeting` (`options.openJoinUrl`, the same seam the primary uses),
+`Open Meeting Notes` (`actions.newNote`, the tray's new-note path), `Turn off notifications for <app>`
+(`notificationApplicationId` from the detector event, written to `silencedAppIds` through the settings
+queue), `Change Notification Settings` (`actions.openSettings`). Renderer receipt:
+`widgets/notice-menu-1110/receipt.json` (31 checks, real Electron, no installed app).
+
+Still open, recorded rather than approximated:
+
+- `Cancel` exists in the original only while auto-start is counting; we have no auto-start countdown.
+- `Change Notification Settings` opens settings but not the notifications page: the shell's
+  `openShell` takes only a target, so the page hint is the renderer's to add.
+- The original reserves a 400 pt content height while its dropdown is open (window 424). Ours reserves
+  the menu's own measured height, which keeps the click-blocking window area as small as the rows need.
+- The rows are buttons inside GET forms (the only dispatch channel this document has); the original's
+  are Radix `role="menuitem"` items, so the accessible role differs.
+
+### Turning an app's notifications back on has no control (11/10)
+
+`Turn off notifications for <app>` now writes `silencedAppIds`, but nothing reads that list back to a
+person: `readNotificationPreferences`/`updateNotificationPreferences` have no caller outside
+`agent-native/native/meetings`, the meeting settings adapter carries only the legacy `MeetingPreferences`
+(`autoDetect`, audio source), and no settings surface lists silenced applications. So a press on that row
+is one-way in the app — the app it names stops offering notes and only the preferences file can undo it.
+The original's `Change Notification Settings` leads to a page that does list them, which is why its row is
+reversible. Closing this needs the settings consumer (shared shell) to expose the field, or a control of
+our own on a surface this lane owns; recorded rather than approximated.
 
 ## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
 
