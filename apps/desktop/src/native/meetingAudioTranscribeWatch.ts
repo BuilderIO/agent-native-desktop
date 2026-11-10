@@ -7,14 +7,14 @@
 import { transcribePostDiagnostic } from "./meetingAudioDiagnostics.ts";
 import type { MeetingAudioRecorder } from "./meetingAudioDiagnostics.ts";
 
+type CompletedListener = (details: { url: string; statusCode: number }) => void;
+type ErrorListener = (details: { url: string }) => void;
+
 /** The slice of Electron's webRequest this module needs, narrowed so a fake can implement it faithfully. */
 export type WebRequestObserverSession = {
   webRequest: {
-    onCompleted(
-      filter: { urls: string[] },
-      listener: (details: { url: string; statusCode: number }) => void,
-    ): void;
-    onErrorOccurred(filter: { urls: string[] }, listener: (details: { url: string }) => void): void;
+    onCompleted(filter: { urls: string[] }, listener: CompletedListener): void;
+    onErrorOccurred(filter: { urls: string[] }, listener: ErrorListener): void;
   };
 };
 

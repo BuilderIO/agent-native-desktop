@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   observeTranscribePosts,
@@ -7,15 +7,17 @@ import {
 } from "./meetingAudioTranscribeWatch.ts";
 import type { MeetingAudioDiagnostic } from "./meetingAudioDiagnostics.ts";
 
-type Listener = (details: { url: string; statusCode?: number }) => void;
+type CompletedListener = (details: { url: string; statusCode: number }) => void;
+type ErrorListener = (details: { url: string }) => void;
+type Registration<L> = { urls: string[]; listener: L };
 
 /**
  * A fake that applies the filter the way Electron does (match pattern with a leading wildcard scheme and
  * host), so a listener registered without the transcribe filter would still be reached by an unrelated URL.
  */
 function fakeSession() {
-  const completed: { urls: string[]; listener: Listener }[] = [];
-  const errored: { urls: string[]; listener: Listener }[] = [];
+  const completed: Registration<CompletedListener>[] = [];
+  const errored: Registration<ErrorListener>[] = [];
   const session: WebRequestObserverSession = {
     webRequest: {
       onCompleted: (filter, listener) => completed.push({ urls: filter.urls, listener }),
@@ -29,9 +31,9 @@ function fakeSession() {
       .join(".*");
     return new RegExp(`^${source}$`).test(url);
   };
-  const deliver = (
-    registrations: { urls: string[]; listener: Listener }[],
-    details: { url: string; statusCode?: number },
+  const deliver = <D extends { url: string }>(
+    registrations: Registration<(details: D) => void>[],
+    details: D,
   ) => {
     for (const registration of registrations) {
       if (registration.urls.some((pattern) => matches(pattern, details.url)))
@@ -42,8 +44,9 @@ function fakeSession() {
     session,
     completed,
     errored,
-    complete: (url: string, statusCode: number) => deliver(completed, { url, statusCode }),
-    fail: (url: string) => deliver(errored, { url }),
+    complete: (url: string, statusCode: number) =>
+      deliver<{ url: string; statusCode: number }>(completed, { url, statusCode }),
+    fail: (url: string) => deliver<{ url: string }>(errored, { url }),
   };
 }
 

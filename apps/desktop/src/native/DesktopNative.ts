@@ -63,7 +63,7 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
-import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
+import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -301,22 +301,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     : startupLoginMessage !== undefined
       ? { source: "other", message: startupLoginMessage }
       : undefined;
-  /**
-   * The one sink for meeting-audio diagnostics: a stage, an outcome and a redacted detail, never the audio or
-   * the page. Wrapped because a trace sink must not be able to turn one capture failure into another.
-   */
-  const logMeetingAudio = (diagnostic: MeetingAudioDiagnostic) => {
-    try {
-      Effect.runSync(
-        Effect.logWarning(diagnostic.detail, {
-          stage: diagnostic.stage,
-          outcome: diagnostic.outcome,
-        }),
-      );
-    } catch {
-      // Ignored on purpose: see above.
-    }
-  };
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
       const session = background.get(origin);
@@ -498,6 +482,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const logMeeting = (line: string) => {
     // Main-process stderr lands in the desktop log; the surfaces' reasons belong there.
     process.stderr.write(`[meeting-notes] ${line}\n`);
+  };
+  /**
+   * The one sink for meeting-audio diagnostics: the stage, the outcome and a redacted detail, in the same
+   * log line shape as every other meeting reason, so a widget that cannot record can say which stage failed.
+   * Wrapped because a trace sink must never turn one capture failure into another.
+   */
+  const logMeetingAudio = (diagnostic: MeetingAudioDiagnostic) => {
+    try {
+      logMeeting(`audio ${diagnostic.stage}/${diagnostic.outcome}: ${diagnostic.detail}`);
+    } catch {
+      // Ignored on purpose: see above.
+    }
   };
   const report = (failure: unknown) => {
     error = {
@@ -912,7 +908,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         {
           preload: floatingPreload,
           pointer: floatingPointer,
-          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+          // A press on a floating surface must not activate the app: without the panel style mask a click
+          // on the focusable notice brings a visible main window forward (macOS activation, not our code).
+          createWindow: (options) =>
+            new nativeElectron.BrowserWindow(
+              floatingSurfaceWindowConfig(options, environment.platform),
+            ),
         },
         config,
       ),

@@ -13,6 +13,18 @@ export interface FloatingSurfaceWindow {
   once(event: "closed", listener: () => void): void;
 }
 
+/**
+ * A floating surface is focusable so its press is delivered at all, but a press on a focusable window of an
+ * inactive app activates that app and can order a merely-visible main window front. Electron's `panel` type
+ * adds NSWindowStyleMaskNonactivatingPanel, which delivers the press without the activation
+ * (docs/api/structures/base-window-options.md, v44.10.0). A type the surface asked for is never overridden.
+ */
+export function floatingSurfaceWindowConfig<C extends object>(config: C, platform: string): C {
+  if (platform !== "darwin" || (config as { readonly type?: string }).type !== undefined)
+    return config;
+  return { ...config, type: "panel" } as C;
+}
+
 export function openFloatingSurfaceWindow<
   C extends { readonly webPreferences?: object },
   W extends FloatingSurfaceWindow,
