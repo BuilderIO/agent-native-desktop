@@ -21,6 +21,25 @@ The call offer, dark consent card and recording capsule reuse one inactive nativ
 
 The title-bearing offer is 147 by 184 points; the untitled variant is 123 by 152. Acceptance starts once, waits at least five seconds and requires recording acknowledgement before the 42 by 70 capsule replaces consent. Preflight failures restore controls, pending-finish failures expose Retry, and account or call loss revokes old actions. Slow loading cannot overwrite a newer widget role.
 
+### Clicking a widget card activates the app and can raise an already-visible main window (11-10)
+
+M5 item 1 says _"clicking the notification opens the main desktop app window"_, twice now, and the app-side path does
+not do it: the notice's primary runs `acceptRecording` -> `startRecording` -> `newNote` -> `openNote(id,
+{reveal:false})`, and `openApp` skips `showInactive()` whenever `reveal === false` (`DesktopNative.ts:804-826`).
+Nothing else on that path calls `show`/`showInactive`; `openShell` does, but only the tray/settings entries
+reach it.
+
+What is left is macOS activation: the notice is a **focusable** panel (`meetingSurfaceFocusable`, made focusable
+by `37d890c60` because a window that cannot become key never receives the click at all), and clicking a panel of
+an inactive app activates that app, which orders its normal windows front — so a main window that is visible but
+behind comes forward even though no code asked for it. The reference avoids this by using a genuinely
+non-activating panel (`NSWindowStyleMaskNonactivatingPanel`); Electron exposes `type: "panel"` but not that mask,
+so the fix is a shared-shell seam: a non-activating panel option on the floating surface windows, or a
+`setFocusable(false)` panel with an AppKit click-forward shim so the press still lands.
+
+Recorded, not built here: the window host is the integrator's seam, and the alternative (making the panel
+non-focusable again) is the click-through bug #271 fixed.
+
 ## Visibility and account conditions
 
 No idle floating capsule is shown. Detection may present an offer; recording keeps the capsule visible. Call exit alone neither invents a finish prompt nor establishes that capture should stop. Conditional automatic stop requires authoritative system-transcription timing and the last microphone-app exit signal. The clock transport is integrated; per-platform call-end events are insufficient. Account-assigned decision and browser-extension branches remain separate conditions.
