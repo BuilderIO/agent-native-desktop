@@ -1918,6 +1918,70 @@ NodeTest.test(
   },
 );
 
+NodeTest.test(
+  "pressing Start draws the recording pill before the note and the capture exist",
+  async () => {
+    // Creating the note and starting capture are network and session work that takes seconds; the press has
+    // to answer in under 100 ms, so the pill is drawn from the press itself and the real state lands over it.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA start feedback", "started", undefined, "Zoom", true);
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    // The pill renders from the press; the load and pointer work still take a few turns of the loop.
+    for (let i = 0; i < 80; i++) await Promise.resolve();
+    const dock = f.windows.find((w) => w !== notice);
+    NodeAssert.ok(dock, "the pill window is created from the press");
+    NodeAssert.equal(dock.shown, 1, "and it is shown without waiting for a state update");
+    NodeAssert.deepEqual(
+      { width: dock.bounds?.width, height: dock.bounds?.height },
+      { width: 42, height: 70 },
+      "it is the recording pill, not another card",
+    );
+    NodeAssert.match(decodeURIComponent(dock.loads.at(-1)!), /Starting/);
+    NodeAssert.deepEqual(f.calls, ["start"], "the real start still runs exactly once");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a start that fails takes the optimistic pill back down", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA start rollback", "started", undefined, "Zoom", true);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const dock = f.windows.find((w) => w !== notice)!;
+  NodeAssert.equal(dock.shown, 1);
+  await f.surfaces.recordingStartFailed?.();
+  NodeAssert.ok(dock.hidden > 0, "the pill is gone: it never recorded");
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the pill keeps breathing when the audio level stream goes quiet", async (t) => {
+  // A producer that stops reporting must not leave the meter frozen mid-call: the reference animates it on its
+  // own whenever it has no gain to draw (nub 470-495), and a stale level is exactly that case.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "11111111-1111-4111-8111-111111111111",
+    microphone: 0.4,
+    system: 0,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  const written = dock.scripts.length;
+  t.mock.timers.tick(2000);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter keeps moving once the level stream stops",
+  );
+  f.surfaces.dispose();
+});
+
 NodeTest.test("the transcript bubbles carry the source's own type and bubble box", () => {
   // nub chunk 2054-2086: the utterance column is `px-4 py-1.5 first:pt-0 last:pb-0`, the bubble is
   // `max-w-[88%] rounded-lg px-2.5 py-1.5 text-[15px] leading-5`, and the speaker label is
