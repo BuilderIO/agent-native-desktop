@@ -20,6 +20,11 @@ function fixture(
     noCursor?: boolean;
     backgroundProof?: boolean;
     readMeetingAppIcon?: MeetingSurfacesOptions["readMeetingAppIcon"];
+    /**
+     * Electron queues a script on a window that has no document yet and the promise never settles. Ask the
+     * fake for the same answer so a render that reads before its first load fails instead of hanging.
+     */
+    documentlessJavaScriptNeverSettles?: boolean;
   } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
 ) {
@@ -44,9 +49,17 @@ function fixture(
     // Whether the page "still carries" the document an in-place patch is aimed at. Off by default, so a
     // surface reloads exactly as it always did unless a test says the live page accepts the patch.
     morphAccepts = false;
+    /** Mirrors Electron: a window with no document never answers a script. */
+    documentlessJavaScriptNeverSettles = false;
     webContents = {
       executeJavaScript: async (script: string) => {
         this.scripts.push(script);
+        if (
+          this.documentlessJavaScriptNeverSettles &&
+          this.loads.length === 0 &&
+          !script.includes("data-surface-morph")
+        )
+          throw new Error("executeJavaScript on a window with no document never settles");
         await this.measurementGate;
         if (script.includes("data-surface-morph")) return this.morphAccepts;
         if (script.includes("notice-menu"))
@@ -141,6 +154,8 @@ function fixture(
     createWindow(options) {
       optionsSeen.push(options);
       const w = new FakeWindow();
+      w.documentlessJavaScriptNeverSettles =
+        pointerOptions.documentlessJavaScriptNeverSettles === true;
       windows.push(w);
       return w;
     },
@@ -1876,6 +1891,30 @@ NodeTest.test(
     // (its own capture, 676x700 px at DPR 2, panel card x8-667 y8-691). At our previous 8 px the card
     // would have come out 8 pt smaller in both directions.
     NodeAssert.match(surfaceStyles, /body\.dock\.expanded\{padding:4px\}/);
+  },
+);
+
+NodeTest.test(
+  "the first hover transcript render does not read a document the window does not have yet",
+  async () => {
+    // The transcript render reads the bubble viewport's scroll position before it loads, to keep a live
+    // reader's place. On the first hover the window has just been created and has no document, and Electron
+    // never answers a script for a window like that - so the render waited forever and the panel never
+    // painted. The read now happens only for a window that already carries our transcript document.
+    const f = fixture(false, undefined, undefined, undefined, false, {
+      documentlessJavaScriptNeverSettles: true,
+    });
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    await f.hover(state);
+    await f.surfaces.update(state);
+    NodeAssert.equal(f.windows.length, 2, "the hover panel window is created");
+    const panel = f.windows[1]!;
+    // Without the guard this is 0: the render never gets past the pre-load read.
+    NodeAssert.ok(panel.loads.length >= 1, "and it gets its document on the first hover");
+    NodeAssert.match(decodeURIComponent(panel.loads[0]!), /bubble-viewport/);
+    NodeAssert.ok(panel.shown >= 1, "and it is shown");
+    f.surfaces.dispose();
   },
 );
 
