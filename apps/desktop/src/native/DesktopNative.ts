@@ -59,7 +59,7 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
-import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
+import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -1033,7 +1033,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         {
           preload: floatingPreload,
           pointer: floatingPointer,
-          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+          // A press on a floating surface must not activate the app: without the panel style mask a click
+          // on the focusable notice brings a visible main window forward (macOS activation, not our code).
+          createWindow: (options) =>
+            new nativeElectron.BrowserWindow(
+              floatingSurfaceWindowConfig(options, environment.platform),
+            ),
         },
         config,
       ),
