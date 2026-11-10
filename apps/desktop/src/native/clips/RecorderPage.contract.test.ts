@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the page/runtime contract reads both files from disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
@@ -61,6 +62,24 @@ describe("recorder page contract", () => {
     expect(topLevel).toHaveLength(1);
     expect(runtime).not.toMatch(/^import /m);
     expect(runtime.match(/^export function /gm) ?? []).toHaveLength(1);
+  });
+
+  // The standalone storage banner is the last child of the scrollable content region in the source (app.tsx
+  // 5540, inside the div that closes at 5555), ahead of the recovery entry and the bottom bar that are its
+  // siblings. Rendered as a sibling of the content region instead, it sits outside the scroll area and makes
+  // the popover taller than the app's own layout (measured: 505 vs 495 px).
+  it("keeps the storage banner inside the scrollable content region", () => {
+    const ui = NodeFS.readFileSync(NodePath.join(import.meta.dirname, "ui", "index.tsx"), "utf8");
+    const guard = "{!state.error && state.authed && state.storageMissing ? (";
+    expect(ui.split(guard)).toHaveLength(2);
+    const at = ui.indexOf(guard);
+    // Between the banner and the popover's bottom bar there is one closing tag and the recovery entry, which is
+    // what "last child of the content region" looks like in the markup.
+    expect(
+      ui.slice(at, at + 400),
+      "the storage banner is not the last child of the content region",
+    ).toMatch(/<\/div>\s*\{recoveryEntry\}/);
+    expect(ui.slice(at, at + 400)).toContain("<StorageConnectionBanner");
   });
 
   it("inlines the runtime once and tells it which chrome is live", () => {
