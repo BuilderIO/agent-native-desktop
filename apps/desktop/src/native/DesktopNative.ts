@@ -1089,7 +1089,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
-      void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
     },
     onRevoked() {
