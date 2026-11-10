@@ -105,6 +105,17 @@ Still open, recorded rather than approximated:
 - The rows are buttons inside GET forms (the only dispatch channel this document has); the original's
   are Radix `role="menuitem"` items, so the accessible role differs.
 
+### Turning an app's notifications back on has no control (11/10)
+
+`Turn off notifications for <app>` now writes `silencedAppIds`, but nothing reads that list back to a
+person: `readNotificationPreferences`/`updateNotificationPreferences` have no caller outside
+`agent-native/native/meetings`, the meeting settings adapter carries only the legacy `MeetingPreferences`
+(`autoDetect`, audio source), and no settings surface lists silenced applications. So a press on that row
+is one-way in the app — the app it names stops offering notes and only the preferences file can undo it.
+The original's `Change Notification Settings` leads to a page that does list them, which is why its row is
+reversible. Closing this needs the settings consumer (shared shell) to expose the field, or a control of
+our own on a surface this lane owns; recorded rather than approximated.
+
 ## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
 
 Read from the original's tray builder (main `T7`, index.js 162862-163005). In order, its menu is: meeting
