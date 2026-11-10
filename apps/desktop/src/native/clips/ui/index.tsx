@@ -27,6 +27,7 @@ import { Button } from "./components/ui/button.tsx";
 import {
   desktopUpdateRestartMessage,
   isPermissionFailure,
+  isScreenOnlyPermissionFailure,
   desktopRecorderError,
   recordingPermissionPanes,
 } from "./lib/recorder-error.ts";
@@ -231,7 +232,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const bannerPanes: MacosPrivacyPane[] = permissionRecording
     ? state.retry === "camera"
       ? ["camera"]
-      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+      : isScreenOnlyPermissionFailure(state.error)
+        ? ["screen"]
+        : recordingPermissionPanes(captureMode, state.camera, state.mic)
     : failure.panes;
   const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
   // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
@@ -407,7 +410,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               });
               click("mic");
             }}
-            systemAudio={captureMode !== "camera" && systemAudio}
+            systemAudio={systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
@@ -442,7 +445,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
             ) : failure.kind === "session-expired" ? (
-              <SessionExpiredBanner onReconnect={() => request("idle")} />
+              <SessionExpiredBanner onReconnect={() => request("reconnectSession")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : permissionRecording || failure.kind === "speech" ? (
