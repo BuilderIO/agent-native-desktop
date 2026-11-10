@@ -15,18 +15,40 @@ const props = {
 };
 
 describe("desktop screen permission recovery", () => {
-  it("names the host app rather than the standalone recorder", () => {
+  it("keeps the source sentence and swaps only the product name", () => {
+    // Retired expectation: this used to assert our own rewritten sentence ("Allow Agent-Native in macOS Settings >
+    // ... then quit and reopen Agent-Native."). The 11/4 copy rule is functional text verbatim with only the
+    // product name replaced, and the source sentence's restart step is what the relaunch button does, so the
+    // rewrite was drift. The source sentence is lib/permissions.ts:3 MACOS_SCREEN_PERMISSION_MESSAGE.
+    const source =
+      "Grant Screen Recording permission in macOS Settings, then restart Clips and try again.";
     expect(desktopRecorderError("Screen recording permission required").message).toBe(
-      "Allow Agent-Native in macOS Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Agent-Native.",
+      source.replace(/\bClips\b/g, "Agent-Native"),
+    );
+    expect(desktopRecorderError("Screen recording permission required").message).not.toContain(
+      "Clips",
     );
   });
 
-  it("offers relaunch for a screen permission failure on macOS", () => {
+  // Ask 46 (d): "after permission it offers 'Quit and reopen' (macOS needs a relaunch)". "After permission" is the
+  // state where macOS already reports screen access granted - before that a relaunch lands on the same block, and the
+  // reference's blocked state has no such action at all.
+  it("offers relaunch once macOS reports screen access granted", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const html = renderToStaticMarkup(
+      <PermissionRecoveryBanner {...props} panes={[...props.panes]} grantAlreadyAllowed />,
+    );
+    expect(html).toContain("Quit and reopen");
+    expect(html).toContain("Try again");
+  });
+
+  it("offers no relaunch while the grant has not landed yet", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     const html = renderToStaticMarkup(
       <PermissionRecoveryBanner {...props} panes={[...props.panes]} />,
     );
-    expect(html).toContain("Quit and reopen");
+    expect(html).not.toContain("Quit and reopen");
+    expect(html).toContain(">Screen<");
     expect(html).toContain("Try again");
   });
 

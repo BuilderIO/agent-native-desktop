@@ -71,7 +71,13 @@ export function PermissionRecoveryBanner({
                 </Button>
               ))
             : null}
-          {isMacPlatform() && uniquePanes.includes("screen") && onRelaunch ? (
+          {/* The reference's blocked state has no relaunch action, and one is only useful once macOS already reports
+              screen access: before that, relaunching lands on the same block. The banner reads the host's real status
+              while it is up, so the button appears exactly when the grant has landed and a restart is what is left. */}
+          {isMacPlatform() &&
+          uniquePanes.includes("screen") &&
+          onRelaunch &&
+          grantAlreadyAllowed ? (
             <Button
               type="button"
               variant="outline"

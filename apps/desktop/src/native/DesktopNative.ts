@@ -305,7 +305,16 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       return session;
     }
     const main = mainWindow();
-    if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
+    if (!main || main.isDestroyed()) {
+      // Bootstrap enables a saved calendar before any window exists (shell-ux#67: this threw and the app would not
+      // start), and the calendar boot takes a lazy accessor, so the background session for this origin is the right one.
+      const session = background.get(origin);
+      if (session) {
+        watchSession(session, origin);
+        return session;
+      }
+      throw new Error("Desktop window unavailable");
+    }
     const candidates = [
       ...new Set(
         Electron.webContents
@@ -1649,8 +1658,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           // First launch waits for the backend to persist its canonical environment identity.
         }
       }
-      if (!disposed && wantsCalendar && !calendar && background.has(calendarOrigin))
-        enableCalendar();
+      if (!disposed && wantsCalendar && !calendar && background.has(calendarOrigin)) {
+        try {
+          enableCalendar();
+        } catch (error) {
+          // No single background surface may abort startup: a throw here reached desktop.bootstrap and the app never
+          // opened (shell-ux#67). It is enabled again once its session resolves or the preference is toggled.
+          report(error);
+        }
+      }
       if (changed && !disposed) await menuSession?.refresh();
     } finally {
       resolvingBackground = false;

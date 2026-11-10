@@ -1,3 +1,4 @@
+import { surfaceStyles } from "./surface-styles.ts";
 import {
   configureMeetingPanel,
   meetingPanelOptions,
@@ -103,7 +104,10 @@ export function bootMeetingPermissionSpotlight(options: MeetingPermissionSpotlig
           }
           const view = window;
           view.setBounds(frame);
-          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}.cutout{position:absolute;left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px;border-radius:12px;box-shadow:0 0 0 10000px #0007}</style><div class="cutout" aria-hidden="true"></div>`;
+          // The page is the shared surface sheet plus this surface's two own rules: the cutout geometry, and the padding reset
+          // (the sheet pads the body for card surfaces, and a cutout must start at the window edge). Nothing else is styled here,
+          // so the spotlight cannot drift onto its own type scale or palette the way the hand-written block did.
+          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${surfaceStyles}body{padding:0;overflow:hidden}.cutout{position:absolute;left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px;border-radius:12px;box-shadow:0 0 0 10000px #0007}</style><div class="cutout" aria-hidden="true"></div>`;
           try {
             await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
           } catch (error) {

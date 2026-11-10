@@ -1563,6 +1563,27 @@ describe("recorder surfaces", () => {
     expect(f.windows[0]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "revoke");
     expect(f.cookies.listenerCount("changed")).toBe(0);
   });
+  // Source app.tsx 4504-4517: the SessionExpiredBanner's "Sign in again" re-checks the shared session and opens the
+  // sign-in surface when it is still signed out. The host's show() path performs that check, so the command lands on
+  // it rather than repeating the check a second time.
+  it("sends the session-expired banner's button to the sign-in surface when the session is still out", async () => {
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    f.fetch.mockImplementation(async () => Response.json({ email: "qa-test@example.invalid" }));
+    await f.host.show();
+    expect(f.windows[0]!.webContents.getURL()).toMatch(/#popover$/);
+    // Signed out again: the button must leave the person at sign-in, not silently return to the recorder.
+    f.fetch.mockImplementation(async () => Response.json({ error: "Not authenticated" }));
+    await f.invoke(0, "reconnectSession");
+    expect(f.windows.at(-1)!.webContents.getURL()).toMatch(/#sign-in$/);
+  });
+
   it("opens the source sign-in surface when the selected shared session is signed out", async () => {
     await using f = await fixture(false, {
       services: {

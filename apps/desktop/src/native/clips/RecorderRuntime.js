@@ -1309,8 +1309,14 @@ export function runRecorderRuntime(nativeUi) {
         setPhase("stopping");
         recorder.stop();
       } else {
+        // A failed start returns the popover to idle with the camera and microphone previews still on: the source
+        // keeps them across the failure, so its device rows read "Default mic" under the permission banner. Reset
+        // everything first (a partially acquired display stream must not leak), then restore the previews it had.
+        const previews = { camera: !!cameraStream, mic: !!micStream };
         setPhase("idle");
         resetAfterCapture();
+        if (previews.camera) await enableCamera(true).catch(() => {});
+        if (previews.mic) await enableMic(true).catch(() => {});
         busy(false);
         $("start-label").textContent = "Start Recording";
         await bridge.request("idle").catch(() => {});
@@ -1429,9 +1435,16 @@ export function runRecorderRuntime(nativeUi) {
     clearError();
     void loadSources();
   };
+  // A camera preview that fails to open leaves the toggle where the person put it: the source keeps its camera row on
+  // and explains the failure in the banner (its cameraError path), so the row must not silently switch itself off.
+  const reportCameraFailure = (error) => {
+    // Only an attempt to turn the camera ON can fail here (turning it off cannot), so the toggle stays on.
+    toggleLabel("camera", true);
+    showError(error, "camera");
+  };
   $("camera").onclick = () => {
     clearError();
-    void enableCamera(!cameraStream).catch((error) => showError(error, "camera"));
+    void enableCamera(!cameraStream).catch(reportCameraFailure);
   };
   $("mic").onclick = () => {
     clearError();
@@ -1440,7 +1453,7 @@ export function runRecorderRuntime(nativeUi) {
   $("camera-device").onchange = () => {
     if (cameraStream) {
       clearError();
-      void enableCamera(true).catch((error) => showError(error, "camera"));
+      void enableCamera(true).catch(reportCameraFailure);
     }
   };
   $("mic-device").onchange = () => {

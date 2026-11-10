@@ -121,6 +121,7 @@ export async function createRecorderHost(options: {
   // value preserves current behaviour until the catalog decision passes the Labs base in.
   const serviceBaseUrl = options.serviceBaseUrl ?? "https://beta.clips.agent-native.com";
   const authSessionUrl = new URL("/_agent-native/auth/session", serviceBaseUrl).href;
+
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
@@ -1412,6 +1413,18 @@ export async function createRecorderHost(options: {
       return;
     }
     if (command === "idle") {
+      idle();
+      await show();
+      return;
+    }
+    // Source app.tsx 4504-4517 `reconnectSession`, which is what the SessionExpiredBanner's button calls: check the
+    // shared session again, open the sign-in surface when it is still signed out, and otherwise return the recorder to
+    // idle so the banner clears. The port used to answer that button with "idle", so it never re-checked anything.
+    if (command === "reconnectSession") {
+      // Source app.tsx 4504-4517 `reconnectSession`, which the SessionExpiredBanner's button calls. `show()` already
+      // verifies the shared session on the way in (it opens sign-in on a signed-out answer and refuses a refused
+      // workspace), so this is the same path `idle` takes - named for what the button means instead of repeating the
+      // check a second time.
       idle();
       await show();
       return;
