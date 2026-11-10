@@ -1004,6 +1004,26 @@ NodeTest.skip(
 // links in the capsule). Steve's 11-10 08:48 report, item 8, says the capsule has "two buttons cickable vs
 // one" and the reference has one; the rows now live inside a single target, so the old count is wrong by
 // intent rather than by accident. The rows still open the note, once, through that one target.
+NodeTest.test("a hover that opens the transcript says so in the log", async () => {
+  // Item 7 of the M5 report: hovering the pill does not open the panel there, and nothing in the log says
+  // whether the pointer sampler ever fired or which gate stopped it. This line makes the next run answerable.
+  const f = fixture();
+  const state = { upcoming: [], recording: true };
+  await f.surfaces.update(state);
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    false,
+    "nothing is logged before a pointer is over the pill",
+  );
+  await f.hover(state);
+  await f.surfaces.update(state);
+  NodeAssert.ok(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    f.logLines.join(" | "),
+  );
+  f.surfaces.dispose();
+});
+
 NodeTest.test("the recording capsule is one click target that opens the note", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
