@@ -1345,13 +1345,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       !w.webContents.executeJavaScript
     )
       return;
-    const gain = levels
-      ? Math.max(
-          levels.microphoneMuted === true ? 0 : levels.microphone,
-          levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
-        )
-      : 0;
-    if (gain === 0 && levels) silenceStarted ??= Date.now();
+    // A cleared level stream is not a silent one: while the recording is live the meter keeps breathing by
+    // itself (nub 470-495) instead of freezing at rest, which is what a dead capture channel used to look like.
+    if (!levels) {
+      silenceStarted = undefined;
+      options.log?.("widget: the level stream cleared; animating the meter on its own");
+      startDockMeter(w, version);
+      return;
+    }
+    const gain = Math.max(
+      levels.microphoneMuted === true ? 0 : levels.microphone,
+      levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
+    );
+    if (gain === 0) silenceStarted ??= Date.now();
     else silenceStarted = undefined;
     const red = silenceStarted !== undefined && Date.now() - silenceStarted > 3000;
     writeMeter(w, version, meterOffsets(gain), red ? "#BD4A30" : "#74bd00");
