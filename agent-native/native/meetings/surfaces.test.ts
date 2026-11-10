@@ -1580,9 +1580,12 @@ NodeTest.test("meter silence turns warning colored and clear restores minimum", 
   t.mock.timers.tick(3001);
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#BD4A30/);
+  // A cleared stream no longer paints the minimum offsets and stops: it starts the meter's own animation
+  // (nub 470-495), so a capture channel that stops reporting cannot leave a frozen bar row on screen.
+  const beforeClear = w.scripts.length;
   f.surfaces.setAudioLevels(null);
-  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
-  NodeAssert.match(w.scripts.at(-1)!, /\[8\.5,8\.5,8\.5\]/);
+  NodeAssert.ok(w.scripts.length > beforeClear, "clearing hands the meter its own animation");
+  NodeAssert.doesNotMatch(w.scripts.at(-1)!, /#BD4A30/, "and the warning colour is gone");
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
   f.surfaces.dispose();
@@ -2706,6 +2709,34 @@ NodeTest.test("the warning badge stays inside the 42x70 dock window", async () =
     pad + Number(pill) + -right <= windowWidth,
     `badge right edge ${pad + Number(pill) + -right} must fit the ${windowWidth}px window`,
   );
+});
+
+NodeTest.test("a cleared level stream keeps the pill breathing", async (t) => {
+  // A capture that stops reporting hands the shell `onAudioLevelsCleared` -> setAudioLevels(null). That used to
+  // write a meter at rest and arm nothing, so the bars never moved again even though the recording was still
+  // live - the frozen row of green dots players reported mid-call.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 2_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "22222222-2222-4222-8222-222222222222",
+    microphone: 0.4,
+    system: 0.1,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  f.surfaces.setAudioLevels!(null);
+  const written = dock.scripts.length;
+  t.mock.timers.tick(600);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter animates on its own once the level stream clears",
+  );
+  f.surfaces.dispose();
 });
 
 NodeTest.test("an error state swaps the frozen meter for the reference's spinner", async () => {
