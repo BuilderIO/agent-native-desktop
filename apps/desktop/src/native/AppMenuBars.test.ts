@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
+import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 
 describe("per-app menu bar ownership", () => {
   it("creates only enabled items, preserves feeds across toggles and destroys each once", () => {
@@ -87,5 +87,76 @@ describe("per-app menu bar ownership", () => {
     bars.dispose();
     expect(live.size).toBe(0);
     expect(all.every((tray) => tray.destroyed === 1)).toBe(true);
+  });
+});
+
+describe("clips menu-bar menu", () => {
+  const base = {
+    recordingActive: false,
+    meetingActive: false,
+    guidesVisible: false,
+    version: "0.2.402",
+  };
+  const handlers = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      handlers: {
+        openRecording: () => calls.push("open"),
+        stopRecording: () => calls.push("stop"),
+        toggleRegionGuides: () => calls.push("guides"),
+        toggleDevTools: () => calls.push("devtools"),
+        quit: () => calls.push("quit"),
+      },
+    };
+  };
+
+  // Source src-tauri/src/tray.rs build_menu_with_meetings 234-309: these items, in this order. Two source rows are
+  // absent on purpose: the meetings submenu (no meetings section in this build) and "Paste Last Dictation" (needs the
+  // dictation adapter the port does not have; a NEED, not a dead menu row).
+  it("draws the source's items, in the source's order, with the host's name", () => {
+    const items = clipsMenuTemplate(base, handlers().handlers);
+    expect(items.map((item) => item.label ?? item.type)).toEqual([
+      "New recording…",
+      "separator",
+      "No active recording",
+      "Show region guides on screen",
+      "Toggle DevTools",
+      "separator",
+      "Agent-Native v0.2.402",
+      "separator",
+      "Quit Agent-Native",
+    ]);
+    expect(items[3]!.type).toBe("checkbox");
+    expect(items[4]!.accelerator).toBe("Cmd+Alt+I");
+    expect(items[6]!.enabled).toBe(false);
+  });
+
+  it("labels the stop item by what is actually running, and only enables it then", () => {
+    expect(
+      clipsMenuTemplate({ ...base, recordingActive: true }, handlers().handlers)[2],
+    ).toMatchObject({
+      label: "Stop recording",
+      enabled: true,
+    });
+    expect(
+      clipsMenuTemplate({ ...base, meetingActive: true }, handlers().handlers)[2],
+    ).toMatchObject({
+      label: "Stop meeting notes",
+      enabled: true,
+    });
+    expect(clipsMenuTemplate(base, handlers().handlers)[2]!.enabled).toBe(false);
+  });
+
+  it("checks the guides row from the saved config and calls the handler", () => {
+    const { calls, handlers: h } = handlers();
+    const shown = clipsMenuTemplate({ ...base, guidesVisible: true }, h);
+    expect(shown[3]!.checked).toBe(true);
+    shown[0]!.click!();
+    shown[2]!.click!();
+    shown[3]!.click!();
+    shown[4]!.click!();
+    shown[8]!.click!();
+    expect(calls).toEqual(["open", "stop", "guides", "devtools", "quit"]);
   });
 });

@@ -2060,6 +2060,51 @@ export async function createRecorderHost(options: {
   }
   return {
     show,
+    /**
+     * What the Clips menu-bar menu needs (src-tauri/src/tray.rs `build_menu_with_meetings`): whether a recording is
+     * running, which decides the stop item's label and enabled state. This desktop build has no meetings section inside
+     * Clips, so that flag is always false.
+     */
+    menuState() {
+      return { recordingActive: active(), meetingActive: false };
+    },
+    /** The menu's stop item: source emits `clips:recorder-stop`, which is this same controls-surface stop. */
+    stopFromMenu() {
+      if (active()) send("controls", "stop");
+    },
+    /** Source tray.rs 270-278: the check item reads `feature_config.region_guides.always_visible`. */
+    async regionGuidesVisible() {
+      const config = await featureConfigForEditor();
+      const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+      return guides?.alwaysVisible === true;
+    },
+    /**
+     * Source tray.rs 363-385 `toggle-region-guides`: flip `always_visible`, open the guide editor when nothing is defined
+     * yet, save through the feature-config service and re-run the guides reconcile - the same path the settings window's
+     * toggle takes.
+     */
+    async toggleRegionGuides(): Promise<boolean> {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      const owner = options.session();
+      const config = (await featureConfigForEditor()) ?? {};
+      const guides = object(config?.regionGuides) ? config.regionGuides : {};
+      const next = !(guides?.alwaysVisible === true);
+      const rects = Array.isArray(guides?.rects) ? guides.rects : [];
+      if (next && rects.length === 0) await openGuidesEditor();
+      await options.settings.services.setFeatureConfig(owner, {
+        ...config,
+        regionGuides: { ...guides, enabled: true, alwaysVisible: next },
+      } as never);
+      await reconcileGuides();
+      return next;
+    },
+    /** Source tray.rs 389-396: toggle the popover webview's devtools. */
+    toggleDevTools() {
+      const window = windows.get("popover");
+      if (!window || window.isDestroyed()) return;
+      if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools();
+      else window.webContents.openDevTools({ mode: "detach" });
+    },
     reconcileSession() {
       if (ownedSession && current()) return;
       let next: Electron.Session | undefined;

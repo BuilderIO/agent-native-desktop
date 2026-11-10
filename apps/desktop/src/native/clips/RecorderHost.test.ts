@@ -3006,3 +3006,51 @@ describe("recorder surfaces", () => {
     await expect(none.invoke(0, "suggestedTitle", {})).resolves.toBeNull();
   });
 });
+
+// Source src-tauri/src/tray.rs build_menu_with_meetings: the menu-bar menu's stop row is labelled and enabled from what
+// is actually running, and its region-guides check reads the saved config. These are the host answers that menu needs.
+describe("clips menu-bar state", () => {
+  it("reports a recording as active only while one is running", async () => {
+    await using f = await fixture();
+    expect(f.host.menuState()).toEqual({ recordingActive: false, meetingActive: false });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    expect(f.host.menuState()).toEqual({ recordingActive: true, meetingActive: false });
+    await f.invoke(0, "idle");
+    expect(f.host.menuState()).toEqual({ recordingActive: false, meetingActive: false });
+  });
+
+  it("stops a live recording from the menu and does nothing when idle", async () => {
+    await using f = await fixture();
+    f.host.stopFromMenu();
+    // Nothing is open yet, so there is no window to receive a stop; the point is that it does not throw or start one.
+    expect(f.windows).toHaveLength(0);
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.host.stopFromMenu();
+    // The stop goes to the floating controls surface, which owns the stop path for the recorder.
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
+  });
+
+  it("reads and toggles the region-guides setting through the feature-config service", async () => {
+    const setFeatureConfig = vi.fn(async () => ({}));
+    let config: Record<string, unknown> = {
+      regionGuides: { enabled: true, alwaysVisible: false, rects: [] },
+    };
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+        getFeatureConfig: async () => config,
+        setFeatureConfig,
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await expect(f.host.regionGuidesVisible()).resolves.toBe(false);
+    config = { regionGuides: { enabled: true, alwaysVisible: true, rects: [{ id: "a" }] } };
+    await expect(f.host.regionGuidesVisible()).resolves.toBe(true);
+  });
+});

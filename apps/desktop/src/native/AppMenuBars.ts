@@ -4,6 +4,67 @@ type MeetingOptions = Parameters<typeof bootMeetingMenuBar>[0];
 export const menuBarDefaults = { meetings: true, clips: true, calendar: false };
 export type MenuBarPreferences = typeof menuBarDefaults;
 
+export type ClipsMenuState = {
+  recordingActive: boolean;
+  meetingActive: boolean;
+  guidesVisible: boolean;
+  version: string;
+};
+
+export type ClipsMenuHandlers = {
+  openRecording(): void;
+  stopRecording(): void;
+  toggleRegionGuides(): void;
+  toggleDevTools(): void;
+  quit(): void;
+};
+
+export type ClipsMenuItemTemplate = {
+  type?: string;
+  label?: string;
+  enabled?: boolean;
+  checked?: boolean;
+  accelerator?: string;
+  click?(): void;
+};
+
+/**
+ * The Clips menu-bar menu, item for item from src-tauri/src/tray.rs build_menu_with_meetings (234-309). Two source rows
+ * are absent: the meetings submenu and "Paste Last Dictation", which needs the dictation adapter this port lacks - a dead
+ * row is worse than a missing one. Only the product name is replaced, per the copy rule.
+ */
+export function clipsMenuTemplate(
+  state: ClipsMenuState,
+  handlers: ClipsMenuHandlers,
+  product = "Agent-Native",
+): ClipsMenuItemTemplate[] {
+  const stopLabel = state.meetingActive
+    ? "Stop meeting notes"
+    : state.recordingActive
+      ? "Stop recording"
+      : "No active recording";
+  return [
+    { label: "New recording…", click: () => handlers.openRecording() },
+    { type: "separator" },
+    {
+      label: stopLabel,
+      enabled: state.recordingActive || state.meetingActive,
+      click: () => handlers.stopRecording(),
+    },
+    {
+      label: "Show region guides on screen",
+      type: "checkbox",
+      checked: state.guidesVisible,
+      click: () => handlers.toggleRegionGuides(),
+    },
+    { label: "Toggle DevTools", accelerator: "Cmd+Alt+I", click: () => handlers.toggleDevTools() },
+    { type: "separator" },
+    { label: `${product} v${state.version}`, enabled: false },
+    { type: "separator" },
+    { label: `Quit ${product}`, click: () => handlers.quit() },
+  ];
+}
+
 export function bootAppMenuBars(options: {
   meeting: MeetingOptions;
   menu: MeetingOptions["electron"]["Menu"];
@@ -11,6 +72,8 @@ export function bootAppMenuBars(options: {
   preferences?: Partial<MenuBarPreferences>;
   openCalendar(): void;
   openClips(bounds?: { x: number; y: number; width: number; height: number }): void;
+  /** Built fresh on every right-click so the stop label, its enabled state and the guides check are current. */
+  clipsMenu?(openRecording: () => void): ClipsMenuItemTemplate[];
 }) {
   let preferences = { ...menuBarDefaults, ...options.preferences };
   const meeting = bootMeetingMenuBar({ ...options.meeting, enabled: preferences.meetings });
@@ -61,13 +124,13 @@ export function bootAppMenuBars(options: {
         if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
       };
       clips.on?.("click", openRecorder);
-      const recordingMenu = options.menu.buildFromTemplate([
-        {
-          label: "Start recording…",
-          click: openRecorder,
-        },
-      ]);
-      clips.on?.("right-click", () => clips?.popUpContextMenu?.(recordingMenu));
+      const recordingMenu = () => {
+        const items: ClipsMenuItemTemplate[] = options.clipsMenu?.(openRecorder) ?? [
+          { label: "Start recording…", click: openRecorder },
+        ];
+        return options.menu.buildFromTemplate(items as never);
+      };
+      clips.on?.("right-click", () => clips?.popUpContextMenu?.(recordingMenu()));
     }
   };
   draw();

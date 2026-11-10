@@ -18,7 +18,7 @@ import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
-import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
+import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   DESKTOP_WORKSPACES,
@@ -292,6 +292,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
+  // Read once the recorder is up, and re-read after the menu's own toggle; the check item is the only consumer.
+  let clipsGuidesVisible = false;
   let error: NativeStatusError | undefined = saved.unreadable
     ? { source: "other", message: "Native preferences could not be read" }
     : startupLoginMessage !== undefined
@@ -419,6 +421,31 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openClips: (bounds) => {
       if (hostReady) void recorder?.show(bounds).catch(report);
     },
+    // Source src-tauri/src/tray.rs build_menu_with_meetings: the Clips menu-bar menu, rebuilt on every right-click so the
+    // stop item and the region-guides check show what is true now.
+    clipsMenu: (openRecording) =>
+      clipsMenuTemplate(
+        {
+          recordingActive: recorder?.menuState().recordingActive ?? false,
+          meetingActive: false,
+          guidesVisible: clipsGuidesVisible,
+          version: Electron.app.getVersion(),
+        },
+        {
+          openRecording,
+          stopRecording: () => recorder?.stopFromMenu(),
+          toggleRegionGuides: () => {
+            void recorder
+              ?.toggleRegionGuides()
+              .then((visible) => {
+                clipsGuidesVisible = visible;
+              })
+              .catch(report);
+          },
+          toggleDevTools: () => recorder?.toggleDevTools(),
+          quit: () => Electron.app.quit(),
+        },
+      ),
     meeting: {
       electron: {
         Tray: Electron.Tray,
@@ -860,6 +887,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       onError: report,
     }),
   );
+  // Source src-tauri/src/tray.rs reads the guides state when it builds the menu; the menu here is built on each
+  // right-click, so the check item is read once at boot and after the menu's own toggle.
+  void recorder
+    .regionGuidesVisible()
+    .then((visible) => {
+      clipsGuidesVisible = visible;
+    })
+    .catch(() => {});
   const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
