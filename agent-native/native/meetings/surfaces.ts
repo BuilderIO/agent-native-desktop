@@ -374,6 +374,30 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   const noticeMenuActionIds = () =>
     noticeMenuEntries().flatMap((entry) => ("id" in entry ? [entry.id] : []));
+  /**
+   * Pressing Start has to answer in under 100 ms. Creating the note and starting capture are network and
+   * session work that takes seconds, so the pill is drawn first and the real state arrives over it; a
+   * failure rolls it back through `recordingStartFailed` and the notice comes back with the error.
+   */
+  function showStartingDock() {
+    if (!current()) return;
+    optimisticRecording = true;
+    if (optimisticTimer) clearTimeout(optimisticTimer);
+    optimisticTimer = setTimeout(() => {
+      optimisticTimer = undefined;
+      if (!optimisticRecording) return;
+      optimisticRecording = false;
+      options.log?.("widget: a start that never reported back is not shown as recording");
+      if (lastState) void update(lastState).catch(() => {});
+    }, 15_000);
+    optimisticTimer.unref();
+    void render("dock", "Starting…", [["notes", "Open note"]]).catch(() => {});
+  }
+  function clearOptimisticRecording() {
+    optimisticRecording = false;
+    if (optimisticTimer) clearTimeout(optimisticTimer);
+    optimisticTimer = undefined;
+  }
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
     if (compactOffer) {
@@ -395,18 +419,25 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         }
       }, 5000);
       consentTimer.unref();
-    } else hide("notice");
+    } else {
+      hide("notice");
+      showStartingDock();
+    }
     options.actions.startRecording();
   }
   let noticePhase: "upcoming" | "started" | "ended" = "started";
   let noticeBody: string | undefined;
   let noticeCalendar: boolean | undefined;
   let pendingFinish = false;
+  // The pill is drawn the moment Start is pressed, before the note and the capture exist.
+  let optimisticRecording = false;
+  let optimisticTimer: ReturnType<typeof setTimeout> | undefined;
   let expanded = false;
   let hoverSuppressed = false;
   let lastState: Parameters<MeetingSurfaces["update"]>[0] | undefined;
   let latestLevels: MeetingAudioLevels | null = null;
   let silenceStarted: number | undefined;
+  let levelsWatchdog: ReturnType<typeof setTimeout> | undefined;
   let quickActive = false,
     quickPending = false;
   const windows = new Map<Kind, SurfaceWindow>();
@@ -479,6 +510,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     if (kind === "dock") {
       clearHoverClose();
       stopDockMeter();
+      stopLevelsWatchdog();
       stopPointerWatch("dock");
       hide("transcript");
     }
@@ -936,6 +968,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               liveNote: lastState?.liveNote,
               expanded: kind === "transcript",
               recording: !!lastState?.recording,
+              starting: kind === "dock" ? optimisticRecording : undefined,
               pendingFinish,
               transcriptionWarning: !!lastState?.transcriptionWarning,
               offerConsent,
@@ -1274,10 +1307,31 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     dockMeterAnimation = setInterval(tick, 200);
     dockMeterAnimation.unref();
   }
+  // A capture producer that stops reporting must not leave the pill frozen: the reference animates the meter
+  // on its own whenever it has no gain to draw (nub 470-495).
+  const LEVELS_STALE_MS = 1500;
+  function stopLevelsWatchdog() {
+    if (levelsWatchdog) clearTimeout(levelsWatchdog);
+    levelsWatchdog = undefined;
+  }
   function setAudioLevels(levels: MeetingAudioLevels | null) {
     if (!current()) return;
     latestLevels = levels;
     if (levels) stopDockMeter();
+    stopLevelsWatchdog();
+    if (levels) {
+      levelsWatchdog = setTimeout(() => {
+        levelsWatchdog = undefined;
+        if (!current() || !lastState?.recording || pendingFinish) return;
+        latestLevels = null;
+        const staleDock = windows.get("dock");
+        const staleVersion = versions.get("dock");
+        if (!staleDock || staleDock.isDestroyed() || staleVersion === undefined) return;
+        options.log?.("widget: no audio levels arrived; animating the meter on its own");
+        startDockMeter(staleDock, staleVersion);
+      }, LEVELS_STALE_MS);
+      levelsWatchdog.unref();
+    }
     const w = windows.get("dock");
     const version = versions.get("dock");
     if (
@@ -1302,9 +1356,11 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   function revoke() {
     if (disposed) return;
+    clearOptimisticRecording();
     options.log?.("widget: revoking every surface");
     clearHoverClose();
     stopDockMeter();
+    stopLevelsWatchdog();
     disposed = true;
     latestLevels = null;
     silenceStarted = undefined;
@@ -1321,6 +1377,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   }
   async function update(state: Parameters<MeetingSurfaces["update"]>[0]) {
     lastState = state;
+    // A real recording state replaces the start feedback; anything else keeps it until it either reports
+    // back or times out, so the press never flickers.
+    if (state.recording) clearOptimisticRecording();
     inactivityWarning = state.inactivityWarning ?? null;
     inactivityStop = state.inactivityStop ?? null;
     if (inactivityStop) {
@@ -1386,7 +1445,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       { label: "Settings", click: invoke(() => options.actions.openSettings()) },
     ];
     options.tray.setContextMenu(entries);
-    if (offerConsent || (!pendingFinish && !state.recording && !state.transcriptionWarning)) {
+    if (
+      offerConsent ||
+      (!pendingFinish && !state.recording && !state.transcriptionWarning && !optimisticRecording)
+    ) {
       hide("dock");
     } else {
       await render(
@@ -1577,7 +1639,12 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     },
     showHotCorner: () => render("corner", "New Note", [["new", "Start transcribing"]]),
     async recordingStartFailed() {
-      if (!current() || !offerConsent) return;
+      if (!current()) return;
+      // The optimistic pill must go away with the failure, or it would claim a recording that never began.
+      clearOptimisticRecording();
+      if (lastState && !lastState.recording) await update({ ...lastState, recording: false });
+      else hide("dock");
+      if (!offerConsent) return;
       await this.showAskToRecord(offerTitle, "started", undefined, undefined, false);
     },
     hideNotice: (preserveConsent = false) => {
