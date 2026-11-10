@@ -1,7 +1,7 @@
 // Port acceptance for the capture transition, written before the port so it fails first on the property that changes.
 // This package runs vitest, not node:test (a node:test file here reports "No test suite found"), so the assertions use the
 // package's own runner.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { surfaceStyles } from "@agent-native/native/meeting-surface-styles";
 import { transitionHtml } from "./SnapShotTransition.ts";
 

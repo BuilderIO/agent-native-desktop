@@ -1,6 +1,6 @@
 // Port acceptance for the startup-recovery page, written before the port so it fails first on the property that changes.
 // This package runs vitest, so the assertions use its runner.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { surfaceStyles } from "@agent-native/native/meeting-surface-styles";
 import { buildStartupRecoveryHtml } from "./DesktopStartupRecovery.ts";
 
