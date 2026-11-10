@@ -209,3 +209,24 @@ authorization probe that Electron 44 does not expose
 `isTrustedAccessibilityClient`), so supplying setup would pin the card to
 "Notifications: unknown" and never reach the ready state. Needs a native helper
 (or a shell-owned probe) before it is honest to wire.
+
+## Request: a non-activating panel option for the floating surfaces (11-10)
+
+The M5 report's item 1 — _"clicking the notification opens the main desktop app window"_ — is not an app-side call:
+the notice's primary never reveals the app (`openNote(id, {reveal:false})` -> `openApp` skips `showInactive`,
+`DesktopNative.ts:804-826`). What is left is macOS activation: our notice and offer panels are **focusable**
+(because a window that cannot become key never receives the click at all — the click-through bug `37d890c60`
+fixed), and clicking a focusable panel of an inactive app activates that app, which orders its normal windows
+front. A main window that is visible but behind therefore comes forward with no code asking for it.
+
+What would close it, in the window host rather than the meeting surfaces:
+
+- an option on the floating surface windows that gives them `NSWindowStyleMaskNonactivatingPanel` (Electron
+  exposes `type: "panel"` but not that style mask), so a press is delivered without activating the app; or
+- `setFocusable(false)` plus an AppKit click-forward shim that delivers the press to the panel anyway.
+
+Please expose one of those on the surface factory this lane already calls (`createFloatingWindow` /
+`meetingPanelOptions` in `agent-native/native/meetings/surfaces.ts` is where it would be requested). Until then
+the pill sits on the call correctly but a press can bring a visible app window forward, which is exactly the
+complaint. Recorded here and in `atlas/meeting-notes-desktop/gaps.md`; no blind window change was made in this
+branch, and reverting the panel to non-focusable is not an option — that is the click-through bug.
