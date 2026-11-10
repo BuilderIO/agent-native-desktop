@@ -227,11 +227,11 @@ describe("clips menu-bar recording state", () => {
     expect(clips.icon).toBe("idle-image");
     bars.clipsTray.setRecording(true, "⏸ 00:07");
     expect(clips.images).toEqual(["recording-image"]);
-    expect(clips.tooltips.at(-1)).toBe("Clips — Recording (click to stop)");
+    expect(clips.tooltips.at(-1)).toBe("Agent-Native — Recording (click to stop)");
     expect(clips.titles.at(-1)).toBe("⏸ 00:07");
     bars.clipsTray.setRecording(false, null);
     expect(clips.images).toEqual(["recording-image", "idle-image"]);
-    expect(clips.tooltips.at(-1)).toBe("Clips");
+    expect(clips.tooltips.at(-1)).toBe("Agent-Native");
     expect(clips.titles.at(-1)).toBe("");
     clips.clicks[0]!();
     expect(calls).toEqual(["click"]);

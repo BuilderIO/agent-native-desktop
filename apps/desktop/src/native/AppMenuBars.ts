@@ -4,6 +4,8 @@ type MeetingOptions = Parameters<typeof bootMeetingMenuBar>[0];
 export const menuBarDefaults = { meetings: true, clips: true, calendar: false };
 export type MenuBarPreferences = typeof menuBarDefaults;
 
+const PRODUCT_NAME = "Agent-Native";
+
 export type ClipsMenuState = {
   recordingActive: boolean;
   meetingActive: boolean;
@@ -100,10 +102,10 @@ export function bootAppMenuBars(options: {
       clipsRecording = active;
       const image = active ? options.clipsIcons?.recording : options.clipsIcons?.idle;
       if (image) clips.setImage?.(image);
-      // The current Clips tray tooltip is this exact string (src-tauri/src/tray.rs 140-146); a tooltip is functional
-      // UI text, so it keeps the source punctuation.
-      // oxlint-disable-next-line t3code/no-em-dash-copy -- source tooltip verbatim
-      clips.setToolTip(active ? "Clips — Recording (click to stop)" : "Clips");
+      // Source tray.rs 140-146: the idle tooltip is the product name and the recording one is
+      // "<product> — Recording (click to stop)". Only the name changes here, per the copy rule.
+      // oxlint-disable-next-line t3code/no-em-dash-copy -- source tooltip punctuation, name replaced
+      clips.setToolTip(active ? `${PRODUCT_NAME} — Recording (click to stop)` : PRODUCT_NAME);
     }
     if (title === null) clips.setTitle("");
     else clips.setTitle(title);
@@ -141,7 +143,7 @@ export function bootAppMenuBars(options: {
         (options.clipsIcons?.idle ?? options.icons.clips) as never,
       ) as ClipsTray;
       clips.setTitle("");
-      clips.setToolTip("Clips");
+      clips.setToolTip(PRODUCT_NAME);
       const openRecorder = () => {
         if (!disposed && preferences.clips) options.openClips(clips?.getBounds?.());
       };
