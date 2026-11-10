@@ -6,6 +6,7 @@ import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import { bootMeetingPermissionSpotlight } from "./permission-spotlight.ts";
 import type { SurfaceWindow, SurfaceWindowOptions } from "./surfaces.ts";
+import { surfaceStyles } from "./surface-styles.ts";
 
 async function flush(): Promise<void> {
   for (let step = 0; step < 60; step++) await Promise.resolve();
@@ -75,14 +76,11 @@ NodeTest.test(
     await flush();
     NodeAssert.ok(window.loads.length > 0, "the spotlight must load a page");
     const html = decode(window.loads[0]!);
-    // The shared sheet declares the surface palette; a hand-written page cannot contain it by accident.
+    // The shared sheet must arrive verbatim: a hand-written page cannot contain it, and a page that copied a few tokens
+    // would still fail here. Rules after it are allowed, because the cutout and the body padding reset are this surface's own.
     NodeAssert.ok(
-      html.includes("--surface-base"),
-      "the page must carry the shared surface palette instead of a bespoke one",
-    );
-    NodeAssert.ok(
-      !/<style>[^<]*\{[^}]*background:transparent/.test(html.replace(/\s+/g, " ")),
-      "the page must not hand-write its own style block for layout the shared sheet already covers",
+      html.includes(surfaceStyles),
+      "the page must embed the shared surface stylesheet instead of hand-writing its own",
     );
   },
 );
