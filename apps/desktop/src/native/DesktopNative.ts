@@ -34,6 +34,7 @@ import {
 import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
+import { captureDiagnostic } from "./meetingAudioDiagnostics.ts";
 import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
@@ -1755,6 +1756,26 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     selectedNote,
   });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
+    // The page shows "Could not record or transcribe audio." for several different causes; a command that
+    // throws is one we can name here, so the trace keeps the stage instead of only the page's sentence.
+    recordAudioFailure: (command, error) => {
+      const diagnostic = captureDiagnostic({
+        phase: `meeting-recording:${command}`,
+        frames: 0,
+        failed: true,
+        reason: error instanceof Error ? error.name : typeof error,
+      });
+      try {
+        Effect.runSync(
+          Effect.logWarning(diagnostic.detail, {
+            stage: diagnostic.stage,
+            outcome: diagnostic.outcome,
+          }),
+        );
+      } catch {
+        // A diagnostic must never turn a capture failure into a different one.
+      }
+    },
     authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
     finish: async () => {

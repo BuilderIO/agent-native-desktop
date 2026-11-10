@@ -30,6 +30,8 @@ export type MeetingPageRecordingRequest = {
 };
 
 export function createMeetingPageRecording<Sender>(options: {
+  /** Where an audio-path failure is written; the trace line names the command that threw. */
+  recordAudioFailure?(command: "start" | "stop", error: unknown): void;
   authorize(sender: Sender, noteId: string): () => boolean;
   start(noteId: string, isCurrent: () => boolean): Promise<void>;
   finish(): Promise<void>;
@@ -58,8 +60,13 @@ export function createMeetingPageRecording<Sender>(options: {
     pending = true;
     try {
       check();
-      if (request.command === "start") await options.start(request.noteId, current);
-      else await options.finish();
+      try {
+        if (request.command === "start") await options.start(request.noteId, current);
+        else await options.finish();
+      } catch (error) {
+        options.recordAudioFailure?.(request.command, error);
+        throw error;
+      }
       check();
       return snapshot();
     } finally {
