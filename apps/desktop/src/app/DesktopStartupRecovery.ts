@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@t3tools/contracts";
+import { surfaceStyles } from "@agent-native/native/meeting-surface-styles";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -101,7 +102,7 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
   }
 }
 
-function buildStartupRecoveryHtml(input: {
+export function buildStartupRecoveryHtml(input: {
   readonly appVersion: string;
   readonly failure: BackendStartupFailure;
   readonly offer: StartupRecoveryOffer;
@@ -110,8 +111,10 @@ function buildStartupRecoveryHtml(input: {
   const offer = describeOffer(input.offer);
   const output = input.failure.output.trim();
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Agent-Native could not start</title><style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--code:#f4f4f4}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--muted:#999;--line:#333;--code:#111}}
+${surfaceStyles}
+/* The recovery page keeps its own layout but takes the shared palette, so it cannot drift onto a private one. A recovery
+   page that fails to read the palette still renders: every value here falls back to the sheet's light-mode default. */
+:root{--bg:var(--surface);--fg:var(--ink);--line:var(--hairline);--code:var(--surface-base)}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
 body{font:13px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif;padding:28px;box-sizing:border-box;display:flex;flex-direction:column;gap:14px}
 h1{font-size:18px;margin:0}p{margin:0}.muted{color:var(--muted)}
