@@ -1878,6 +1878,18 @@ describe("recorder page lifecycle", () => {
     expect(f.node("error").hidden).toBe(true);
     f.node("region-cancel").click();
   });
+  // The source keeps its camera row on when the preview cannot open and explains the failure in its banner
+  // (cameraError); measured against the reference capture of the camera-blocked popover, whose row still reads
+  // "Default camera". Our engine used to leave the toggle off, so the row read an off "Camera".
+  it("keeps the camera row on when the preview cannot open", async () => {
+    const denied = Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+    const f = setup({ permission: Promise.reject(denied) });
+    // Turning the camera on is what fails; the row must come back on, with the failure explained in the banner.
+    f.node("camera").click();
+    await f.changed("error", "hidden", false);
+    expect(f.node("camera").getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("ignores a previous source ended callback during a newer camera capture", async () => {
     const f = setup({ camera: new Stream([new Track()]) });
     await f.changed("source", "value", "screen:qa");

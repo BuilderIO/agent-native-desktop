@@ -410,7 +410,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               });
               click("mic");
             }}
-            systemAudio={captureMode !== "camera" && systemAudio}
+            systemAudio={systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
