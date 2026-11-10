@@ -114,7 +114,7 @@ class NativePreferencesError extends Schema.TaggedError<NativePreferencesError>(
  * The menu-bar glyph a recording shows: source src-tauri/src/tray.rs 24-53 draws a filled rounded square over the base
  * template icon. Drawn here from pixels (a 16x16 black template with alpha), so no artwork ships from anywhere else.
  */
-function clipsRecordingIcon(nativeImage: {
+export function clipsRecordingIcon(nativeImage: {
   createFromBuffer(buffer: Buffer, options: { width: number; height: number }): unknown;
 }): unknown {
   const size = 16;
