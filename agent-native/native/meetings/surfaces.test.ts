@@ -1000,15 +1000,26 @@ NodeTest.skip(
   },
 );
 
-NodeTest.test("both recording capsule rows open the note without toggling transcript", async () => {
+// Retires "both recording capsule rows open the note without toggling transcript" (which asserted two note
+// links in the capsule). Steve's 11-10 08:48 report, item 8, says the capsule has "two buttons cickable vs
+// one" and the reference has one; the rows now live inside a single target, so the old count is wrong by
+// intent rather than by accident. The rows still open the note, once, through that one target.
+NodeTest.test("the recording capsule is one click target that opens the note", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
   const pill = f.windows[0]!;
   const html = decodeURIComponent(pill.loads.at(-1)!);
-  const rows = [...html.matchAll(/href="([^"]+\/notes)"/g)].map((match) => match[1]!);
-  NodeAssert.equal(rows.length, 2);
-  for (const action of rows) pill.navigate(action);
-  NodeAssert.deepEqual(f.calls, ["notes", "notes"]);
+  const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const anchors = [...capsule.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="([^"]*)"/g)];
+  NodeAssert.equal(anchors.length, 1, "the capsule has one hit target");
+  NodeAssert.match(anchors[0]![2]!, /pill-target/);
+  NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
+  NodeAssert.match(
+    capsule,
+    /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-transcript"/,
+  );
+  pill.navigate(anchors[0]![1]!);
+  NodeAssert.deepEqual(f.calls, ["notes"]);
   NodeAssert.equal(f.windows.length, 1);
   f.surfaces.dispose();
 });

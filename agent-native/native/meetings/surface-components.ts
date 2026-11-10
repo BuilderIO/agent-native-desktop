@@ -334,26 +334,26 @@ function RecordingPill(props: Props & { prefix: string }) {
       props.transcriptionWarning
         ? h("span", { className: "transcription-warning", "aria-hidden": "true" }, "!")
         : null,
+      // The capsule is ONE hit target: the reference's collapsed nub has a single clickable capsule, and two
+      // anchors inside it made the note row and the meter row behave like separate buttons.
       openNote
         ? h(
             ActionLink,
-            { action: openNote, prefix: props.prefix, className: "pill-note" },
-            h(IconNotes, { size: 16, stroke: 1.5 }),
-          )
-        : null,
-      openNote
-        ? h(
-            ActionLink,
-            { action: openNote, prefix: props.prefix, className: "pill-transcript" },
-            h("span", { className: "capture-tint", "aria-hidden": true }),
+            { action: openNote, prefix: props.prefix, className: "pill-target" },
+            h("span", { className: "pill-note" }, h(IconNotes, { size: 16, stroke: 1.5 })),
             h(
               "span",
-              { className: "live-meter", "aria-hidden": true },
-              ...[0, 1].map((half) =>
-                h(
-                  "span",
-                  { className: "meter-half", key: half },
-                  ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+              { className: "pill-transcript" },
+              h("span", { className: "capture-tint", "aria-hidden": true }),
+              h(
+                "span",
+                { className: "live-meter", "aria-hidden": true },
+                ...[0, 1].map((half) =>
+                  h(
+                    "span",
+                    { className: "meter-half", key: half },
+                    ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                  ),
                 ),
               ),
             ),
