@@ -203,6 +203,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
+  let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
   let inactivityWarningTimer: ReturnType<typeof setTimeout> | undefined;
@@ -282,6 +283,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     inactivityStop = null;
   };
   const clearLive = () => {
+    transcriptionWarning = false;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     liveAbort?.abort();
@@ -332,6 +334,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recording,
         pendingFinish,
         ...(liveNote ? { liveNote } : {}),
+        ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
         ...(inactivityStop ? { inactivityStop } : {}),
       })
@@ -549,6 +552,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
+      const hadLiveNote = recordingNote !== undefined;
       // A recording that has just started is activity: the quiet period counts from here.
       if (state === "recording") noteActivity();
       if (state === "stopping") {
@@ -564,6 +568,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recordingEpoch++;
         if (state !== "error") pendingFinish = false;
       }
+      // The original keeps the nub up when transcription errors, swapping the capture indicator for a
+      // spinner and adding the pill's `!` badge (nub 6959-6972, 6025-6033, 8345-8346); hiding it here
+      // is the "widget disappeared mid-call" report. clearLive() drops the note, so this is decided from
+      // the note that was live when the error arrived.
+      transcriptionWarning = state === "error" && hadLiveNote;
       options.onState?.(state);
       if (state === "recording") {
         void refreshLiveNote().catch(report);

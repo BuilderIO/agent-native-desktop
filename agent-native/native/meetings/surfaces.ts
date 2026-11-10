@@ -175,6 +175,12 @@ export interface MeetingSurfaces {
     inactivityWarning?: { autoStopAt: number | null } | null;
     /** The auto-stop toast: `Transcription stopped after N minutes of inactivity`. */
     inactivityStop?: { minutes: number } | null;
+    /**
+     * Transcription is in an error/unavailable state while a note is still open. The original keeps
+     * the nub up in that state and swaps its capture indicator for a spinner, with a `!` warning badge
+     * on the pill (nub 6959-6972, 6025-6033, 8345-8346) - it never hides the widget.
+     */
+    transcriptionWarning?: boolean;
   }): Promise<void>;
   showAskToRecord(
     title: string,
@@ -792,6 +798,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               expanded: kind === "transcript",
               recording: !!lastState?.recording,
               pendingFinish,
+              transcriptionWarning: !!lastState?.transcriptionWarning,
               offerConsent,
               noticePhase,
               noticeBody,
@@ -1238,7 +1245,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       { label: "Settings", click: invoke(() => options.actions.openSettings()) },
     ];
     options.tray.setContextMenu(entries);
-    if (offerConsent || (!pendingFinish && !state.recording)) {
+    if (offerConsent || (!pendingFinish && !state.recording && !state.transcriptionWarning)) {
       hide("dock");
     } else {
       await render(

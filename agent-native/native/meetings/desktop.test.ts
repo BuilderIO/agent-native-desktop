@@ -2304,3 +2304,18 @@ NodeTest.test("the feature stays off when the account configures no timeouts", a
   );
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "a flow error during a recording reaches the widget as a warning, not a hide",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    f.flowState("error");
+    await tick();
+    const view = f.views.findLast((entry) => entry.transcriptionWarning);
+    NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
+    NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
+    await f.desktop.dispose();
+  },
+);

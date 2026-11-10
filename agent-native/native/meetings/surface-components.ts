@@ -33,6 +33,8 @@ type Props = {
   noticeCalendar?: boolean | undefined;
   noticeCanJoin?: boolean | undefined;
   noticeAppIcon?: string | undefined;
+  /** A `!` badge on the pill while transcription is in an error state (nub 6025-6033). */
+  transcriptionWarning?: boolean | undefined;
 };
 function ActionLink({
   action,
@@ -262,6 +264,9 @@ function RecordingPill(props: Props & { prefix: string }) {
     return h(
       "nav",
       { className: "recording-pill", "aria-label": status },
+      props.transcriptionWarning
+        ? h("span", { className: "transcription-warning", "aria-hidden": "true" }, "!")
+        : null,
       openNote
         ? h(
             ActionLink,
