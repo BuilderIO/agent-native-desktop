@@ -30,12 +30,25 @@ describe("desktop screen permission recovery", () => {
     );
   });
 
-  it("offers relaunch for a screen permission failure on macOS", () => {
+  // Ask 46 (d): "after permission it offers 'Quit and reopen' (macOS needs a relaunch)". "After permission" is the
+  // state where macOS already reports screen access granted - before that a relaunch lands on the same block, and the
+  // reference's blocked state has no such action at all.
+  it("offers relaunch once macOS reports screen access granted", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const html = renderToStaticMarkup(
+      <PermissionRecoveryBanner {...props} panes={[...props.panes]} grantAlreadyAllowed />,
+    );
+    expect(html).toContain("Quit and reopen");
+    expect(html).toContain("Try again");
+  });
+
+  it("offers no relaunch while the grant has not landed yet", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     const html = renderToStaticMarkup(
       <PermissionRecoveryBanner {...props} panes={[...props.panes]} />,
     );
-    expect(html).toContain("Quit and reopen");
+    expect(html).not.toContain("Quit and reopen");
+    expect(html).toContain(">Screen<");
     expect(html).toContain("Try again");
   });
 
