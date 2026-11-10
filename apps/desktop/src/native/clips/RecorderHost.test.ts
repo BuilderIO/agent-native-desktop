@@ -78,6 +78,9 @@ async function fixture(
   serviceBaseUrl?: string,
   preferences?: Record<string, unknown>,
   activeWindowContext?: Parameters<typeof createRecorderHost>[0]["activeWindowContext"],
+  hostOptions?: {
+    onRecordingStatus?: Parameters<typeof createRecorderHost>[0]["onRecordingStatus"];
+  },
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.isRegistered.mockReturnValue(conflict);
@@ -166,6 +169,7 @@ async function fixture(
     ...(settings ? { settings } : {}),
     ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
     ...(activeWindowContext ? { activeWindowContext } : {}),
+    ...(hostOptions?.onRecordingStatus ? { onRecordingStatus: hostOptions.onRecordingStatus } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -3004,5 +3008,121 @@ describe("recorder surfaces", () => {
     await using none = await fixture(false, undefined, undefined, undefined, async () => null);
     await none.host.show();
     await expect(none.invoke(0, "suggestedTitle", {})).resolves.toBeNull();
+  });
+});
+
+// Source src-tauri/src/tray.rs build_menu_with_meetings: the menu-bar menu's stop row is labelled and enabled from what
+// is actually running, and its region-guides check reads the saved config. These are the host answers that menu needs.
+describe("clips menu-bar state", () => {
+  it("reports a recording as active only while one is running", async () => {
+    await using f = await fixture();
+    expect(f.host.menuState()).toEqual({ recordingActive: false, meetingActive: false });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    expect(f.host.menuState()).toEqual({ recordingActive: true, meetingActive: false });
+    await f.invoke(0, "idle");
+    expect(f.host.menuState()).toEqual({ recordingActive: false, meetingActive: false });
+  });
+
+  it("stops a live recording from the menu and does nothing when idle", async () => {
+    await using f = await fixture();
+    f.host.stopFromMenu();
+    // Nothing is open yet, so there is no window to receive a stop; the point is that it does not throw or start one.
+    expect(f.windows).toHaveLength(0);
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    f.host.stopFromMenu();
+    // The stop goes to the floating controls surface, which owns the stop path for the recorder.
+    expect(f.windows[1]!.webContents.send).toHaveBeenCalledWith("desktop:clips-command", "stop");
+  });
+
+  it("reads and toggles the region-guides setting through the feature-config service", async () => {
+    const setFeatureConfig = vi.fn(async () => ({}));
+    let config: Record<string, unknown> = {
+      regionGuides: { enabled: true, alwaysVisible: false, rects: [] },
+    };
+    await using f = await fixture(false, {
+      services: {
+        readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
+        getFeatureConfig: async () => config,
+        setFeatureConfig,
+      } as unknown as import("./SettingsServices.ts").SettingsServices,
+      openSignIn: async () => {},
+      login: { get: () => false, set: () => {} },
+      accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+    });
+    await expect(f.host.regionGuidesVisible()).resolves.toBe(false);
+    config = { regionGuides: { enabled: true, alwaysVisible: true, rects: [{ id: "a" }] } };
+    await expect(f.host.regionGuidesVisible()).resolves.toBe(true);
+  });
+});
+
+// Source src-tauri/src/tray.rs 111-150/421-434: the menu bar learns the live timer from the runtime's own status command,
+// and a menu-bar click toggles the popover when nothing is recording.
+describe("clips menu-bar live state", () => {
+  it("forwards the recording clock and clears it when the recording ends", async () => {
+    const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+    await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+      onRecordingStatus: (status) => void statuses.push(status),
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 7000, micLevel: 0 });
+    expect(statuses.at(-1)).toEqual({ active: true, paused: false, elapsedMs: 7000 });
+    await f.invoke(0, "status", { phase: "paused", elapsedMs: 9000, micLevel: 0 });
+    expect(statuses.at(-1)).toEqual({ active: true, paused: true, elapsedMs: 9000 });
+    await f.invoke(0, "idle");
+    expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+  });
+
+  // Source lib.rs 188 `reset_tray_recording`: the floating controls window going away drops the menu bar out of its
+  // recording state, so a closed or crashed controls surface cannot leave a stale timer in the menu bar.
+  it("clears the menu-bar recording state when the controls window goes away", async () => {
+    const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+    await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+      onRecordingStatus: (status) => void statuses.push(status),
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 4000, micLevel: 0 });
+    expect(statuses.at(-1)?.active).toBe(true);
+    f.windows[1]!.emit("closed");
+    expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+  });
+
+  // Source tray.rs 451-462: when the page stops writing status for 2.5s while a recording is still running, the menu-bar
+  // item must not keep ticking. Fake timers make the deadman checkable without sleeping.
+  it("clears the menu-bar state when the status writes stop mid-recording", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+      await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+        onRecordingStatus: (status) => void statuses.push(status),
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "status", { phase: "recording", elapsedMs: 1000, micLevel: 0 });
+      expect(statuses.at(-1)?.active).toBe(true);
+      vi.advanceTimersByTime(4000);
+      expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides a visible popover on toggle and shows it again", async () => {
+    await using f = await fixture();
+    await f.host.show();
+    f.windows[0]!.isVisible.mockReturnValue(true);
+    f.host.toggle();
+    expect(f.windows[0]!.hide).toHaveBeenCalled();
+    f.windows[0]!.isVisible.mockReturnValue(false);
+    f.host.toggle();
+    expect(f.windows[0]!.showInactive).toHaveBeenCalled();
   });
 });

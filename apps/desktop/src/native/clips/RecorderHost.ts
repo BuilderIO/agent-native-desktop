@@ -1,4 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the local recorder document and private recovery files.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- Main owns the local recorder document
+// and private recovery files, and the menu-bar deadman mirrors the source tray loop (src-tauri/src/tray.rs 451-462):
+// a wall-clock 1s check that clears a stale recording state.
 import * as Electron from "electron";
 import { DateTime } from "effect";
 import { createBubbleHost } from "./BubbleHost.ts";
@@ -93,6 +95,10 @@ export async function createRecorderHost(options: {
   /** Foreground window used for the suggested clip title; injectable so tests never touch the OS. */
   activeWindowContext?(): Promise<{ appName?: string; windowTitle?: string } | null>;
   registerWindow(window: Electron.BrowserWindow): void;
+  /** Source tray.rs `tray_recording_status`: the menu bar shows the timer and the stop glyph while a recording runs. */
+  onRecordingStatus?(status: { active: boolean; paused: boolean; elapsedMs: number }): void;
+  /** Source tray.rs 421-434: a menu-bar click toggles the popover when nothing is recording. */
+  toggle?(): void;
   onError(error: unknown): void;
 }) {
   const screenRecovery = createScreenPermissionRecovery(
@@ -252,6 +258,24 @@ export async function createRecorderHost(options: {
   const liveSpool = createLiveCaptureSpool(dir);
   let liveCaptureAttempted = false;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+  // Source tray.rs 451-462: a 1s loop clears the menu-bar recording state when the page stops writing status for 2.5s,
+  // so a hung or crashed surface cannot leave a timer ticking in the menu bar.
+  let lastStatusAt = 0;
+  let statusDeadman: ReturnType<typeof setInterval> | undefined;
+  const watchStatusDeadman = () => {
+    lastStatusAt = Date.now();
+    if (statusDeadman) return;
+    statusDeadman = setInterval(() => {
+      if (disposed || !lifetime.active) return;
+      if (Date.now() - lastStatusAt <= 2500) return;
+      options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
+    }, 1000);
+  };
+  const stopStatusDeadman = () => {
+    if (!statusDeadman) return;
+    clearInterval(statusDeadman);
+    statusDeadman = undefined;
+  };
   const current = () => {
     if (disposed || !ownedSession) return false;
     try {
@@ -556,6 +580,9 @@ export async function createRecorderHost(options: {
         });
       window.on("closed", () => {
         if (mode === "bubble") bubbleHost.stop();
+        // Source lib.rs 188: the floating controls window going away resets the menu-bar item.
+        if (mode === "controls")
+          options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
         if (windows.get(mode) === window) windows.delete(mode);
         if (loading.get(mode) === work) loading.delete(mode);
       });
@@ -607,6 +634,10 @@ export async function createRecorderHost(options: {
   });
   function idle() {
     lifetime.send("idle");
+    // Source tray.rs `reset_tray_recording` (lib.rs 188): the menu-bar item drops out of its recording state when the
+    // recording does, whatever ended it - a normal stop, a crash of the popover, or dispose.
+    stopStatusDeadman();
+    options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     overlays.clear();
     void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
@@ -1378,6 +1409,12 @@ export async function createRecorderHost(options: {
             : 0,
       });
       send("controls", lastStatus);
+      watchStatusDeadman();
+      options.onRecordingStatus?.({
+        active: true,
+        paused: payload.phase === "paused",
+        elapsedMs: payload.elapsedMs,
+      });
       return;
     }
     if (
@@ -2060,6 +2097,60 @@ export async function createRecorderHost(options: {
   }
   return {
     show,
+    /** Source tray.rs `toggle_popover`: the menu-bar icon hides the popover when it is already up. */
+    toggle() {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed() && window.isVisible()) {
+        window.hide();
+        return;
+      }
+      void show().catch(options.onError);
+    },
+    /**
+     * What the Clips menu-bar menu needs (src-tauri/src/tray.rs `build_menu_with_meetings`): whether a recording is
+     * running, which decides the stop item's label and enabled state. This desktop build has no meetings section inside
+     * Clips, so that flag is always false.
+     */
+    menuState() {
+      return { recordingActive: active(), meetingActive: false };
+    },
+    /** The menu's stop item: source emits `clips:recorder-stop`, which is this same controls-surface stop. */
+    stopFromMenu() {
+      if (active()) send("controls", "stop");
+    },
+    /** Source tray.rs 270-278: the check item reads `feature_config.region_guides.always_visible`. */
+    async regionGuidesVisible() {
+      const config = await featureConfigForEditor();
+      const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+      return guides?.alwaysVisible === true;
+    },
+    /**
+     * Source tray.rs 363-385 `toggle-region-guides`: flip `always_visible`, open the guide editor when nothing is defined
+     * yet, save through the feature-config service and re-run the guides reconcile - the same path the settings window's
+     * toggle takes.
+     */
+    async toggleRegionGuides(): Promise<boolean> {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      const owner = options.session();
+      const config = (await featureConfigForEditor()) ?? {};
+      const guides = object(config?.regionGuides) ? config.regionGuides : {};
+      const next = !(guides?.alwaysVisible === true);
+      const rects = Array.isArray(guides?.rects) ? guides.rects : [];
+      if (next && rects.length === 0) await openGuidesEditor();
+      await options.settings.services.setFeatureConfig(owner, {
+        ...config,
+        regionGuides: { ...guides, enabled: true, alwaysVisible: next },
+      } as never);
+      await reconcileGuides();
+      return next;
+    },
+    /** Source tray.rs 389-396: toggle the popover webview's devtools. */
+    toggleDevTools() {
+      const window = windows.get("popover");
+      if (!window || window.isDestroyed()) return;
+      if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools();
+      else window.webContents.openDevTools({ mode: "detach" });
+    },
     reconcileSession() {
       if (ownedSession && current()) return;
       let next: Electron.Session | undefined;
