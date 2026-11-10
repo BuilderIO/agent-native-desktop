@@ -762,6 +762,29 @@ describe("recorder page lifecycle", () => {
     expect(f.requests.some((request) => request.command === "recording")).toBe(false);
   });
 
+  // Source app.tsx keeps the camera and microphone previews across a failed start: the popover goes back to idle
+  // with the same device rows under the permission banner (measured 2026-11-09 against the reference capture of the
+  // permission-blocked popover, whose mic row still reads "Default mic"). Our engine used to stop them, which turned
+  // the row into an off "Microphone" and lit nothing.
+  it("keeps the microphone preview when a start attempt fails", async () => {
+    const f = setup({
+      nativeUi: true,
+      prepare: () => Promise.reject(new Error("Screen recording permission required")),
+    });
+    await f.changed("source", "value", "screen:qa");
+    // Open the microphone preview the way the popover does, so the failed start has a live preview to keep.
+    f.node("mic").click();
+    await f.changed("mic-label", "textContent", "Microphone level");
+    const before = f.node("mic").getAttribute("aria-pressed");
+    const labelBefore = f.node("mic-label").textContent;
+    f.confirmStart();
+    // showError runs after the idle notification, so wait on the banner itself rather than on the idle request.
+    await f.changed("error", "textContent", "Screen recording permission required");
+    // The failed start must not flip the microphone row: the source's popover comes back exactly as it was.
+    expect(f.node("mic").getAttribute("aria-pressed")).toBe(before);
+    expect(f.node("mic-label").textContent).toBe(labelBefore);
+  });
+
   it("prepares the account before capture and stops a late stream after startup is revoked", async () => {
     const permission = Promise.withResolvers<Stream>();
     const f = setup({ permission: permission.promise });

@@ -1309,8 +1309,14 @@ export function runRecorderRuntime(nativeUi) {
         setPhase("stopping");
         recorder.stop();
       } else {
+        // A failed start returns the popover to idle with the camera and microphone previews still on: the source
+        // keeps them across the failure, so its device rows read "Default mic" under the permission banner. Reset
+        // everything first (a partially acquired display stream must not leak), then restore the previews it had.
+        const previews = { camera: !!cameraStream, mic: !!micStream };
         setPhase("idle");
         resetAfterCapture();
+        if (previews.camera) await enableCamera(true).catch(() => {});
+        if (previews.mic) await enableMic(true).catch(() => {});
         busy(false);
         $("start-label").textContent = "Start Recording";
         await bridge.request("idle").catch(() => {});
