@@ -3078,6 +3078,43 @@ describe("clips menu-bar live state", () => {
     expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
   });
 
+  // Source lib.rs 188 `reset_tray_recording`: the floating controls window going away drops the menu bar out of its
+  // recording state, so a closed or crashed controls surface cannot leave a stale timer in the menu bar.
+  it("clears the menu-bar recording state when the controls window goes away", async () => {
+    const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+    await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+      onRecordingStatus: (status) => void statuses.push(status),
+    });
+    await f.host.show();
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "status", { phase: "recording", elapsedMs: 4000, micLevel: 0 });
+    expect(statuses.at(-1)?.active).toBe(true);
+    f.windows[1]!.emit("closed");
+    expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+  });
+
+  // Source tray.rs 451-462: when the page stops writing status for 2.5s while a recording is still running, the menu-bar
+  // item must not keep ticking. Fake timers make the deadman checkable without sleeping.
+  it("clears the menu-bar state when the status writes stop mid-recording", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const statuses: { active: boolean; paused: boolean; elapsedMs: number }[] = [];
+      await using f = await fixture(false, undefined, undefined, undefined, undefined, {
+        onRecordingStatus: (status) => void statuses.push(status),
+      });
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "status", { phase: "recording", elapsedMs: 1000, micLevel: 0 });
+      expect(statuses.at(-1)?.active).toBe(true);
+      vi.advanceTimersByTime(4000);
+      expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hides a visible popover on toggle and shows it again", async () => {
     await using f = await fixture();
     await f.host.show();

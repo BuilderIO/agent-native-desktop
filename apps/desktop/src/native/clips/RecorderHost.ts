@@ -1,4 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the local recorder document and private recovery files.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- Main owns the local recorder document
+// and private recovery files, and the menu-bar deadman mirrors the source tray loop (src-tauri/src/tray.rs 451-462):
+// a wall-clock 1s check that clears a stale recording state.
 import * as Electron from "electron";
 import { DateTime } from "effect";
 import { createBubbleHost } from "./BubbleHost.ts";
@@ -256,6 +258,24 @@ export async function createRecorderHost(options: {
   const liveSpool = createLiveCaptureSpool(dir);
   let liveCaptureAttempted = false;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+  // Source tray.rs 451-462: a 1s loop clears the menu-bar recording state when the page stops writing status for 2.5s,
+  // so a hung or crashed surface cannot leave a timer ticking in the menu bar.
+  let lastStatusAt = 0;
+  let statusDeadman: ReturnType<typeof setInterval> | undefined;
+  const watchStatusDeadman = () => {
+    lastStatusAt = Date.now();
+    if (statusDeadman) return;
+    statusDeadman = setInterval(() => {
+      if (disposed || !lifetime.active) return;
+      if (Date.now() - lastStatusAt <= 2500) return;
+      options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
+    }, 1000);
+  };
+  const stopStatusDeadman = () => {
+    if (!statusDeadman) return;
+    clearInterval(statusDeadman);
+    statusDeadman = undefined;
+  };
   const current = () => {
     if (disposed || !ownedSession) return false;
     try {
@@ -560,6 +580,9 @@ export async function createRecorderHost(options: {
         });
       window.on("closed", () => {
         if (mode === "bubble") bubbleHost.stop();
+        // Source lib.rs 188: the floating controls window going away resets the menu-bar item.
+        if (mode === "controls")
+          options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
         if (windows.get(mode) === window) windows.delete(mode);
         if (loading.get(mode) === work) loading.delete(mode);
       });
@@ -611,6 +634,10 @@ export async function createRecorderHost(options: {
   });
   function idle() {
     lifetime.send("idle");
+    // Source tray.rs `reset_tray_recording` (lib.rs 188): the menu-bar item drops out of its recording state when the
+    // recording does, whatever ended it - a normal stop, a crash of the popover, or dispose.
+    stopStatusDeadman();
+    options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     overlays.clear();
     void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
@@ -1382,6 +1409,7 @@ export async function createRecorderHost(options: {
             : 0,
       });
       send("controls", lastStatus);
+      watchStatusDeadman();
       options.onRecordingStatus?.({
         active: true,
         paused: payload.phase === "paused",
@@ -1423,7 +1451,6 @@ export async function createRecorderHost(options: {
     }
     if (command === "idle") {
       idle();
-      options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
       await show();
       return;
     }
