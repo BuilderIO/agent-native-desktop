@@ -1199,6 +1199,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
                   (lastState.recording || lastState.pendingFinish)
                 ) {
                   expanded = true;
+                  // One line per decision, so a hover that never opens the panel says which gate stopped it.
+                  options.log?.("widget: pointer is over the pill; opening the transcript");
                   void renderTranscript(lastState).catch(() => {});
                 }
               } else if (expanded && !hoverClose) {
