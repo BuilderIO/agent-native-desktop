@@ -77,6 +77,8 @@ import {
   createMeetingMenuSession,
   meetingProviderIcon,
   meetingSettingsAdapter,
+  meetingAppJoinLink,
+  meetingAppInstalled,
   readMeetingIdentity,
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
@@ -886,7 +888,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Pressing the widget's join control opens the meeting link in the system browser or its app,
     // then the note starts. The original does the same in its notice `click` case; ours opened the
     // note and never launched the meeting, which is the bug Steve reported on 11/6.
-    openJoinUrl: (url) => {
+    openJoinUrl: async (url) => {
       let host = "unparseable link";
       try {
         const target = new URL(url);
@@ -895,7 +897,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           return;
         }
         host = target.host;
-        void Electron.shell.openExternal(target.href).then(
+        // Hand the call to the client the person already has, the way the reference does, so the browser is
+        // not asked to open a second copy of it first. Without the client installed the plain address is all
+        // there is, which is also the reference's fallback.
+        const client = meetingAppJoinLink(target.href);
+        const href =
+          client && (await meetingAppInstalled().catch(() => false)) ? client : target.href;
+        if (href !== target.href)
+          logMeeting(`notice: handing the meeting to the installed client (${host})`);
+        await Electron.shell.openExternal(href).then(
           () => logMeeting(`notice: opened the meeting link (${host})`),
           (failure) =>
             logMeeting(

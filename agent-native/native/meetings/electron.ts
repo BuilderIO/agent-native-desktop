@@ -219,6 +219,7 @@ export {
 export { createMeetingMenuSession } from "./menubar-session.ts";
 
 export { meetingProviderIcon } from "./provider-icons.ts";
+export { meetingAppJoinLink, meetingAppInstalled } from "./join-link.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
 
