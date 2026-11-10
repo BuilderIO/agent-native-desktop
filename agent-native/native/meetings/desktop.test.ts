@@ -2072,6 +2072,26 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("a failed meeting operation leaves its reason in the log", async () => {
+  // Item 9 of the M5 report: the page only says "Could not record or transcribe audio", so without a reason
+  // line the log cannot name the step that failed. Every report() now writes one.
+  const lines: string[] = [];
+  const f = fixture({ log: (line: string) => lines.push(line) });
+  await f.desktop.enable();
+  f.deny();
+  f.actions().startRecording();
+  await tick();
+  NodeAssert.ok(
+    lines.some((line) => line.startsWith("meeting failed: ")),
+    `expected a reason line, got: ${lines.join(" | ")}`,
+  );
+  NodeAssert.ok(
+    lines.some((line) => line.includes("Meeting capture permission required")),
+    lines.join(" | "),
+  );
+  await f.desktop.dispose();
+});
+
 NodeTest.test(
   "muting a detected app suppresses its offer while recording and calendar remain independent",
   async () => {
