@@ -1,4 +1,5 @@
 import { parseMeetingPreferences, type MeetingPreferences } from "./preferences.ts";
+import { surfaceStyles } from "./surface-styles.ts";
 import {
   configureMeetingPanel,
   meetingPanelOptions,
@@ -177,7 +178,10 @@ interface Controller {
   run(id: string, arg: string | undefined): void;
 }
 
-const styles = `:root{color-scheme:light dark;--surface:#fff;--ink:#26251f;--muted:#6f6d63;--border:#0000001a;--fill:#f1efe7;--accent:#4a5b16;--accent-ink:#fff;--warn:#9c3d18;--good:#2f6b2f}
+// The shared sheet brings the surface palette (--surface/--ink/--muted/--hairline and the dark equivalents); this module
+// keeps only the tokens it owns. --border used to be its own name for the same hairline.
+const styles = `${surfaceStyles}
+:root{--border:var(--hairline);--fill:#f1efe7;--accent:#4a5b16;--accent-ink:#fff;--warn:#9c3d18;--good:#2f6b2f}
 @media (prefers-color-scheme:dark){:root{--surface:#302f2c;--ink:#f5f4ef;--muted:#a7a59c;--border:#ffffff1f;--fill:#232220;--accent:#8ea125;--accent-ink:#1c1c17;--warn:#e0906d;--good:#bdd8b5}}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:var(--ink);font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{padding:6px}
 .card{display:flex;flex-direction:column;gap:8px;height:100%;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 24px #00000026}
@@ -257,7 +261,7 @@ function initials(name: string): string {
   return (letters || "?").toUpperCase().slice(0, 2);
 }
 
-function page(inner: string, variant = ""): string {
+export function page(inner: string, variant = ""): string {
   const body = variant ? ` class="${variant}"` : "";
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${styles}</style></head><body${body}>${inner}</body></html>`;
 }
