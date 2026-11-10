@@ -35,6 +35,8 @@ import { createMeetingHostFixture } from "./MeetingHostFixture.ts";
 import { createMeetingCaptureAccess, prepareCaptureWith } from "./MeetingCaptureAccess.ts";
 import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
 import { captureDiagnostic } from "./meetingAudioDiagnostics.ts";
+import type { MeetingAudioDiagnostic } from "./meetingAudioDiagnostics.ts";
+import { observeTranscribePosts } from "./meetingAudioTranscribeWatch.ts";
 import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
@@ -299,6 +301,22 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     : startupLoginMessage !== undefined
       ? { source: "other", message: startupLoginMessage }
       : undefined;
+  /**
+   * The one sink for meeting-audio diagnostics: a stage, an outcome and a redacted detail, never the audio or
+   * the page. Wrapped because a trace sink must not be able to turn one capture failure into another.
+   */
+  const logMeetingAudio = (diagnostic: MeetingAudioDiagnostic) => {
+    try {
+      Effect.runSync(
+        Effect.logWarning(diagnostic.detail, {
+          stage: diagnostic.stage,
+          outcome: diagnostic.outcome,
+        }),
+      );
+    } catch {
+      // Ignored on purpose: see above.
+    }
+  };
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
       const session = background.get(origin);
@@ -345,6 +363,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   const watchSession = (session: Electron.Session, origin: string) => {
     if (watched.has(session)) return;
+    // Purely observational: registering a listener on webRequest answers no permission and rewrites no
+    // request, so it cannot change the capture it describes.
+    try {
+      observeTranscribePosts(session, logMeetingAudio);
+    } catch {
+      // A session without webRequest still works; it just cannot name a transcribe status.
+    }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
       if (origin === meetingOrigin && background.get(origin) === session) {
@@ -1759,22 +1784,14 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // The page shows "Could not record or transcribe audio." for several different causes; a command that
     // throws is one we can name here, so the trace keeps the stage instead of only the page's sentence.
     recordAudioFailure: (command, error) => {
-      const diagnostic = captureDiagnostic({
-        phase: `meeting-recording:${command}`,
-        frames: 0,
-        failed: true,
-        reason: error instanceof Error ? error.name : typeof error,
-      });
-      try {
-        Effect.runSync(
-          Effect.logWarning(diagnostic.detail, {
-            stage: diagnostic.stage,
-            outcome: diagnostic.outcome,
-          }),
-        );
-      } catch {
-        // A diagnostic must never turn a capture failure into a different one.
-      }
+      logMeetingAudio(
+        captureDiagnostic({
+          phase: `meeting-recording:${command}`,
+          frames: 0,
+          failed: true,
+          reason: error instanceof Error ? error.name : typeof error,
+        }),
+      );
     },
     authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
