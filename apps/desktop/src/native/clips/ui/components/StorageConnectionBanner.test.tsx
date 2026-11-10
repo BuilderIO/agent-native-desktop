@@ -8,11 +8,12 @@ describe("storage connection banner", () => {
     const html = renderToStaticMarkup(<StorageConnectionBanner onConnect={() => {}} />);
     expect(html).toContain("storage-flow-banner");
     expect(html).toContain("Connect storage to upload your clips");
+    // Source app.tsx:500 verbatim: this sentence is about the product's storage, not the macOS app row, so it keeps
+    // the product name the rest of this app's copy uses. (The Agent-Native rename stays in the permission copy.)
     expect(html).toContain(
-      "Agent-Native is 100% free and open source, so you need to hook up a way to store your clips.",
+      "Clips is 100% free and open source, so you need to hook up a way to store your clips.",
     );
-    // The standalone product name would send people looking for an app that is not installed.
-    expect(html).not.toContain("Clips is 100% free");
+    expect(html).not.toContain("Agent-Native is 100% free");
     expect(html).toContain("storage-flow-connect");
     expect(html).toContain("Connect");
   });
