@@ -2,7 +2,9 @@ import {
   renderMeetingSurface,
   renderMeetingSurfaceBody,
   surfaceMorphScript,
+  type SurfaceMenuEntry,
 } from "./surface-components.ts";
+import { notificationApplicationLabel } from "./notification-applications.ts";
 import type { MeetingAudioLevels } from "./audio-levels.ts";
 import type { LiveMeetingNote } from "./live-note.ts";
 /** Background-only meeting surfaces. The host owns Electron objects and the action implementations. */
@@ -115,6 +117,11 @@ export interface SurfaceActions {
   inactivityResume?(): void;
   /** Dismiss the auto-stop toast. */
   inactivityDismiss?(): void;
+  /**
+   * `Turn off notifications for <app>` on a detected notice. The original stores the triggering app in
+   * `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647, `turn_off_notifications_for_app`).
+   */
+  silenceDetectedApp?(id: string): void;
 }
 export interface MenuEntry {
   label: string;
@@ -257,6 +264,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   // original does in its `click` case (main index.js 162786-162800): openExternal(joinURI) then
   // newDocument. Ours started the note and never opened the meeting.
   let noticeJoinUrl: string | undefined;
+  // The detected (mic-app) trigger, canonicalised to a notification application id, so the notice can
+  // offer `Turn off notifications for <app>` the way the original does.
+  let noticeDetectedApp: string | undefined;
+  let noticeMenuOpen = false;
   let offerTitle = "";
   let offerHovered = false;
   let offerRemaining = 20_000;
@@ -342,7 +353,27 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     noticeAppIcon = undefined;
     noticeJoinApp = undefined;
     noticeJoinUrl = undefined;
+    noticeDetectedApp = undefined;
+    noticeMenuOpen = false;
+    stopPointerWatch("notice");
   }
+  // The original's menu rows and their conditions (notification chunk 1208-1265): Join Meeting only with a
+  // join URI, Open Granola, a separator, Turn off notifications for <app> only for a known meeting app,
+  // then Change Notification Settings. Its Cancel row needs auto-start counting, which we do not have.
+  function noticeMenuEntries(): SurfaceMenuEntry[] {
+    const entries: SurfaceMenuEntry[] = [];
+    if (noticeJoinUrl) entries.push({ id: "join", label: "Join Meeting" });
+    entries.push({ id: "open", label: "Open Meeting Notes" });
+    entries.push({ separator: true });
+    const app = noticeDetectedApp;
+    const appLabel = app ? notificationApplicationLabel(app) : undefined;
+    if (app && appLabel)
+      entries.push({ id: "mute", label: `Turn off notifications for ${appLabel}` });
+    entries.push({ id: "settings", label: "Change Notification Settings" });
+    return entries;
+  }
+  const noticeMenuActionIds = () =>
+    noticeMenuEntries().flatMap((entry) => ("id" in entry ? [entry.id] : []));
   function acceptRecording() {
     if (!current() || !recordingOffer || pendingFinish) return;
     if (compactOffer) {
@@ -401,6 +432,34 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     settings: () => options.actions.openSettings(),
     quick: () => options.actions.openQuickChat?.(),
     dismiss: () => hide("notice"),
+    // The notice's disclosure chevron and its backdrop both toggle the menu; every row then closes the
+    // notice the way the original's rows do before they dispatch.
+    menu: () => {
+      void setNoticeMenu(!noticeMenuOpen).catch(() => {});
+    },
+    // The original's `Open Granola` row creates the note and closes the notice first (chunk 1208-1245).
+    open: () => {
+      hide("notice");
+      options.actions.newNote();
+    },
+    join: () => {
+      const url = noticeJoinUrl;
+      if (!url || !options.openJoinUrl) return;
+      hide("notice");
+      options.log?.(`notice: opening the meeting link from the menu (${joinHost(url)})`);
+      try {
+        void options.openJoinUrl(url);
+      } catch {
+        options.log?.("notice: meeting link launch failed");
+      }
+    },
+    mute: () => {
+      const app = noticeDetectedApp;
+      if (!app) return;
+      hide("notice");
+      options.log?.(`notice: turning off notifications for a detected app`);
+      options.actions.silenceDetectedApp?.(app);
+    },
     "inactivity-keep": () => options.actions.inactivityKeep?.(),
     "inactivity-stop": () => options.actions.stopRecording(),
     "inactivity-resume": () => options.actions.inactivityResume?.(),
@@ -685,6 +744,73 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       positionSurface(kind, w, bounds.width, bounds.height, bounds);
     }
   }
+  // The original grows its notification window while the dropdown is open and restores the card height
+  // when it closes (main index.js 157675-157690). Only the height changes: the card keeps its top edge and
+  // the menu is drawn over the extra room, so nothing inside the card moves.
+  async function setNoticeMenu(open: boolean) {
+    if (noticeMenuOpen === open) return;
+    const w = windows.get("notice");
+    const version = versions.get("notice");
+    const bounds = surfaceBounds.get("notice");
+    if (
+      !w ||
+      w.isDestroyed() ||
+      version === undefined ||
+      windowRoles.get(w) !== "notice" ||
+      !bounds ||
+      !active.has("notice") ||
+      !w.webContents.executeJavaScript
+    )
+      return;
+    noticeMenuOpen = open;
+    const measured = await w.webContents.executeJavaScript(`(() => {
+      if (document.body.dataset.meterVersion !== ${JSON.stringify(`notice:${version}`)}) return null;
+      const stack = document.querySelector('.notice-stack');
+      const card = document.querySelector('.notice-card');
+      const menu = document.querySelector('.notice-menu');
+      if (!stack || !card || !menu) return null;
+      stack.dataset.menu = ${JSON.stringify(open ? "open" : "closed")};
+      const toggle = document.querySelector('.notice-toggle button');
+      if (toggle) toggle.setAttribute('aria-expanded', ${JSON.stringify(open ? "true" : "false")});
+      return { card: card.offsetHeight, menu: ${open ? "menu.offsetHeight" : "0"} };
+    })()`);
+    if (!current() || versions.get("notice") !== version || w.isDestroyed()) return;
+    if (!measured || typeof measured !== "object") return;
+    const value = measured as { card?: unknown; menu?: unknown };
+    if (typeof value.card !== "number" || !Number.isFinite(value.card) || value.card <= 0) return;
+    if (typeof value.menu !== "number" || !Number.isFinite(value.menu) || value.menu < 0) return;
+    bounds.height = Math.min(
+      Math.max(1, options.workArea().height - 4),
+      Math.ceil(value.card + (open ? value.menu + 6 : 0)) + 24,
+    );
+    w.setBounds(bounds);
+    if (open) watchNoticeMenu(bounds);
+    else stopPointerWatch("notice");
+  }
+  /** A click anywhere else dismisses the menu; the notice window is what sees that click. */
+  function watchNoticeMenu(bounds: { x: number; y: number; width: number; height: number }) {
+    stopPointerWatch("notice");
+    if (!options.cursorPoint || options.backgroundProof) return;
+    const version = versions.get("notice");
+    const timer = setInterval(() => {
+      if (!current() || !noticeMenuOpen || versions.get("notice") !== version) {
+        stopPointerWatch("notice");
+        return;
+      }
+      const point = options.cursorPoint!();
+      if (
+        point.x >= bounds.x &&
+        point.x < bounds.x + bounds.width &&
+        point.y >= bounds.y &&
+        point.y < bounds.y + bounds.height
+      )
+        return;
+      stopPointerWatch("notice");
+      void setNoticeMenu(false).catch(() => {});
+    }, 100);
+    timer.unref();
+    pointerTimers.set("notice", timer);
+  }
   function render(
     kind: Kind,
     title: string,
@@ -709,6 +835,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
         if (epoch !== generation || versions.get(kind) !== version) return;
+        // A fresh document always draws the menu closed, at card height.
+        if (kind === "notice") noticeMenuOpen = false;
         const w = getWindow(kind);
         const [width, height] = kind === "offer" && !title.trim() ? [123, 152] : dimensions[kind];
         const bounds = positionSurface(kind, w, width, height);
@@ -722,7 +850,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           actions: new Set(
             kind === "quick" && options.actions.submitQuickChat
               ? ["chat"]
-              : links.map(([id]) => id),
+              : kind === "notice"
+                ? [...links.map(([id]) => id), ...noticeMenuActionIds(), "menu"]
+                : links.map(([id]) => id),
           ),
         });
         let transcriptScrollTop: number | undefined;
@@ -805,6 +935,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
               noticeCalendar,
               noticeAppIcon,
               noticeCanJoin: !!noticeJoinUrl,
+              noticeMenu: kind === "notice" ? noticeMenuEntries() : undefined,
+              noticeMenuOpen: kind === "notice" ? noticeMenuOpen : undefined,
             };
             // The recording pill and its transcript panel are long-lived: patch the page that is already
             // up so hover, scroll and running transitions survive a state change. Anything else, or a page
@@ -1299,6 +1431,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       noticeCalendar = calendar;
       noticeJoinApp = joinApp;
       noticeJoinUrl = joinUrl;
+      noticeDetectedApp = detectedApp;
       const token = noticeToken;
       noticeAppIcon = undefined;
       const iconKey = detectedApp ?? joinApp?.toLowerCase();

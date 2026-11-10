@@ -49,6 +49,11 @@ function fixture(
         this.scripts.push(script);
         await this.measurementGate;
         if (script.includes("data-surface-morph")) return this.morphAccepts;
+        if (script.includes("notice-menu"))
+          return {
+            card: 66,
+            menu: script.includes('stack.dataset.menu = "open"') ? 96 : 0,
+          };
         if (script.includes(".offer-card")) return { x: 4, y: 3, width: 96, height: 116 };
         return script.includes(".recording-pill")
           ? { x: 4, y: 4, width: 34, height: 62 }
@@ -166,6 +171,7 @@ function fixture(
       openSettings: () => calls.push("settings"),
       openMeeting: (id) => calls.push(id),
       openQuickChat: () => calls.push("quick"),
+      silenceDetectedApp: (id) => calls.push(`mute:${id}`),
       ...(submit
         ? {
             submitQuickChat: (prompt: string) => {
@@ -1818,6 +1824,14 @@ NodeTest.test("the notice action is the source's 48 px segmented button", () => 
 });
 
 /** The primary control's label, read off the anchor itself so a stray match elsewhere cannot pass it. */
+/** The disclosure menu's rows, in document order, from a rendered notice document. */
+function menuLabels(html: string): string[] {
+  const menu = /<div class="notice-menu">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "";
+  return [...menu.matchAll(/<button type="submit">([^<]+)<\/button>/g)].map((m) => m[1]!);
+}
+const tick = async () => {
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+};
 function noticePrimary(html: string): string {
   return /<a[^>]*class="primary"[^>]*aria-label="([^"]*)"/.exec(html)?.[1] ?? "";
 }
@@ -1912,6 +1926,146 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "the notice's disclosure menu carries the original's rows, in its order",
+  async () => {
+    // Original notification chunk 1208-1265: `Join Meeting` only with a join URI, `Open Granola`, a
+    // separator, `Turn off notifications for <app>` only for a mic-app trigger, then
+    // `Change Notification Settings`. The primary button is a segmented control with a disclosure
+    // chevron (1154-1210), which we had no equivalent of at all.
+    const f = fixture();
+    await f.surfaces.showAskToRecord(
+      "QA menu",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      "https://example.com/qa-meeting",
+    );
+    const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+    NodeAssert.match(html, /class="notice-action-group"/);
+    NodeAssert.match(html, /class="notice-toggle"/);
+    NodeAssert.match(html, /class="notice-menu"/);
+    NodeAssert.match(html, /class="notice-backdrop"/);
+    NodeAssert.match(html, /data-menu="closed"/);
+    // A calendar notice has no detected app, so there is nothing to silence.
+    NodeAssert.deepEqual(menuLabels(html), [
+      "Join Meeting",
+      "Open Meeting Notes",
+      "Change Notification Settings",
+    ]);
+    NodeAssert.equal(html.includes("Turn off notifications for"), false);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a detected notice offers to silence the app that triggered it", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA detected menu",
+    "started",
+    undefined,
+    "Zoom",
+    false,
+    "QA standup",
+    undefined,
+    undefined,
+    "us.zoom.xos",
+  );
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.deepEqual(menuLabels(html), [
+    "Open Meeting Notes",
+    "Turn off notifications for Zoom",
+    "Change Notification Settings",
+  ]);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("mute"));
+  NodeAssert.deepEqual(f.calls, ["mute:us.zoom.xos"]);
+  NodeAssert.equal(notice.hidden, 1, "the notice goes away with the app it silences");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "the menu opens over the live document and grows the window instead of reloading",
+  async () => {
+    // The original resizes the notification window while its dropdown is open
+    // (`notification-dropdown-open`, main index.js 157675-157683) and keeps the card in place. A reload
+    // here would replay the card's entrance animation on every menu click.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA menu size", "started", undefined, "Zoom", true);
+    const notice = f.windows[0]!;
+    const loads = notice.loads.length;
+    const closed = notice.bounds!.height;
+    notice.navigate(notice.action("menu"));
+    await tick();
+    NodeAssert.equal(notice.loads.length, loads, "the document is patched, not reloaded");
+    NodeAssert.ok(
+      notice.scripts.some((script) => script.includes('stack.dataset.menu = "open"')),
+      "the live page was told to open",
+    );
+    NodeAssert.equal(
+      notice.bounds!.height,
+      66 + 96 + 6 + 24,
+      "the window grows to card + menu + 24",
+    );
+    notice.navigate(notice.action("menu"));
+    await tick();
+    NodeAssert.equal(notice.bounds!.height, closed, "closing restores the card height");
+    NodeAssert.equal(
+      notice.bounds!.y,
+      4,
+      "the card keeps its top edge while the window grows down",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("each menu row dispatches the action it names and the notice closes", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA menu rows",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://example.com/qa-meeting-row",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("open"));
+  NodeAssert.deepEqual(f.calls, ["new"]);
+  NodeAssert.equal(notice.hidden, 1);
+  f.surfaces.dispose();
+
+  const g = fixture();
+  await g.surfaces.showAskToRecord(
+    "QA menu rows",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://example.com/qa-meeting-row",
+  );
+  const joined = g.windows[0]!;
+  joined.navigate(joined.action("join"));
+  NodeAssert.deepEqual(g.joinOpens, ["https://example.com/qa-meeting-row"]);
+  NodeAssert.deepEqual(g.calls, [], "joining from the menu does not also start a note");
+  NodeAssert.equal(joined.hidden, 1);
+  g.surfaces.dispose();
+
+  const h = fixture();
+  await h.surfaces.showAskToRecord("QA menu rows", "started", undefined, "Zoom", true);
+  const settings = h.windows[0]!;
+  settings.navigate(settings.action("settings"));
+  NodeAssert.deepEqual(h.calls, ["settings"]);
+  h.surfaces.dispose();
+});
 
 NodeTest.test("a notice without a join link opens no link", async () => {
   const f = fixture();
