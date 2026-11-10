@@ -55,6 +55,13 @@ export function isKnownNotificationApplicationId(id: unknown): id is string {
   return typeof id === "string" && applicationIds.has(id);
 }
 
+/** The person-facing name of a detected application, for copy such as "Turn off notifications for Zoom". */
+export function notificationApplicationLabel(id: unknown): string | undefined {
+  if (typeof id !== "string") return;
+  const canonical = canonicalIds.get(id.toLowerCase()) ?? id;
+  return applications.find((application) => application.id === canonical)?.label;
+}
+
 function canonicalApplicationId(id: unknown): string | undefined {
   return typeof id === "string" ? canonicalIds.get(id.toLowerCase()) : undefined;
 }

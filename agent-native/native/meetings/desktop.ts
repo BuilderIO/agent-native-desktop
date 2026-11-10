@@ -3,7 +3,11 @@ import {
   createNotificationPreferencesAdapter,
   type NotificationPreferencesBackend,
 } from "./notification-preferences.ts";
-import { isDetectedNotificationSilenced } from "./notification-applications.ts";
+import {
+  isDetectedNotificationSilenced,
+  isKnownNotificationApplicationId,
+  notificationApplicationId,
+} from "./notification-applications.ts";
 import {
   createMeetingPreferencesStore,
   defaultMeetingPreferences,
@@ -203,6 +207,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   };
   let recording = false;
   let pendingFinish = false;
+  let transcriptionWarning = false;
   let inactivityWarning: { autoStopAt: number | null } | null = null;
   let inactivityStop: { minutes: number } | null = null;
   let inactivityWarningTimer: ReturnType<typeof setTimeout> | undefined;
@@ -282,6 +287,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     inactivityStop = null;
   };
   const clearLive = () => {
+    transcriptionWarning = false;
     if (liveTimer) clearTimeout(liveTimer);
     liveTimer = undefined;
     liveAbort?.abort();
@@ -332,6 +338,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recording,
         pendingFinish,
         ...(liveNote ? { liveNote } : {}),
+        ...(transcriptionWarning ? { transcriptionWarning } : {}),
         ...(inactivityWarning ? { inactivityWarning } : {}),
         ...(inactivityStop ? { inactivityStop } : {}),
       })
@@ -549,6 +556,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
     onState(state) {
       if (!flowOwner || !current(flowOwner)) return;
       recording = state === "recording" || state === "stopping";
+      const hadLiveNote = recordingNote !== undefined;
       // A recording that has just started is activity: the quiet period counts from here.
       if (state === "recording") noteActivity();
       if (state === "stopping") {
@@ -564,6 +572,11 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         recordingEpoch++;
         if (state !== "error") pendingFinish = false;
       }
+      // The original keeps the nub up when transcription errors, swapping the capture indicator for a
+      // spinner and adding the pill's `!` badge (nub 6959-6972, 6025-6033, 8345-8346); hiding it here
+      // is the "widget disappeared mid-call" report. clearLive() drops the note, so this is decided from
+      // the note that was live when the error arrived.
+      transcriptionWarning = state === "error" && hadLiveNote;
       options.onState?.(state);
       if (state === "recording") {
         void refreshLiveNote().catch(report);
@@ -671,11 +684,14 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
             typeof meeting?.title === "string" ? meeting.title.trim() : "",
             joinAppName(meeting?.joinUrl ?? meeting?.join_url),
             joinLink(meeting?.joinUrl ?? meeting?.join_url),
-            typeof notice.event.browserBundleId === "string"
-              ? notice.event.browserBundleId
-              : typeof platform === "string" && callAppNames[platform]
-                ? platform
-                : undefined,
+            // A known application id lets the notice read its own icon and offer
+            // `Turn off notifications for <app>`; older detector events only name a platform.
+            notificationApplicationId(notice.event) ??
+              (typeof notice.event.browserBundleId === "string"
+                ? notice.event.browserBundleId
+                : typeof platform === "string" && callAppNames[platform]
+                  ? platform
+                  : undefined),
           )
           .then(() => {
             if (callNotice && current(presentationOwner) && pendingNotice === notice)
@@ -811,6 +827,7 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               typeof meeting?.title === "string" ? meeting.title.trim() : "",
               joinAppName(meeting?.joinUrl ?? meeting?.join_url),
               joinLink(meeting?.joinUrl ?? meeting?.join_url),
+              notificationApplicationId(notice.event),
             );
           } catch {
             /* An ended or revoked notice must not return. */
@@ -863,6 +880,28 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
       assertCurrent(run);
       options.openNote(id, { reveal: false });
     });
+  const silenceDetectedApp = async (appId: string, run: Owner) => {
+    await authorize(run);
+    assertCurrent(run);
+    if (!isKnownNotificationApplicationId(appId)) return;
+    if (notificationPreferences.silencedAppIds.includes(appId)) return;
+    // The adapter's revision check can lose a race with another write; one retry is enough, because a
+    // second stale revision means someone else is still writing.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await notificationAdapter.updateNotificationPreferences(
+        {
+          expectedRevision: preferenceRevision,
+          silencedAppIds: [...notificationPreferences.silencedAppIds, appId],
+        },
+        () => current(run) && !disposed,
+      );
+      if (result.status === "ok") {
+        options.log?.("meetings: notifications silenced for the detected app");
+        return;
+      }
+      if (result.status !== "stale_revision") return;
+    }
+  };
   const safe = (action: () => Promise<unknown>) => () => {
     void action().catch(report);
   };
@@ -996,6 +1035,13 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
               if (recordingNote) options.openNote(recordingNote);
               else options.openNotes();
             }),
+            // `Turn off notifications for <app>` on a detected notice. The original appends the trigger
+            // to `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647,
+            // `turn_off_notifications_for_app`), which is why the notice disappears with it.
+            silenceDetectedApp: (appId: string) => {
+              // `safe` drops arguments, and this action needs the application id.
+              void silenceDetectedApp(appId, run).catch(report);
+            },
             openSettings: safe(async () => {
               await authorize(run);
               assertCurrent(run);

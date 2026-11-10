@@ -142,6 +142,7 @@ function fixture(
     noticeCallTitles: (string | undefined)[] = [],
     noticeJoinApps: (string | undefined)[] = [],
     noticeJoinUrls: (string | undefined)[] = [],
+    noticeDetectedApps: (string | undefined)[] = [],
     startedTitles: string[] = [];
   let fetchHook:
     | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
@@ -244,6 +245,7 @@ function fixture(
           callTitle?: string,
           joinApp?: string,
           joinUrl?: string,
+          detectedApp?: string,
         ) => {
           await noticeHook?.();
           notices.push(title);
@@ -253,6 +255,7 @@ function fixture(
           noticeCallTitles.push(callTitle);
           noticeJoinApps.push(joinApp);
           noticeJoinUrls.push(joinUrl);
+          noticeDetectedApps.push(detectedApp);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -319,6 +322,7 @@ function fixture(
     noticeCallTitles,
     noticeJoinApps,
     noticeJoinUrls,
+    noticeDetectedApps,
     openReveals,
     startedTitles,
     prompts,
@@ -1941,6 +1945,34 @@ NodeTest.test("a joinnable notice hands the surface the meeting link itself", as
 });
 
 NodeTest.test(
+  "a detected notice names the app that triggered it and can turn its notifications off",
+  async () => {
+    // The original's notice menu row is `Turn off notifications for <app>`, and it appends the trigger to
+    // `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647). Our surface needs the
+    // canonical application id for that, not the raw detector platform.
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    NodeAssert.equal(f.noticeDetectedApps[0], "us.zoom.xos");
+    NodeAssert.ok(
+      typeof f.actions().silenceDetectedApp === "function",
+      "the notice can silence the app it names",
+    );
+    f.actions().silenceDetectedApp!("us.zoom.xos");
+    await tick();
+    const read = await f.desktop.readNotificationPreferences();
+    if (read.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.deepEqual(read.snapshot.silencedAppIds, ["us.zoom.xos"]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1, "a silenced app does not offer another note");
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
   "notification toggles remain independent and CAS fences legacy audio changes",
   async () => {
     const f = fixture();
@@ -2304,3 +2336,18 @@ NodeTest.test("the feature stays off when the account configures no timeouts", a
   );
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "a flow error during a recording reaches the widget as a warning, not a hide",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    f.flowState("error");
+    await tick();
+    const view = f.views.findLast((entry) => entry.transcriptionWarning);
+    NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
+    NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
+    await f.desktop.dispose();
+  },
+);
