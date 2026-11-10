@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   IconNotes,
   IconX,
+  IconChevronDown,
   IconChevronRight,
   IconPlayerStop,
   IconRotateClockwise,
@@ -14,6 +15,13 @@ import type { LiveMeetingNote } from "./live-note.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
 export type SurfaceKind = "dock" | "notice" | "quick" | "corner" | "transcript" | "offer";
+/**
+ * One row of the notice's disclosure menu. The original builds the same list in its notification card
+ * (notification chunk 1208-1265): `Join Meeting` only when the event carries a join URI, then
+ * `Open Granola`, a separator, `Turn off notifications for <app>` only for a call triggered by a
+ * meeting app, and `Change Notification Settings`.
+ */
+export type SurfaceMenuEntry = { id: string; label: string } | { separator: true };
 type Action = [string, string];
 type Props = {
   kind: SurfaceKind;
@@ -33,6 +41,9 @@ type Props = {
   noticeCalendar?: boolean | undefined;
   noticeCanJoin?: boolean | undefined;
   noticeAppIcon?: string | undefined;
+  /** The disclosure menu's rows, in the original's order (notification chunk 1208-1265). */
+  noticeMenu?: SurfaceMenuEntry[] | undefined;
+  noticeMenuOpen?: boolean | undefined;
   /** A `!` badge on the pill while transcription is in an error state (nub 6025-6033). */
   transcriptionWarning?: boolean | undefined;
 };
@@ -51,6 +62,13 @@ function ActionLink({
     "a",
     { href: prefix + action[0], className, title: action[1], "aria-label": action[1] },
     children ?? action[1],
+  );
+}
+function MenuItem({ action, prefix, label }: { action: Action; prefix: string; label: string }) {
+  return h(
+    "form",
+    { className: "notice-menu-item", method: "get", action: prefix + action[0] },
+    h("button", { type: "submit" }, label),
   );
 }
 function OfferButton({
@@ -214,40 +232,85 @@ function MeetingNotice(props: Props & { prefix: string }) {
     primaryAction[0] === "start" && props.noticeCanJoin && props.noticeCalendar !== false
       ? "& open Meeting Notes"
       : null;
+  const menu = props.noticeMenu ?? [];
   return h(
-    "section",
-    { className: "notice-card", "aria-label": phase },
-    h("span", { className: mark, "aria-hidden": true }),
-    h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
+    "div",
+    { className: "notice-stack", "data-menu": props.noticeMenuOpen ? "open" : "closed" },
     h(
-      ActionLink,
-      { action: primaryAction, prefix: props.prefix, className: "primary" },
+      "section",
+      { className: "notice-card", "aria-label": phase },
+      h("span", { className: mark, "aria-hidden": true }),
+      h("div", { className: "notice-copy" }, h("strong", null, props.title), h("p", null, body)),
+      // The original's action is a segmented control: the primary segment plus a disclosure chevron that
+      // opens the menu (notification chunk 1154-1210: `flex shrink-0 rounded-xl shadow-xs`, primary
+      // `rounded-r-none`, disclosure `h-12 rounded-l-none border-l-0 p-1.5`).
       h(
-        "span",
-        { "data-notice-icon": "", style: { display: "contents" } },
-        props.noticeCanJoin &&
-          props.noticeAppIcon &&
-          /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(props.noticeAppIcon)
-          ? h("img", {
-              src: props.noticeAppIcon,
-              width: 24,
-              height: 24,
-              alt: "",
-              style: { borderRadius: 6 },
-            })
-          : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
+        "div",
+        { className: "notice-action-group" },
+        h(
+          ActionLink,
+          { action: primaryAction, prefix: props.prefix, className: "primary" },
+          h(
+            "span",
+            { "data-notice-icon": "", style: { display: "contents" } },
+            props.noticeCanJoin &&
+              props.noticeAppIcon &&
+              /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(props.noticeAppIcon)
+              ? h("img", {
+                  src: props.noticeAppIcon,
+                  width: 24,
+                  height: 24,
+                  alt: "",
+                  style: { borderRadius: 6 },
+                })
+              : h(props.noticeCanJoin ? IconVideo : IconNotes, { size: 24, stroke: 1.7 }),
+          ),
+          h(
+            "span",
+            { className: "primary-copy" },
+            h("span", null, label),
+            sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
+          ),
+        ),
+        h(
+          "form",
+          { className: "notice-toggle", method: "get", action: props.prefix + "menu" },
+          h(
+            "button",
+            {
+              type: "submit",
+              "aria-label": "More actions",
+              "aria-expanded": props.noticeMenuOpen ? "true" : "false",
+            },
+            h(IconChevronDown, { size: 14 }),
+          ),
+        ),
       ),
       h(
-        "span",
-        { className: "primary-copy" },
-        h("span", null, label),
-        sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
+        ActionLink,
+        { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
+        h(IconX, { size: 14 }),
       ),
+      h("a", {
+        className: "notice-backdrop",
+        href: props.prefix + "menu",
+        "aria-label": "Close the menu",
+        tabIndex: -1,
+      }),
     ),
     h(
-      ActionLink,
-      { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
-      h(IconX, { size: 14 }),
+      "div",
+      { className: "notice-menu" },
+      ...menu.map((entry, index) =>
+        "separator" in entry
+          ? h("span", { className: "notice-menu-separator", key: `s${index}` })
+          : h(MenuItem, {
+              action: [entry.id, entry.label],
+              prefix: props.prefix,
+              label: entry.label,
+              key: entry.id,
+            }),
+      ),
     ),
   );
 }
