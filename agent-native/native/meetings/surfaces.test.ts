@@ -2371,3 +2371,31 @@ NodeTest.test(
     g.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "an error during a live recording keeps the pill, with the warning badge",
+  async () => {
+    // The original never hides the nub for an error: the pill stays with `face: working` and a `!` badge
+    // (nub 6025-6033 badge classes, 6959-6972 spinner, 8345-8346 the state the badge is keyed on).
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    const hiddenBefore = pill.hidden;
+    await f.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+    NodeAssert.equal(pill.hidden, hiddenBefore, "the pill is not hidden by the error");
+    const html = decodeURIComponent(pill.loads.at(-1)!);
+    NodeAssert.match(html, /transcription-warning/);
+    NodeAssert.match(html, />!</);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("an idle state without a warning still clears the pill", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const pill = f.windows[0]!;
+  const before = pill.hidden;
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.ok(pill.hidden > before, "no warning and no recording still hides it");
+  f.surfaces.dispose();
+});
