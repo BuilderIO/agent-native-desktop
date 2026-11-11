@@ -345,17 +345,22 @@ function RecordingPill(props: Props & { prefix: string }) {
               "span",
               { className: "pill-transcript" },
               h("span", { className: "capture-tint", "aria-hidden": true }),
-              h(
-                "span",
-                { className: "live-meter", "aria-hidden": true },
-                ...[0, 1].map((half) =>
-                  h(
+              // Not capturing yet, or transcription is in an error state: the reference swaps the meter for
+              // its spinner (nub 6959-6972: `transcriptionState` starting/error -> a size-3 spinner at 40%
+              // white). A frozen meter on a dead capture channel was Steve's "three static green dots".
+              props.starting || props.transcriptionWarning
+                ? h("span", { className: "pill-spinner", "aria-hidden": true })
+                : h(
                     "span",
-                    { className: "meter-half", key: half },
-                    ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                    { className: "live-meter", "aria-hidden": true },
+                    ...[0, 1].map((half) =>
+                      h(
+                        "span",
+                        { className: "meter-half", key: half },
+                        ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                      ),
+                    ),
                   ),
-                ),
-              ),
             ),
           )
         : null,

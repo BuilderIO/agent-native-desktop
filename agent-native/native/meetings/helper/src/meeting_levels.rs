@@ -86,9 +86,7 @@ impl MeetingLevels {
         let mut levels = Vec::new();
         for value in completed {
             self.latest_microphone = Some(value);
-            if let Some(levels_value) = self.paired() {
-                levels.push(levels_value);
-            }
+            levels.push(self.sample(value, self.system_rms()));
         }
         levels
     }
@@ -108,28 +106,34 @@ impl MeetingLevels {
         let mut levels = Vec::new();
         for value in completed {
             self.latest_system = Some(value);
-            if let Some(levels_value) = self.paired() {
-                levels.push(levels_value);
-            }
+            levels.push(self.sample(self.microphone_rms(), value));
         }
         levels
     }
 
-    fn paired(&self) -> Option<MeetingAudioLevels> {
-        let microphone_rms = self.latest_microphone?;
-        let system_rms = if self.system_enabled {
-            self.latest_system?
+    /// The last system value, or silence while the tap has not produced a window yet.
+    fn system_rms(&self) -> f32 {
+        if self.system_enabled {
+            self.latest_system.unwrap_or(0.0)
         } else {
             0.0
-        };
-        Some(MeetingAudioLevels {
+        }
+    }
+
+    /// The last microphone value, or silence while the microphone has not produced a window yet.
+    fn microphone_rms(&self) -> f32 {
+        self.latest_microphone.unwrap_or(0.0)
+    }
+
+    fn sample(&self, microphone_rms: f32, system_rms: f32) -> MeetingAudioLevels {
+        MeetingAudioLevels {
             microphone_rms,
             system_rms,
             system_enabled: self.system_enabled,
             // Native capture does not observe logical, device, or OS mute state.
             microphone_muted: None,
             system_muted: None,
-        })
+        }
     }
 }
 
@@ -187,8 +191,14 @@ mod tests {
 
     #[test]
     fn microphone_and_system_are_reported_as_separate_rms_channels() {
+        // Each channel now reports on its own: the microphone used to be held back until the system tap had
+        // produced a window, and one stalled channel silenced the whole meter (the frozen bar row players saw).
         let mut levels = MeetingLevels::new(true);
-        assert!(levels.push_microphone(&[0.25, 0.25], 20.0).is_empty());
+        let microphone_first = levels.push_microphone(&[0.25, 0.25], 20.0);
+        assert_eq!(microphone_first.len(), 1);
+        assert_eq!(microphone_first[0].microphone_rms, 0.25);
+        assert_eq!(microphone_first[0].system_rms, 0.0);
+        assert!(microphone_first[0].system_enabled);
         let complete = levels.push_system(&[-0.5, 0.5], 20.0);
         assert_eq!(complete.len(), 1);
         assert_eq!(complete[0].microphone_rms, 0.25);
@@ -196,5 +206,27 @@ mod tests {
         assert!(complete[0].system_enabled);
         assert_eq!(complete[0].microphone_muted, None);
         assert_eq!(complete[0].system_muted, None);
+    }
+
+    #[test]
+    fn microphone_levels_keep_flowing_while_the_system_tap_is_stalled() {
+        // A system tap that stops delivering (device switch, a tap that only produces while another app plays)
+        // used to zero out `latest_system` and, with it, every microphone level for the rest of the call.
+        let mut levels = MeetingLevels::new(true);
+        assert_eq!(levels.push_microphone(&[0.5, 0.5], 20.0).len(), 1);
+        assert_eq!(levels.push_system(&[0.5, 0.5], 20.0).len(), 1);
+        // The tap reports an unusable rate, so it clears its own last value...
+        assert!(levels.push_system(&[0.5, 0.5], f64::NAN).is_empty());
+        // ...and the microphone keeps reporting (rounded down to silence for the system side).
+        let microphone = levels.push_microphone(&[1.0, 1.0], 20.0);
+        assert_eq!(microphone.len(), 1);
+        assert_eq!(microphone[0].microphone_rms, 1.0);
+        assert_eq!(microphone[0].system_rms, 0.0);
+        assert!(microphone[0].system_enabled);
+        // A late system window still carries the last microphone value.
+        let system = levels.push_system(&[0.5, 0.5], 20.0);
+        assert_eq!(system.len(), 1);
+        assert_eq!(system[0].microphone_rms, 1.0);
+        assert_eq!(system[0].system_rms, 0.5);
     }
 }

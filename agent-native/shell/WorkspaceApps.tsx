@@ -245,16 +245,48 @@ export function setOpenAppChatHandler(handler: ((appKey: string) => void) | null
   openAppChatHandler = handler;
 }
 
-let appMode: WorkspaceAppMode = (() => {
+/**
+ * The person's saved layout choice, read once before the shell paints. First run has no saved value: the chat column is
+ * open, and that first choice is written so every later launch restores it (Steve 11-10: "remember what state it was last
+ * in when i closed and default to that").
+ */
+const storedAppMode = (): WorkspaceAppMode | null => {
   try {
-    if (typeof window === "undefined") return "fullPage";
-    return window.localStorage.getItem(APP_MODE_STORAGE_KEY) === "panel" ? "panel" : "fullPage";
+    if (typeof window === "undefined") return null;
+    const saved = window.localStorage.getItem(APP_MODE_STORAGE_KEY);
+    return saved === "panel" || saved === "fullPage" ? saved : null;
   } catch {
-    return "fullPage";
+    return null;
   }
-})();
-export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
+};
+const bootMode: WorkspaceAppMode = storedAppMode() ?? "panel";
+let appMode: WorkspaceAppMode = bootMode;
+/**
+ * True once a person has chosen the layout in this launch. Until then the saved choice is authoritative: a reveal that a
+ * launch path runs on its own (restoring a draft, re-selecting an app) must not overwrite what the person left behind.
+ */
+let modeChosenByUser = false;
+
+/** Change the layout for this session only. A programmatic reveal must not rewrite the saved choice. */
+export function applyWorkspaceAppMode(mode: WorkspaceAppMode) {
   if (appMode === mode) return;
+  appMode = mode;
+  notify();
+}
+
+/** Change the layout and remember it. Only a control the person uses may call this. */
+export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
+  modeChosenByUser = true;
+  if (appMode === mode) {
+    // The value can already match (opening an app in the saved layout): still record the choice, so the launch-time
+    // restore below cannot pull the person back to a value they just replaced.
+    try {
+      window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
+    } catch {
+      // A private or full storage area must not break switching apps.
+    }
+    return;
+  }
   appMode = mode;
   try {
     window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
@@ -262,6 +294,40 @@ export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
     // A private or full storage area must not break switching apps.
   }
   notify();
+}
+
+/**
+ * Launch window. For a couple of seconds after the shell starts, the layout the person saved is what renders, whatever
+ * a launch path (restoring a draft, re-selecting the app, a host activation) tries to reveal. After that window the live
+ * mode is authoritative again, so a click that reveals the chat for a new thread still works (QA-zero row 53).
+ */
+const LAUNCH_LAYOUT_WINDOW_MS = 2000;
+const launchStartedAt = typeof performance !== "undefined" ? performance.now() : 0;
+const inLaunchWindow = () =>
+  !modeChosenByUser &&
+  (typeof performance === "undefined" ||
+    performance.now() - launchStartedAt < LAUNCH_LAYOUT_WINDOW_MS);
+
+/** What the shell renders: the saved layout during launch, the live layout afterwards. */
+export function effectiveWorkspaceAppMode(): WorkspaceAppMode {
+  return inLaunchWindow() ? bootMode : appMode;
+}
+
+/**
+ * Record the first-run choice once, so a launch with no saved value still opens the same way next time. Runs off the
+ * boot task, never gated on the launch window.
+ */
+if (typeof window !== "undefined" && storedAppMode() === null) {
+  const remember = () => {
+    if (storedAppMode() !== null) return;
+    try {
+      window.localStorage.setItem(APP_MODE_STORAGE_KEY, bootMode);
+    } catch {
+      // Persistence is best-effort; the opening layout still applies.
+    }
+  };
+  if (typeof queueMicrotask === "function") queueMicrotask(remember);
+  if (typeof window.setTimeout === "function") window.setTimeout(remember, 0);
 }
 export function currentWorkspaceAppMode(): WorkspaceAppMode {
   return appMode;
@@ -272,8 +338,8 @@ export function useWorkspaceAppMode() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => appMode,
-    () => "fullPage" as const,
+    effectiveWorkspaceAppMode,
+    () => "panel" as const,
   );
 }
 // Least-recently-used first. Only the per-guest bridge mode fills this; the
@@ -484,7 +550,9 @@ export function workspaceAppSettingsRequestFor(
  * full-width app switches to the split layout instead of leaving the chat hidden. */
 export function revealWorkspaceAppChat(): boolean {
   if (!selected || appMode !== "fullPage") return false;
-  setWorkspaceAppMode("panel");
+  // A reveal is the shell reacting to a launch or navigation path, not the person choosing a layout: change this launch
+  // only, and let the saved choice decide what the next launch opens with (Steve 11-10 chat-column bug).
+  applyWorkspaceAppMode("panel");
   return true;
 }
 

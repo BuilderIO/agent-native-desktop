@@ -1089,7 +1089,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
-      void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
     },
     onRevoked() {
@@ -1782,16 +1781,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           report(error);
         }
       }
-      if (changed && !disposed) await menuSession?.refresh();
+      if (changed && !disposed) await menuSession?.refresh().catch(report);
     } finally {
       resolvingBackground = false;
     }
   };
-  yield* Effect.promise(resolveMissingBackground);
-  const backgroundResolution = yield* Effect.promise(resolveMissingBackground).pipe(
-    Effect.repeat(Schedule.spaced("1 second")),
-    Effect.forkScoped,
-  );
+  // Every step of background resolution is a convenience: none of them is worth the app failing to start
+  // (shell-ux#67). The catch is on the boundary as well as on each step, so a future step added here cannot
+  // reintroduce the abort by throwing.
+  yield* Effect.promise(() => resolveMissingBackground().catch(report));
+  const backgroundResolution = yield* Effect.promise(() =>
+    resolveMissingBackground().catch(report),
+  ).pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
   const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))
