@@ -10,6 +10,7 @@ import { autoUpdater } from "electron-updater";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { configureQaUpdater, type QaUpdaterResult } from "./QaUpdateConfiguration.ts";
+import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
 import { qaRelaunchMarkerPath } from "./QaUpdateRelaunch.ts";
 
 type AutoUpdater = typeof autoUpdater;
@@ -22,22 +23,12 @@ const QA_UPDATE_FLAG = "--agent-native-proof-update";
 // installer from the update Squirrel already staged.
 const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
 
-function drivePlatformInstall(platform: NodeJS.Platform): void {
-  if (platform !== "darwin") return;
-  try {
-    const { autoUpdater: platformUpdater } = require("electron") as typeof import("electron");
-    if (typeof platformUpdater?.quitAndInstall === "function") platformUpdater.quitAndInstall();
-  } catch {
-    // A failed fallback leaves the app running; the next launch reports the install did not apply.
-  }
-}
-
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
 ): Effect.Effect<void, never, never> {
   if (platform !== "darwin") return Effect.void;
   return Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS).pipe(
-    Effect.andThen(Effect.sync(() => drivePlatformInstall(platform))),
+    Effect.andThen(Effect.sync(() => drivePlatformInstall(platform, autoUpdater))),
     Effect.forkDetach,
     Effect.asVoid,
   );
