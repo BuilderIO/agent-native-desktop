@@ -1098,7 +1098,11 @@ export const make = Effect.gen(function* () {
       }
       yield* Ref.set(updaterConfiguredRef, true);
 
-      yield* electronUpdater.setAutoDownload(false);
+      // Download as soon as an update is offered. With this false the app logged "update available"
+      // every five minutes and never fetched anything until somebody pressed a control that, on the
+      // machine Steve reported from, produced no download at all - the update simply never arrived.
+      // Installing is still explicit: autoInstallOnAppQuit stays false, so nothing restarts on its own.
+      yield* electronUpdater.setAutoDownload(true);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
