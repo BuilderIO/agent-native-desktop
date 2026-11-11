@@ -14,6 +14,8 @@ const request = {
   url: "https://labs.agent-native.com/mail-2/approve?code=qa-code",
   message: "Show the user this link and ask them to sign in to Mail and approve access.",
   appName: "Mail",
+  actionName: null,
+  preCleared: false,
 };
 
 describe("TimelineAppApprovalCard", () => {

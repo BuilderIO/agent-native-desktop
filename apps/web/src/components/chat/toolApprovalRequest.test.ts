@@ -14,13 +14,55 @@ describe("approvalRequestFromToolData", () => {
       url: "https://labs.agent-native.com/approve?code=abc",
       message: pending.message,
       appName: null,
+      actionName: null,
+      preCleared: false,
     });
+  });
+
+  it("reads an action an app held for review, with the action's name", () => {
+    expect(
+      approvalRequestFromToolData({
+        status: "needs_approval",
+        kind: "action",
+        url: "https://labs.agent-native.com/mail-2/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+        actionName: "manage-gmail-thread",
+        appName: "Mail",
+        message: "Mail is waiting for the user to approve manage-gmail-thread.",
+      }),
+    ).toMatchObject({ appName: "Mail", actionName: "manage-gmail-thread", preCleared: false });
+    expect(
+      approvalRequestFromToolData({
+        status: "needs_approval",
+        kind: "action",
+        preCleared: true,
+        url: "https://labs.agent-native.com/mail-2/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+        actionName: "manage-gmail-thread",
+      }),
+    ).toMatchObject({ preCleared: true });
   });
 
   it("reads it from a nested approval field, and keeps the app name when one is given", () => {
     expect(
       approvalRequestFromToolData({ approval: { ...pending, appName: "Mail" }, appName: "Mail" }),
-    ).toEqual({ url: pending.verificationUrl, message: pending.message, appName: "Mail" });
+    ).toEqual({
+      url: pending.verificationUrl,
+      message: pending.message,
+      appName: "Mail",
+      actionName: null,
+      preCleared: false,
+    });
+  });
+
+  it("reads it from a tool row whose output is an MCP result with JSON text", () => {
+    expect(
+      approvalRequestFromToolData({
+        input: { app: "mail" },
+        output: {
+          content: [{ type: "text", text: JSON.stringify(pending) }],
+          structuredContent: null,
+        },
+      })?.url,
+    ).toBe(pending.verificationUrl);
   });
 
   it("reads the same JSON delivered as text", () => {

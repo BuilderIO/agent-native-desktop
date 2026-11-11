@@ -16,6 +16,7 @@ import {
   AgentNativeAppError,
   unreachableMessage,
   callAppTool,
+  type AppToolCallResult,
   describeApp,
   mcpUrlFor,
   pollDeviceAuthorization,
@@ -101,12 +102,17 @@ export class AgentNativeApps extends Context.Service<
       connection: AgentNativeAppConnection,
       tool: string,
       args: unknown,
-    ) => Effect.Effect<
-      { readonly isError: boolean; readonly text: string; readonly structured?: unknown },
-      AgentNativeAppError
-    >;
+    ) => Effect.Effect<AppToolCallResult, AgentNativeAppError>;
     /** Records that `scope` has read `tool`'s full description; true when it already had. */
     readonly markRead: (scope: string, entry: AgentNativeAppEntry, tool: string) => boolean;
+    /** Records whether `scope`'s exact call is held for a review the chat answers itself; true when it already was. */
+    readonly trackHeld: (
+      scope: string,
+      entry: AgentNativeAppEntry,
+      tool: string,
+      args: unknown,
+      held: boolean,
+    ) => boolean;
   }
 >()("t3/agentNativeApps/AgentNativeApps") {}
 
@@ -147,6 +153,7 @@ const make = Effect.gen(function* () {
     }
   >();
   const read = new Set<string>();
+  const heldCalls = new Set<string>();
 
   const stored = Effect.fn("AgentNativeApps.stored")(function* (entry: AgentNativeAppEntry) {
     const bytes = yield* store.get(secretName(entry.app)).pipe(Effect.orElseSucceed(Option.none));
@@ -281,6 +288,12 @@ const make = Effect.gen(function* () {
       if (read.has(key)) return true;
       read.add(key);
       return false;
+    },
+    trackHeld: (scope, entry, tool, args, held) => {
+      const key = JSON.stringify([scope, entry.app, tool, args]);
+      const was = heldCalls.delete(key);
+      if (held) heldCalls.add(key);
+      return was;
     },
   });
 });

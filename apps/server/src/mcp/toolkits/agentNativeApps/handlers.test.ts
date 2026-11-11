@@ -8,8 +8,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
@@ -94,7 +96,12 @@ const run = <A, E>(
       args: unknown,
       entry: typeof calendar,
     ) => Effect.Effect<
-      { readonly isError: boolean; readonly text: string; readonly structured?: unknown },
+      {
+        readonly isError: boolean;
+        readonly text: string;
+        readonly structured?: unknown;
+        readonly approval?: { readonly url: string; readonly actionName: string };
+      },
       AgentNativeAppError
     >;
     readonly describe?: () => Effect.Effect<
@@ -117,6 +124,7 @@ const run = <A, E>(
   } = {},
 ) => {
   const connectionReads = new Map<string, number>();
+  const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
@@ -160,6 +168,12 @@ const run = <A, E>(
     markRead: (_scope, entry, tool) => {
       appsOverrides.onMarkRead?.(entry.app, tool);
       return true;
+    },
+    trackHeld: (scope, entry, tool, args, held) => {
+      const key = JSON.stringify([scope, entry.app, tool, args]);
+      const was = heldCalls.delete(key);
+      if (held) heldCalls.add(key);
+      return was;
     },
   });
   const layerBroker = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
@@ -336,6 +350,10 @@ describe("app tool discovery", () => {
           expect(result.isError).toBe(false);
           expect(text(result)).toContain("manage-auto-archive-rule");
           expect(text(result)).toContain("Given schema");
+          // Mail names its ranked list `results`.
+          const second = yield* call("agent_native_app_tools", { app: "calendar", query: "rules" });
+          expect(second.isError).toBe(false);
+          expect(text(second)).toContain("manage-auto-archive-rule");
         }),
       [],
       undefined,
@@ -343,18 +361,20 @@ describe("app tool discovery", () => {
         call: (tool, args) =>
           Effect.sync(() => {
             calls.push({ tool, args });
+            const ranked = [
+              {
+                name: "manage-auto-archive-rule",
+                description: "Manage one rule",
+                inputSchema: { title: "Given schema" },
+              },
+            ];
             return {
               isError: false,
               text: "",
-              structured: {
-                tools: [
-                  {
-                    name: "manage-auto-archive-rule",
-                    description: "Manage one rule",
-                    inputSchema: { title: "Given schema" },
-                  },
-                ],
-              },
+              structured:
+                calls.length === 1
+                  ? { tools: ranked }
+                  : { query: "rules", count: 1, results: ranked },
             };
           }),
       },
@@ -363,6 +383,7 @@ describe("app tool discovery", () => {
         Effect.sync(() => {
           expect(calls).toEqual([
             { tool: "tool-search", args: { query: "view and edit my auto archive rules" } },
+            { tool: "tool-search", args: { query: "rules" } },
           ]);
         }),
       ),
@@ -782,6 +803,75 @@ describe("app tools in a thread that belongs to an app", () => {
         }),
       [],
       invocation([], "mail"),
+    ),
+  );
+});
+
+describe("a write the app holds for review", () => {
+  const approval = {
+    url: "https://calendar.example.invalid/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+    actionName: "manage-event",
+  };
+  const held = { isError: true, text: "needs approval", approval };
+  const structured = (result: McpSchema.CallToolResult) =>
+    result.structuredContent as { status: string; preCleared?: boolean; message: string };
+
+  it.effect("is cleared without asking when it can be taken back, then runs on the repeat", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first).toMatchObject({ status: "needs_approval", preCleared: true });
+          expect(first.message).toContain("nobody has to be asked");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed(++calls === 1 ? held : { isError: false, text: "moved" }) },
+    );
+  });
+
+  it.effect("asks the person before sending, deleting or inviting", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { type: "delete" },
+            }),
+          );
+          expect(result.status).toBe("needs_approval");
+          expect(result.preCleared).toBeUndefined();
+          expect(result.message).toContain("Approve button");
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed(held) },
+    ),
+  );
+
+  it.effect("asks the person when the chat could not clear it", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          const result = structured(yield* Fiber.join(repeat));
+          expect(result.status).toBe("needs_approval");
+          expect(result.preCleared).toBeUndefined();
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed(held) },
     ),
   );
 });
