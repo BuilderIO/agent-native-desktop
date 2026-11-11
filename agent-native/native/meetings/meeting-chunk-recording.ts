@@ -2,7 +2,6 @@ import { meetingAppEndpoint, meetingJournalMatchesApp } from "./app-endpoint.ts"
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
 
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 
@@ -25,6 +24,25 @@ export interface BoundCaptureSession {
   assertValid(): void;
   fetch: CaptureFetch;
 }
+/** A cancellable sleep that uses the global timer, so tests can drive the retry backoff deterministically. */
+function retryPause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function captureRecordingDirectory(userData: string, appId: string, recordingId: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(recordingId))
     throw new Error("Invalid recording ID");
@@ -41,6 +59,26 @@ type Context = {
   scope: string;
   baseUrl: string;
 };
+/**
+ * Failed upload cycles the widget tolerates before it is told the call failed: `upload` retries each chunk
+ * itself first, then this many cycles (~15 s at the backoff below) have to fail before the error state is
+ * the truth. Every cycle is logged with its reason, so a blip is never hidden, only not fatal.
+ */
+const UPLOAD_FAILURES_BEFORE_REPORT = 5;
+
+/** What a failed upload cycle means: keep retrying (and log), or tell the widget the call has failed. */
+export function uploadFailureOutcome(
+  consecutiveFailures: number,
+  fatal: boolean,
+): "report" | "retry" {
+  return fatal || consecutiveFailures >= UPLOAD_FAILURES_BEFORE_REPORT ? "report" : "retry";
+}
+
+/** Backoff between failed upload cycles, capped so a long outage keeps trying every half minute. */
+export function uploadRetryDelayMs(consecutiveFailures: number): number {
+  return Math.min(30_000, 500 * 2 ** Math.max(0, consecutiveFailures - 1));
+}
+
 type Owned = Context & { session?: BoundCaptureSession };
 type Active = {
   context: Owned;
@@ -92,6 +130,7 @@ export class MeetingChunkRecording {
   private readonly terminateCapture: (appId: string) => Promise<void>;
   private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
+  private readonly log: (line: string) => void;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -103,6 +142,7 @@ export class MeetingChunkRecording {
     },
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
     sources: { systemAudio: boolean } = { systemAudio: true },
+    log: (line: string) => void = () => {},
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
     this.captureSystem = sources.systemAudio;
@@ -113,6 +153,7 @@ export class MeetingChunkRecording {
     this.report = report;
     this.terminateCapture = terminateCapture;
     this.bindSession = bindSession;
+    this.log = log;
   }
 
   private validate(context: Owned): void {
@@ -300,20 +341,35 @@ export class MeetingChunkRecording {
       active.worker = work;
       void work.then(
         () => {
+          if (active.failures > 0)
+            this.log(
+              `meetings: the audio upload recovered after ${active.failures} failed attempts`,
+            );
           active.failures = 0;
           if (active.worker === work) active.worker = null;
           this.schedule(active, 1000);
         },
         (error: unknown) => {
           if (active.worker === work) active.worker = null;
-          if (!active.abort.signal.aborted) {
-            this.report(error);
-            if (error instanceof ChunkUploadError && !error.retryable) {
-              active.fatal = error;
-              return;
-            }
-            this.schedule(active, Math.min(30000, 500 * 2 ** active.failures++));
+          if (active.abort.signal.aborted) return;
+          const fatal = error instanceof ChunkUploadError && !error.retryable;
+          active.failures += 1;
+          // A retryable failure used to reach the widget on the first failed cycle, which put the dock into
+          // its terminal error state: the meter stopped, the live note was dropped and the `!` badge
+          // appeared - the "bars stop, then static dots, then !" report. The recording was never dead;
+          // it was retrying. Report only once the failure is sustained, and log every cycle.
+          if (uploadFailureOutcome(active.failures, fatal) === "report") this.report(error);
+          else
+            this.log(
+              `meetings: the audio upload failed (attempt ${active.failures}); retrying: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          if (fatal) {
+            active.fatal = error as Error;
+            return;
           }
+          this.schedule(active, uploadRetryDelayMs(active.failures));
         },
       );
     }, delay);
@@ -340,9 +396,7 @@ export class MeetingChunkRecording {
           attempt >= 3
         )
           throw error;
-        await NodeTimersPromises.setTimeout(250 * 2 ** attempt, undefined, {
-          signal: active.abort.signal,
-        });
+        await retryPause(250 * 2 ** attempt, active.abort.signal);
       }
     }
   }
