@@ -62,6 +62,28 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("downloads an offered update itself, and still never installs on its own", () => {
+    // Steve, on a machine that showed "update available" every five minutes: the update never arrived.
+    // With autoDownload false nothing fetches until a control asks, so an offer can sit there forever.
+    const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.deepEqual(
+          harness.autoDownloadValues(),
+          [true],
+          "configuration must ask the updater to fetch an offered release",
+        );
+        assert.equal(
+          harness.quitAndInstalls(),
+          0,
+          "fetching must not restart the app: installing stays an explicit action",
+        );
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
     // The reason text names OUR setting now (brand rule: user-visible copy must not show another project's identifier).
     // This case keeps using the pre-rename variable on purpose, so the fallback stays covered by the same assertion.
