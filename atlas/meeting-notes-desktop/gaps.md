@@ -176,3 +176,26 @@ menu bar is shared code that this lane does not own; this is the itemised diff f
 - gaps to close before building: we have no `join_meeting` action (we hold the join URL but never open it),
   no per-app notification mute preference, and the menu needs the resize IPC above. The primary button's
   click path is also unproven (poster dead), so a menu behind it cannot be verified natively yet.
+
+### Level display: what a capture that stops reporting must look like (11/10 15:4x)
+
+The M5 saw two different frozen meters and they are two different defects.
+
+1. **A cleared stream** (`onAudioLevelsCleared` -> `setAudioLevels(null)`) painted the resting offsets and armed no
+   watchdog, so the bars never moved again while the recording stayed live. That is what a capture channel going away
+   looks like, with no error at all. The reference animates the meter whenever it has no gain to draw (nub
+   `nub-mzdBUjNK.js:470-495`), so a cleared stream now starts the same self-animation and logs
+   `widget: the level stream cleared; animating the meter on its own`.
+2. **An error state** (transcription failed) is a _different_ face in the reference: `transcriptionState` `starting`
+   or `error` replaces the capture row with a 12 px spinner at 40 % white (`nub-mzdBUjNK.js:6959-6972`, ring recipe
+   `:4116`) next to the `!` badge, and never draws a meter at all. Ours kept drawing `.live-meter` there, which is why
+   the report reads "bars stop, three static green dots, yellow `!`".
+
+Both are fixed in the dock (team-dmg `40d0e84e0d` and its follow-up PR #329). What is **not** fixed is why the capture
+stops: that needs the M5's own log (`meeting failed: …` from `03c50c30`, `widget: hiding the recording dock`,
+`widget: no audio levels arrived`, and now the new cleared-stream line) on a build carrying these commits.
+
+Related helper contract, corrected here: the helper used to emit a level only when _both_ channels had a current
+window (`MeetingLevels::paired()`), so a stalled system tap silenced the microphone level for the rest of the call.
+Each channel now reports on its own and the other side falls back to its last value/silence, matching the app-side
+meter's single gain `max(microphone, system)`.
