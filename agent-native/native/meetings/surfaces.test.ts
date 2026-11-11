@@ -1000,15 +1000,46 @@ NodeTest.skip(
   },
 );
 
-NodeTest.test("both recording capsule rows open the note without toggling transcript", async () => {
+// Retires "both recording capsule rows open the note without toggling transcript" (which asserted two note
+// links in the capsule). Steve's 11-10 08:48 report, item 8, says the capsule has "two buttons cickable vs
+// one" and the reference has one; the rows now live inside a single target, so the old count is wrong by
+// intent rather than by accident. The rows still open the note, once, through that one target.
+NodeTest.test("a hover that opens the transcript says so in the log", async () => {
+  // Item 7 of the M5 report: hovering the pill does not open the panel there, and nothing in the log says
+  // whether the pointer sampler ever fired or which gate stopped it. This line makes the next run answerable.
+  const f = fixture();
+  const state = { upcoming: [], recording: true };
+  await f.surfaces.update(state);
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    false,
+    "nothing is logged before a pointer is over the pill",
+  );
+  await f.hover(state);
+  await f.surfaces.update(state);
+  NodeAssert.ok(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    f.logLines.join(" | "),
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the recording capsule is one click target that opens the note", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
   const pill = f.windows[0]!;
   const html = decodeURIComponent(pill.loads.at(-1)!);
-  const rows = [...html.matchAll(/href="([^"]+\/notes)"/g)].map((match) => match[1]!);
-  NodeAssert.equal(rows.length, 2);
-  for (const action of rows) pill.navigate(action);
-  NodeAssert.deepEqual(f.calls, ["notes", "notes"]);
+  const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const anchors = [...capsule.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="([^"]*)"/g)];
+  NodeAssert.equal(anchors.length, 1, "the capsule has one hit target");
+  NodeAssert.match(anchors[0]![2]!, /pill-target/);
+  NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
+  NodeAssert.match(
+    capsule,
+    /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-transcript"/,
+  );
+  pill.navigate(anchors[0]![1]!);
+  NodeAssert.deepEqual(f.calls, ["notes"]);
   NodeAssert.equal(f.windows.length, 1);
   f.surfaces.dispose();
 });
@@ -1549,9 +1580,12 @@ NodeTest.test("meter silence turns warning colored and clear restores minimum", 
   t.mock.timers.tick(3001);
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#BD4A30/);
+  // A cleared stream no longer paints the minimum offsets and stops: it starts the meter's own animation
+  // (nub 470-495), so a capture channel that stops reporting cannot leave a frozen bar row on screen.
+  const beforeClear = w.scripts.length;
   f.surfaces.setAudioLevels(null);
-  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
-  NodeAssert.match(w.scripts.at(-1)!, /\[8\.5,8\.5,8\.5\]/);
+  NodeAssert.ok(w.scripts.length > beforeClear, "clearing hands the meter its own animation");
+  NodeAssert.doesNotMatch(w.scripts.at(-1)!, /#BD4A30/, "and the warning colour is gone");
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
   f.surfaces.dispose();
@@ -1917,6 +1951,70 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "pressing Start draws the recording pill before the note and the capture exist",
+  async () => {
+    // Creating the note and starting capture are network and session work that takes seconds; the press has
+    // to answer in under 100 ms, so the pill is drawn from the press itself and the real state lands over it.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA start feedback", "started", undefined, "Zoom", true);
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    // The pill renders from the press; the load and pointer work still take a few turns of the loop.
+    for (let i = 0; i < 80; i++) await Promise.resolve();
+    const dock = f.windows.find((w) => w !== notice);
+    NodeAssert.ok(dock, "the pill window is created from the press");
+    NodeAssert.equal(dock.shown, 1, "and it is shown without waiting for a state update");
+    NodeAssert.deepEqual(
+      { width: dock.bounds?.width, height: dock.bounds?.height },
+      { width: 42, height: 70 },
+      "it is the recording pill, not another card",
+    );
+    NodeAssert.match(decodeURIComponent(dock.loads.at(-1)!), /Starting/);
+    NodeAssert.deepEqual(f.calls, ["start"], "the real start still runs exactly once");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a start that fails takes the optimistic pill back down", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA start rollback", "started", undefined, "Zoom", true);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const dock = f.windows.find((w) => w !== notice)!;
+  NodeAssert.equal(dock.shown, 1);
+  await f.surfaces.recordingStartFailed?.();
+  NodeAssert.ok(dock.hidden > 0, "the pill is gone: it never recorded");
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the pill keeps breathing when the audio level stream goes quiet", async (t) => {
+  // A producer that stops reporting must not leave the meter frozen mid-call: the reference animates it on its
+  // own whenever it has no gain to draw (nub 470-495), and a stale level is exactly that case.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "11111111-1111-4111-8111-111111111111",
+    microphone: 0.4,
+    system: 0,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  const written = dock.scripts.length;
+  t.mock.timers.tick(2000);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter keeps moving once the level stream stops",
+  );
+  f.surfaces.dispose();
+});
 
 NodeTest.test("the transcript bubbles carry the source's own type and bubble box", () => {
   // nub chunk 2054-2086: the utterance column is `px-4 py-1.5 first:pt-0 last:pb-0`, the bubble is
@@ -2582,6 +2680,103 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test("the warning badge stays inside the 42x70 dock window", async () => {
+  // Steve 11/10: the yellow `!` was clipped by the dock window's top-right edge. The badge is
+  // 18 px at -4/-4 of the pill (nub 6025-6033), and the pill sits in the window's 4 px body
+  // padding, so the overhang must anchor to the pill and fit inside that inset.
+  const inset = /body\.dock\{padding:(\d+)px\}/.exec(surfaceStyles)?.[1];
+  NodeAssert.equal(inset, "4", "the dock body keeps the window's 4 px inset");
+  const pad = Number(inset);
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill\{position:relative;/,
+    "the badge must anchor to the pill, not to the window viewport",
+  );
+  const badge = /\.transcription-warning\{([^}]*)\}/.exec(surfaceStyles)?.[1] ?? "";
+  const top = Number(/top:(-?\d+)px/.exec(badge)?.[1]);
+  const right = Number(/right:(-?\d+)px/.exec(badge)?.[1]);
+  const size = Number(/width:(\d+)px/.exec(badge)?.[1]);
+  NodeAssert.equal(size, 18, "the badge is 18 px, the reference's size-4.5");
+  NodeAssert.ok(-top <= pad, `top overhang ${-top}px must fit the ${pad}px inset`);
+  NodeAssert.ok(-right <= pad, `right overhang ${-right}px must fit the ${pad}px inset`);
+  NodeAssert.doesNotMatch(badge, /left:/, "one side offset, not two");
+  // The pill is 34x62 in a 42x70 window: with a 4 px overhang the badge's outer edges land on the
+  // window edge, never past it (18 px badge, pill right edge 4+34=38, +4 = 42).
+  const pill = /\.recording-pill\{[^}]*width:(\d+)px/.exec(surfaceStyles)?.[1];
+  const windowWidth = 42; // surfaces.ts dimensions.dock
+  NodeAssert.ok(
+    pad + Number(pill) + -right <= windowWidth,
+    `badge right edge ${pad + Number(pill) + -right} must fit the ${windowWidth}px window`,
+  );
+});
+
+NodeTest.test("a cleared level stream keeps the pill breathing", async (t) => {
+  // A capture that stops reporting hands the shell `onAudioLevelsCleared` -> setAudioLevels(null). That used to
+  // write a meter at rest and arm nothing, so the bars never moved again even though the recording was still
+  // live - the frozen row of green dots players reported mid-call.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 2_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "22222222-2222-4222-8222-222222222222",
+    microphone: 0.4,
+    system: 0.1,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  f.surfaces.setAudioLevels!(null);
+  const written = dock.scripts.length;
+  t.mock.timers.tick(600);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter animates on its own once the level stream clears",
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("an error state swaps the frozen meter for the reference's spinner", async () => {
+  // The reference replaces the capture meter with a 12 px spinner while transcription is starting or in an
+  // error state (nub 6959-6972). Ours kept drawing the meter, so a dead capture channel showed a frozen row
+  // of green dots - Steve's "bars stop -> three static green dots" - next to the `!`.
+  const live = fixture();
+  await live.surfaces.update({ upcoming: [], recording: true });
+  const liveHtml = decodeURIComponent(live.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(liveHtml, /class="live-meter"/, "a live recording still draws the meter");
+  NodeAssert.doesNotMatch(liveHtml, /class="pill-spinner"/);
+  live.surfaces.dispose();
+
+  const errored = fixture();
+  await errored.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+  const html = decodeURIComponent(errored.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="pill-spinner"/, "the error state shows the spinner");
+  NodeAssert.doesNotMatch(html, /class="live-meter"/, "and not a meter that can never move again");
+  NodeAssert.match(surfaceStyles, /\.pill-spinner\{[^}]*animation:pill-spin 1s linear infinite/);
+  NodeAssert.match(
+    surfaceStyles,
+    /prefers-reduced-motion:reduce\)\{\.pill-spinner\{animation:none\}/,
+  );
+  errored.surfaces.dispose();
+
+  const starting = fixture();
+  await starting.surfaces.showAskToRecord("QA spinner", "started", undefined, "Zoom", true);
+  const notice = starting.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const optimistic = starting.windows.find((w) => w !== notice)!;
+  const optimisticHtml = decodeURIComponent(optimistic.loads.at(-1)!);
+  NodeAssert.match(optimisticHtml, /Starting/);
+  NodeAssert.match(
+    optimisticHtml,
+    /class="pill-spinner"/,
+    "the optimistic Starting… pill spins too",
+  );
+  starting.surfaces.dispose();
+});
 
 NodeTest.test("an idle state without a warning still clears the pill", async () => {
   const f = fixture();

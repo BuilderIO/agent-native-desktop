@@ -37,6 +37,13 @@ export function recordingPermissionPanes(
 /** Whether a recorder message is a capture-permission failure (the source's banner condition). */
 export const isPermissionFailure = (message: string): boolean => PERMISSION_FAILURE.test(message);
 
+/** Source app.tsx 5513-5522: a failure that is only about Screen Recording shows the Screen button alone. The
+ *  source decides this by comparing the message to MACOS_SCREEN_PERMISSION_MESSAGE; the desktop host's message for
+ *  the same condition names screen recording, so match that instead of offering microphone and speech panes the
+ *  person was never blocked on. */
+export const isScreenOnlyPermissionFailure = (message: string): boolean =>
+  /screen recording permission/i.test(message) && !/camera|microphone|speech/i.test(message);
+
 export function recorderError(message: string): RecorderErrorCopy {
   // Current Clips app MACOS_SPEECH_PERMISSION_MESSAGE (lib/permissions.ts) with its
   // speech + microphone panes (app.tsx 5503).
@@ -105,11 +112,8 @@ export function agentNativeNaming(message: string): string {
 export const desktopUpdateRestartMessage = agentNativeNaming(UPDATE_RESTART_MESSAGE);
 
 export function desktopRecorderError(message: string): RecorderErrorCopy {
-  const failure = recorderError(message);
-  if (failure.kind === "recording" && failure.panes.includes("screen"))
-    return {
-      ...failure,
-      message: `Allow ${DESKTOP_PRODUCT_NAME} in macOS Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen ${DESKTOP_PRODUCT_NAME}.`,
-    };
-  return { ...failure, message: agentNativeNaming(failure.message) };
+  // Only the product name changes: the source sentence already says what to do (grant Screen Recording in macOS
+  // Settings, then restart and try again), and the relaunch button next to it is that restart. Rewriting the
+  // sentence is how a port drifts away from the app it copies.
+  return { ...recorderError(message), message: agentNativeNaming(recorderError(message).message) };
 }

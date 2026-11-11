@@ -34,6 +34,8 @@ type Props = {
   liveNote?: LiveMeetingNote | undefined;
   expanded: boolean;
   recording: boolean;
+  /** The pill is up because Start was pressed and the note/capture are still being created. */
+  starting?: boolean | undefined;
   pendingFinish: boolean;
   offerConsent?: boolean;
   noticePhase: "upcoming" | "started" | "ended";
@@ -320,9 +322,11 @@ function RecordingPill(props: Props & { prefix: string }) {
   const finish = props.links.find(([id]) => id === "stop");
   const status = props.pendingFinish
     ? "Finishing needs a retry"
-    : props.recording
-      ? "Recording"
-      : "Meeting Notes";
+    : props.starting
+      ? "Starting…"
+      : props.recording
+        ? "Recording"
+        : "Meeting Notes";
   if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
@@ -330,28 +334,33 @@ function RecordingPill(props: Props & { prefix: string }) {
       props.transcriptionWarning
         ? h("span", { className: "transcription-warning", "aria-hidden": "true" }, "!")
         : null,
+      // The capsule is ONE hit target: the reference's collapsed nub has a single clickable capsule, and two
+      // anchors inside it made the note row and the meter row behave like separate buttons.
       openNote
         ? h(
             ActionLink,
-            { action: openNote, prefix: props.prefix, className: "pill-note" },
-            h(IconNotes, { size: 16, stroke: 1.5 }),
-          )
-        : null,
-      openNote
-        ? h(
-            ActionLink,
-            { action: openNote, prefix: props.prefix, className: "pill-transcript" },
-            h("span", { className: "capture-tint", "aria-hidden": true }),
+            { action: openNote, prefix: props.prefix, className: "pill-target" },
+            h("span", { className: "pill-note" }, h(IconNotes, { size: 16, stroke: 1.5 })),
             h(
               "span",
-              { className: "live-meter", "aria-hidden": true },
-              ...[0, 1].map((half) =>
-                h(
-                  "span",
-                  { className: "meter-half", key: half },
-                  ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
-                ),
-              ),
+              { className: "pill-transcript" },
+              h("span", { className: "capture-tint", "aria-hidden": true }),
+              // Not capturing yet, or transcription is in an error state: the reference swaps the meter for
+              // its spinner (nub 6959-6972: `transcriptionState` starting/error -> a size-3 spinner at 40%
+              // white). A frozen meter on a dead capture channel was Steve's "three static green dots".
+              props.starting || props.transcriptionWarning
+                ? h("span", { className: "pill-spinner", "aria-hidden": true })
+                : h(
+                    "span",
+                    { className: "live-meter", "aria-hidden": true },
+                    ...[0, 1].map((half) =>
+                      h(
+                        "span",
+                        { className: "meter-half", key: half },
+                        ...[0, 1, 2].map((bar) => h("i", { "data-meter-bar": "", key: bar })),
+                      ),
+                    ),
+                  ),
             ),
           )
         : null,

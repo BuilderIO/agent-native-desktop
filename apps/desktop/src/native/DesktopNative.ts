@@ -18,7 +18,7 @@ import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";
 import { createRecorderHost } from "./clips/RecorderHost.ts";
 import { createLocalFeatureConfigServices } from "./clips/LocalFeatureConfigServices.ts";
-import { bootAppMenuBars, menuBarDefaults } from "./AppMenuBars.ts";
+import { bootAppMenuBars, clipsMenuTemplate, menuBarDefaults } from "./AppMenuBars.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import {
   DESKTOP_WORKSPACES,
@@ -77,6 +77,8 @@ import {
   createMeetingMenuSession,
   meetingProviderIcon,
   meetingSettingsAdapter,
+  meetingAppJoinLink,
+  meetingAppInstalled,
   readMeetingIdentity,
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
@@ -109,6 +111,51 @@ class NativePreferencesError extends Schema.TaggedError<NativePreferencesError>(
   "NativePreferencesError",
   {},
 ) {}
+
+/**
+ * The menu-bar glyph a recording shows: source src-tauri/src/tray.rs 24-53 `stop_square_icon` draws a filled rounded
+ * square at 62% of the icon, centred, with a corner radius of 28% of that square - and the icon is only that square.
+ * Drawn here from pixels at the base icon's own size, so nothing ships as artwork.
+ */
+export function clipsRecordingIcon(
+  size: { width: number; height: number },
+  nativeImage: {
+    createFromBuffer(buffer: Buffer, options: { width: number; height: number }): unknown;
+  },
+): unknown {
+  const w = Math.max(1, Math.round(size.width));
+  const h = Math.round(w === size.width ? size.height : (size.height / size.width) * w) || 1;
+  const rgba = Buffer.alloc(w * h * 4);
+  const side = Math.round(Math.min(w, h) * 0.62);
+  const x0 = Math.trunc((w - side) / 2);
+  const y0 = (h - side) / 2;
+  const radius = Math.max(side * 0.28, 1);
+  // The source truncates the radius for the corner centres (`let rx = radius as i32;`) but keeps the float radius for
+  // the distance test, which is what rounds the corners away.
+  const rx = Math.trunc(radius);
+  const insideRounded = (x: number, y: number) => {
+    if (x < x0 || y < y0 || x >= x0 + side || y >= y0 + side) return false;
+    const corners: [number, number][] = [
+      [x0 + rx, y0 + rx],
+      [x0 + side - 1 - rx, y0 + rx],
+      [x0 + rx, y0 + side - 1 - rx],
+      [x0 + side - 1 - rx, y0 + side - 1 - rx],
+    ];
+    for (const [cx, cy] of corners) {
+      const inCornerBox =
+        (x < x0 + rx || x > x0 + side - 1 - rx) && (y < y0 + rx || y > y0 + side - 1 - rx);
+      if (!inCornerBox) continue;
+      const near = Math.abs(x - cx) <= rx && Math.abs(y - cy) <= rx;
+      if (near) return (x - cx) ** 2 + (y - cy) ** 2 <= radius * radius;
+    }
+    return true;
+  };
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) if (insideRounded(x, y)) rgba[(y * w + x) * 4 + 3] = 255;
+  const image = nativeImage.createFromBuffer(rgba, { width: w, height: h });
+  (image as { setTemplateImage?(value: boolean): void }).setTemplateImage?.(true);
+  return image;
+}
 
 export const installDesktopNative = Effect.fn("desktop.native.install")(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -292,6 +339,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let meeting: ReturnType<typeof bootMeetingDesktopElectron> | undefined;
   let meetingHost: ReturnType<typeof createMeetingDesktopHost> | undefined;
   let recorder: Awaited<ReturnType<typeof createRecorderHost>> | undefined;
+  // Read once the recorder is up, and re-read after the menu's own toggle; the check item is the only consumer.
+  let clipsGuidesVisible = false;
   let error: NativeStatusError | undefined = saved.unreadable
     ? { source: "other", message: "Native preferences could not be read" }
     : startupLoginMessage !== undefined
@@ -419,6 +468,46 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     openClips: (bounds) => {
       if (hostReady) void recorder?.show(bounds).catch(report);
     },
+    // Source src-tauri/src/tray.rs 111-150: idle draws the template icon, a recording draws a stop glyph; the tooltip and
+    // the macOS title follow too. The glyph is drawn here (16x16 template pixels) rather than shipped as artwork.
+    clipsIcons: {
+      idle: Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")),
+      recording: clipsRecordingIcon(
+        Electron.nativeImage.createFromPath(path.join(resources, "clipsTemplate.png")).getSize(),
+        Electron.nativeImage,
+      ),
+    },
+    // Source tray.rs 421-434: a click while a recording runs stops it, otherwise the popover toggles.
+    clipsClick: () => {
+      if (!hostReady) return;
+      if (recorder?.menuState().recordingActive) recorder.stopFromMenu();
+      else recorder?.toggle();
+    },
+    // Source src-tauri/src/tray.rs build_menu_with_meetings: the Clips menu-bar menu, rebuilt on every right-click so the
+    // stop item and the region-guides check show what is true now.
+    clipsMenu: (openRecording) =>
+      clipsMenuTemplate(
+        {
+          recordingActive: recorder?.menuState().recordingActive ?? false,
+          meetingActive: false,
+          guidesVisible: clipsGuidesVisible,
+          version: Electron.app.getVersion(),
+        },
+        {
+          openRecording,
+          stopRecording: () => recorder?.stopFromMenu(),
+          toggleRegionGuides: () => {
+            void recorder
+              ?.toggleRegionGuides()
+              .then((visible) => {
+                clipsGuidesVisible = visible;
+              })
+              .catch(report);
+          },
+          toggleDevTools: () => recorder?.toggleDevTools(),
+          quit: () => Electron.app.quit(),
+        },
+      ),
     meeting: {
       electron: {
         Tray: Electron.Tray,
@@ -857,9 +946,27 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       relaunchApp: () =>
         Effect.runPromiseWith(lifecycleContext)(lifecycle.relaunch("clips-screen-permission")),
       registerWindow: ElectronWindow.registerAuxiliaryWindow,
+      // Source overlays/record-pill.tsx 1219-1236 liveTrayTitle: "⏸ " while paused, then the elapsed timer.
+      onRecordingStatus: (status) => {
+        if (!hostReady) return;
+        const seconds = Math.max(0, Math.floor(status.elapsedMs / 1000));
+        const timer = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+        menuBar.clipsTray.setRecording(
+          status.active,
+          status.active ? `${status.paused ? "⏸ " : ""}${timer}` : null,
+        );
+      },
       onError: report,
     }),
   );
+  // Source src-tauri/src/tray.rs reads the guides state when it builds the menu; the menu here is built on each
+  // right-click, so the check item is read once at boot and after the menu's own toggle.
+  void recorder
+    .regionGuidesVisible()
+    .then((visible) => {
+      clipsGuidesVisible = visible;
+    })
+    .catch(() => {});
   const openShell = (target: "chat" | "native-settings" | "voice-settings") => {
     const main = mainWindow();
     if (!main || main.isDestroyed()) throw new Error("Desktop window unavailable");
@@ -886,7 +993,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Pressing the widget's join control opens the meeting link in the system browser or its app,
     // then the note starts. The original does the same in its notice `click` case; ours opened the
     // note and never launched the meeting, which is the bug Steve reported on 11/6.
-    openJoinUrl: (url) => {
+    openJoinUrl: async (url) => {
       let host = "unparseable link";
       try {
         const target = new URL(url);
@@ -895,7 +1002,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           return;
         }
         host = target.host;
-        void Electron.shell.openExternal(target.href).then(
+        // Hand the call to the client the person already has, the way the reference does, so the browser is
+        // not asked to open a second copy of it first. Without the client installed the plain address is all
+        // there is, which is also the reference's fallback.
+        const client = meetingAppJoinLink(target.href);
+        const href =
+          client && (await meetingAppInstalled().catch(() => false)) ? client : target.href;
+        if (href !== target.href)
+          logMeeting(`notice: handing the meeting to the installed client (${host})`);
+        await Electron.shell.openExternal(href).then(
           () => logMeeting(`notice: opened the meeting link (${host})`),
           (failure) =>
             logMeeting(
@@ -974,7 +1089,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
-      void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
     },
     onRevoked() {

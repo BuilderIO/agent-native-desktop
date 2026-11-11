@@ -309,8 +309,12 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
   let calendarAbort: AbortController | undefined;
   let refreshing: Promise<void> | undefined;
   const report = (error: unknown) => {
+    const failure = error instanceof Error ? error : new Error("Meeting operation failed");
+    // A failed operation has to leave a reason in the log, or the only evidence left is a generic sentence
+    // on the page ("Could not record or transcribe audio") and nobody can tell which step failed.
+    options.log?.(`meeting failed: ${failure.name}: ${failure.message}`);
     try {
-      options.onError(error instanceof Error ? error : new Error("Meeting operation failed"));
+      options.onError(failure);
     } catch {
       process.emitWarning("Meeting error reporting is unavailable");
     }

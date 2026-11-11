@@ -292,11 +292,6 @@ export function createMeetingDesktopHost(options: {
       const image = await run.owner.contents.capturePage();
       if (run.current()) await run.preview.show(image.toPNG(), anchor);
     },
-    async setListening(active: boolean) {
-      if (!active && !bound) return;
-      const run = active ? get() : bound;
-      await run?.auxiliary.showListening({ active });
-    },
     dispose() {
       closed = true;
       invalidate();

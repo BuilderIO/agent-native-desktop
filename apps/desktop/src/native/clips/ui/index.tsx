@@ -27,6 +27,7 @@ import { Button } from "./components/ui/button.tsx";
 import {
   desktopUpdateRestartMessage,
   isPermissionFailure,
+  isScreenOnlyPermissionFailure,
   desktopRecorderError,
   recordingPermissionPanes,
 } from "./lib/recorder-error.ts";
@@ -47,6 +48,11 @@ import {
   screenAllowedButBlocked,
   screenAllowedButBlockedMessage,
 } from "./lib/permission-banner.ts";
+import {
+  getPopoverAutoSizeOptions,
+  POPOVER_RESIZE_SETTLE_MS,
+  shouldResizePopover,
+} from "./lib/popover-sizing.ts";
 import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import {
@@ -108,19 +114,53 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     [],
   );
   const appRef = useRef<HTMLDivElement>(null);
+  // The host creates this window hidden and shows it afterwards, so visibility has to be tracked as state: reading
+  // `document.visibilityState` during render would leave auto-size disabled for ever when the page mounted hidden.
+  const [popoverVisible, setPopoverVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState === "visible",
+  );
+  useEffect(() => {
+    const onVisibility = () => setPopoverVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  // Source app.tsx usePopoverAutoSize (987-1030) + lib/popover-sizing.ts: the recorder view sizes to 320 and stops asking
+  // for a resize while the popover is hidden or a start is pending, where the host would move a window nobody is looking at.
+  const popoverAutoSize = getPopoverAutoSizeOptions(
+    "recorder",
+    popoverVisible,
+    recorderStartPending(state.phase),
+  );
   useLayoutEffect(() => {
     const node = appRef.current;
-    if (!node) return;
-    const resize = () => {
+    if (!node || popoverAutoSize.disabled) return;
+    let frame = 0;
+    let settle = 0;
+    let last = { height: 0, width: 0 };
+    const push = () => {
+      frame = 0;
+      const rect = node.getBoundingClientRect();
+      const next = { height: Math.ceil(rect.height), width: Math.ceil(rect.width) };
+      if (!shouldResizePopover(next, last)) return;
+      last = next;
       void bridge()
-        .request("resize", { height: Math.ceil(node.getBoundingClientRect().height) })
+        .request("resize", { height: next.height, width: popoverAutoSize.width })
         .catch(() => {});
     };
-    const observer = new ResizeObserver(resize);
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(push);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(push, POPOVER_RESIZE_SETTLE_MS);
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(node);
-    resize();
-    return () => observer.disconnect();
-  }, []);
+    schedule();
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+    };
+  }, [popoverAutoSize.disabled, popoverAutoSize.width]);
   // Source app.tsx:3084-3095: Escape dismisses the popover when nothing else is open.
   // The HTML popover (RecorderPage.ts:686) already does this; the React build needs the
   // same listener so the account menu and the popover close on Escape either way.
@@ -231,7 +271,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const bannerPanes: MacosPrivacyPane[] = permissionRecording
     ? state.retry === "camera"
       ? ["camera"]
-      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+      : isScreenOnlyPermissionFailure(state.error)
+        ? ["screen"]
+        : recordingPermissionPanes(captureMode, state.camera, state.mic)
     : failure.panes;
   const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
   // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
@@ -407,7 +449,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
               });
               click("mic");
             }}
-            systemAudio={captureMode !== "camera" && systemAudio}
+            systemAudio={systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
@@ -442,7 +484,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
             ) : failure.kind === "session-expired" ? (
-              <SessionExpiredBanner onReconnect={() => request("idle")} />
+              <SessionExpiredBanner onReconnect={() => request("reconnectSession")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : permissionRecording || failure.kind === "speech" ? (
