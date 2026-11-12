@@ -534,11 +534,11 @@ const make = Effect.gen(function* () {
                 });
               }
               const expiresAt = Math.min(
-                existing?.item.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
-                grant?.expiresAt ?? Infinity,
-                result.approval.expiresAt ?? Infinity,
+                existing?.item.expiresAt ?? Infinity,
+                grant?.holdUrl === undefined ? Infinity : grant.expiresAt,
+                result.approval.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
               );
-              const preCleared = (!gated || grant !== undefined) && !reviewChanged;
+              const preCleared = !gated;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,
