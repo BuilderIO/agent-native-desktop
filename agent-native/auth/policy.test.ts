@@ -4,6 +4,7 @@ import {
   allowGoogleNavigation,
   CRM_ORIGIN,
   isInitialPopupUrl,
+  isAuthAppSession,
   registerAppSession,
   registerAuthPopup,
   unregisterAuthPopup,
@@ -170,4 +171,13 @@ it("registers the shared Labs session without granting a different origin access
   expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(true);
   expect(allowGoogleNavigation({}, 2, "https://accounts.google.com/", true)).toBe(false);
   expect(allowGoogleNavigation(session, 2, "https://accounts.google.com/", true)).toBe(true);
+});
+
+it("does not grant hosted sign-in privileges to the retired Slides beta origin", () => {
+  const origin = "https://beta.slides.agent-native.com";
+  const session = {};
+  registerAppSession(session, origin);
+  expect(isAuthAppSession(session)).toBe(false);
+  expect(isInitialPopupUrl(`${origin}/_agent-native/oauth/popup`, origin)).toBe(false);
+  expect(registerAuthPopup(session, 2, { parentId: 1, parentIsValid: () => true })).toBe(false);
 });
