@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
+  appActionApprovalMessage,
   approvalEntryFromProjectedItem,
   createApprovalRefreshKey,
 } from "@t3tools/client-runtime/app-action-approval";
@@ -7,7 +8,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { Linking, ScrollView, View } from "react-native";
+import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -18,9 +20,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 export function PendingAppApprovals({
   threadRef,
   updatedAt,
+  maxHeight,
+  onSendAppMessage,
 }: {
   threadRef: ScopedThreadRef;
   updatedAt: string;
+  maxHeight: DerivedValue<number>;
+  onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
 }) {
   const entries = useAtomValue(environmentThreadDetails.timelineVisibleTurnItemsAtom(threadRef));
   const [openedAt] = useState(Date.now);
@@ -30,15 +36,26 @@ export function PendingAppApprovals({
   const active = activated || Date.parse(updatedAt) > openedAt - 15 * 60_000 || refreshKey !== "[]";
   if (active && !activated) setActivated(true);
   if (!active) return null;
-  return <ThreadAppApprovals threadRef={threadRef} refreshKey={refreshKey} />;
+  return (
+    <ThreadAppApprovals
+      threadRef={threadRef}
+      refreshKey={refreshKey}
+      maxHeight={maxHeight}
+      onSendAppMessage={onSendAppMessage}
+    />
+  );
 }
 
 function ThreadAppApprovals({
   threadRef,
   refreshKey,
+  maxHeight,
+  onSendAppMessage,
 }: {
   threadRef: ScopedThreadRef;
   refreshKey: string;
+  maxHeight: DerivedValue<number>;
+  onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
 }) {
   const atom = serverEnvironment.appActionApprovals({
     environmentId: threadRef.environmentId,
@@ -49,6 +66,14 @@ function ThreadAppApprovals({
   const data = AsyncResult.getOrElse(result, () => []);
   const lastRefreshKey = useRef(refreshKey);
   const [now, setNow] = useState(Date.now);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
+  const send = async (text: string, target: ScopedThreadRef) => {
+    setSendError(null);
+    await onSendAppMessage(text, target).catch(() =>
+      setSendError("Could not tell the agent. Send it a message to continue."),
+    );
+  };
   const items = data.filter((item) => item.expiresAt > now);
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tool status changes invalidate the server's pending approval list
@@ -73,18 +98,28 @@ function ThreadAppApprovals({
     if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
   }, [nextExpiry]);
   const visible = items.filter((item) => item.kind !== "app_review" || !item.preCleared);
-  if (visible.length === 0) return null;
+  if (visible.length === 0 && sendError === null) return null;
   return (
-    <View className="shrink-0 gap-3 px-4 pb-3">
-      {visible.map((request) => (
-        <AppApprovalCard
-          key={JSON.stringify([request.id, request.app, request.tool, request.arguments])}
-          request={request}
-          threadRef={threadRef}
-          onRefresh={refresh}
-        />
-      ))}
-    </View>
+    <Animated.View style={heightStyle} className="overflow-hidden">
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
+        <View className="gap-3 px-4 pb-3">
+          {visible.map((request) => (
+            <AppApprovalCard
+              key={JSON.stringify([request.id, request.app, request.tool, request.arguments])}
+              request={request}
+              threadRef={threadRef}
+              onRefresh={refresh}
+              onSendAppMessage={send}
+            />
+          ))}
+          {sendError !== null ? (
+            <Text accessibilityRole="alert" className="font-sans text-xs text-warning-foreground">
+              {sendError}
+            </Text>
+          ) : null}
+        </View>
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -92,10 +127,12 @@ function AppApprovalCard({
   request,
   threadRef,
   onRefresh,
+  onSendAppMessage,
 }: {
   request: PendingAppActionApproval;
   threadRef: ScopedThreadRef;
   onRefresh: () => void;
+  onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
 }) {
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
     reportFailure: false,
@@ -127,13 +164,18 @@ function AppApprovalCard({
         decision,
       },
     }).catch(() => null);
-    sending.current = false;
-    setPending(false);
     if (result === null) setError("Could not decide this request.");
     else if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
       setError(failure instanceof Error ? failure.message : "Could not decide this request.");
+    } else {
+      await onSendAppMessage(
+        appActionApprovalMessage(decision, request.tool, request.app),
+        threadRef,
+      );
     }
+    sending.current = false;
+    setPending(false);
     onRefresh();
   };
   return (
@@ -164,9 +206,15 @@ function AppApprovalCard({
           <Text selectable className="font-mono text-xs text-foreground-secondary">
             {request.tool}
           </Text>
-          <Text selectable className="font-sans text-sm leading-normal text-foreground-secondary">
-            {JSON.stringify(request.arguments)}
-          </Text>
+          <ScrollView
+            style={{ maxHeight: 120 }}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+          >
+            <Text selectable className="font-sans text-sm leading-normal text-foreground-secondary">
+              {JSON.stringify(request.arguments)}
+            </Text>
+          </ScrollView>
           <View className="flex-row flex-wrap gap-2.5">
             <Button
               label="Approve"

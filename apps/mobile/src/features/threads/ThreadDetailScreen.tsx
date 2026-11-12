@@ -1,4 +1,7 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { CommandId, MessageId } from "@t3tools/contracts";
+import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
+import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
@@ -41,7 +44,6 @@ import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
 import { deriveBottomControlInsets, type NativeLayoutMetrics } from "../../lib/reserved-regions";
 import type {
   EnvironmentId,
-  MessageId,
   ProviderInteractionMode,
   RuntimeRequestId,
   ScopedThreadRef,
@@ -1176,6 +1178,19 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
       : [];
   })();
 
+  const handleSendAppMessage = async (text: string, target: ScopedThreadRef) => {
+    const metadata = makeQueuedMessageMetadata();
+    await enqueueThreadOutboxMessage({
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+      messageId: MessageId.make(metadata.messageId),
+      commandId: CommandId.make(metadata.commandId),
+      text,
+      attachments: [],
+      dispatchMode: "queue",
+      createdAt: metadata.createdAt,
+    });
+  };
   const currentPendingApprovals = () =>
     props.selectedThreadDetailRef === null
       ? []
@@ -1609,6 +1624,8 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                         key={`${props.selectedThreadDetailRef.environmentId}:${props.selectedThreadDetailRef.threadId}`}
                         threadRef={props.selectedThreadDetailRef}
                         updatedAt={props.selectedThread.updatedAt}
+                        maxHeight={pendingUserInputMaxHeight}
+                        onSendAppMessage={handleSendAppMessage}
                       />
                     ) : null}
                     {props.activePendingApproval || props.activePendingUserInput ? (

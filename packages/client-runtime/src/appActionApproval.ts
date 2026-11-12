@@ -1,3 +1,12 @@
+export const appActionApprovalMessage = (
+  decision: "approve" | "deny",
+  tool: string,
+  app: string,
+) =>
+  decision === "approve"
+    ? `Approved ${tool} in ${app}. Run it again now with the same arguments.`
+    : `Denied ${tool} in ${app}. Do not run it.`;
+
 interface ApprovalToolItem {
   readonly type: string;
   readonly toolName?: string | null | undefined;
