@@ -673,6 +673,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (launched) {
             void launched.then(() => {
               if (stillCurrent()) actions.start!();
+              // A launch that lands after the surface went away is exactly the "Zoom opened but the
+              // note never started" report: say it, instead of leaving the press half-applied.
+              else options.log?.("notice: the meeting link opened but the note was not started");
             }, failed);
             return;
           }
@@ -681,6 +684,10 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           return;
         }
       }
+      // The other half of Steve's three Zoom states: a notice with no join link takes the note
+      // without touching any meeting app, and the log has to say which of the two happened.
+      if (match[1] === "start" && kind === "notice" && !noticeJoinUrl)
+        options.log?.("notice: starting the note without a meeting link");
       actions[match[1]!]!();
     });
     assignWindowRole(w, kind);
