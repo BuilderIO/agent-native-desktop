@@ -2807,8 +2807,8 @@ NodeTest.test(
 NodeTest.test(
   "a meeting launch that lands after the notice went away says the note did not start",
   async () => {
-    // The half-applied press is the reported failure: Zoom comes up, the note never starts, and
-    // nothing says so. The line is the only way a readback can see it.
+    // The half-applied press is the reported failure: the meeting client comes up, the note never
+    // starts, and nothing says so. The line is the only way a readback can see it.
     let finish!: () => void;
     const launched = new Promise<void>((resolve) => {
       finish = resolve;
@@ -2832,8 +2832,36 @@ NodeTest.test(
     for (let i = 0; i < 4; i++) await Promise.resolve();
     NodeAssert.deepEqual(f.calls, [], "the note never starts once the surface is gone");
     NodeAssert.ok(
-      f.logLines.includes("notice: the meeting link opened but the note was not started"),
+      f.logLines.includes(
+        "notice: the press did not start the note; the launch settled after the notice went away",
+      ),
       `expected the stale-launch line, got ${JSON.stringify(f.logLines)}`,
     );
   },
 );
+
+NodeTest.test("a launch that settles while the notice is still up logs no stop line", async () => {
+  // The stop line must mean "this press did not start the note". The desktop host resolves its launch
+  // promise whether or not a link opened, so a successful press must not emit it.
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => Promise.resolve());
+  await f.surfaces.showAskToRecord(
+    "QA settling launch",
+    "started",
+    undefined,
+    "Call",
+    true,
+    undefined,
+    "Call",
+    "https://meeting.example/test",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts");
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("the press did not start the note")),
+    false,
+    `a successful press must not log a stop line: ${JSON.stringify(f.logLines)}`,
+  );
+  f.surfaces.dispose();
+});
