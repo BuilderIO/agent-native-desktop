@@ -61,17 +61,28 @@ function* resultCandidates(value: unknown, depth = 0): Generator<Record<string, 
   }
 }
 
-/**
- * Reads a needs-approval request out of a tool result, wherever the provider put the tool's answer.
- * Anything that is not a pending approval with a real http(s) link returns null.
- */
-export function approvalRequestFromToolData(toolData: unknown): ToolApprovalRequest | null {
+const APP_TOOL =
+  /^(?:mcp__(?:t3-code|t3_code|t3code|agent-native|agent_native|agentnative)__|t3-code[._])(agent_native_app_call|agent_native_app_tools)$/;
+
+export const isAppCallTool = (toolName: string | null | undefined): boolean =>
+  APP_TOOL.exec(toolName ?? "")?.[1] === "agent_native_app_call";
+
+export function approvalRequestFromToolData(
+  toolData: unknown,
+  toolName: string | null | undefined,
+): ToolApprovalRequest | null {
+  if (!APP_TOOL.test(toolName ?? "")) return null;
   const outerAppName =
     isRecord(toolData) && typeof toolData.appName === "string" && toolData.appName.length > 0
       ? toolData.appName
       : null;
   for (const candidate of resultCandidates(toolData)) {
     if (candidate.status !== "needs_approval") continue;
+    if (
+      (candidate.kind === "desktop_action" || candidate.kind === "action") &&
+      !isAppCallTool(toolName)
+    )
+      continue;
     if (candidate.kind === "desktop_action") {
       if (
         typeof candidate.id !== "string" ||

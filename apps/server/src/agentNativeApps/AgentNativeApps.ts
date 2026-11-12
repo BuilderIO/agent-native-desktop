@@ -50,6 +50,8 @@ export interface AppActionCaller {
 }
 
 interface ActionApproval {
+  readonly app: string;
+  readonly tool: string;
   readonly id: AppActionApprovalId;
   readonly threadId: ThreadId | undefined;
   readonly arguments: unknown;
@@ -90,6 +92,9 @@ export type ConnectOutcome =
 // Kept well under the calling harness's ~30s exec-cell budget: an unapproved app must return its
 // sign-in link promptly instead of hanging the agent until the cell gives up (M5: a 91s call).
 const APPROVAL_WAIT_MS = 8_000;
+const ACTION_APPROVAL_TTL_MS = 300_000;
+const MAX_APPROVALS = 1000;
+const MAX_APPROVAL_ARGUMENT_BYTES = 64 * 1024;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
 const secretName = (app: string) => `agent-native-app-${app}`;
 
@@ -178,6 +183,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const crypto = yield* Crypto.Crypto;
+  const clock = yield* Clock.Clock;
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
@@ -203,9 +209,12 @@ const make = Effect.gen(function* () {
     }
   >();
   const read = new Set<string>();
-  const heldCalls = new Set<string>();
+  const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
   const prune = (now: number) => {
+    for (const [key, expiresAt] of heldCalls) {
+      if (expiresAt <= now) heldCalls.delete(key);
+    }
     for (const [key, approval] of actionApprovals) {
       if (approval.expiresAt <= now && approval.state !== "inFlight") actionApprovals.delete(key);
     }
@@ -351,6 +360,11 @@ const make = Effect.gen(function* () {
         )
       )
         return yield* new AppActionApprovalError({ reason: "already_decided" });
+      if (
+        canonicalJson([input.app, input.tool, input.arguments]) !==
+        canonicalJson([approval.app, approval.tool, approval.arguments])
+      )
+        return yield* new AppActionApprovalError({ reason: "call_mismatch" });
       approval.state = input.decision === "approve" ? "approved" : "used";
       if (input.decision === "approve")
         approval.expiresAt = Math.min(approval.expiresAt, now + 60_000);
@@ -359,7 +373,14 @@ const make = Effect.gen(function* () {
       const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
-      const snapshot = yield* decodeJson(canonicalJson(args ?? {})).pipe(Effect.orDie);
+      const serialized = canonicalJson(args ?? {});
+      const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
+      const gated = appActionAsksThePerson(tool, snapshot);
+      if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
+        return yield* new AgentNativeAppError({
+          kind: "arguments_too_large",
+          message: "App actions requiring approval must have arguments of 64 KiB or less.",
+        });
       const key = canonicalJson([
         caller.environmentId,
         caller.threadId,
@@ -371,7 +392,6 @@ const make = Effect.gen(function* () {
         snapshot,
       ]);
       let approval = actionApprovals.get(key);
-      const gated = appActionAsksThePerson(tool, snapshot);
       if (gated) {
         if (approval?.state === "inFlight")
           return yield* new AgentNativeAppError({
@@ -379,16 +399,18 @@ const make = Effect.gen(function* () {
             message: "This approved call is already running.",
           });
         if (approval === undefined || approval.state === "used") {
-          if (actionApprovals.size >= 1000)
+          if (actionApprovals.size >= MAX_APPROVALS)
             return yield* new AgentNativeAppError({
               kind: "unavailable",
               message: "Too many app approvals. Try again after pending requests expire.",
             });
           approval = {
             id: AppActionApprovalId.make(nextId),
+            app: entry.app,
+            tool,
             threadId: caller.threadId,
             arguments: snapshot,
-            expiresAt: now + 300_000,
+            expiresAt: now + ACTION_APPROVAL_TTL_MS,
             state: "pending",
           };
           actionApprovals.set(key, approval);
@@ -446,10 +468,17 @@ const make = Effect.gen(function* () {
       return false;
     },
     trackHeld: (scope, entry, tool, args, held) => {
-      const key = JSON.stringify([scope, entry.app, tool, args]);
-      const was = heldCalls.delete(key);
-      if (held) heldCalls.add(key);
-      return was;
+      const now = clock.currentTimeMillisUnsafe();
+      prune(now);
+      const key = canonicalJson([scope, entry.app, tool, args]);
+      if (encoder.encode(key).byteLength > MAX_APPROVAL_ARGUMENT_BYTES) return false;
+      const expiresAt = heldCalls.get(key);
+      heldCalls.delete(key);
+      if (held) {
+        if (heldCalls.size >= MAX_APPROVALS) heldCalls.delete(heldCalls.keys().next().value!);
+        heldCalls.set(key, expiresAt ?? now + ACTION_APPROVAL_TTL_MS);
+      }
+      return expiresAt !== undefined;
     },
   });
 });

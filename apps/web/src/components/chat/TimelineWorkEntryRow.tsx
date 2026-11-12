@@ -298,7 +298,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   // An app connection the person still has to approve: the tools answer needs_approval with a link.
   const appApproval =
-    workEntry.itemType === "dynamic_tool" ? approvalRequestFromToolData(workEntry.toolData) : null;
+    workEntry.itemType === "dynamic_tool"
+      ? approvalRequestFromToolData(
+          workEntry.toolData,
+          workEntry.structuredPayload?.type === "dynamic_tool"
+            ? workEntry.structuredPayload.toolName
+            : undefined,
+        )
+      : null;
   const payload = workEntry.structuredPayload;
   const skill =
     payload?.type === "dynamic_tool"

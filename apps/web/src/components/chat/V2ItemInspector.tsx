@@ -189,7 +189,8 @@ export function FetchedAppApproval(props: {
   readonly children: (request: ToolApprovalRequest) => ReactNode;
 }) {
   const { item } = useFetchedTurnItem(props.projectedItem, props.environmentId, undefined);
-  const request = item.type === "dynamic_tool" ? approvalRequestFromToolData(item.output) : null;
+  const request =
+    item.type === "dynamic_tool" ? approvalRequestFromToolData(item.output, item.toolName) : null;
   return request ? props.children(request) : null;
 }
 

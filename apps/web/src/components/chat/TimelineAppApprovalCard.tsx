@@ -208,7 +208,14 @@ function DesktopActionDecision({
     setError(null);
     const result = await decide({
       environmentId: destination.environmentId,
-      input: { threadId: destination.threadId, id: AppActionApprovalId.make(action.id), decision },
+      input: {
+        threadId: destination.threadId,
+        id: AppActionApprovalId.make(action.id),
+        app: action.app,
+        tool: action.tool,
+        arguments: action.arguments,
+        decision,
+      },
     });
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);

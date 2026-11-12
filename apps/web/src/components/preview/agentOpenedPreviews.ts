@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
+import { isElectron } from "../../env";
 import { getClientSettings } from "../../hooks/useSettings";
 import {
   authorizeWorkspaceAppDevice,
@@ -60,7 +61,7 @@ export function revealServerTabs(
       usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
     }
   };
-  const entries = workspaceAppEntries();
+  const entries = isElectron ? workspaceAppEntries() : [];
   // Only the thread on screen may move the app pane; a background thread's agent must not.
   const threadOnScreen =
     typeof window !== "undefined" && window.location.href.includes(threadRef.threadId);
@@ -102,7 +103,7 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
   const sessions = Object.values(state.sessions);
   // A preview the agent opened on a workspace app is that app's own tab, not a browser tab. Its
   // session stays the one the agent drives, so operations keep targeting what the user sees.
-  const entries = workspaceAppEntries();
+  const entries = isElectron ? workspaceAppEntries() : [];
   const sessionUrl = (session: (typeof sessions)[number]): string | undefined =>
     session.navStatus._tag === "Idle" ? undefined : session.navStatus.url;
   const appSessions = sessions.flatMap((session) => {

@@ -8,10 +8,9 @@ import { useEffect, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
-import type { ToolApprovalRequest } from "./toolApprovalRequest";
+import { isAppCallTool, type ToolApprovalRequest } from "./toolApprovalRequest";
 import { FetchedAppApproval } from "./V2ItemInspector";
 
-const APP_CALL = /agent_native_app_call$/;
 /** Only the newest calls can still be waiting; this bounds what a long turn fetches. */
 const NEWEST_CALLS = 4;
 
@@ -29,7 +28,7 @@ function answeredAppCalls(
     if (
       projected?.item.type === "dynamic_tool" &&
       projected.item.status === "completed" &&
-      APP_CALL.test(projected.item.toolName ?? "")
+      isAppCallTool(projected.item.toolName)
     )
       calls.unshift(projected);
   }
