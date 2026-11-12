@@ -23,10 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # .repos/ holds git submodules whose URLs are not public; checking them out fails the job at the first step (fatal: No url found for submodule
+      # path '.repos/alchemy-effect/...'). The sparse checkout is the same shape ci.yml uses and keeps the submodules out of a type check that cannot
+      # use them.
       - name: Check out source
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@v6
