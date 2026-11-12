@@ -50,6 +50,7 @@ const PREVIEW_FORWARDED_COMMANDS = [
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",
   "preview.focusUrl",
+  "workspaceApp.toggleChat",
 ] as const;
 
 const isGlobalPullRequests = (ref: ScopedThreadRef) =>

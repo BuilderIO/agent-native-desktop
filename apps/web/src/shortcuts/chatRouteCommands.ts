@@ -12,6 +12,7 @@ import { createNewThreadHandler, resolveDefaultProjectRef } from "../hooks/useHa
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { toggleChatBesideApp } from "../lib/revealChatPane";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -24,7 +25,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
-import { type CommandHandler, registerCommands } from "./dispatcher";
+import { type CommandHandler, registerCommands, registerMenuAction } from "./dispatcher";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -110,8 +111,21 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       if (threadRef && canOperatePreview(threadRef.environmentId)) dispatchPreviewAction(action);
     };
 
-  return registerCommands(
+  const chatRouteShowing = () =>
+    router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
+    !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
+    !isCommandPaletteOpen();
+  // A key pressed inside an app page never reaches this window; desktop forwards it as a menu action.
+  const unregisterAppChatMenuAction = registerMenuAction("workspaceApp.toggleChat", () => {
+    if (chatRouteShowing()) toggleChatBesideApp();
+  });
+
+  const unregisterCommands = registerCommands(
     {
+      "workspaceApp.toggleChat": (event) => {
+        if (!toggleChatBesideApp()) return false;
+        claim(event);
+      },
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
@@ -167,10 +181,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.resetZoom": previewCommand("reset-zoom"),
     },
     {
-      when: () =>
-        router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
-        !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
-        !isCommandPaletteOpen(),
+      when: chatRouteShowing,
       context: () => {
         const threadRef = readRouteThreadRef();
         return {
@@ -192,4 +203,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       },
     },
   );
+  return () => {
+    unregisterCommands();
+    unregisterAppChatMenuAction();
+  };
 }

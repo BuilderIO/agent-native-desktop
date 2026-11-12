@@ -8,6 +8,11 @@ export interface ToolApprovalRequest {
   readonly url: string;
   readonly message: string | null;
   readonly appName: string | null;
+  /** Set when an app held one action for review, rather than asking to be connected. */
+  readonly actionName: string | null;
+  /** A held action the desktop approves for the person, without showing them a button. */
+  readonly preCleared: boolean;
+  readonly expiresAt?: number;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -24,31 +29,67 @@ const httpUrl = (value: unknown): string | null => {
 };
 
 /**
- * Reads a needs-approval request out of a tool result, in any of the shapes the agent tools have
- * used: the result itself, a nested `approval` field, or the same JSON delivered as text.
+ * Every place a tool result has been seen to carry its payload: the value itself, a tool row's
+ * `output`, an MCP result's `structuredContent`, and JSON delivered as a text block or a string.
+ */
+function* resultCandidates(value: unknown, depth = 0): Generator<Record<string, unknown>> {
+  if (depth > 4) return;
+  if (typeof value === "string") {
+    try {
+      yield* resultCandidates(JSON.parse(value), depth + 1);
+    } catch {
+      // Plain text is not a result payload.
+    }
+    return;
+  }
+  if (!isRecord(value)) return;
+  yield value;
+  for (const key of ["approval", "output", "result", "structuredContent"]) {
+    if (key in value) yield* resultCandidates(value[key], depth + 1);
+  }
+  if (Array.isArray(value.content)) {
+    for (const part of value.content) {
+      if (isRecord(part) && typeof part.text === "string")
+        yield* resultCandidates(part.text, depth + 1);
+    }
+  }
+}
+
+/**
+ * Reads a needs-approval request out of a tool result, wherever the provider put the tool's answer.
  * Anything that is not a pending approval with a real http(s) link returns null.
  */
 export function approvalRequestFromToolData(toolData: unknown): ToolApprovalRequest | null {
-  let value = toolData;
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return null;
-    }
-  }
-  if (!isRecord(value)) return null;
-  const nested = isRecord(value.approval) ? value.approval : value;
-  if (nested.status !== "needs_approval") return null;
-  const url = httpUrl(nested.verificationUrl) ?? httpUrl(nested.url);
-  if (url === null) return null;
-  const message =
-    typeof nested.message === "string" && nested.message.length > 0 ? nested.message : null;
-  const appName =
-    typeof nested.appName === "string" && nested.appName.length > 0
-      ? nested.appName
-      : typeof value.appName === "string" && value.appName.length > 0
-        ? value.appName
+  const outerAppName =
+    isRecord(toolData) && typeof toolData.appName === "string" && toolData.appName.length > 0
+      ? toolData.appName
+      : null;
+  for (const candidate of resultCandidates(toolData)) {
+    if (candidate.status !== "needs_approval") continue;
+    const url = httpUrl(candidate.verificationUrl) ?? httpUrl(candidate.url);
+    if (url === null) continue;
+    const actionName =
+      candidate.kind === "action" &&
+      typeof candidate.actionName === "string" &&
+      candidate.actionName.length > 0
+        ? candidate.actionName
         : null;
-  return { url, message, appName };
+    return {
+      url,
+      message:
+        typeof candidate.message === "string" && candidate.message.length > 0
+          ? candidate.message
+          : null,
+      appName:
+        typeof candidate.appName === "string" && candidate.appName.length > 0
+          ? candidate.appName
+          : outerAppName,
+      actionName,
+      preCleared: actionName !== null && candidate.preCleared === true,
+      ...(typeof candidate.expiresAt === "number" && Number.isFinite(candidate.expiresAt)
+        ? { expiresAt: candidate.expiresAt }
+        : {}),
+    };
+  }
+  return null;
 }

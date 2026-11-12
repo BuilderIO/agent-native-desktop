@@ -1,3 +1,4 @@
+import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -3570,6 +3571,13 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <PendingAppApprovals
+                      entries={timelineEntries}
+                      environmentId={
+                        displayedThreadRef?.environmentId ?? activeThread.environmentId
+                      }
+                      onSendAppMessage={sendAppMessageStable}
+                    />
                     <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                       <ComposerSurface.Host
                         inert={queuedRunEdit.isSaving}
