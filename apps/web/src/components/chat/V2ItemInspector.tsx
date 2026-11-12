@@ -10,7 +10,8 @@ import {
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
-import { memo, type ReactNode, Suspense, use } from "react";
+import { memo, type ReactNode, Suspense, use, useId, useState } from "react";
+import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -101,7 +102,7 @@ function StructuredValue({
   );
 }
 
-function useFetchedTurnItem(
+function useResolvedTurnItem(
   projectedItem: OrchestrationV2ProjectedTurnItem,
   environmentId: EnvironmentId,
   source: TurnItemSource | undefined,
@@ -122,6 +123,21 @@ function useFetchedTurnItem(
   );
   const fetchedItem = detail.data?.item;
   const item = fetchedItem?.type === wireItem.type ? fetchedItem : wireItem;
+  return { item, wireItem, fetches, detail };
+}
+
+function useFetchedTurnItem(
+  projectedItem: OrchestrationV2ProjectedTurnItem,
+  environmentId: EnvironmentId,
+  source: TurnItemSource | undefined,
+  skip = false,
+) {
+  const { item, wireItem, fetches, detail } = useResolvedTurnItem(
+    projectedItem,
+    environmentId,
+    source,
+    skip,
+  );
   return {
     item,
     output: {
@@ -229,7 +245,73 @@ function ToolCallBody(
   );
 }
 
+export function AppToolDisclosure({
+  summary,
+  showTitle = true,
+  children,
+}: {
+  readonly summary: NonNullable<ReturnType<typeof describeAppTool>>;
+  readonly showTitle?: boolean;
+  readonly children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  return (
+    <div
+      role={showTitle ? "group" : undefined}
+      aria-label={showTitle ? summary.title : undefined}
+      className="space-y-1 text-sm"
+    >
+      {showTitle ? <p className="text-secondary-label">{summary.title}</p> : null}
+      {summary.outcome ? <p className="text-muted-foreground">{summary.outcome}</p> : null}
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        onClick={() => setOpen(!open)}
+      >
+        Details
+      </Button>
+      {open ? <div id={detailsId}>{children}</div> : null}
+    </div>
+  );
+}
+
+export function AppToolInspector({
+  summary,
+  showTitle = true,
+  ...props
+}: V2ItemInspectorProps & {
+  readonly summary: NonNullable<ReturnType<typeof describeAppTool>>;
+  readonly showTitle?: boolean;
+}) {
+  const { item } = useResolvedTurnItem(props.projectedItem, props.environmentId, props.source);
+  const fetchedSummary =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
+  return (
+    <AppToolDisclosure summary={fetchedSummary ?? summary} showTitle={showTitle}>
+      <RawV2ItemInspector {...props} />
+    </AppToolDisclosure>
+  );
+}
+
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
+  const item = props.projectedItem.item;
+  const summary =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
+  return summary ? (
+    <AppToolInspector key={item.id} {...props} summary={summary} />
+  ) : (
+    <RawV2ItemInspector {...props} />
+  );
+});
+
+const RawV2ItemInspector = memo(function RawV2ItemInspector(props: V2ItemInspectorProps) {
   // Command rows stream their output, including the final output, from the server.
   const environmentStreamsOutput = useCommandOutputStreaming(props.environmentId);
   const streamsOutput =

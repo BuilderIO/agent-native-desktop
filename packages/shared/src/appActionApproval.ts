@@ -293,3 +293,119 @@ export function describeAppActionApproval(
     technical: { tool: request.tool, arguments: approvalArguments(request.arguments) },
   };
 }
+
+const appToolNames = /(?:^|[.\s_])agent_native_(apps|app_tools|tool_search|app_call|app_open)$/;
+
+const appToolReadVerbs = new Map([
+  ["list", "Listed"],
+  ["get", "Got"],
+  ["search", "Searched"],
+  ["find", "Found"],
+  ["count", "Counted"],
+  ["read", "Read"],
+  ["view", "Viewed"],
+]);
+
+// Read only data properties: summaries must neither execute getters nor walk result bodies.
+const appToolField = (value: unknown, key: string): unknown => {
+  try {
+    return typeof value === "object" && value !== null
+      ? Object.getOwnPropertyDescriptor(value, key)?.value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const appToolText = (value: unknown, limit = 160) => {
+  if (typeof value !== "string") return "";
+  const text = shortText(value.slice(0, limit * 2), limit);
+  return /^[{[]/.test(text) ? "" : text;
+};
+const appToolArray = (value: unknown): value is unknown[] => {
+  try {
+    return Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
+
+function appToolOutcome(output: unknown, status: string | undefined): string | null {
+  const result = appToolField(output, "structuredContent") ?? output;
+  const resultStatus = appToolField(result, "status");
+  if (resultStatus === "needs_approval" || resultStatus === "held") {
+    return appToolField(result, "kind") === "action" || resultStatus === "held"
+      ? "Waiting for the app's review"
+      : "Waiting for your approval";
+  }
+  if (
+    resultStatus === "error" ||
+    appToolField(output, "isError") === true ||
+    appToolField(result, "isError") === true ||
+    status === "failed"
+  ) {
+    return "App action failed";
+  }
+  const structured = appToolField(result, "structured") ?? result;
+  const contentBlock = appToolField(appToolField(structured, "0"), "type");
+  const collection =
+    appToolArray(structured) && contentBlock === undefined
+      ? structured
+      : ["results", "issues", "items", "tools", "apps", "matches", "messages", "events", "records"]
+          .map((key) => appToolField(structured, key))
+          .find(appToolArray);
+  if (collection) {
+    const count = appToolField(collection, "length");
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
+    return count === 0 ? "Nothing found" : `${count} ${count === 1 ? "result" : "results"}`;
+  }
+  if (
+    resultStatus === "ok" ||
+    resultStatus === "opened" ||
+    resultStatus === "connected" ||
+    status === "completed"
+  )
+    return "Done";
+  if (status === "pending" || status === "running" || status === "inProgress") return "Working…";
+  if (status === "waiting") return "Waiting";
+  if (status === "declined") return "Declined";
+  if (status === "cancelled" || status === "interrupted" || status === "stopped") return "Stopped";
+  return null;
+}
+
+export function describeAppTool(
+  toolName: string | null | undefined,
+  input: unknown,
+  output?: unknown,
+  status?: string,
+): { readonly appName: string; readonly title: string; readonly outcome: string | null } | null {
+  const name = toolName?.toLowerCase().match(appToolNames)?.[1];
+  if (!name) return null;
+  const app = appToolText(appToolField(input, "app"));
+  const displayName = appToolText(appToolField(input, "appName"));
+  const appName =
+    displayName ||
+    (app === "crm"
+      ? "CRM"
+      : readableApprovalId(app).replace(/\b\w/g, (letter) => letter.toUpperCase())) ||
+    "App";
+  let title: string;
+  if (name === "apps") title = "Listed apps";
+  else if (name === "app_open") title = `Opened ${appName}`;
+  else if (name === "app_tools") title = `${appName} · Looked up tools`;
+  else if (name === "tool_search") {
+    const query = appToolText(appToolField(input, "query"));
+    title = query ? `Searched app tools for “${query}”` : "Searched app tools";
+  } else {
+    const tool = appToolText(appToolField(input, "tool"));
+    const words = approvalWords(tool);
+    const past = appToolReadVerbs.get(words[0] ?? "");
+    const headline = past
+      ? [past, ...words.slice(1)].join(" ")
+      : approvalHeadline(tool, appName, approvalFields(appToolField(input, "arguments")));
+    const action = headline.startsWith("Run ")
+      ? readableApprovalId(tool) || "App action"
+      : headline;
+    title = `${appName} · ${action.charAt(0).toUpperCase()}${action.slice(1)}`;
+  }
+  return { appName, title, outcome: appToolOutcome(output, status) };
+}
