@@ -691,7 +691,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       // The other half of the reported three call states: a card with no join link takes the note
       // without touching any meeting app, and the log has to say which of the two happened.
       if (match[1] === "start" && (kind === "notice" || kind === "offer") && !noticeJoinUrl)
-        options.log?.("notice: starting the note without a meeting link");
+        // The surface names itself: an offer card's line must not read as the notice window's.
+        options.log?.(`${kind}: starting the note without a meeting link`);
       actions[match[1]!]!();
     });
     assignWindowRole(w, kind);
