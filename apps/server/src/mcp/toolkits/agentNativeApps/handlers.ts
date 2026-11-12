@@ -170,21 +170,28 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
   query: string,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
-  const searched = yield* apps
-    .call(entry, connection, "tool-search", { query }, yield* actionCaller)
-    .pipe(
-      Effect.catchTags({
-        AgentNativeAppError: (error) =>
-          error.kind === "protocol" ? Effect.void : Effect.fail(error),
-      }),
-    );
-  const matches =
-    searched === undefined || searched.isError
-      ? undefined
-      : normalizeToolMatches(searched.structured ?? parseJson(searched.text));
-  if (matches !== undefined) return { matches, catalogFallback: false };
-  // Only search/protocol failures use the catalog; transport and access failures stay errors.
   const described = yield* apps.describe(entry, connection);
+  if (described.tools.some((tool) => tool.name === "tool-search")) {
+    const searched = yield* apps.call(
+      entry,
+      connection,
+      "tool-search",
+      { query },
+      yield* actionCaller,
+    );
+    if (searched.isError)
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message: `${entry.name} (${entry.url}): app tool search returned an error.`,
+      });
+    const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+    if (matches === undefined)
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message: `${entry.name} (${entry.url}): app tool search returned an invalid response.`,
+      });
+    return { matches, catalogFallback: false };
+  }
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return {
     matches: described.tools
@@ -250,7 +257,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           state.entry,
           state.connection,
           query,
-        ).pipe(Effect.mapError(failureFor(state.entry)));
+        ).pipe(
+          Effect.catchTags({
+            AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
+          }),
+        );
         if (matches.length > 0 || catalogFallback) {
           for (const tool of matches)
             if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
