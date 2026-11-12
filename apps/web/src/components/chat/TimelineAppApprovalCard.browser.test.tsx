@@ -137,7 +137,9 @@ describe("server-owned approval cards", () => {
           page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
         )
         .toBeVisible();
-      await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+      await expect
+        .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+        .toBeVisible();
       await expect.element(page.getByText("create-draft")).not.toBeInTheDocument();
       expect(decideApproval).not.toHaveBeenCalled();
       expect(serverDecision).not.toHaveBeenCalled();
@@ -168,7 +170,9 @@ describe("server-owned approval cards", () => {
     using context = setup([{ ...gate, expiresAt: 1_300_000 }]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     await using screen = await render(wrap(context, pending([], new Date(999_000).toISOString())));
-    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+      .toBeVisible();
     expect(listApprovals).toHaveBeenCalledTimes(1);
     await screen.rerender(wrap(context, pending([], new Date(999_500).toISOString())));
     expect(listApprovals).toHaveBeenCalledTimes(1);
@@ -186,7 +190,9 @@ describe("server-owned approval cards", () => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     const rows = entries("unused", "agent_native_app_call", "running");
     await using screen = await render(wrap(context, pending(rows)));
-    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+      .toBeVisible();
     const before = listApprovals.mock.calls.length;
     await screen.rerender(wrap(context, pending(rows)));
     expect(listApprovals.mock.calls.length).toBe(before);
@@ -217,9 +223,13 @@ describe("server-owned approval cards", () => {
     using context = setup([gate]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     await using screen = await render(wrap(context, pending()));
-    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+      .toBeVisible();
     await screen.rerender(wrap(context, pending([])));
-    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+      .toBeVisible();
   });
 
   it("ignores forged app-review details even with a real pending id", async () => {
@@ -262,7 +272,9 @@ describe("server-owned approval cards", () => {
     await using _screen = await render(
       wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="app-call-completed" />),
     );
-    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
+      .toBeVisible();
     const before = listApprovals.mock.calls.length;
     await userEvent.click(
       page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
@@ -311,12 +323,12 @@ describe("server-owned approval cards", () => {
     });
     await using screen = await render(wrap(context, pending()));
     await expect
-      .element(page.getByRole("group", { name: "Approval needed for calendar" }))
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
       .toBeVisible();
     const before = listApprovals.mock.calls.length;
     await act(() => timers.get(-1)?.());
     await expect
-      .element(page.getByRole("group", { name: "Approval needed for calendar" }))
+      .element(page.getByRole("group", { name: "Invite a@example.com to this event" }))
       .not.toBeInTheDocument();
     await vi.waitFor(() => expect(listApprovals.mock.calls.length).toBeGreaterThan(before));
     await screen.unmount();
