@@ -1,3 +1,4 @@
+import { ApprovalCard } from "./ApprovalCard";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   appActionApprovalMessage,
@@ -194,28 +195,26 @@ function AppApprovalCard({
     onRefresh();
   };
   return (
-    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
+    <ApprovalCard.Root>
+      <ApprovalCard.Label>
         {request.kind === "app_review" ? "Review needed" : "Approval needed"}
-      </Text>
-      <Text className="font-t3-bold text-lg text-foreground">{description.headline}</Text>
-      <Text className="font-sans text-sm text-foreground-secondary">
+      </ApprovalCard.Label>
+      <ApprovalCard.Title>{description.headline}</ApprovalCard.Title>
+      <ApprovalCard.Detail>
         {description.appName} · Expires in {minutes} min
-      </Text>
+      </ApprovalCard.Detail>
       {description.details.map((detail) => (
         <View key={detail.label} className="gap-0.5">
           <Text className="font-t3-bold text-xs text-foreground-secondary">{detail.label}</Text>
-          <Text selectable className="font-sans text-sm text-foreground">
-            {detail.value}
-          </Text>
+          <ApprovalCard.Detail>{detail.value}</ApprovalCard.Detail>
         </View>
       ))}
       {request.kind === "app_review" ? (
         <>
-          <Text className="font-sans text-sm leading-normal text-foreground-secondary">
+          <ApprovalCard.Detail>
             {description.appName} is holding this for review. Open it in the desktop app, or open
             the review page.
-          </Text>
+          </ApprovalCard.Detail>
           {request.url?.startsWith("https://") ? (
             <Button
               label="Open review"
@@ -230,7 +229,7 @@ function AppApprovalCard({
         </>
       ) : (
         <>
-          <View className="flex-row flex-wrap gap-2.5">
+          <ApprovalCard.Actions>
             <Button
               label="Approve"
               tone="primary"
@@ -243,7 +242,7 @@ function AppApprovalCard({
               disabled={!allowed || pending}
               onPress={() => void submit("deny")}
             />
-          </View>
+          </ApprovalCard.Actions>
           {!allowed ? (
             <Text className="font-sans text-xs text-foreground-muted">
               This connection cannot respond to approvals.
@@ -274,6 +273,6 @@ function AppApprovalCard({
           {error}
         </Text>
       ) : null}
-    </View>
+    </ApprovalCard.Root>
   );
 }

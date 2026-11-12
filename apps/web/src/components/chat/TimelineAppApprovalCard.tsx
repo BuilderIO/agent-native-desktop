@@ -18,9 +18,14 @@ import { memo, use, useState } from "react";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { InlineButton } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { WorkLogRow } from "./WorkLog";
+import { ApprovalActionButton } from "./ComposerPendingApprovalActions";
+import { AppToolDisclosure } from "./AppToolDisclosure";
+import {
+  TimelineApprovalRow,
+  TimelineApprovalBody,
+  TimelineApprovalSecondary,
+  TimelineApprovalTitle,
+} from "./TimelineApproval";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
 
@@ -68,51 +73,49 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       />
     );
   return (
-    <WorkLogRow
+    <TimelineApprovalRow
       role="group"
       aria-label={description.headline}
       data-app-approval={request.kind}
       wrapLabel
       icon={<ShieldIcon aria-hidden className="block size-4 shrink-0 stroke-2 text-icon-muted" />}
-      label={
-        <span className="text-sm leading-relaxed text-foreground">{description.headline}</span>
-      }
+      label={<TimelineApprovalTitle>{description.headline}</TimelineApprovalTitle>}
     >
-      <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
-        <span className="text-muted-foreground wrap-anywhere">
+      <TimelineApprovalBody>
+        <TimelineApprovalSecondary>
           {app?.displayName ?? description.appName}
-        </span>
+        </TimelineApprovalSecondary>
         {description.details.length > 0 ? (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
             {description.details.map((row) => (
               <div key={row.label} className="contents">
                 <dt className="text-muted-foreground">{row.label}</dt>
-                <dd className="whitespace-pre-wrap wrap-anywhere">{row.value}</dd>
+                <dd className="whitespace-pre-wrap">
+                  <TimelineApprovalSecondary>{row.value}</TimelineApprovalSecondary>
+                </dd>
               </div>
             ))}
           </dl>
         ) : null}
-        <span className="text-muted-foreground">
+        <TimelineApprovalSecondary>
           {minutes > 0 ? `Expires in ${minutes} min` : "Expired"}
-        </span>
+        </TimelineApprovalSecondary>
         {decision}
-        <Collapsible>
-          <CollapsibleTrigger render={<InlineButton tone="muted" />}>Details</CollapsibleTrigger>
-          <CollapsiblePanel animate={false}>
-            <div className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text">
-              <span className="text-muted-foreground">Tool</span>
-              <code className="whitespace-pre-wrap wrap-anywhere">
-                {description.technical.tool}
-              </code>
-              <span className="text-muted-foreground">Arguments</span>
-              <pre className="whitespace-pre-wrap wrap-anywhere">
-                {description.technical.arguments}
-              </pre>
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
-      </div>
-    </WorkLogRow>
+        <AppToolDisclosure
+          summary={{ title: description.headline, appName: description.appName, outcome: null }}
+          showTitle={false}
+        >
+          <div className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text">
+            <span className="text-muted-foreground">Tool</span>
+            <code className="whitespace-pre-wrap wrap-anywhere">{description.technical.tool}</code>
+            <span className="text-muted-foreground">Arguments</span>
+            <pre className="whitespace-pre-wrap wrap-anywhere">
+              {description.technical.arguments}
+            </pre>
+          </div>
+        </AppToolDisclosure>
+      </TimelineApprovalBody>
+    </TimelineApprovalRow>
   );
 });
 
@@ -199,7 +202,7 @@ function ActionDecision({
           <span role="alert" className="text-warning">
             {OUTCOME_TEXT.unavailable}
           </span>
-          <InlineButton
+          <ApprovalActionButton
             disabled={!app || !launcher}
             onClick={() => {
               if (!app || !launcher) return;
@@ -208,30 +211,31 @@ function ActionDecision({
             }}
           >
             Open {app?.displayName ?? describeAppActionApproval(request).appName}
-          </InlineButton>
+          </ApprovalActionButton>
         </>
       ) : state !== null && state !== "sending" && state !== "ready" ? (
         <span>{OUTCOME_TEXT[state]}</span>
       ) : (
         <>
-          <InlineButton
-            disabled={!allowed || state === "sending"}
-            onClick={() => void submit("approve")}
-            aria-label={`Approve ${request.tool} in ${request.app}`}
-          >
-            Approve
-          </InlineButton>
-          <InlineButton
+          <ApprovalActionButton
             disabled={!allowed || state === "sending"}
             onClick={() => void submit("deny")}
             aria-label={`Deny ${request.tool} in ${request.app}`}
           >
             Deny
-          </InlineButton>
+          </ApprovalActionButton>
+          <ApprovalActionButton
+            primary
+            disabled={!allowed || state === "sending"}
+            onClick={() => void submit("approve")}
+            aria-label={`Approve ${request.tool} in ${request.app}`}
+          >
+            Approve
+          </ApprovalActionButton>
         </>
       )}
       {error !== null ? (
-        <span role="alert" className="text-warning">
+        <span role="alert" className="text-destructive">
           {error}
         </span>
       ) : null}

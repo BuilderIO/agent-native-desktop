@@ -1,3 +1,5 @@
+import { AppToolDisclosure } from "./AppToolDisclosure";
+export { AppToolDisclosure } from "./AppToolDisclosure";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import {
@@ -10,7 +12,7 @@ import {
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
-import { memo, type ReactNode, Suspense, use, useId, useState } from "react";
+import { memo, type ReactNode, Suspense, use } from "react";
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
@@ -241,39 +243,6 @@ function ToolCallBody(
       {props.exitCode !== undefined && props.exitCode !== 0 ? (
         <div className="text-destructive">exit {props.exitCode}</div>
       ) : null}
-    </div>
-  );
-}
-
-export function AppToolDisclosure({
-  summary,
-  showTitle = true,
-  children,
-}: {
-  readonly summary: NonNullable<ReturnType<typeof describeAppTool>>;
-  readonly showTitle?: boolean;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const detailsId = useId();
-  return (
-    <div
-      role={showTitle ? "group" : undefined}
-      aria-label={showTitle ? summary.title : undefined}
-      className="space-y-1 text-sm"
-    >
-      {showTitle ? <p className="text-secondary-label">{summary.title}</p> : null}
-      {summary.outcome ? <p className="text-muted-foreground">{summary.outcome}</p> : null}
-      <Button
-        size="xs"
-        variant="ghost"
-        aria-expanded={open}
-        aria-controls={detailsId}
-        onClick={() => setOpen(!open)}
-      >
-        Details
-      </Button>
-      {open ? <div id={detailsId}>{children}</div> : null}
     </div>
   );
 }

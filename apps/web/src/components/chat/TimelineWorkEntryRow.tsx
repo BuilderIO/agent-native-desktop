@@ -196,20 +196,22 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
           />
         }
       >
-        {props.workEntry.projectedItem ? (
-          <AppToolInspector
-            key={props.workEntry.id}
-            projectedItem={props.workEntry.projectedItem}
-            environmentId={ctx.activeThreadEnvironmentId}
-            summary={appTool}
-            showTitle={false}
-            source={ctx.turnItemSource}
-          />
-        ) : (
-          <AppToolDisclosure key={props.workEntry.id} summary={appTool} showTitle={false}>
-            <AppToolRawEntry workEntry={props.workEntry} />
-          </AppToolDisclosure>
-        )}
+        <div className="ms-7.5 min-w-0">
+          {props.workEntry.projectedItem ? (
+            <AppToolInspector
+              key={props.workEntry.id}
+              projectedItem={props.workEntry.projectedItem}
+              environmentId={ctx.activeThreadEnvironmentId}
+              summary={appTool}
+              showTitle={false}
+              source={ctx.turnItemSource}
+            />
+          ) : (
+            <AppToolDisclosure key={props.workEntry.id} summary={appTool} showTitle={false}>
+              <AppToolRawEntry workEntry={props.workEntry} />
+            </AppToolDisclosure>
+          )}
+        </div>
         {refreshKey && ctx.threadRef ? (
           <ThreadAppApprovals
             threadRef={{
