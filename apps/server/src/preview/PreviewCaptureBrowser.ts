@@ -58,8 +58,8 @@ export const layer = Layer.sync(PreviewCaptureBrowser, () =>
               headless: true,
               chromiumSandbox: true,
               timeout: 20_000,
-              proxy: { server: "direct://" },
               args: [
+                "--no-proxy-server",
                 "--block-new-web-contents",
                 "--host-resolver-rules=MAP *.localhost 127.0.0.1,MAP localhost 127.0.0.1",
               ],

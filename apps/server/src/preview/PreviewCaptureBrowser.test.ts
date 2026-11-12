@@ -40,6 +40,8 @@ it.effect.each([false, true])(
         timeout: 20_000,
       });
       expect(launch.mock.calls[0]?.[0]).not.toHaveProperty("userDataDir");
+      expect(launch.mock.calls[0]?.[0]).not.toHaveProperty("proxy");
+      expect(launch.mock.calls[0]?.[0]?.args).toContain("--no-proxy-server");
       expect(connect).toHaveBeenCalledWith("ws://owned-capture", { timeout: 20_000 });
     }).pipe(Effect.provide(PreviewCaptureBrowser.layer)),
 );
