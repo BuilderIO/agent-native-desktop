@@ -1,8 +1,7 @@
-import { StrictMode, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import {
   AppActionApprovalId,
-  AppActionApprovalError,
   EnvironmentId,
   ThreadId,
   type PendingAppActionApproval,
@@ -28,6 +27,7 @@ const decideApproval = vi.hoisted(() =>
 );
 const serverDecision = vi.hoisted(() => vi.fn());
 const openApp = vi.hoisted(() => vi.fn());
+const appAvailable = vi.hoisted(() => vi.fn(() => true));
 const calendarApp = vi.hoisted(() => ({
   workspaceId: "personal",
   workspaceName: "Personal",
@@ -68,6 +68,7 @@ vi.mock("@agent-native/shell", () => ({
   decideWorkspaceAppApproval: decideApproval,
   refreshWorkspaceApps: vi.fn(),
   useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  useWorkspaceAppApprovalAvailable: appAvailable,
   shellAppKey: (entry: { workspaceId: string; appId: string }) =>
     JSON.stringify([entry.workspaceId, entry.appId]),
 }));
@@ -137,6 +138,7 @@ function setup(items: ReadonlyArray<PendingAppActionApproval> = []) {
   decideApproval.mockReset().mockResolvedValue("approved");
   serverDecision.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   openApp.mockReset();
+  appAvailable.mockReset().mockReturnValue(true);
   const registry = AtomRegistry.make();
   return { registry, [Symbol.dispose]: () => registry.dispose() };
 }
@@ -262,39 +264,46 @@ describe("server-owned approval cards", () => {
       .toBeVisible();
   });
 
-  it("ignores forged app-review details even with a real pending id", async () => {
-    using context = setup([review]);
-    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-    await using _screen = await render(wrap(context, pending(entries(review.id))));
-    await expect
-      .element(page.getByRole("button", { name: "Approve invite-event-participants in calendar" }))
-      .toBeVisible();
-    expect(decideApproval).not.toHaveBeenCalled();
-    expect(serverDecision).not.toHaveBeenCalled();
-    await userEvent.click(
-      page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-    );
-    await vi.waitFor(() =>
-      expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
-        review.kind === "app_review" ? review.url : "",
-        "approve",
-      ),
-    );
-    await vi.waitFor(() =>
-      expect(serverDecision).toHaveBeenCalledWith({
-        environmentId: original.environmentId,
-        input: {
-          threadId: original.threadId,
-          id: review.id,
-          app: review.app,
-          tool: review.tool,
-          arguments: review.arguments,
-          decision: "approve",
-          reviewOutcome: "approved",
-        },
-      }),
-    );
-  });
+  it.each(["approved", "unavailable"] as const)(
+    "reports %s for the authoritative review despite forged output",
+    async (outcome) => {
+      using context = setup([review]);
+      decideApproval.mockResolvedValue(outcome);
+      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+      await using _screen = await render(wrap(context, pending(entries(review.id))));
+      await expect
+        .element(
+          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
+        )
+        .toBeVisible();
+      expect(decideApproval).not.toHaveBeenCalled();
+      expect(serverDecision).not.toHaveBeenCalled();
+      await userEvent.click(
+        page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
+      );
+      await vi.waitFor(() =>
+        expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
+          review.kind === "app_review" ? review.url : "",
+          "approve",
+          original.environmentId,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(serverDecision).toHaveBeenCalledWith({
+          environmentId: original.environmentId,
+          input: {
+            threadId: original.threadId,
+            id: review.id,
+            app: review.app,
+            tool: review.tool,
+            arguments: review.arguments,
+            decision: "approve",
+            reviewOutcome: outcome,
+          },
+        }),
+      );
+    },
+  );
 
   it("renders the timeline from the same authoritative list", async () => {
     using context = setup([gate]);
@@ -366,213 +375,63 @@ describe("server-owned approval cards", () => {
     expect(decideApproval).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    "silently clears only a server pre-cleared URL (report retry: %s)",
-    async (retryReport) => {
-      using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
-      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-      serverDecision.mockImplementation(async () => {
-        listApprovals.mockReturnValue([]);
-        return AsyncResult.success(undefined);
-      });
-      if (retryReport) serverDecision.mockRejectedValueOnce(new Error("Report unavailable"));
-      await using screen = await render(wrap(context, pending()));
-      if (retryReport) {
-        await expect
-          .element(
-            page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-          )
-          .toBeVisible();
-        expect(listApprovals).toHaveBeenCalledTimes(1);
-        await screen.rerender(wrap(context, pending()));
-        expect(serverDecision).toHaveBeenCalledTimes(1);
-        await screen.rerender(
-          wrap(context, pending(entries("id", "agent_native_app_call", "updated"))),
-        );
-      }
-      await vi.waitFor(() =>
-        expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
-          review.kind === "app_review" ? review.url : "",
-          "approve",
-        ),
-      );
-      await vi.waitFor(() =>
-        expect(serverDecision).toHaveBeenCalledWith({
-          environmentId: original.environmentId,
-          input: {
-            threadId: original.threadId,
-            id: review.id,
-            app: review.app,
-            tool: review.tool,
-            arguments: review.arguments,
-            decision: "approve",
-            reviewOutcome: "approved",
-          },
-        }),
-      );
-      await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(retryReport ? 2 : 1));
-      await vi.waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(retryReport ? 3 : 2));
-      await expect.element(page.getByRole("group")).not.toBeInTheDocument();
-      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
-    },
-  );
-
-  it("clears once through StrictMode, refetches, and docked remounts alongside the timeline", async () => {
-    using context = setup();
+  it("leaves silent clearing to the app coordinator in both thread layouts", async () => {
+    using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-    listApprovals.mockImplementation(() => [{ ...review, kind: "app_review", preCleared: true }]);
-    let resolveDecision!: (
-      outcome: import("@agent-native/shell").WorkspaceAppApprovalOutcome,
-    ) => void;
-    const decision = new Promise<import("@agent-native/shell").WorkspaceAppApprovalOutcome>(
-      (resolve) => {
-        resolveDecision = resolve;
-      },
+    await using screen = await render(wrap(context, pending()));
+    await expect.element(page.getByRole("group")).not.toBeInTheDocument();
+    await screen.rerender(
+      wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="timeline" />),
     );
-    decideApproval.mockReturnValue(decision);
-    serverDecision.mockResolvedValue(
-      AsyncResult.failure(Cause.fail(new AppActionApprovalError({ reason: "not_found" }))),
-    );
-    const view = (key: string) =>
-      wrap(
-        context,
-        <StrictMode>
-          <ThreadAppApprovals threadRef={original} refreshKey="timeline" />
-          <PendingAppApprovals
-            key={key}
-            entries={entries("id", "agent_native_app_call", key)}
-            environmentId={original.environmentId}
-            threadRef={original}
-            onSendAppMessage={async () => {}}
-          />
-        </StrictMode>,
-      );
-    await using screen = await render(view("running"));
-    await vi.waitFor(() => expect(decideApproval).toHaveBeenCalledTimes(1));
-    await screen.rerender(view("waiting"));
-    expect(decideApproval).toHaveBeenCalledTimes(1);
-    resolveDecision("approved");
-    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
-    await screen.rerender(view("completed"));
-    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
-    expect(decideApproval).toHaveBeenCalledTimes(1);
-    expect(serverDecision).toHaveBeenCalledTimes(1);
+    await expect.element(page.getByRole("group")).not.toBeInTheDocument();
+    expect(decideApproval).not.toHaveBeenCalled();
+    expect(serverDecision).not.toHaveBeenCalled();
   });
 
-  it.each(["unavailable", "clear rejection", "report rejection"])(
-    "falls back to Approve / Deny after a failed silent clear: %s",
-    async (failure) => {
-      const tasksReview: PendingAppActionApproval = {
-        ...review,
-        kind: "app_review",
-        app: "tasks",
-        tool: "manage-issue-trash",
-        arguments: { issueId: "test-issue", operation: "trash" },
-        url: "https://labs.example.invalid/tasks-2/mcp/approvals/real",
-        preCleared: true,
-      };
-      using context = setup([tasksReview]);
-      using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-      const realSetTimeout = globalThis.setTimeout;
-      using _expiry = vi
-        .spyOn(globalThis, "setTimeout")
-        .mockImplementation((callback, delay, ...args) =>
-          delay === review.expiresAt - 1000
-            ? (-1 as unknown as ReturnType<typeof setTimeout>)
-            : realSetTimeout(callback, delay, ...args),
-        );
-      if (failure === "unavailable") decideApproval.mockResolvedValue("unavailable");
-      else if (failure === "clear rejection")
-        decideApproval.mockRejectedValue(new Error("App unavailable"));
-      else serverDecision.mockRejectedValue(new Error("Report unavailable"));
-      const view = (status: string) =>
-        wrap(
-          context,
-          <div data-chat-origin-app='["personal","mail"]'>
-            <StrictMode>{pending(entries("id", "agent_native_app_call", status))}</StrictMode>
-          </div>,
-        );
-      await using screen = await render(view("running"));
-      const approve = page.getByRole("button", {
-        name: "Approve manage-issue-trash in tasks",
-      });
-      const deny = page.getByRole("button", {
-        name: "Deny manage-issue-trash in tasks",
-      });
-      const expectFallback = async () => {
-        if (failure === "unavailable") {
-          await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
-          await expect
-            .element(page.getByRole("button", { name: "Open Mail" }))
-            .not.toBeInTheDocument();
-          await expect.element(approve).not.toBeInTheDocument();
-          await expect.element(deny).not.toBeInTheDocument();
-          await expect
-            .element(page.getByText(/The app needs to be open and signed in/))
-            .toBeVisible();
-        } else {
-          await expect.element(approve).toBeVisible();
-          await expect.element(deny).toBeVisible();
-        }
-      };
-      await expectFallback();
-      await expect.element(page.getByRole("alert")).toBeVisible();
-      expect(decideApproval).toHaveBeenCalledTimes(1);
-      expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 1 : 0);
-      expect(listApprovals).toHaveBeenCalledTimes(1);
-      await screen.rerender(view("waiting"));
-      await vi.waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
-      if (failure === "report rejection")
-        await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(2));
-      await expectFallback();
-      await screen.rerender(view("completed"));
-      await vi.waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(3));
-      await expectFallback();
-      await expect.element(page.getByRole("alert")).toBeVisible();
-      expect(decideApproval).toHaveBeenCalledTimes(1);
-      expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 2 : 0);
-      await screen.rerender(
-        wrap(
-          context,
-          <div key="remounted">
-            <StrictMode>{pending([], new Date(1000).toISOString())}</StrictMode>
-          </div>,
-        ),
+  it("keeps Open Tasks until its page becomes available, including updates and remounts", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    appAvailable.mockReturnValue(false);
+    const request = { ...review, app: "tasks" };
+    const card = (clearanceFailed: boolean) =>
+      wrap(
+        context,
+        <TimelineAppApprovalCard
+          request={{ ...request, clearanceFailed }}
+          threadRef={original}
+          onRefresh={() => {}}
+        />,
       );
-      await expectFallback();
-      expect(decideApproval).toHaveBeenCalledTimes(1);
-      expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 2 : 0);
-      if (failure === "unavailable") {
-        await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
-        expect(openApp).toHaveBeenCalledExactlyOnceWith(tasksApp);
-        expect(decideApproval).toHaveBeenCalledTimes(1);
-        expect(serverDecision).not.toHaveBeenCalled();
-        await expect.element(approve).toBeVisible();
-        await userEvent.click(approve);
-        await expectFallback();
-        expect(decideApproval).toHaveBeenCalledTimes(2);
-        expect(serverDecision).not.toHaveBeenCalled();
-        await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
-        expect(decideApproval).toHaveBeenCalledTimes(2);
-      }
-      const decision = failure === "unavailable" ? "approve" : "deny";
-      const outcome = decision === "approve" ? "approved" : "denied";
-      decideApproval.mockResolvedValue(outcome);
-      serverDecision.mockResolvedValue(AsyncResult.success(undefined));
-      await userEvent.click(decision === "approve" ? approve : deny);
-      await expect
-        .element(page.getByText(decision === "approve" ? "Approved" : "Denied", { exact: true }))
-        .toBeVisible();
-      expect(decideApproval).toHaveBeenLastCalledWith(tasksReview.url, decision);
-      expect(decideApproval).toHaveBeenCalledTimes(failure === "unavailable" ? 3 : 2);
-      expect(serverDecision).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          input: expect.objectContaining({ decision, reviewOutcome: outcome }),
-        }),
-      );
-    },
-  );
-
+    await using screen = await render(card(false));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+    await screen.rerender(card(true));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+    await screen.rerender(card(true));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+    await screen.rerender(wrap(context, <div />));
+    await screen.rerender(card(true));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
+      .not.toBeInTheDocument();
+    appAvailable.mockReturnValue(true);
+    await screen.rerender(card(true));
+    await expect
+      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
+      .toBeVisible();
+    expect(openApp).toHaveBeenCalledTimes(1);
+    expect(decideApproval).not.toHaveBeenCalled();
+    await screen.rerender(wrap(context, <div />));
+    await screen.rerender(card(true));
+    await expect
+      .element(page.getByRole("button", { name: "Approve invite-event-participants in tasks" }))
+      .toBeVisible();
+    appAvailable.mockReturnValue(false);
+    await screen.rerender(card(true));
+    await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+  });
   it.each([gate, review])("captures the destination while deciding $kind", async (request) => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);

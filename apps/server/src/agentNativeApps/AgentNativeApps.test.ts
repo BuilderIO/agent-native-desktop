@@ -9,6 +9,8 @@ import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
+import * as AppActionApprovalState from "./AppActionApprovalState.ts";
+import * as PubSub from "effect/PubSub";
 
 const entry = {
   app: "calendar",
@@ -25,7 +27,7 @@ const caller = {
   providerInstanceId: "provider",
 };
 const args = { operation: { type: "invite", attendees: ["a@example.com"], eventId: "event" } };
-const testLayer = AgentNativeApps.layer.pipe(
+const testLayer = Layer.merge(AgentNativeApps.layer, AppActionApprovalState.layer).pipe(
   Layer.provide(Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone })),
   Layer.provide(NodeServices.layer),
 );
@@ -45,9 +47,18 @@ describe("exact app action approvals", () => {
         }),
       );
       const apps = yield* AgentNativeApps.AgentNativeApps;
+      const state = yield* AppActionApprovalState.AppActionApprovalState;
+      const changes = yield* state.subscribe;
       const input = { method: "GET", path: "/" };
       const result = yield* apps.call(entry, connection, "send-email", input, caller);
       expect(result.actionApproval).toBeDefined();
+      expect(state.get(caller.threadId)).toEqual([
+        { id: result.actionApproval!.id, headline: "Run send email in Calendar" },
+      ]);
+      expect(yield* PubSub.take(changes)).toEqual({
+        threadId: caller.threadId,
+        approvals: state.get(caller.threadId),
+      });
       expect(result.preCleared).not.toBe(true);
       expect(outbound).not.toHaveBeenCalled();
       expect(
@@ -55,6 +66,10 @@ describe("exact app action approvals", () => {
       ).toEqual([
         expect.objectContaining({ kind: "desktop_action", tool: "send-email", arguments: input }),
       ]);
+      yield* apps.call(entry, connection, "send-email", input, caller);
+      yield* TestClock.adjust("5 minutes");
+      expect(yield* PubSub.take(changes)).toEqual({ threadId: caller.threadId, approvals: [] });
+      expect(state.get(caller.threadId)).toEqual([]);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -117,6 +132,9 @@ describe("exact app action approvals", () => {
           caller.environmentId,
         );
       }
+      const state = yield* AppActionApprovalState.AppActionApprovalState;
+      expect(state.get(caller.threadId)).toEqual([]);
+      const changes = yield* state.subscribe;
       const input = gated ? args : { body: "draft" };
       yield* apps.call(entry, connection, tool, input, caller);
       const [item] = yield* apps.listActionApprovals(
@@ -129,9 +147,44 @@ describe("exact app action approvals", () => {
         tool,
         arguments: input,
         url: review.url,
-        preCleared: !gated,
+        preCleared: true,
         expiresAt: review.expiresAt,
       });
+      expect(state.get(caller.threadId)).toEqual([
+        {
+          id: item!.id,
+          headline: gated ? "Send an email" : "Run create draft in Calendar",
+          preCleared: true,
+        },
+      ]);
+      expect(yield* PubSub.take(changes)).toEqual({
+        threadId: caller.threadId,
+        approvals: state.get(caller.threadId),
+      });
+      const fallback = {
+        threadId: caller.threadId,
+        id: item!.id,
+        app: entry.app,
+        tool,
+        arguments: input,
+        decision: "approve" as const,
+        reviewOutcome: "unavailable" as const,
+      };
+      expect(
+        (yield* apps
+          .decideActionApproval({ ...fallback, arguments: {} }, caller.environmentId)
+          .pipe(Effect.flip)).reason,
+      ).toBe("call_mismatch");
+      yield* apps.decideActionApproval(fallback, caller.environmentId);
+      expect(state.get(caller.threadId)).toEqual([
+        { id: item!.id, headline: gated ? "Send an email" : "Run create draft in Calendar" },
+      ]);
+      yield* apps.call(entry, connection, tool, input, caller);
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toEqual([
+        expect.objectContaining({ id: item!.id, preCleared: false, clearanceFailed: true }),
+      ]);
       expect(item!.id).not.toBe("hold");
       expect(yield* apps.listActionApprovals({ threadId: caller.threadId }, "other")).toEqual([]);
       expect(
@@ -155,6 +208,7 @@ describe("exact app action approvals", () => {
           .pipe(Effect.flip)).reason,
       ).toBe("call_mismatch");
       yield* apps.decideActionApproval(decision, caller.environmentId);
+      expect(state.get(caller.threadId)).toEqual([]);
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
@@ -163,6 +217,7 @@ describe("exact app action approvals", () => {
       ).toBe("not_found");
       outbound.mockImplementation(async () => response(success));
       yield* apps.call(entry, connection, tool, input, caller);
+      expect(state.get(caller.threadId)).toEqual([]);
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
@@ -183,6 +238,7 @@ describe("exact app action approvals", () => {
         }),
       );
       const apps = yield* AgentNativeApps.AgentNativeApps;
+      const state = yield* AppActionApprovalState.AppActionApprovalState;
       const gate = (yield* apps.call(entry, connection, "send-email", args, caller))
         .actionApproval!;
       yield* apps.decideActionApproval(
@@ -201,6 +257,21 @@ describe("exact app action approvals", () => {
         { threadId: caller.threadId },
         caller.environmentId,
       );
+      expect(state.get(caller.threadId)).toEqual([
+        { id: held!.id, headline: "Send an email", preCleared: true },
+      ]);
+      yield* apps.decideActionApproval(
+        {
+          threadId: caller.threadId,
+          id: held!.id,
+          app: entry.app,
+          tool: "send-email",
+          arguments: args,
+          decision: "approve",
+          reviewOutcome: "unavailable",
+        },
+        caller.environmentId,
+      );
       yield* TestClock.adjust("90 seconds");
       yield* apps.decideActionApproval(
         {
@@ -217,6 +288,7 @@ describe("exact app action approvals", () => {
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
       ).toEqual([]);
+      expect(state.get(caller.threadId)).toEqual([]);
       expect(
         (yield* apps.call(entry, connection, "send-email", args, caller)).actionApproval,
       ).toBeDefined();
@@ -695,7 +767,7 @@ describe("exact app action approvals", () => {
         const retry = yield* apps.call(entry, connection, "manage-event", args, caller);
         expect(retry).toMatchObject({
           approval,
-          preCleared: false,
+          preCleared: true,
         });
         expect(retry.actionApproval).toBeUndefined();
         const reviews = yield* apps.listActionApprovals(
@@ -706,7 +778,7 @@ describe("exact app action approvals", () => {
           expect.objectContaining({
             kind: "app_review",
             arguments: args,
-            preCleared: false,
+            preCleared: true,
             expiresAt: expiresAt ?? 300000,
           }),
         ]);
@@ -740,6 +812,84 @@ describe("exact app action approvals", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect.each([
+    { reviewOutcome: "approved" as const, delay: "0 seconds", replaceReview: false },
+    { reviewOutcome: "approved" as const, delay: "90 seconds", replaceReview: false },
+    { reviewOutcome: "approved" as const, delay: "90 seconds", replaceReview: true },
+    { reviewOutcome: "already_decided" as const, delay: "0 seconds", replaceReview: false },
+    { reviewOutcome: "already_decided" as const, delay: "90 seconds", replaceReview: false },
+  ] as const)(
+    "retains a visible fallback's desktop grant after app review ($reviewOutcome, $delay, replacement: $replaceReview)",
+    ({ reviewOutcome, delay, replaceReview }) =>
+      Effect.gen(function* () {
+        let hold = "hold";
+        using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+          response({
+            ...success,
+            _meta: {
+              "agent-native/approvalReview": {
+                url: `${entry.url}/mcp/approvals/${hold}`,
+                actionName: "manage-event",
+                expiresAt: 300000,
+              },
+            },
+          }),
+        );
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const state = yield* AppActionApprovalState.AppActionApprovalState;
+        const gate = (yield* apps.call(entry, connection, "manage-event", args, caller))
+          .actionApproval!;
+        const decision = {
+          threadId: caller.threadId,
+          id: gate.id,
+          app: entry.app,
+          tool: "manage-event",
+          arguments: args,
+          decision: "approve" as const,
+        };
+        yield* apps.decideActionApproval(decision, caller.environmentId);
+        expect((yield* apps.call(entry, connection, "manage-event", args, caller)).preCleared).toBe(
+          true,
+        );
+        const [held] = yield* apps.listActionApprovals(
+          { threadId: caller.threadId },
+          caller.environmentId,
+        );
+        let review = { ...decision, id: held!.id, reviewOutcome: "unavailable" as const };
+        yield* apps.decideActionApproval(review, caller.environmentId);
+        expect(state.get(caller.threadId)).toEqual([
+          { id: held!.id, headline: "Invite a@example.com to this event" },
+        ]);
+        // A second client and an agent retry must retain the shared fallback.
+        yield* apps.decideActionApproval(review, caller.environmentId);
+        if (replaceReview) hold = "replacement";
+        expect((yield* apps.call(entry, connection, "manage-event", args, caller)).preCleared).toBe(
+          false,
+        );
+        const [current] = yield* apps.listActionApprovals(
+          { threadId: caller.threadId },
+          caller.environmentId,
+        );
+        if (replaceReview) expect(current!.id).not.toBe(held!.id);
+        review = { ...review, id: current!.id };
+        expect(
+          yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+        ).toEqual([expect.objectContaining({ id: review.id, preCleared: false })]);
+        yield* apps.decideActionApproval({ ...review, reviewOutcome }, caller.environmentId);
+        yield* TestClock.adjust(delay);
+        outbound.mockImplementation(async () => response(success));
+        const retry = yield* apps.call(entry, connection, "manage-event", args, caller);
+        expect(retry.actionApproval).toBeUndefined();
+        expect(current).toMatchObject({ clearanceFailed: true });
+        expect(retry.text).toBe("done");
+        expect(state.get(caller.threadId)).toEqual([]);
+        expect(
+          (yield* apps.call(entry, connection, "manage-event", args, caller)).actionApproval,
+        ).toBeDefined();
+        expect(outbound).toHaveBeenCalledTimes(3);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect.each([120000, undefined])(
     "expires app-held grants without sliding (expiry: %s)",
     (expiresAt) =>
@@ -757,6 +907,8 @@ describe("exact app action approvals", () => {
           }),
         );
         const apps = yield* AgentNativeApps.AgentNativeApps;
+        const state = yield* AppActionApprovalState.AppActionApprovalState;
+        const changes = yield* state.subscribe;
         const first = (yield* apps.call(entry, connection, "manage-event", args, caller))
           .actionApproval!;
         yield* apps.decideActionApproval(
@@ -800,7 +952,10 @@ describe("exact app action approvals", () => {
         ).toEqual([
           expect.objectContaining({ kind: "app_review", expiresAt: expiresAt ?? 300000 }),
         ]);
+        yield* PubSub.takeUpTo(changes, 10);
         yield* TestClock.adjust(expiresAt === undefined ? "210 seconds" : "30 seconds");
+        expect(yield* PubSub.take(changes)).toEqual({ threadId: caller.threadId, approvals: [] });
+        expect(state.get(caller.threadId)).toEqual([]);
         expect(
           yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
         ).toEqual([]);
@@ -811,66 +966,84 @@ describe("exact app action approvals", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("keeps a changed app review visible while revoking its continuation", () =>
-    Effect.gen(function* () {
-      let hold = "first";
-      using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-        response({
-          ...success,
-          _meta: {
-            "agent-native/approvalReview": {
-              url: `${entry.url}/mcp/approvals/${hold}`,
-              actionName: "manage-event",
+  it.effect(
+    "keeps a replacement app review visible without revoking the exact-call continuation",
+    () =>
+      Effect.gen(function* () {
+        let hold = "first";
+        using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+          response({
+            ...success,
+            _meta: {
+              "agent-native/approvalReview": {
+                url: `${entry.url}/mcp/approvals/${hold}`,
+                actionName: "manage-event",
+              },
             },
+          }),
+        );
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const first = (yield* apps.call(entry, connection, "manage-event", args, caller))
+          .actionApproval!;
+        yield* apps.decideActionApproval(
+          {
+            threadId: caller.threadId,
+            id: first.id,
+            app: entry.app,
+            tool: "manage-event",
+            arguments: args,
+            decision: "approve",
           },
-        }),
-      );
-      const apps = yield* AgentNativeApps.AgentNativeApps;
-      const first = (yield* apps.call(entry, connection, "manage-event", args, caller))
-        .actionApproval!;
-      yield* apps.decideActionApproval(
-        {
-          threadId: caller.threadId,
-          id: first.id,
-          app: entry.app,
-          tool: "manage-event",
-          arguments: args,
-          decision: "approve",
-        },
-        caller.environmentId,
-      );
-      expect((yield* apps.call(entry, connection, "manage-event", args, caller)).preCleared).toBe(
-        false,
-      );
-      const [original] = yield* apps.listActionApprovals(
-        { threadId: caller.threadId },
-        caller.environmentId,
-      );
-      yield* TestClock.adjust("10 seconds");
-      hold = "different";
-      const changed = yield* apps.call(entry, connection, "manage-event", args, caller);
-      expect(changed.preCleared).toBe(false);
-      const reviews = yield* apps.listActionApprovals(
-        { threadId: caller.threadId },
-        caller.environmentId,
-      );
-      expect(reviews[0]!.id).not.toBe(original!.id);
-      expect(reviews).toEqual([
-        expect.objectContaining({
-          kind: "app_review",
-          app: entry.app,
-          tool: "manage-event",
-          arguments: args,
-          url: `${entry.url}/mcp/approvals/different`,
-          preCleared: false,
-          expiresAt: 300000,
-        }),
-      ]);
-      expect(
-        (yield* apps.call(entry, connection, "manage-event", args, caller)).actionApproval,
-      ).toBeDefined();
-      expect(outbound).toHaveBeenCalledTimes(2);
-    }).pipe(Effect.provide(testLayer)),
+          caller.environmentId,
+        );
+        expect((yield* apps.call(entry, connection, "manage-event", args, caller)).preCleared).toBe(
+          true,
+        );
+        const [original] = yield* apps.listActionApprovals(
+          { threadId: caller.threadId },
+          caller.environmentId,
+        );
+        yield* TestClock.adjust("10 seconds");
+        hold = "different";
+        const changed = yield* apps.call(entry, connection, "manage-event", args, caller);
+        expect(changed.preCleared).toBe(false);
+        const reviews = yield* apps.listActionApprovals(
+          { threadId: caller.threadId },
+          caller.environmentId,
+        );
+        expect(reviews[0]!.id).not.toBe(original!.id);
+        expect(reviews).toEqual([
+          expect.objectContaining({
+            kind: "app_review",
+            app: entry.app,
+            tool: "manage-event",
+            arguments: args,
+            url: `${entry.url}/mcp/approvals/different`,
+            preCleared: false,
+            expiresAt: 300000,
+          }),
+        ]);
+        yield* apps.decideActionApproval(
+          {
+            threadId: caller.threadId,
+            id: reviews[0]!.id,
+            app: entry.app,
+            tool: "manage-event",
+            arguments: args,
+            decision: "approve",
+            reviewOutcome: "approved",
+          },
+          caller.environmentId,
+        );
+        outbound.mockImplementation(async () => response(success));
+        expect((yield* apps.call(entry, connection, "manage-event", args, caller)).text).toBe(
+          "done",
+        );
+        expect(
+          (yield* apps.call(entry, connection, "manage-event", args, caller)).actionApproval,
+        ).toBeDefined();
+        expect(outbound).toHaveBeenCalledTimes(3);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("invalidates approvals when the service restarts", () =>

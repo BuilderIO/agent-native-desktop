@@ -522,6 +522,14 @@
     "./provider-clients": {
       "types": "./src/providerClients.ts",
       "default": "./src/providerClients.ts"
+    },
+    "./state/appReviewSubscriptions": {
+      "types": "./src/state/appReviewSubscriptions.ts",
+      "default": "./src/state/appReviewSubscriptions.ts"
+    },
+    "./state/appReviewCoordinator": {
+      "types": "./src/state/appReviewCoordinator.ts",
+      "default": "./src/state/appReviewCoordinator.ts"
     }
   },
   "scripts": {

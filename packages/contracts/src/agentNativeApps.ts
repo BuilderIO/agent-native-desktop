@@ -21,6 +21,7 @@ export const PendingAppActionApproval = Schema.Union([
     kind: Schema.Literal("app_review"),
     url: Schema.String,
     preCleared: Schema.optional(Schema.Boolean),
+    clearanceFailed: Schema.optional(Schema.Boolean),
   }),
 ]);
 export type PendingAppActionApproval = typeof PendingAppActionApproval.Type;
@@ -33,7 +34,7 @@ export const AppActionApprovalDecisionInput = Schema.Struct({
   arguments: Schema.Unknown,
   decision: Schema.Literals(["approve", "deny"]),
   reviewOutcome: Schema.optional(
-    Schema.Literals(["approved", "denied", "expired", "already_decided"]),
+    Schema.Literals(["approved", "denied", "expired", "already_decided", "unavailable"]),
   ),
 });
 export type AppActionApprovalDecisionInput = typeof AppActionApprovalDecisionInput.Type;
@@ -55,3 +56,10 @@ export class AppActionApprovalError extends Schema.TaggedError<AppActionApproval
     }
   }
 }
+
+export const AppActionApprovalSummary = Schema.Struct({
+  id: Schema.String,
+  headline: Schema.String,
+  preCleared: Schema.optionalKey(Schema.Boolean),
+});
+export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;

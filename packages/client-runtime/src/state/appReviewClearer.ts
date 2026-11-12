@@ -1,13 +1,15 @@
-import type { WorkspaceAppApprovalOutcome } from "@agent-native/shell";
+import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
 import { AppActionApprovalError } from "@t3tools/contracts";
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import type { AtomCommandResult } from "./runtime.ts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+
+type WorkspaceAppApprovalOutcome = NonNullable<AppActionApprovalDecisionInput["reviewOutcome"]>;
 
 const isAppActionApprovalError = Schema.is(AppActionApprovalError);
 const MAX_RECORDS = 1000;
 
-const makeClearer = () => {
+const makeClearer = (currentTime: () => number) => {
   const records = new Map<
     string,
     {
@@ -21,7 +23,7 @@ const makeClearer = () => {
       failure?: unknown;
     }
   >();
-  const prune = (now = Date.now()) => {
+  const prune = (now = currentTime()) => {
     for (const [id, record] of records)
       if (record.expiresAt <= now && (record.completed || record.failed)) records.delete(id);
   };
@@ -32,7 +34,7 @@ const makeClearer = () => {
     report: (
       outcome: Exclude<WorkspaceAppApprovalOutcome, "unavailable">,
     ) => Promise<AtomCommandResult<unknown, unknown>>,
-    now = Date.now(),
+    now = currentTime(),
     revision?: object,
     refresh?: () => void,
   ) => {
@@ -96,12 +98,13 @@ const makeClearer = () => {
     return result;
   };
   return Object.assign(run, {
-    needsDecision: (key: string, now = Date.now()) => {
+    currentTime,
+    needsDecision: (key: string, now = currentTime()) => {
       prune(now);
       const record = records.get(key);
       return record ? record.failed : records.size >= MAX_RECORDS;
     },
-    failure: (key: string, now = Date.now()) => {
+    failure: (key: string, now = currentTime()) => {
       prune(now);
       return records.get(key)?.failure;
     },
@@ -110,10 +113,10 @@ const makeClearer = () => {
 
 const clearers = new WeakMap<object, ReturnType<typeof makeClearer>>();
 
-export const appReviewClearer = (owner: object) => {
+export const appReviewClearer = (owner: object, currentTime: () => number) => {
   let clearer = clearers.get(owner);
   if (!clearer) {
-    clearer = makeClearer();
+    clearer = makeClearer(currentTime);
     clearers.set(owner, clearer);
   }
   return clearer;
@@ -130,6 +133,6 @@ export const clearPreClearedAppReview = (
   refresh: () => void,
   revision?: object,
 ) => {
-  if (expiresAt <= Date.now()) return;
-  return clearer(key, expiresAt, clear, report, Date.now(), revision, refresh);
+  if (expiresAt <= clearer.currentTime()) return;
+  return clearer(key, expiresAt, clear, report, clearer.currentTime(), revision, refresh);
 };
