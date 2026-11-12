@@ -1,0 +1,51 @@
+name: PR required
+
+# A required check that can actually run here. `ci.yml` asks for Blacksmith runners
+# (blacksmith-2/4/8vcpu-ubuntu-2404, blacksmith-6vcpu-macos-26) and this repository has none of them, so every one of its jobs sat queued for
+# 40+ minutes on desktop PR #363, and the workflow had been switched off since 11-01 - which is why #354-#360 all merged with an empty
+# statusCheckRollup and 'green' proved nothing. The DMG build that does run here uses `macos-latest`, i.e. GitHub-hosted.
+#
+# This job is deliberately small and GitHub-hosted: typecheck the two workspaces a desktop PR is most likely to break (the server and the web UI,
+# which the Electron shell serves). It is a required check the sweep can trust; `ci.yml` stays available for whoever wires Blacksmith up.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-required-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Typecheck (server, web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      # pnpm comes from the repo's packageManager field; ELECTRON_SKIP_BINARY_DOWNLOAD keeps the install off a 100 MB Electron download that a
+      # typecheck cannot use, and --ignore-scripts keeps unrelated native postinstalls out of a check that only needs type information.
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Typecheck the server
+        run: pnpm --filter t3 exec tsc --noEmit
+
+      - name: Typecheck the web UI
+        run: pnpm --filter @t3tools/web exec tsc --noEmit
