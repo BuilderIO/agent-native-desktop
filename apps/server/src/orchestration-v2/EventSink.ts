@@ -23,6 +23,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
+
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectDomainEventForWire } from "./WireProjection.ts";
@@ -213,6 +215,7 @@ const layerBase: Layer.Layer<
 > = Layer.effect(
   EventSinkV2,
   Effect.gen(function* () {
+    const appApprovals = yield* AppActionApprovalState.AppActionApprovalState;
     const sql = yield* SqlClient.SqlClient;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -250,6 +253,16 @@ const layerBase: Layer.Layer<
       runOutcomes
         .record(outcomes)
         .pipe(
+          Effect.andThen(
+            Effect.forEach(
+              events,
+              (stored) =>
+                stored.event.type === "thread.deleted"
+                  ? appApprovals.remove(stored.event.threadId)
+                  : Effect.void,
+              { discard: true },
+            ),
+          ),
           Effect.andThen(eventStore.publishCommitted(events)),
           Effect.andThen(publishLiveEvents(events)),
         );
@@ -998,7 +1011,7 @@ const layerBase: Layer.Layer<
         ),
     } satisfies EventSinkV2Shape);
   }),
-);
+).pipe(Layer.provide(AppActionApprovalState.layer));
 
 /** Share the worker's outbox instance: enqueue wakeups are in-memory. */
 export const layerFromStores = layerBase;

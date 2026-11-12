@@ -21,7 +21,7 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { DesktopBridge, EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
@@ -378,10 +378,11 @@ let selectionRequest = 0;
 export function registerWorkspaceAppGuest(entry: ShellAppEntry, guestId: number) {
   const key = shellAppKey(entry);
   const current = cachedApps.find((app) => shellAppKey(app.entry) === key);
-  if (!current || current.guestId === guestId) return;
-  cachedApps = cachedApps.map((app) =>
-    shellAppKey(app.entry) === key ? { ...app, guestId } : app,
-  );
+  if (!current) return;
+  if (current.guestId !== guestId)
+    cachedApps = cachedApps.map((app) =>
+      shellAppKey(app.entry) === key ? { ...app, guestId } : app,
+    );
   notify();
 }
 
@@ -556,6 +557,346 @@ export function revealWorkspaceAppChat(): boolean {
   return true;
 }
 
+type WorkspaceAppGuest = HTMLElement & {
+  getURL?: () => string;
+  getTitle?: () => string;
+  loadURL?: (url: string) => Promise<void>;
+  executeJavaScript?: (code: string) => Promise<unknown>;
+};
+
+function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
+  if (!entry || typeof document === "undefined") return null;
+  for (const pane of document.querySelectorAll<HTMLElement>("[data-workspace-app]")) {
+    if (pane.dataset.workspaceApp === shellAppKey(entry)) return pane.querySelector("webview");
+  }
+  return null;
+}
+
+const selectedGuest = () => guestFor(selected);
+
+/**
+ * The header chat button's choice, for a shortcut: dock that app's chat beside it, or give the app
+ * the full width back. Returns the layout it switched to, null when no app is open.
+ */
+export function toggleWorkspaceAppChat(): WorkspaceAppMode | null {
+  if (!selected) return null;
+  if (appMode === "fullPage") {
+    openAppChatHandler?.(shellAppKey(selected));
+    setWorkspaceAppMode("panel");
+    return "panel";
+  }
+  setWorkspaceAppMode("fullPage");
+  selectedGuest()?.focus();
+  return "fullPage";
+}
+
+/** What the person has open in the selected app, so a chat message can say what "this" means. */
+export interface WorkspaceAppView {
+  /** Matches selectedWorkspaceAppKey(), so a caller can tell a stale read from the open app. */
+  readonly appKey: string;
+  readonly appId: string;
+  readonly displayName: string;
+  readonly url: string;
+  readonly title: string;
+  /** Highlighted text, else the item the app marks as selected or current. Empty when neither exists. */
+  readonly selection: string;
+}
+
+const VIEW_SELECTION_LIMIT = 2000;
+// Runs in the app page. Text the person highlighted wins; otherwise the row or item the app itself
+// marks as selected, which is how list-based apps (mail, tasks) show what the person is on.
+const VIEW_SELECTION_SCRIPT = `(() => {
+  const clean = (value) => String(value || "").replace(/\\s+/g, " ").trim();
+  const highlighted = clean(window.getSelection && window.getSelection());
+  if (highlighted) return highlighted.slice(0, ${VIEW_SELECTION_LIMIT});
+  const marked = document.querySelector(
+    '[aria-selected="true"], [aria-current="true"], [aria-current="page"], [data-selected="true"], [data-state="selected"]'
+  );
+  return clean(marked && marked.innerText).slice(0, ${VIEW_SELECTION_LIMIT});
+})()`;
+
+/** The open app and its page, without asking the page anything. Null when no app is open or attached. */
+export function peekWorkspaceAppView(): WorkspaceAppView | null {
+  const entry = selected;
+  const guest = selectedGuest();
+  if (!entry || !guest?.getURL) return null;
+  try {
+    return {
+      appKey: shellAppKey(entry),
+      appId: entry.appId,
+      displayName: entry.displayName,
+      url: guest.getURL(),
+      title: guest.getTitle?.() ?? "",
+      selection: "",
+    };
+  } catch {
+    // A guest that is still attaching has no address to report yet.
+    return null;
+  }
+}
+
+/** The open app's page plus what the person has selected in it. Null when the page cannot answer. */
+export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
+  const view = peekWorkspaceAppView();
+  if (!view) return null;
+  try {
+    const selection = await selectedGuest()?.executeJavaScript?.(VIEW_SELECTION_SCRIPT);
+    return { ...view, selection: typeof selection === "string" ? selection : "" };
+  } catch {
+    // Mid-navigation the page cannot run the read; the app and address are still worth sending.
+    return view;
+  }
+}
+
+const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
+
+/**
+ * Approve an access request this desktop's own agent made to one of its apps, using the session the
+ * person is already signed in with. Signing in to the app is the consent; a second prompt per app is
+ * not asked. False when no signed-in page of that app's site is open, so the caller can show the
+ * app's own approval page instead.
+ */
+export async function authorizeWorkspaceAppDevice(
+  entry: ShellAppEntry,
+  approvalUrl: string,
+): Promise<boolean> {
+  let approval: URL;
+  try {
+    approval = new URL(approvalUrl);
+    if (approval.origin !== new URL(entry.url).origin) return false;
+  } catch {
+    return false;
+  }
+  const userCode = approval.searchParams.get("user_code") ?? "";
+  if (!DEVICE_USER_CODE.test(userCode) || typeof document === "undefined") return false;
+  // The request runs inside a page of the same site, so the app sees the person's own session.
+  const guests = [guestFor(entry), ...document.querySelectorAll<WorkspaceAppGuest>("webview")];
+  const script = `fetch(${JSON.stringify(`${approval.pathname.replace(/\/$/, "")}/device/authorize`)}, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: ${JSON.stringify(JSON.stringify({ user_code: userCode }))},
+  }).then((response) => response.ok, () => false)`;
+  for (const guest of guests) {
+    if (!guest?.getURL || !guest.executeJavaScript) continue;
+    try {
+      if (new URL(guest.getURL()).origin !== approval.origin) continue;
+      if ((await guest.executeJavaScript(script)) === true) return true;
+    } catch {
+      // A guest that is still loading cannot run the request; try the next one.
+    }
+  }
+  return false;
+}
+
+const REFRESH_APP_DATA = `for (const name of ["agentNative:refresh-data", "focus"]) window.dispatchEvent(new Event(name))`;
+
+/**
+ * Ask every open app page to re-read its data now, without reloading it. Left alone, a page shows
+ * what the agent wrote only on its own slow timer (Tasks took 28s). Apps re-read on their refresh
+ * event or, like Tasks, when the window regains focus, so both are sent.
+ */
+export function refreshWorkspaceApps(): void {
+  if (typeof document === "undefined") return;
+  for (const guest of document.querySelectorAll<WorkspaceAppGuest>(
+    "[data-workspace-app] webview",
+  )) {
+    // A guest that is still loading throws here, synchronously; it reads fresh data anyway.
+    try {
+      void guest.executeJavaScript?.(REFRESH_APP_DATA).catch(() => undefined);
+    } catch {
+      continue;
+    }
+  }
+}
+
+const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
+
+/** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
+export type WorkspaceAppApprovalOutcome =
+  | "approved"
+  | "denied"
+  | "expired"
+  | "unavailable"
+  | "already_decided";
+
+function workspaceAppApprovalGuests(reviewUrl: string, environmentId?: EnvironmentId) {
+  let review: URL;
+  try {
+    review = new URL(reviewUrl);
+  } catch {
+    return [];
+  }
+  const appEntry = workspaceAppEntries().find((entry) => {
+    try {
+      const appUrl = new URL(entry.url);
+      return (
+        appUrl.origin === review.origin &&
+        review.pathname.startsWith(`${appUrl.pathname.replace(/\/$/, "")}/`)
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (!appEntry || !APPROVAL_REVIEW_PATH.test(review.pathname)) return [];
+  if (typeof document === "undefined") return [];
+  const guests: WorkspaceAppGuest[] = [];
+  for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
+    if (!guest.getURL || !guest.executeJavaScript) continue;
+    try {
+      if (environmentId !== undefined) {
+        const paneEnvironment =
+          guest.closest<HTMLElement>("[data-workspace-app]")?.dataset.workspaceAppEnvironment;
+        const previewEnvironment: unknown = guest.dataset.previewTab
+          ? JSON.parse(guest.dataset.previewTab)
+          : null;
+        if (
+          paneEnvironment !== environmentId &&
+          (!Array.isArray(previewEnvironment) || previewEnvironment[0] !== environmentId)
+        )
+          continue;
+      }
+      const guestUrl = new URL(guest.getURL());
+      const appPath = new URL(appEntry.url).pathname.replace(/\/$/, "");
+      if (
+        guestUrl.origin !== review.origin ||
+        (appPath && guestUrl.pathname !== appPath && !guestUrl.pathname.startsWith(`${appPath}/`))
+      )
+        continue;
+      guests.push(guest);
+    } catch {
+      // A guest that is still attaching cannot report its page yet.
+    }
+  }
+  return guests;
+}
+
+export function useWorkspaceAppApprovalAvailable(
+  reviewUrl: string | undefined,
+  environmentId?: EnvironmentId,
+) {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+        .desktopBridge?.preview;
+      const unsubscribePreview = preview?.onStateChange(listener);
+      return () => {
+        listeners.delete(listener);
+        unsubscribePreview?.();
+      };
+    },
+    () =>
+      reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0,
+    () => false,
+  );
+}
+
+/**
+ * Send an Approve or Deny for an action one of the person's apps held for review. The app only
+ * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
+ * site. Silent decisions are limited to exact calls already approved or exempted by server policy.
+ */
+export async function decideWorkspaceAppApproval(
+  reviewUrl: string,
+  decision: "approve" | "deny",
+  environmentId?: EnvironmentId,
+): Promise<WorkspaceAppApprovalOutcome> {
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId);
+  if (guests.length === 0) return "unavailable";
+  const review = new URL(reviewUrl);
+  const script = `(async () => {
+    const url = ${JSON.stringify(review.pathname)};
+    const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (!read.ok) return "unavailable";
+    const view = await read.json();
+    if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
+    const sent = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ decision: ${JSON.stringify(decision)}, csrfToken: view.csrfToken }),
+    });
+    const body = await sent.json().catch(() => ({}));
+    if (!sent.ok) return sent.status === 409 ? "already_decided" : "unavailable";
+    return body.state === ${JSON.stringify(decision === "approve" ? "approved" : "denied")} ? String(body.state) : "already_decided";
+  })()`;
+  for (const guest of guests) {
+    try {
+      const state = await guest.executeJavaScript?.(script);
+      if (state === "approved" && decision === "approve") return "approved";
+      if (state === "already_decided" || state === "used") return "already_decided";
+      if (state === "denied" && decision === "deny") return "denied";
+      if (state === "expired" || state === "closed") return "expired";
+    } catch {
+      // A guest that is still loading cannot send the decision; try the next one.
+    }
+  }
+  return "unavailable";
+}
+
+let agentOpenedAppKey: string | null = null;
+/**
+ * True once for an app the agent just put in the pane. The chat beside an app normally follows that
+ * app's own thread; an agent's open must leave the person in the conversation that asked for it.
+ */
+export function takeAgentOpenedWorkspaceApp(appKey: string): boolean {
+  if (agentOpenedAppKey !== appKey) return false;
+  agentOpenedAppKey = null;
+  return true;
+}
+
+const samePage = (left: string, right: string) =>
+  left.replace(/\/$/, "") === right.replace(/\/$/, "");
+
+/**
+ * Show an app the agent opened in the pane beside the chat, where the person's own opens land. A deep
+ * link moves the pane to that page; the app's own address leaves an already open app where it is.
+ * False when an app fills the window: the chat is hidden then, and the agent must not rearrange it.
+ */
+export async function showWorkspaceAppBesideChat(
+  entry: ShellAppEntry,
+  url?: string,
+): Promise<boolean> {
+  if (selected && appMode === "fullPage") return false;
+  const key = shellAppKey(entry);
+  if (selectedWorkspaceAppKey() !== key) agentOpenedAppKey = key;
+  if ((await openWorkspaceApp(entry, "panel")) === null) {
+    agentOpenedAppKey = null;
+    return false;
+  }
+  if (!url || samePage(url, entry.url)) return true;
+  let target: URL;
+  try {
+    target = new URL(url);
+    if (target.origin !== new URL(entry.url).origin) return true;
+  } catch {
+    return true;
+  }
+  const navigate = (guest: WorkspaceAppGuest) => {
+    try {
+      if (!samePage(guest.getURL?.() ?? "", target.href)) void guest.loadURL?.(target.href);
+    } catch {
+      // The guest is mid-attach; its dom-ready listener below retries.
+    }
+  };
+  const guest = guestFor(entry);
+  if (guest) {
+    navigate(guest);
+    return true;
+  }
+  // A newly opened app has no guest until its pane renders; move it once the page can take a load.
+  const observer = new MutationObserver(() => {
+    const mounted = guestFor(entry);
+    if (!mounted) return;
+    observer.disconnect();
+    mounted.addEventListener("dom-ready", () => navigate(mounted), { once: true });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.setTimeout(() => observer.disconnect(), 10_000);
+  return true;
+}
+
 /** Opens an app and its own settings for a native request (first-run Voice setup). The
  * request is armed only for a committed selection and carries its generation, so a later open,
  * close or environment change expires it; failures go to the host error line, never silent. */
@@ -717,7 +1058,11 @@ function useRegisterGuest(
     };
     register();
     guest.addEventListener("dom-ready", register);
-    return () => guest.removeEventListener("dom-ready", register);
+    guest.addEventListener("did-navigate", register);
+    return () => {
+      guest.removeEventListener("dom-ready", register);
+      guest.removeEventListener("did-navigate", register);
+    };
   }, [entry, guestRef, partition]);
 }
 
@@ -1105,6 +1450,7 @@ export function WorkspaceAppSurface({
       inert={!active}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
+      data-workspace-app-environment={environmentId ?? undefined}
       data-app-mode={mode}
     >
       {active ? (

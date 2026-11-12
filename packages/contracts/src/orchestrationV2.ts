@@ -1,3 +1,4 @@
+import { AppActionApprovalSummary } from "./agentNativeApps.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -2096,6 +2097,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  pendingAppActionApprovals: Schema.optional(Schema.Array(AppActionApprovalSummary)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
@@ -2156,13 +2158,18 @@ const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new S
 export function isLiveSubagentShell(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "status" | "pendingRuntimeRequest" | "pendingBackgroundTasks"
+    | "activityRunStatus"
+    | "status"
+    | "pendingRuntimeRequest"
+    | "pendingBackgroundTasks"
+    | "pendingAppActionApprovals"
   >,
 ): boolean {
   return (
     (thread.activityRunStatus ?? null) !== null ||
     LIVE_SHELL_STATUSES.has(thread.status) ||
     thread.pendingRuntimeRequest !== null ||
+    (thread.pendingAppActionApprovals?.length ?? 0) > 0 ||
     (thread.pendingBackgroundTasks?.length ?? 0) > 0
   );
 }
@@ -2217,6 +2224,20 @@ export const OrchestrationV2ShellSnapshot = Schema.Struct({
 export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
 
 export const OrchestrationV2ShellStreamItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("app-approvals.snapshot"),
+    threads: Schema.Array(
+      Schema.Struct({
+        threadId: ThreadId,
+        approvals: Schema.Array(AppActionApprovalSummary),
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("thread.app-approvals"),
+    threadId: ThreadId,
+    approvals: Schema.Array(AppActionApprovalSummary),
+  }),
   Schema.Struct({
     kind: Schema.Literal("synchronized"),
   }),
@@ -3654,6 +3675,7 @@ export type OrchestrationV2GetThreadProjectionInput =
   typeof OrchestrationV2GetThreadProjectionInput.Type;
 
 export const OrchestrationV2SubscribeShellInput = Schema.Struct({
+  appActionApprovals: Schema.optionalKey(Schema.Boolean),
   afterSequence: Schema.optionalKey(NonNegativeInt),
   requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
   /**

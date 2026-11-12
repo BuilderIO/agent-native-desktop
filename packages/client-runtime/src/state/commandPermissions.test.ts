@@ -527,3 +527,32 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
     expect(writes).toBe(0);
   }),
 );
+
+it.effect("requires operate in the destination environment to decide an app action", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const command = createCommandPermissions(runtime, WS_METHODS.appActionApprovalDecide);
+      const list = createCommandPermissions(runtime, WS_METHODS.appActionApprovalsList);
+      expect(list.requiredScopes()).toEqual([]);
+      expect(command.requiredScopes({ reviewOutcome: "approved" })).toEqual([
+        AuthOrchestrationOperateScope,
+      ]);
+      registry.set(
+        sessions(env),
+        AsyncResult.success({
+          ...grant(false),
+          scopes: [AuthOrchestrationReadScope],
+          permissions: [AuthOrchestrationReadScope],
+        }),
+      );
+      expect(registry.get(command.permissionAtom(env))).toBe(false);
+      expect((yield* command.authorize(registry, env).pipe(Effect.flip)).requiredPermission).toBe(
+        AuthOrchestrationOperateScope,
+      );
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      expect(registry.get(command.permissionAtom(env))).toBe(true);
+      expect(registry.get(command.permissionAtom(other))).toBe(false);
+    }),
+  ),
+);

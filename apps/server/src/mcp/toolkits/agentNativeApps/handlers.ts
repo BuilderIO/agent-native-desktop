@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import {
   summarizeDescription,
+  type AgentNativeAppConnection,
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -96,9 +97,6 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   return true;
 });
 
-/** The app ranks its own tools; this only normalizes whatever shape it returns so the desktop
- * never invents a second ranking. Unknown shapes fall back to the names-plus-summary list. */
-/** The app chose its own shape; anything unparseable just means "no ranked matches". */
 const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text);
@@ -107,21 +105,24 @@ const parseJson = (text: string): unknown => {
   }
 };
 
+/** How long a pre-cleared call waits for the chat's own approval before the person is asked. */
+const HELD_RETRIES = 3;
+const HELD_RETRY_DELAY = Duration.millis(1200);
+
 /** A fan-out search must not outlive the caller's budget. */
 const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
+const CATALOG_SEARCH_LIMIT = 10;
 
 type SearchTool = { name: string; description?: string; inputSchema?: unknown };
 
 const normalizeToolMatches = (raw: unknown): Array<SearchTool> | undefined => {
+  const record = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  // Apps name their ranked list differently; Mail answers `results`.
   const list = Array.isArray(raw)
     ? raw
-    : typeof raw === "object" && raw !== null && Array.isArray((raw as { tools?: unknown }).tools)
-      ? (raw as { tools: unknown[] }).tools
-      : typeof raw === "object" &&
-          raw !== null &&
-          Array.isArray((raw as { matches?: unknown }).matches)
-        ? (raw as { matches: unknown[] }).matches
-        : undefined;
+    : [record.tools, record.matches, record.results].find(
+        (candidate): candidate is Array<unknown> => Array.isArray(candidate),
+      );
   if (list === undefined) return undefined;
   const result: Array<SearchTool> = [];
   for (const candidate of list) {
@@ -152,6 +153,60 @@ const hasToolDetails = (tool: SearchTool): boolean =>
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
+
+const actionCaller = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map((invocation) => ({
+    environmentId: invocation.environmentId,
+    threadId: invocation.thread?.threadId,
+    requestNamespace: invocation.requestNamespace,
+    providerInstanceId: invocation.thread?.providerInstanceId,
+  })),
+);
+
+const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  connection: AgentNativeAppConnection,
+  query: string,
+) {
+  const apps = yield* AgentNativeApps.AgentNativeApps;
+  const described = yield* apps.describe(entry, connection);
+  if (described.tools.some((tool) => tool.name === "tool-search")) {
+    const searched = yield* apps.call(
+      entry,
+      connection,
+      "tool-search",
+      { query },
+      yield* actionCaller,
+    );
+    if (searched.isError)
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message: `${entry.name} (${entry.url}): app tool search returned an error.`,
+      });
+    const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+    if (matches === undefined)
+      return yield* new OrchestratorMcpFailure({
+        code: "provider_unavailable",
+        message: `${entry.name} (${entry.url}): app tool search returned an invalid response.`,
+      });
+    return { matches, catalogFallback: false };
+  }
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return {
+    matches: described.tools
+      .filter((tool) => {
+        const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
+      .slice(0, CATALOG_SEARCH_LIMIT)
+      .map(({ name, description, inputSchema }) => ({
+        name,
+        ...(description === undefined ? {} : { description }),
+        ...(inputSchema === undefined ? {} : { inputSchema }),
+      })),
+    catalogFallback: true,
+  };
+});
 
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
@@ -197,21 +252,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (state.approval) return state.approval;
       if (query !== undefined && query.trim().length > 0) {
         const scope = yield* callerScope;
-        const searched = yield* state.apps
-          .call(state.entry, state.connection, "tool-search", { query })
-          .pipe(Effect.mapError(failureFor(state.entry)));
-        if (searched.isError)
-          return yield* new OrchestratorMcpFailure({
-            code: "provider_unavailable",
-            message: `${state.entry.name} (${state.entry.url}): app tool search returned an error.`,
-          });
-        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
-        if (matches === undefined)
-          return yield* new OrchestratorMcpFailure({
-            code: "provider_unavailable",
-            message: `${state.entry.name} (${state.entry.url}): app tool search returned an invalid response.`,
-          });
-        if (matches.length > 0) {
+        const { matches, catalogFallback } = yield* searchTools(
+          state.entry,
+          state.connection,
+          query,
+        ).pipe(
+          Effect.catchTags({
+            AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
+          }),
+        );
+        if (matches.length > 0 || catalogFallback) {
           for (const tool of matches)
             if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
           return { status: "connected" as const, tools: matches };
@@ -267,13 +317,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const searched = yield* apps.call(entry, connection.value, "tool-search", { query });
-        if (searched.isError)
-          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
-        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
-        if (matches === undefined)
-          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
-        if (matches.length > 0)
+        const { matches, catalogFallback } = yield* searchTools(entry, connection.value, query);
+        if (matches.length > 0 || catalogFallback)
           return {
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
             candidates: [],
@@ -385,9 +430,59 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
-      const result = yield* state.apps
-        .call(state.entry, state.connection, tool, args ?? {})
+      const caller = yield* actionCaller;
+      const call = state.apps
+        .call(state.entry, state.connection, tool, args ?? {}, caller)
         .pipe(Effect.mapError(failureFor(state.entry)));
+      const scope = yield* callerScope;
+      const track = (held: boolean) =>
+        state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);
+      const needsApproval = (
+        approval: NonNullable<AgentNativeApps.GatedAppToolCallResult["actionApproval"]>,
+      ) => ({
+        status: "needs_approval" as const,
+        kind: "desktop_action" as const,
+        ...approval,
+        app: state.entry.app,
+        appName: state.entry.name,
+        tool,
+        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
+      });
+      let result = yield* call;
+      if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
+      const preCleared = result.preCleared === true;
+      let asksThePerson = !preCleared;
+      // A repeat of a pre-cleared call: the chat is approving it with the person's own session, so
+      // give that a moment to land before falling back to asking them.
+      if (track(result.approval !== undefined && preCleared) && preCleared) {
+        for (let attempt = 0; attempt < HELD_RETRIES && result.approval !== undefined; attempt++) {
+          if (result.preCleared !== true) break;
+          yield* Effect.sleep(HELD_RETRY_DELAY);
+          result = yield* call;
+        }
+        track(false);
+        if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
+        asksThePerson = result.preCleared !== true;
+      }
+      // Remote callers may have no signed-in desktop to clear an app's own review.
+      if (result.approval !== undefined)
+        return {
+          status: "needs_approval" as const,
+          kind: "action" as const,
+          actionName: result.approval.actionName,
+          ...(result.approval.expiresAt === undefined
+            ? {}
+            : { expiresAt: result.approval.expiresAt }),
+          appName: state.entry.name,
+          ...(asksThePerson
+            ? {
+                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here and tell them in one short line; after they say the review is done, call the same tool again with exactly the same arguments.`,
+              }
+            : {
+                preCleared: true as const,
+                message: `${state.entry.name} is clearing ${result.approval.actionName}; no further action from the user is needed. Call the same tool again now with exactly the same arguments.`,
+              }),
+        };
       return {
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AppActionApprovalId,
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -8,8 +9,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
@@ -93,11 +96,8 @@ const run = <A, E>(
       tool: string,
       args: unknown,
       entry: typeof calendar,
-    ) => Effect.Effect<
-      { readonly isError: boolean; readonly text: string; readonly structured?: unknown },
-      AgentNativeAppError
-    >;
-    readonly describe?: () => Effect.Effect<
+    ) => Effect.Effect<AgentNativeApps.GatedAppToolCallResult, AgentNativeAppError>;
+    readonly describe?: (entry: typeof calendar) => Effect.Effect<
       {
         readonly instructions: string;
         readonly tools: ReadonlyArray<{
@@ -117,6 +117,7 @@ const run = <A, E>(
   } = {},
 ) => {
   const connectionReads = new Map<string, number>();
+  const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
@@ -151,7 +152,7 @@ const run = <A, E>(
       (() =>
         Effect.succeed({
           instructions: "Calendar app",
-          tools: [{ name: "list-events", description: "List events" }],
+          tools: [{ name: "list-events", description: "List events" }, { name: "tool-search" }],
         })),
     call: (entry, _connection, tool, args) =>
       appsOverrides.call === undefined
@@ -160,6 +161,12 @@ const run = <A, E>(
     markRead: (_scope, entry, tool) => {
       appsOverrides.onMarkRead?.(entry.app, tool);
       return true;
+    },
+    trackHeld: (scope, entry, tool, args, held) => {
+      const key = JSON.stringify([scope, entry.app, tool, args]);
+      const was = heldCalls.delete(key);
+      if (held) heldCalls.add(key);
+      return was;
     },
   });
   const layerBroker = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
@@ -336,6 +343,10 @@ describe("app tool discovery", () => {
           expect(result.isError).toBe(false);
           expect(text(result)).toContain("manage-auto-archive-rule");
           expect(text(result)).toContain("Given schema");
+          // Mail names its ranked list `results`.
+          const second = yield* call("agent_native_app_tools", { app: "calendar", query: "rules" });
+          expect(second.isError).toBe(false);
+          expect(text(second)).toContain("manage-auto-archive-rule");
         }),
       [],
       undefined,
@@ -343,18 +354,20 @@ describe("app tool discovery", () => {
         call: (tool, args) =>
           Effect.sync(() => {
             calls.push({ tool, args });
+            const ranked = [
+              {
+                name: "manage-auto-archive-rule",
+                description: "Manage one rule",
+                inputSchema: { title: "Given schema" },
+              },
+            ];
             return {
               isError: false,
               text: "",
-              structured: {
-                tools: [
-                  {
-                    name: "manage-auto-archive-rule",
-                    description: "Manage one rule",
-                    inputSchema: { title: "Given schema" },
-                  },
-                ],
-              },
+              structured:
+                calls.length === 1
+                  ? { tools: ranked }
+                  : { query: "rules", count: 1, results: ranked },
             };
           }),
       },
@@ -363,6 +376,7 @@ describe("app tool discovery", () => {
         Effect.sync(() => {
           expect(calls).toEqual([
             { tool: "tool-search", args: { query: "view and edit my auto archive rules" } },
+            { tool: "tool-search", args: { query: "rules" } },
           ]);
         }),
       ),
@@ -410,6 +424,7 @@ describe("app tool discovery", () => {
           Effect.succeed({
             instructions: "Calendar app",
             tools: [
+              { name: "tool-search" },
               {
                 name: "list-events",
                 description: "List events",
@@ -461,6 +476,7 @@ describe("app tool discovery", () => {
           Effect.succeed({
             instructions: "",
             tools: [
+              { name: "tool-search" },
               {
                 name: "hidden-candidate",
                 description: "Hidden details",
@@ -472,7 +488,60 @@ describe("app tool discovery", () => {
     );
   });
 
-  it.effect("reports a malformed app search instead of a genuine no-match", () =>
+  it.effect("searches only the catalog when the app has no tool-search", () => {
+    const tools = Array.from({ length: 12 }, (_, index) => ({
+      name: `archive-${index}`,
+      description: "Manage RULES",
+      inputSchema: { type: "object" },
+    }));
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
+            const result = yield* call(name, { app: "calendar", query: "  ARCHIVE   rules " });
+            expect(result.isError).toBe(false);
+            const payload = result.structuredContent as { tools?: unknown; results?: unknown };
+            expect(payload.tools ?? payload.results).toEqual(
+              tools
+                .slice(0, 10)
+                .map((tool) =>
+                  name === "agent_native_tool_search" ? { app: "calendar", ...tool } : tool,
+                ),
+            );
+            expect(text(result)).not.toContain("could not be searched");
+          }
+          expect(read).toEqual(
+            [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
+          );
+          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
+            const miss = yield* call(name, { app: "calendar", query: "archive absent" });
+            expect(miss.isError).toBe(false);
+            const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
+            expect(payload.tools ?? payload.results).toEqual([]);
+          }
+          expect(read).toHaveLength(20);
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.die("an app without tool-search must not be called"),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar app",
+            tools: [
+              { name: "archive-only", description: "Missing second word" },
+              { name: "rules-only", description: "Missing first word" },
+              ...tools,
+            ],
+          }),
+        onMarkRead: (_app, tool) => read.push(tool),
+      },
+    );
+  });
+
+  it.effect("reports a catalog failure before calling app search", () =>
     run(
       [],
       (call) =>
@@ -485,9 +554,75 @@ describe("app tool discovery", () => {
         }),
       [],
       undefined,
-      { call: () => Effect.succeed({ isError: false, text: "not JSON" }) },
+      {
+        call: () => Effect.die("must read the catalog before calling search"),
+        describe: () =>
+          Effect.fail(new AgentNativeAppError({ kind: "unavailable", message: "HTTP 502" })),
+      },
     ),
   );
+
+  it.effect.each([
+    { label: "tool error", result: { isError: true, text: "tool failed" }, reason: "an error" },
+    {
+      label: "invalid JSON",
+      result: { isError: false, text: "not JSON" },
+      reason: "an invalid response",
+    },
+    {
+      label: "invalid shape",
+      result: { isError: false, text: "", structured: { tools: [{}] } },
+      reason: "an invalid response",
+    },
+  ])("surfaces $label from an app that lists tool-search", ({ result: searched, reason }) => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    const catalogTool = {
+      name: "find-a-tool",
+      description: "Find a tool",
+      inputSchema: { type: "object" },
+    };
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "find a tool",
+          });
+          expect(result.isError).toBe(true);
+          expect(JSON.parse(text(result))).toEqual({
+            _tag: "OrchestratorMcpFailure",
+            code: "provider_unavailable",
+            message: `Calendar (${calendar.url}): app tool search returned ${reason}.`,
+          });
+          expect(read).toEqual([]);
+          const crossApp = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(crossApp.isError).toBe(false);
+          expect(crossApp.structuredContent).toEqual({
+            results: [{ app: "mail", ...catalogTool }],
+            note: "Calendar could not be searched.",
+          });
+          expect(read).toEqual(["mail:find-a-tool"]);
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        call: (_tool, _args, entry) =>
+          entry.app === "calendar"
+            ? Effect.succeed(searched)
+            : Effect.die("an app without tool-search must not be called"),
+        describe: (entry) =>
+          Effect.succeed({
+            instructions: "",
+            tools:
+              entry.app === "calendar" ? [catalogTool, { name: "tool-search" }] : [catalogTool],
+          }),
+        onMarkRead: (app, tool) => read.push(`${app}:${tool}`),
+      },
+    );
+  });
 
   it.live("keeps a fast app's matches when another app times out", () => {
     const mail = { ...calendar, app: "mail", name: "Mail" };
@@ -639,23 +774,46 @@ describe("app tool discovery", () => {
     },
   );
 
-  it.effect("returns a named failure for an app-specific search error", () =>
-    run(
-      [],
-      (call) =>
-        Effect.gen(function* () {
-          const result = yield* call("agent_native_app_tools", {
-            app: "calendar",
-            query: "find a tool",
-          });
-          expect(result.isError).toBe(true);
-          expect(text(result)).toContain("Calendar");
-          expect(text(result)).toContain("tool search returned an error");
-        }),
-      [],
-      undefined,
-      { call: () => Effect.succeed({ isError: true, text: "tool failed" }) },
-    ),
+  it.effect.each(["unavailable", "unauthorized", "forbidden", "protocol"] as const)(
+    "preserves an app-specific %s search failure",
+    (kind) =>
+      run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_app_tools", {
+              app: "calendar",
+              query: "find a tool",
+            });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toContain("Calendar");
+            expect(JSON.parse(text(result))).toMatchObject({
+              code: kind === "forbidden" ? "capability_denied" : "provider_unavailable",
+            });
+            expect(text(result)).toContain("Search request failed");
+            const crossApp = yield* call("agent_native_tool_search", { query: "find a tool" });
+            expect(crossApp.isError).toBe(false);
+            expect(crossApp.structuredContent).toMatchObject({ results: [] });
+            expect(text(crossApp)).toContain(
+              kind === "forbidden"
+                ? "Calendar denied access (HTTP 403)"
+                : kind === "unauthorized"
+                  ? "Calendar needs approval"
+                  : "Calendar could not be searched",
+            );
+          }),
+        [],
+        undefined,
+        {
+          call: () =>
+            Effect.fail(new AgentNativeAppError({ kind, message: "Search request failed" })),
+          describe: () =>
+            Effect.succeed({
+              instructions: "Calendar app",
+              tools: [{ name: "tool-search" }, { name: "find-a-tool", description: "Find a tool" }],
+            }),
+        },
+      ),
   );
 
   it.effect("fans a query out across connected apps and reports no match rather than nothing", () =>
@@ -782,6 +940,239 @@ describe("app tools in a thread that belongs to an app", () => {
         }),
       [],
       invocation([], "mail"),
+    ),
+  );
+});
+
+describe("a write the app holds for review", () => {
+  const approval = {
+    url: "https://calendar.example.invalid/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+    actionName: "manage-event",
+    expiresAt: 1_800_000_000_000,
+  };
+  const held = { isError: true, text: "needs approval", approval };
+  const structured = (result: McpSchema.CallToolResult) =>
+    result.structuredContent as { status: string; preCleared?: boolean; message: string };
+
+  it.effect("is cleared without asking when it can be taken back, then runs on the repeat", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first).toMatchObject({
+            status: "needs_approval",
+            preCleared: true,
+            expiresAt: approval.expiresAt,
+          });
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "moved" },
+          ),
+      },
+    );
+  });
+
+  it.effect.each([undefined, false])("waits for the app review (pre-cleared: %s)", (preCleared) =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { type: "delete" },
+            }),
+          );
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
+          expect(result.preCleared).toBeUndefined();
+          expect(result.message).toContain("is holding manage-event for its own review");
+          expect(result.message).toContain("A review card is shown to the user in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("after they say the review is done");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed({ ...held, ...(preCleared === undefined ? {} : { preCleared }) }),
+      },
+    ),
+  );
+
+  it.effect("renders the server gate with exact arguments and no app review URL", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { attendees: "a@example.com" },
+            }),
+          );
+          expect(result).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "gate",
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { attendees: "a@example.com" },
+            expiresAt: 300000,
+          });
+          expect(result.message).toContain("is waiting for the user to approve manage-event");
+          expect(result.message).toContain("An Approve button is shown to them in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("when they say it is approved");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            actionApproval: {
+              id: AppActionApprovalId.make("gate"),
+              expiresAt: 300000,
+              arguments: { attendees: "a@example.com" },
+            },
+          }),
+      },
+    ),
+  );
+
+  it.effect("replays a pre-cleared app hold without requiring further user action", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first.preCleared).toBe(true);
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "done" },
+          ),
+      },
+    );
+  });
+
+  it.effect.each([true, false])(
+    "returns the current review guidance after a held retry (pre-cleared: %s)",
+    (preCleared) => {
+      let calls = 0;
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+            yield* call("agent_native_app_call", args);
+            const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+            yield* TestClock.adjust("10 seconds");
+            const result = structured(yield* Fiber.join(repeat));
+            expect(calls).toBe(preCleared ? 5 : 2);
+            expect(result).toMatchObject({
+              status: "needs_approval",
+              message: expect.stringContaining(
+                preCleared ? "no further action from the user is needed" : "for its own review",
+              ),
+            });
+            expect(JSON.stringify(result)).not.toContain("http");
+          }),
+        [],
+        undefined,
+        {
+          call: () => Effect.sync(() => ({ ...held, preCleared: ++calls === 1 || preCleared })),
+        },
+      );
+    },
+  );
+
+  it.effect("surfaces a renewed gate if approval expires during an app-hold retry", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          expect(structured(yield* Fiber.join(repeat))).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "renewed",
+          });
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.sync(() =>
+            ++calls <= 2
+              ? { ...held, preCleared: true }
+              : {
+                  isError: false,
+                  text: "Approval needed",
+                  actionApproval: {
+                    id: AppActionApprovalId.make("renewed"),
+                    expiresAt: 300000,
+                    arguments: { type: "delete" },
+                  },
+                },
+          ),
+      },
+    );
+  });
+
+  it.effect("keeps a reversible app review pre-cleared when clearing needs another retry", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          const result = structured(yield* Fiber.join(repeat));
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
+          expect(result.preCleared).toBe(true);
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed({ ...held, preCleared: true }) },
     ),
   );
 });

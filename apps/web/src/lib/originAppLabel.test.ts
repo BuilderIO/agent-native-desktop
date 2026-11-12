@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { resolveOriginAppLabel, resolveThreadMetaLabel } from "./originAppLabel";
+import { EnvironmentId } from "@t3tools/contracts";
+import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
+import {
+  resolveOriginAppLabel,
+  resolveThreadAppSelection,
+  resolveThreadMetaLabel,
+} from "./originAppLabel";
 
 const entries = [
   { appId: "mail-2", workspaceId: "beta", displayName: "Mail", source: "crm-beta", origin: "" },
@@ -23,6 +29,77 @@ it("shows nothing for a plain chat", () => {
 
 it("shows nothing when the app is not in this build's catalog", () => {
   expect(resolveOriginAppLabel(entries, "app-that-is-gone")).toBeNull();
+});
+
+it("resolves a review by its app id when catalog apps share an origin", () => {
+  const mail = {
+    workspaceId: "personal",
+    workspaceName: "Personal",
+    appId: "mail",
+    displayName: "Mail",
+    source: "workspace-app",
+    capabilities: ["preview"],
+    profileId: "mail-profile",
+    url: "https://labs.example.com/mail-2",
+  } satisfies ShellAppEntry;
+  const tasks = {
+    ...mail,
+    appId: "tasks",
+    displayName: "Team Tasks",
+    url: "https://labs.example.com/tasks-2",
+  };
+  expect(resolveOriginAppLabel([mail, tasks], "tasks")).toBe(tasks);
+  expect(resolveOriginAppLabel([mail, tasks], "missing")).toBeNull();
+});
+
+describe("resolveThreadAppSelection", () => {
+  const mail: ShellAppEntry = {
+    workspaceId: "personal",
+    workspaceName: "Personal",
+    appId: "mail",
+    displayName: "Mail",
+    source: "workspace-app",
+    capabilities: ["preview"],
+    profileId: "mail-profile",
+    url: "https://mail.example.com",
+  };
+  const calendar: ShellAppEntry = {
+    ...mail,
+    appId: "calendar",
+    displayName: "Calendar",
+    profileId: "calendar-profile",
+    url: "https://calendar.example.com",
+  };
+  const otherMail: ShellAppEntry = { ...mail, workspaceId: "other" };
+  const environmentId = EnvironmentId.make("local");
+  const input = {
+    currentApp: calendar,
+    panelOpen: true,
+    entries: [mail, calendar, otherMail],
+    originApp: shellAppKey(mail),
+    threadEnvironmentId: environmentId,
+    paneEnvironmentId: environmentId,
+  };
+
+  it("follows the selected thread's catalog app, including its workspace", () => {
+    expect(resolveThreadAppSelection(input)).toBe(mail);
+    expect(resolveThreadAppSelection({ ...input, originApp: "mail" })).toBe(mail);
+    expect(resolveThreadAppSelection({ ...input, originApp: shellAppKey(otherMail) })).toBe(
+      otherMail,
+    );
+  });
+
+  it("keeps closed panes, plain threads, unknown apps and other environments unchanged", () => {
+    expect(resolveThreadAppSelection({ ...input, currentApp: null })).toBeNull();
+    expect(resolveThreadAppSelection({ ...input, panelOpen: false })).toBe(calendar);
+    expect(resolveThreadAppSelection({ ...input, originApp: null })).toBe(calendar);
+    expect(resolveThreadAppSelection({ ...input, originApp: "missing" })).toBe(calendar);
+    expect(
+      resolveThreadAppSelection({ ...input, paneEnvironmentId: EnvironmentId.make("remote") }),
+    ).toBe(calendar);
+    expect(resolveThreadAppSelection({ ...input, paneEnvironmentId: null })).toBe(calendar);
+    expect(resolveThreadAppSelection({ ...input, currentApp: mail })).toBe(mail);
+  });
 });
 
 describe("resolveThreadMetaLabel", () => {

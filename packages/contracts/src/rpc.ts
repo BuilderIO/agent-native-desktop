@@ -1,4 +1,10 @@
 import {
+  AppActionApprovalListInput,
+  PendingAppActionApproval,
+  AppActionApprovalDecisionInput,
+  AppActionApprovalError,
+} from "./agentNativeApps.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -509,6 +515,8 @@ export const WS_METHODS = {
   serverRunStorageCleanup: "server.runStorageCleanup",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
+  appActionApprovalsList: "appActionApproval.list",
+  appActionApprovalDecide: "appActionApproval.decide",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
   peerLinksUnlink: "peerLinks.unlink",
@@ -807,6 +815,17 @@ const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStora
   success: Schema.NullOr(DatabaseStorageStatus),
   stream: true,
   error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, {
+  payload: AppActionApprovalListInput,
+  success: Schema.Array(PendingAppActionApproval),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
+  payload: AppActionApprovalDecisionInput,
+  error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2015,6 +2034,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
   WsServerUpdateSettingsRpc,
+  WsAppActionApprovalsListRpc,
+  WsAppActionApprovalDecideRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
