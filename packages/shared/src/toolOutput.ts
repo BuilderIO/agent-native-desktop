@@ -38,7 +38,7 @@ interface CompactToolOutput {
   messageId?: string;
   taskId?: string;
   scheduledTaskId?: string;
-  status?: "rolled_back" | "needs_approval";
+  status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
   thread?: { threadId: string };
@@ -110,44 +110,6 @@ function boundedId(value: unknown): string | undefined {
   return Array.from(value).join("");
 }
 
-function readApprovalMarker(
-  value: unknown,
-  budget: { remainingNodes: number },
-  depth: number,
-): boolean {
-  if (depth > MAX_ENVELOPE_DEPTH || budget.remainingNodes-- <= 0) return false;
-  if (typeof value === "string") {
-    if (!value.includes("needs_approval") || value.length > 131072) return false;
-    try {
-      return readApprovalMarker(JSON.parse(value), budget, depth + 1);
-    } catch {
-      return false;
-    }
-  }
-  if (Array.isArray(value))
-    return value
-      .slice(0, MAX_CONTENT_BLOCKS)
-      .some((part) =>
-        readApprovalMarker(Predicate.isObject(part) ? part.text : part, budget, depth + 1),
-      );
-  if (!Predicate.isObject(value)) return false;
-  if (value.status === "needs_approval") return true;
-  if (
-    ["approval", "output", "result", "structuredContent"].some((key) =>
-      readApprovalMarker(value[key], budget, depth + 1),
-    )
-  )
-    return true;
-  if (Array.isArray(value.content))
-    return value.content
-      .slice(0, MAX_CONTENT_BLOCKS)
-      .some((part) => Predicate.isObject(part) && readApprovalMarker(part.text, budget, depth + 1));
-  return readApprovalMarker(value.content, budget, depth + 1);
-}
-
-export const toolOutputNeedsApproval = (value: unknown): boolean =>
-  readApprovalMarker(value, { remainingNodes: MAX_ENVELOPE_NODES }, 0);
-
 export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
@@ -156,7 +118,6 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   };
   const result = readResult(value, budget);
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
-  if (toolOutputNeedsApproval(value)) output.status = "needs_approval";
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {

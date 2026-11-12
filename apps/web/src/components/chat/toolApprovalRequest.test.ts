@@ -1,72 +1,94 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
-import type { TimelineEntry } from "../../session-logic";
-import { approvalRefreshKey, approvalRequestFromToolData } from "./toolApprovalRequest";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { deriveTimelineEntriesFromVisibleTurnItems } from "../../session-logic";
+import { makeStreamingTimelineFixture } from "../../test-fixtures";
+import { approvalRefreshKey } from "./toolApprovalRequest";
 
-const pending = {
-  status: "needs_approval",
-  id: "untrusted",
-  app: "mail",
-  tool: "create-draft",
-  url: "https://foreign.invalid/review",
-  preCleared: true,
-};
-const entries = (toolName: string | null, output: unknown) =>
-  [
-    {
-      id: "call",
-      kind: "work",
-      entry: {
-        id: "call",
-        itemType: "dynamic_tool",
-        toolData: { output },
-        projectedItem: {
-          sourceThreadId: "thread",
-          sourceItemId: "call",
-          item: { type: "dynamic_tool", toolName, output, updatedAt: "revision" },
-        },
+const entries = (
+  toolName: string | null,
+  title: string | null = null,
+  status: OrchestrationV2TurnItem["status"] = "completed",
+) => {
+  const row = makeStreamingTimelineFixture().visibleTurnItems.find(
+    (row) => row.item.type === "dynamic_tool",
+  )!;
+  const item = row.item;
+  if (item.type !== "dynamic_tool") throw new Error("Expected dynamic tool fixture");
+  return deriveTimelineEntriesFromVisibleTurnItems({
+    optimisticMessages: [],
+    visibleTurnItems: [
+      {
+        ...row,
+        item: { ...item, toolName, title, status, input: {}, output: undefined },
       },
-    },
-  ] as unknown as ReadonlyArray<TimelineEntry>;
-
-describe("approval refresh markers", () => {
-  it.each([
-    ["t3-code-thread_agent_native_app_call", { structuredContent: pending }],
-    ["agent_native_app_call", { content: [{ type: "text", text: JSON.stringify(pending) }] }],
-    ["Running agent_native_app_call", JSON.stringify(pending)],
-    ["mcp__other__unrelated", { result: pending }],
-    [null, { approval: pending }],
-  ])(
-    "refreshes for provider tool %s without trusting its identity or payload",
-    (toolName, output) => {
-      expect(approvalRequestFromToolData(output)).toBe(true);
-      const key = approvalRefreshKey(entries(toolName, output));
-      expect(key).toBe(JSON.stringify([["thread", "call", "revision"]]));
-      expect(key).not.toContain(pending.id);
-      expect(key).not.toContain(pending.url);
-      expect(compactDynamicToolOutput(output)).toEqual({ status: "needs_approval" });
-      expect(approvalRefreshKey(entries(toolName, compactDynamicToolOutput(output)))).toBe(key);
-    },
-  );
-  it.each([
-    null,
-    "not JSON",
-    { status: "connected" },
-    { text: "needs_approval" },
-    { input: pending },
-  ])("does not activate the list for ordinary results: %j", (output) => {
-    expect(approvalRequestFromToolData(output)).toBe(false);
-    expect(approvalRefreshKey(entries("anything", output))).toBe("[]");
+    ],
   });
-  it("retains markers across unrelated messages and more than four calls", () => {
-    const original = entries("anything", pending);
-    const later = entries("anything", { status: "ok" });
-    expect(
-      approvalRefreshKey([
-        ...original,
-        ...Array.from({ length: 6 }, () => later).flat(),
-        { id: "user", kind: "message", message: { role: "user" } } as TimelineEntry,
-      ]),
-    ).toBe(approvalRefreshKey(original));
+};
+
+describe("approval refresh from projected tool identity", () => {
+  it.each([
+    ["Codex", "t3-code.agent_native_app_call", null],
+    ["Claude", "mcp__t3-code__agent_native_app_call", null],
+    ["OpenCode", "t3-code-thread_agent_native_app_call", null],
+    ["OpenCode 2", "t3-code-123_agent_native_app_call", null],
+    ["Cursor", "mcp__t3-code-thread__agent_native_app_call", null],
+    ["ACP fallback", "Running agent_native_app_call", null],
+    ["ACP bare", "agent_native_app_call", null],
+    ["Grok (ACP)", "t3-code.agent_native_app_call", null],
+    ["Antigravity (ACP)", "Running agent_native_app_call", null],
+    ["ACP MCP", "t3-code.agent_native_app_call", null],
+    ["title only", "other", "Running AGENT_NATIVE_APP_CALL"],
+    ["title without name", null, "agent_native_app_call"],
+  ])("refreshes %s without reading output", (_provider, toolName, title) => {
+    const projected = entries(toolName, title);
+    const work = projected[0];
+    if (work?.kind !== "work") throw new Error("Expected projected work entry");
+    Object.defineProperty(work.entry, "toolData", {
+      get: () => {
+        throw new Error("Read output");
+      },
+    });
+    Object.defineProperty(work.entry.projectedItem!.item, "output", {
+      get: () => {
+        throw new Error("Read output");
+      },
+    });
+    expect(approvalRefreshKey(projected)).not.toBe("[]");
+  });
+
+  it("changes only for matching calls and status transitions", () => {
+    const running = entries("agent_native_app_call", null, "running");
+    const waiting = entries("agent_native_app_call", null, "waiting");
+    const completed = entries("agent_native_app_call");
+    expect(approvalRefreshKey(running)).not.toBe(approvalRefreshKey(waiting));
+    expect(approvalRefreshKey(completed)).not.toBe(approvalRefreshKey(waiting));
+    expect(approvalRefreshKey([...completed, ...entries("unrelated")])).toBe(
+      approvalRefreshKey(completed),
+    );
+    expect(approvalRefreshKey([...completed, ...completed])).not.toBe(
+      approvalRefreshKey(completed),
+    );
+  });
+
+  it("memoizes immutable timeline arrays, including threads without app calls", () => {
+    for (const name of ["unrelated", "agent_native_app_call"]) {
+      const projected = entries(name);
+      const work = projected[0];
+      if (work?.kind !== "work") throw new Error("Expected tool entry");
+      Object.defineProperty(work.entry, "toolData", {
+        get: () => {
+          throw new Error("Read output");
+        },
+      });
+      const key = approvalRefreshKey(projected);
+      Object.defineProperty(projected, 0, {
+        get: () => {
+          throw new Error("Rescanned timeline");
+        },
+      });
+      expect(approvalRefreshKey(projected)).toBe(key);
+    }
+    expect(approvalRefreshKey(entries("unrelated"))).toBe("[]");
+    expect(approvalRefreshKey([])).toBe("[]");
   });
 });
