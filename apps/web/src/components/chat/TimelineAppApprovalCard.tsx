@@ -5,10 +5,16 @@ import {
 } from "@t3tools/client-runtime/app-action-approval";
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { decideWorkspaceAppApproval, type WorkspaceAppApprovalOutcome } from "@agent-native/shell";
+import {
+  decideWorkspaceAppApproval,
+  useWorkspaceAppEntries,
+  type WorkspaceAppApprovalOutcome,
+  type ShellAppEntry,
+} from "@agent-native/shell";
 import { ShieldIcon } from "lucide-react";
 import { memo, use, useEffectEvent, useEffect, useState } from "react";
 
+import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
@@ -16,13 +22,15 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { WorkLogRow } from "./WorkLog";
 import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
 
 const OUTCOME_TEXT: Record<WorkspaceAppApprovalOutcome, string> = {
   approved: "Approved",
   denied: "Denied",
   expired: "This request expired. Ask the agent to try again.",
   already_decided: "This request was already decided or used.",
-  unavailable: "Could not reach the app. Open it in the app pane, signed in, and try again.",
+  unavailable:
+    "The app needs to be open and signed in. Open it beside the chat, then press Approve or Deny again once it has loaded.",
 };
 
 export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
@@ -31,13 +39,17 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   threadRef,
   onRefresh,
   now,
+  appUnavailable = false,
 }: {
   request: PendingAppActionApproval;
   onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
   onRefresh: () => void;
   now?: number | undefined;
+  appUnavailable?: boolean;
 }) {
+  const entries = useWorkspaceAppEntries();
+  const app = resolveOriginAppLabel(entries, request.app);
   const timeline = use(TimelineRowCtx);
   const send = onSendAppMessage ?? timeline?.onSendAppMessage;
   const target = threadRef ?? timeline?.threadRef ?? undefined;
@@ -49,7 +61,14 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
     target === undefined ? (
       <span>Open this request in its thread to decide.</span>
     ) : (
-      <ActionDecision request={request} target={target} onRefresh={onRefresh} send={send} />
+      <ActionDecision
+        request={request}
+        target={target}
+        onRefresh={onRefresh}
+        send={send}
+        appUnavailable={appUnavailable}
+        app={app}
+      />
     );
   return (
     <WorkLogRow
@@ -63,7 +82,9 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
       }
     >
       <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
-        <span className="text-muted-foreground wrap-anywhere">{description.appName}</span>
+        <span className="text-muted-foreground wrap-anywhere">
+          {app?.displayName ?? description.appName}
+        </span>
         {description.details.length > 0 ? (
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
             {description.details.map((row) => (
@@ -103,12 +124,17 @@ function ActionDecision({
   target,
   onRefresh,
   send,
+  appUnavailable,
+  app,
 }: {
   request: PendingAppActionApproval;
   target: ScopedThreadRef;
   onRefresh: () => void;
   send: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
+  appUnavailable: boolean;
+  app: ShellAppEntry | null;
 }) {
+  const launcher = useWorkspaceAppLauncher();
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
     reportFailure: false,
     reportDefect: false,
@@ -116,7 +142,9 @@ function ActionDecision({
   const allowed = useAtomValue(
     serverEnvironment.decideAppActionApproval.permissionAtom(target.environmentId),
   );
-  const [state, setState] = useState<WorkspaceAppApprovalOutcome | "sending" | null>(null);
+  const [state, setState] = useState<WorkspaceAppApprovalOutcome | "sending" | null>(
+    appUnavailable ? "unavailable" : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const complete = async (outcome: WorkspaceAppApprovalOutcome, decision: "approve" | "deny") => {
     if (outcome === "unavailable") {
@@ -171,7 +199,23 @@ function ActionDecision({
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {state !== null && state !== "sending" && state !== "unavailable" ? (
+      {state === "unavailable" ? (
+        <>
+          <span role="alert" className="text-warning">
+            {OUTCOME_TEXT.unavailable}
+          </span>
+          <InlineButton
+            disabled={!app || !launcher}
+            onClick={() => {
+              if (!app || !launcher) return;
+              launcher.openApp(app);
+              setState(null);
+            }}
+          >
+            Open {app?.displayName ?? describeAppActionApproval(request).appName}
+          </InlineButton>
+        </>
+      ) : state !== null && state !== "sending" ? (
         <span>{OUTCOME_TEXT[state]}</span>
       ) : (
         <>
@@ -189,9 +233,6 @@ function ActionDecision({
           >
             Deny
           </InlineButton>
-          {state === "unavailable" ? (
-            <span className="text-warning">{OUTCOME_TEXT.unavailable}</span>
-          ) : null}
         </>
       )}
       {error !== null ? (
@@ -279,9 +320,12 @@ export function PreClearedAppReview({
           onRefresh={onRefresh}
           onSendAppMessage={onSendAppMessage}
           now={now}
+          appUnavailable={error === OUTCOME_TEXT.unavailable}
         />
       ) : null}
-      {error !== null ? <span role="alert">{error}</span> : null}
+      {error !== null && error !== OUTCOME_TEXT.unavailable ? (
+        <span role="alert">{error}</span>
+      ) : null}
     </>
   );
 }
