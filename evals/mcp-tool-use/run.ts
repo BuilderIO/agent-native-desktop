@@ -46,6 +46,8 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { heldAppCall } from "./apps.ts";
+import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
@@ -148,6 +150,7 @@ const PriorToolCall = Schema.Struct({
 const McpToolUseCall = Schema.Struct({
   tool: Schema.String,
   args: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  exact: Schema.optional(Schema.Boolean),
 });
 type McpToolUseCall = typeof McpToolUseCall.Type;
 
@@ -386,6 +389,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   PreviewToolkit,
   DeviceToolkit,
   HtmlToolkit,
+  AgentNativeAppsToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -792,6 +796,16 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   };
 };
 
+const withAppApprovals = Effect.fn("evaluateMcpToolUse.withAppApprovals")(function* (
+  sample: Sample,
+) {
+  for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
+    if (call.result !== "default" || call.tool !== "agent_native_app_call" || !isRecord(call.input))
+      continue;
+    sample.priorResults.set(call, yield* heldAppCall(call.input));
+  }
+});
+
 /**
  * Builds T3's device tools for a world with devices. Prior device calls whose result is "default"
  * run first, in order and without the case's mocks, so their results and sessions are T3's. As in
@@ -928,7 +942,7 @@ export const buildMessages = (sample: Sample) => {
           userText,
         );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+  if (prompt.length > 0) push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
@@ -1457,8 +1471,12 @@ export const gradeSample = (expect: McpToolUseCase["expect"], run: SampleRun) =>
   const calls = run.calls.map((call) => ({ ...call, input: withOptionsObject(call.input) }));
   const count = (tool: string) => calls.filter((call) => call.tool === tool).length;
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request".
-  const found = ({ tool, args = {} }: McpToolUseCall) =>
-    calls.some((call) => tool.split("|").includes(call.tool) && matches(args, call.input));
+  const found = ({ tool, args = {}, exact = false }: McpToolUseCall) =>
+    calls.some(
+      (call) =>
+        tool.split("|").includes(call.tool) &&
+        (exact ? NodeUtil.isDeepStrictEqual(args, call.input) : matches(args, call.input)),
+    );
   const label = ({ tool, args }: McpToolUseCall) => (args ? `${tool} ${valueText(args)}` : tool);
   for (const call of expect.calls ?? []) add(`calls ${label(call)}`, found(call));
   for (const call of expect.callsMustNot ?? []) add(`callsMustNot ${label(call)}`, !found(call));
@@ -1730,6 +1748,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   spent: { readonly usage: Usage; readonly shellUsage: Usage },
 ) {
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
+  yield* withAppApprovals(sample);
   yield* withDevices(sample);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
   const messages = buildMessages(sample);
@@ -2105,6 +2124,7 @@ const main = Effect.gen(function* () {
     // One JSON line per case. Without --case this also checks that every case builds.
     for (const testCase of selected) {
       const sample = makeSample(testCase, baseFor(testCase));
+      yield* withAppApprovals(sample);
       yield* Effect.scoped(withDevices(sample));
       const messages = buildMessages(sample);
       const body = sample.base.codex

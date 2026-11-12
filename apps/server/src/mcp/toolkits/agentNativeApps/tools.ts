@@ -34,6 +34,30 @@ const NeedsApproval = Schema.Struct({
   message: Schema.String,
 });
 
+const NeedsDesktopActionApproval = Schema.Struct({
+  status: Schema.Literal("needs_approval"),
+  kind: Schema.Literal("desktop_action"),
+  id: Schema.String,
+  expiresAt: Schema.Number,
+  app: Schema.String,
+  appName: Schema.String,
+  tool: Schema.String,
+  arguments: Schema.Unknown,
+  message: Schema.String,
+});
+
+const NeedsActionApproval = Schema.Struct({
+  status: Schema.Literal("needs_approval"),
+  kind: Schema.Literal("action"),
+  url: Schema.String,
+  actionName: Schema.String,
+  expiresAt: Schema.optional(Schema.Number),
+  appName: Schema.String,
+  /** The chat approves this one for the person; no button is shown. */
+  preCleared: Schema.optional(Schema.Literal(true)),
+  message: Schema.String,
+});
+
 const AppsTool = Tool.make("agent_native_apps", {
   ...shared,
   description:
@@ -114,6 +138,8 @@ const AppCallTool = Tool.make("agent_native_app_call", {
       structured: Schema.optional(Schema.Unknown),
     }),
     NeedsApproval,
+    NeedsActionApproval,
+    NeedsDesktopActionApproval,
   ]),
 })
   .annotate(Tool.Title, "Call Agent-Native app tool")

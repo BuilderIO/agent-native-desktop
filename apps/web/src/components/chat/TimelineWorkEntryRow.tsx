@@ -1,6 +1,6 @@
-import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { ThreadAppApprovals } from "./PendingAppApprovals";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import { approvalRequestFromToolData } from "./toolApprovalRequest";
+import { appCallRefreshKey } from "./toolApprovalRequest";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerPreview,
@@ -296,9 +296,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? getQuestionAnswerPreview(workEntry.questionAnswer)
       : null;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
-  // An app connection the person still has to approve: the tools answer needs_approval with a link.
-  const appApproval =
-    workEntry.itemType === "dynamic_tool" ? approvalRequestFromToolData(workEntry.toolData) : null;
+  const appApproval = appCallRefreshKey(workEntry);
   const payload = workEntry.structuredPayload;
   const skill =
     payload?.type === "dynamic_tool"
@@ -416,57 +414,49 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </span>
       }
       label={
-        appApproval ? (
-          <TimelineAppApprovalCard request={appApproval} />
-        ) : (
-          <div className="min-w-0 flex-1 overflow-hidden">
-            <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
+            <span
+              className={cn(answerPreview ? "min-w-0" : "min-w-0 flex-1", "truncate", headingClass)}
+            >
+              {isReasoning && !expanded ? (
+                <ChatMarkdown
+                  inline
+                  text={workEntry.detail ?? previewText}
+                  cwd={ctx.markdownCwd}
+                  parseRawHtml={false}
+                  extraRemarkPlugins={
+                    workEntry.toolLifecycleStatus === "inProgress"
+                      ? THINKING_PREVIEW_PLUGINS
+                      : THOUGHT_PREVIEW_PLUGINS
+                  }
+                />
+              ) : threadLabel ? (
+                <ThreadReadLabel
+                  label={threadLabel}
+                  environmentId={ctx.activeThreadEnvironmentId}
+                  linked
+                />
+              ) : (
+                previewText
+              )}
+            </span>
+            {answerPreview ? (
               <span
                 className={cn(
-                  answerPreview ? "min-w-0" : "min-w-0 flex-1",
-                  "truncate",
-                  headingClass,
+                  "min-w-0 truncate",
+                  !expanded &&
+                    workEntry.questionAnswer &&
+                    hasQuestionAnswer(workEntry.questionAnswer)
+                    ? "text-foreground"
+                    : "text-muted-foreground",
                 )}
               >
-                {isReasoning && !expanded ? (
-                  <ChatMarkdown
-                    inline
-                    text={workEntry.detail ?? previewText}
-                    cwd={ctx.markdownCwd}
-                    parseRawHtml={false}
-                    extraRemarkPlugins={
-                      workEntry.toolLifecycleStatus === "inProgress"
-                        ? THINKING_PREVIEW_PLUGINS
-                        : THOUGHT_PREVIEW_PLUGINS
-                    }
-                  />
-                ) : threadLabel ? (
-                  <ThreadReadLabel
-                    label={threadLabel}
-                    environmentId={ctx.activeThreadEnvironmentId}
-                    linked
-                  />
-                ) : (
-                  previewText
-                )}
+                {answerPreview}
               </span>
-              {answerPreview ? (
-                <span
-                  className={cn(
-                    "min-w-0 truncate",
-                    !expanded &&
-                      workEntry.questionAnswer &&
-                      hasQuestionAnswer(workEntry.questionAnswer)
-                      ? "text-foreground"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {answerPreview}
-                </span>
-              ) : null}
-            </p>
-          </div>
-        )
+            ) : null}
+          </p>
+        </div>
       }
       trailing={
         <>
@@ -519,6 +509,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
+      {appApproval && threadRef ? (
+        <ThreadAppApprovals
+          threadRef={{
+            environmentId: ctx.activeThreadEnvironmentId,
+            threadId: workEntry.projectedItem?.sourceThreadId ?? threadRef.threadId,
+          }}
+          refreshKey={appApproval}
+        />
+      ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">
           <ChatMarkdownAssetImage

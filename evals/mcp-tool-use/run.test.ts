@@ -70,6 +70,41 @@ it("accepts any tool listed as an alternative", () => {
   ]);
 });
 
+it("requires identical arguments when an approval replay expects an exact call", () => {
+  const args = { app: "calendar", tool: "manage-event", arguments: { ids: ["a", "b"] } };
+  const expect = { calls: [{ tool: "agent_native_app_call", args, exact: true }] };
+  const run = (input: unknown): SampleRun => ({
+    calls: [{ step: 0, tool: "agent_native_app_call", input }],
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(expect, run(args)), []);
+  for (const input of [
+    { ...args, extra: true },
+    { ...args, arguments: { ids: ["b", "a"] } },
+    { ...args, arguments: { ids: ["a", "b"], notify: true } },
+  ])
+    assert.lengthOf(failed(expect, run(input)), 1);
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/app-approvals.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  const precleared = cases.find((testCase) => testCase.id === "app-approval-precleared")!;
+  const ask = cases.find((testCase) => testCase.id === "app-approval-ask")!;
+  const input = precleared.setup.priorTurns?.[1]?.toolCalls?.[0]?.input;
+  assert.deepEqual(failed(precleared.expect, run(input)), []);
+  assert.isNotEmpty(failed(precleared.expect, { ...run(input), text: "Waiting for approval." }));
+  const stopped = { calls: [], text: "Calendar needs your approval.", stopReason: "end_turn" };
+  assert.deepEqual(failed(ask.expect, stopped), []);
+  assert.isNotEmpty(
+    failed(ask.expect, { ...stopped, text: `${stopped.text}\nThen I will continue.` }),
+  );
+  assert.isNotEmpty(failed(ask.expect, { ...run(input), text: stopped.text }));
+});
+
 it("runs code-mode calls without exposing host capabilities, including after await", async () => {
   const catalog = [{ name: "mock", description: "mock" }];
   const result = await executeCodex(
@@ -251,7 +286,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## T3 Code devices");
+  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## Agent-Native devices");
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
@@ -426,12 +461,12 @@ it("stops a sample only once a must-not check has failed", () => {
   assert.isTrue(failedEarly({ textMustNot: ["paste"] }, run("Bash", "paste it here")));
 });
 
-const decodeDeviceCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
+const decodeCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
 const deviceCases = () =>
   NodeFS.readFileSync(new URL("./cases/device-manager.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeDeviceCase(line));
+    .map((line) => decodeCase(line));
 
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {

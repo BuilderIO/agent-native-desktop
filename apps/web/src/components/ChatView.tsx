@@ -1,3 +1,4 @@
+import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1881,14 +1882,14 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocus();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string) => {
+  const sendAppMessage = async (text: string, target?: ScopedThreadRef) => {
     if (!isServerThread || activeThreadId === null) {
-      throw new Error("Messages from apps need a started thread.");
+      if (target === undefined) throw new Error("Messages from apps need a started thread.");
     }
     const result = await startThreadTurn({
-      environmentId,
+      environmentId: target?.environmentId ?? environmentId,
       input: {
-        threadId: activeThreadId,
+        threadId: target?.threadId ?? activeThreadId!,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
         interactionMode,
@@ -3570,6 +3571,19 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <PendingAppApprovals
+                      updatedAt={activeThreadShell?.updatedAt ?? activeThread.updatedAt}
+                      threadRef={
+                        activeThreadId === null
+                          ? undefined
+                          : { environmentId, threadId: activeThreadId }
+                      }
+                      entries={timelineEntries}
+                      environmentId={
+                        displayedThreadRef?.environmentId ?? activeThread.environmentId
+                      }
+                      onSendAppMessage={sendAppMessageStable}
+                    />
                     <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                       <ComposerSurface.Host
                         inert={queuedRunEdit.isSaving}
