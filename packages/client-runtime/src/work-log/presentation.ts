@@ -22,6 +22,7 @@ import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { classifyToolActivity } from "@t3tools/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import { describeAppTool } from "../appActionApproval.ts";
 
 import {
   summarizeT3ToolCalls,
@@ -162,6 +163,14 @@ function workEntryToolOutput(
   return item?.type === "dynamic_tool"
     ? item.output
     : (data?.output ?? data?.result ?? data?.rawOutput ?? data?.content);
+}
+
+export function workEntryAppTool(entry: WorkLogPresentationEntry) {
+  const item = entry.structuredPayload;
+  return describeAppTool(
+    item?.type === "dynamic_tool" ? (item.toolName ?? item.title) : workEntryToolName(entry),
+    workEntryToolInput(entry),
+  );
 }
 
 function resolveT3McpToolPresentation(
