@@ -761,6 +761,7 @@ type Sample = {
   readonly linked: Set<string>;
   readonly codeStore: Record<string, unknown>;
   nextTask: number;
+  nextCapture: number;
   /** T3's device tools, once `withDevices` builds them for a world with devices. */
   devices?: DeviceTools;
   /** T3's results for prior device calls whose case result is "default". */
@@ -805,6 +806,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     codeStore: {},
     nextTask: Math.max(0, ...taskNumbers) + 1,
+    nextCapture: 1,
     priorResults: new Map(),
   };
 };
@@ -1030,7 +1032,11 @@ const linkedEntry = (sample: Sample, url: string) => {
 };
 
 /** A believable T3 result for a tool the case does not mock. */
-const t3Default = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
+export const t3Default = (
+  sample: Sample,
+  name: string,
+  input: Readonly<Record<string, unknown>>,
+) => {
   const pr = () => pullRequest(sample.repo, input);
   switch (name) {
     case "orchestrator_capabilities":
@@ -1147,6 +1153,11 @@ const t3Default = (sample: Sample, name: string, input: Readonly<Record<string, 
       return {
         htmlRender: { attachmentId: "att-1", title: input.title ?? "Visual", height: 560 },
         message: HTML_RENDERED,
+      };
+    case "preview_capture":
+      return {
+        url: input.url,
+        screenshotPath: `/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-${sample.nextCapture++}.png`,
       };
     case "preview_status":
       return {
