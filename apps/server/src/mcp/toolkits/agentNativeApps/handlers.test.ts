@@ -486,7 +486,67 @@ describe("app tool discovery", () => {
     );
   });
 
-  it.effect("reports a malformed app search instead of a genuine no-match", () =>
+  it.effect.each([
+    { label: "tool error", result: { isError: true, text: "tool failed" } },
+    { label: "invalid JSON", result: { isError: false, text: "not JSON" } },
+    { label: "invalid shape", result: { isError: false, text: "", structured: { tools: [{}] } } },
+    {
+      label: "missing tool",
+      error: new AgentNativeAppError({ kind: "protocol", message: "Unknown tool: tool-search" }),
+    },
+  ])("searches the catalog after $label", ({ result: searched, error }) => {
+    const tools = Array.from({ length: 12 }, (_, index) => ({
+      name: `archive-${index}`,
+      description: "Manage RULES",
+      inputSchema: { type: "object" },
+    }));
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
+            const result = yield* call(name, { app: "calendar", query: "  ARCHIVE   rules " });
+            expect(result.isError).toBe(false);
+            const payload = result.structuredContent as { tools?: unknown; results?: unknown };
+            expect(payload.tools ?? payload.results).toEqual(
+              tools
+                .slice(0, 10)
+                .map((tool) =>
+                  name === "agent_native_tool_search" ? { app: "calendar", ...tool } : tool,
+                ),
+            );
+            expect(text(result)).not.toContain("could not be searched");
+          }
+          expect(read).toEqual(
+            [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
+          );
+          const miss = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "archive absent",
+          });
+          expect(miss.isError).toBe(false);
+          expect(miss.structuredContent).toMatchObject({ tools: [] });
+        }),
+      [],
+      undefined,
+      {
+        call: () => (error === undefined ? Effect.succeed(searched!) : Effect.fail(error)),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar app",
+            tools: [
+              { name: "archive-only", description: "Missing second word" },
+              { name: "rules-only", description: "Missing first word" },
+              ...tools,
+            ],
+          }),
+        onMarkRead: (_app, tool) => read.push(tool),
+      },
+    );
+  });
+
+  it.effect("reports a catalog failure after a malformed app search", () =>
     run(
       [],
       (call) =>
@@ -499,7 +559,11 @@ describe("app tool discovery", () => {
         }),
       [],
       undefined,
-      { call: () => Effect.succeed({ isError: false, text: "not JSON" }) },
+      {
+        call: () => Effect.succeed({ isError: false, text: "not JSON" }),
+        describe: () =>
+          Effect.fail(new AgentNativeAppError({ kind: "unavailable", message: "HTTP 502" })),
+      },
     ),
   );
 
@@ -653,23 +717,33 @@ describe("app tool discovery", () => {
     },
   );
 
-  it.effect("returns a named failure for an app-specific search error", () =>
-    run(
-      [],
-      (call) =>
-        Effect.gen(function* () {
-          const result = yield* call("agent_native_app_tools", {
-            app: "calendar",
-            query: "find a tool",
-          });
-          expect(result.isError).toBe(true);
-          expect(text(result)).toContain("Calendar");
-          expect(text(result)).toContain("tool search returned an error");
-        }),
-      [],
-      undefined,
-      { call: () => Effect.succeed({ isError: true, text: "tool failed" }) },
-    ),
+  it.effect.each(["unavailable", "unauthorized", "forbidden"] as const)(
+    "preserves an app-specific %s search failure",
+    (kind) =>
+      run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_app_tools", {
+              app: "calendar",
+              query: "find a tool",
+            });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toContain("Calendar");
+            expect(JSON.parse(text(result))).toMatchObject({
+              code: kind === "forbidden" ? "capability_denied" : "provider_unavailable",
+            });
+            expect(text(result)).toContain("Search request failed");
+          }),
+        [],
+        undefined,
+        {
+          call: () =>
+            Effect.fail(new AgentNativeAppError({ kind, message: "Search request failed" })),
+          describe: () =>
+            Effect.die("must not hide transport or auth errors with a cached catalog"),
+        },
+      ),
   );
 
   it.effect("fans a query out across connected apps and reports no match rather than nothing", () =>

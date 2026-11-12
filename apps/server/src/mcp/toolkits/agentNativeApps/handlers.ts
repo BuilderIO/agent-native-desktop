@@ -7,6 +7,7 @@ import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import { appActionAsksThePerson } from "../../../agentNativeApps/appActionApproval.ts";
 import {
   summarizeDescription,
+  type AgentNativeAppConnection,
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -97,9 +98,6 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   return true;
 });
 
-/** The app ranks its own tools; this only normalizes whatever shape it returns so the desktop
- * never invents a second ranking. Unknown shapes fall back to the names-plus-summary list. */
-/** The app chose its own shape; anything unparseable just means "no ranked matches". */
 const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text);
@@ -114,6 +112,7 @@ const HELD_RETRY_DELAY = Duration.millis(1200);
 
 /** A fan-out search must not outlive the caller's budget. */
 const APP_TOOL_SEARCH_TIMEOUT = Duration.seconds(8);
+const CATALOG_SEARCH_LIMIT = 10;
 
 type SearchTool = { name: string; description?: string; inputSchema?: unknown };
 
@@ -165,6 +164,44 @@ const actionCaller = McpInvocationContext.McpInvocationContext.pipe(
   })),
 );
 
+const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  connection: AgentNativeAppConnection,
+  query: string,
+) {
+  const apps = yield* AgentNativeApps.AgentNativeApps;
+  const searched = yield* apps
+    .call(entry, connection, "tool-search", { query }, yield* actionCaller)
+    .pipe(
+      Effect.catchTags({
+        AgentNativeAppError: (error) =>
+          error.kind === "protocol" ? Effect.void : Effect.fail(error),
+      }),
+    );
+  const matches =
+    searched === undefined || searched.isError
+      ? undefined
+      : normalizeToolMatches(searched.structured ?? parseJson(searched.text));
+  if (matches !== undefined) return { matches, catalogFallback: false };
+  // Only search/protocol failures use the catalog; transport and access failures stay errors.
+  const described = yield* apps.describe(entry, connection);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return {
+    matches: described.tools
+      .filter((tool) => {
+        const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
+        return words.every((word) => text.includes(word));
+      })
+      .slice(0, CATALOG_SEARCH_LIMIT)
+      .map(({ name, description, inputSchema }) => ({
+        name,
+        ...(description === undefined ? {} : { description }),
+        ...(inputSchema === undefined ? {} : { inputSchema }),
+      })),
+    catalogFallback: true,
+  };
+});
+
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
 ) {
@@ -209,21 +246,12 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (state.approval) return state.approval;
       if (query !== undefined && query.trim().length > 0) {
         const scope = yield* callerScope;
-        const searched = yield* state.apps
-          .call(state.entry, state.connection, "tool-search", { query }, yield* actionCaller)
-          .pipe(Effect.mapError(failureFor(state.entry)));
-        if (searched.isError)
-          return yield* new OrchestratorMcpFailure({
-            code: "provider_unavailable",
-            message: `${state.entry.name} (${state.entry.url}): app tool search returned an error.`,
-          });
-        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
-        if (matches === undefined)
-          return yield* new OrchestratorMcpFailure({
-            code: "provider_unavailable",
-            message: `${state.entry.name} (${state.entry.url}): app tool search returned an invalid response.`,
-          });
-        if (matches.length > 0) {
+        const { matches, catalogFallback } = yield* searchTools(
+          state.entry,
+          state.connection,
+          query,
+        ).pipe(Effect.mapError(failureFor(state.entry)));
+        if (matches.length > 0 || catalogFallback) {
           for (const tool of matches)
             if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
           return { status: "connected" as const, tools: matches };
@@ -273,26 +301,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const scope = yield* callerScope;
-      const caller = yield* actionCaller;
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const searched = yield* apps.call(
-          entry,
-          connection.value,
-          "tool-search",
-          { query },
-          caller,
-        );
-        if (searched.isError)
-          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
-        const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
-        if (matches === undefined)
-          return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
-        if (matches.length > 0)
+        const { matches, catalogFallback } = yield* searchTools(entry, connection.value, query);
+        if (matches.length > 0 || catalogFallback)
           return {
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
             candidates: [],
