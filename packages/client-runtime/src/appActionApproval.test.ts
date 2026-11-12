@@ -1,33 +1,31 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AppActionApprovalError, type OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { deriveTimelineEntriesFromVisibleTurnItems, type TimelineEntry } from "../../session-logic";
-import { makeStreamingTimelineFixture } from "../../test-fixtures";
-import { appReviewClearer } from "./appReviewClearer";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-import type { WorkspaceAppApprovalOutcome } from "@agent-native/shell";
-import { appCallRefreshKey, createApprovalRefreshKey } from "./toolApprovalRequest";
+import {
+  appCallRefreshKey,
+  createApprovalRefreshKey as createSharedApprovalRefreshKey,
+  approvalEntryFromProjectedItem,
+  type ApprovalRefreshEntry as TimelineEntry,
+} from "./appActionApproval.ts";
+
+const createApprovalRefreshKey = (predicate?: (entry: TimelineEntry) => string | null) =>
+  createSharedApprovalRefreshKey((entry: TimelineEntry) => entry, predicate);
 
 const entries = (
   toolName: string | null,
   title: string | null = null,
-  status: OrchestrationV2TurnItem["status"] = "completed",
-) => {
-  const row = makeStreamingTimelineFixture().visibleTurnItems.find(
-    (row) => row.item.type === "dynamic_tool",
-  )!;
-  const item = row.item;
-  if (item.type !== "dynamic_tool") throw new Error("Expected dynamic tool fixture");
-  return deriveTimelineEntriesFromVisibleTurnItems({
-    optimisticMessages: [],
-    visibleTurnItems: [
-      {
-        ...row,
-        item: { ...item, toolName, title, status, input: {}, output: undefined },
+  status = "completed",
+): TimelineEntry[] => [
+  {
+    id: "tool",
+    entry: {
+      itemType: "dynamic_tool",
+      projectedItem: {
+        sourceThreadId: "thread",
+        sourceItemId: "tool",
+        item: { type: "dynamic_tool", toolName, title, status, updatedAt: "2026-01-01" },
       },
-    ],
-  });
-};
+    },
+  },
+];
 
 describe("approval refresh from projected tool identity", () => {
   it.each([
@@ -48,7 +46,7 @@ describe("approval refresh from projected tool identity", () => {
       createApprovalRefreshKey()(rows);
     const projected = entries(toolName, title);
     const work = projected[0];
-    if (work?.kind !== "work") throw new Error("Expected projected work entry");
+    if (work?.entry === undefined) throw new Error("Expected projected work entry");
     Object.defineProperty(work.entry, "toolData", {
       get: () => {
         throw new Error("Read output");
@@ -122,7 +120,7 @@ describe("approval refresh from projected tool identity", () => {
 
   it("refreshes a remembered call that completes outside the tail, then forgets it", () => {
     const predicate = vi.fn((entry: TimelineEntry) =>
-      entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+      entry.entry ? appCallRefreshKey(entry.entry) : null,
     );
     const keyForTail = createApprovalRefreshKey(predicate);
     const running = entries("agent_native_app_call", null, "running")[0]!;
@@ -143,7 +141,7 @@ describe("approval refresh from projected tool identity", () => {
 
   it("remembers at most 20 in-flight calls and drops moved or removed calls", () => {
     const predicate = vi.fn((entry: TimelineEntry) =>
-      entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+      entry.entry ? appCallRefreshKey(entry.entry) : null,
     );
     const keyForTail = createApprovalRefreshKey(predicate);
     const running = entries("agent_native_app_call", null, "running")[0]!;
@@ -166,91 +164,20 @@ describe("approval refresh from projected tool identity", () => {
   });
 });
 
-describe("pre-cleared app reviews", () => {
-  it("shares in-flight and completed clears across consumers and remounts by record id", async () => {
-    const owner = {};
-    let resolve!: (outcome: WorkspaceAppApprovalOutcome) => void;
-    const pending = new Promise<WorkspaceAppApprovalOutcome>((done) => {
-      resolve = done;
-    });
-    const clear = vi.fn(() => pending);
-    const report = vi.fn(async () => AsyncResult.success(undefined));
-    const first = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
-    const second = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
-    expect(second).toBe(first);
-    expect(appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000)).toBe(first);
-    resolve("approved");
-    expect(await first).toBe("approved");
-    expect(await appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0)).toBe(
-      "approved",
+describe("projected approval entries", () => {
+  it("tracks calls before feed grouping and keeps inherited source identities distinct", () => {
+    const work = entries("agent_native_app_call", null, "running")[0]!.entry!;
+    const row = work.projectedItem!;
+    const keyForRows = createSharedApprovalRefreshKey(approvalEntryFromProjectedItem);
+    const first = keyForRows([row]);
+    expect(first).not.toBe("[]");
+    expect(keyForRows([{ ...row, item: { ...row.item, status: "waiting" } }])).not.toBe(first);
+    expect(keyForRows([row, { ...row, sourceThreadId: "other" }])).not.toBe(first);
+    expect(approvalEntryFromProjectedItem(row).id).not.toBe(
+      approvalEntryFromProjectedItem({ ...row, sourceThreadId: "other" }).id,
     );
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(report).toHaveBeenCalledExactlyOnceWith("approved");
-    await appReviewClearer(owner)("env:thread:other", 10000, clear, report, 0);
-    await appReviewClearer({})("env:thread:id", 10000, clear, report, 0);
-    expect(clear).toHaveBeenCalledTimes(3);
-    await appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000);
-    expect(clear).toHaveBeenCalledTimes(4);
-  });
-
-  it.each(["approved", "already_decided", "expired"] as const)(
-    "accepts not_found only after a successful app clear (%s)",
-    async (outcome) => {
-      const error = new AppActionApprovalError({ reason: "not_found" });
-      const result = appReviewClearer({})(
-        "id",
-        10000,
-        async () => outcome,
-        async () => AsyncResult.failure(Cause.fail(error)),
-        0,
-      );
-      if (outcome === "expired") await expect(result).rejects.toBe(error);
-      else expect(await result).toBe(outcome);
-    },
-  );
-
-  it("keeps unavailable clears for manual fallback across refetches", async () => {
-    const clearer = appReviewClearer({});
-    const clear = vi.fn(async () => "unavailable" as const);
-    const report = vi.fn(async () => AsyncResult.success(undefined));
-    expect(await clearer("id", 10000, clear, report, 0)).toBe("unavailable");
-    expect(await clearer("id", 10000, clear, report, 0, {})).toBe("unavailable");
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(report).not.toHaveBeenCalled();
-    expect(clearer.needsDecision("id", 0)).toBe(true);
-  });
-
-  it("retains a rejected clear for manual fallback", async () => {
-    const clearer = appReviewClearer({});
-    const error = new Error("Could not reach the app.");
-    const clear = vi.fn(async () => {
-      throw error;
-    });
-    const report = vi.fn(async () => AsyncResult.success(undefined));
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const result = clearer("id", 10000, clear, report, 0);
-      expect(clearer("id", 10000, clear, report, 0)).toBe(result);
-      await expect(result).rejects.toBe(error);
-    }
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(report).not.toHaveBeenCalled();
-    expect(clearer.needsDecision("id", 0)).toBe(true);
-    expect(clearer.failure("id", 0)).toBe(error);
-  });
-
-  it("retries only a successful clear's rejected report", async () => {
-    const clearer = appReviewClearer({});
-    const clear = vi.fn(async () => "approved" as const);
-    const report = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Disconnected"))
-      .mockResolvedValue(AsyncResult.success(undefined));
-    await expect(clearer("id", 10000, clear, report, 0)).rejects.toThrow("Disconnected");
-    expect(clearer.needsDecision("id", 0)).toBe(true);
-    await expect(clearer("id", 10000, clear, report, 0)).rejects.toThrow("Disconnected");
-    expect(report).toHaveBeenCalledTimes(1);
-    expect(await clearer("id", 10000, clear, report, 0, {})).toBe("approved");
-    expect(clear).toHaveBeenCalledTimes(1);
-    expect(report).toHaveBeenCalledTimes(2);
+    expect(
+      keyForRows([{ ...row, item: { type: "message", title: "agent_native_app_call" } }]),
+    ).toBe("[]");
   });
 });

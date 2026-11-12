@@ -168,6 +168,7 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
 } from "../../lib/threadActivity";
+import { PendingAppApprovals } from "./PendingAppApprovals";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
@@ -1602,6 +1603,13 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                           onEditTask={props.creationState.onEditTask}
                         />
                       </Animated.View>
+                    ) : null}
+                    {props.selectedThreadDetailRef !== null ? (
+                      <PendingAppApprovals
+                        key={`${props.selectedThreadDetailRef.environmentId}:${props.selectedThreadDetailRef.threadId}`}
+                        threadRef={props.selectedThreadDetailRef}
+                        updatedAt={props.selectedThread.updatedAt}
+                      />
                     ) : null}
                     {props.activePendingApproval || props.activePendingUserInput ? (
                       <Animated.View
