@@ -3,9 +3,11 @@ import {
   CAPTURE_CAMERA_KEY,
   CAPTURE_MIC_KEY,
   CAPTURE_MODE_KEY,
+  CAPTURE_SOURCE_KEY,
   CAPTURE_SYSTEM_AUDIO_KEY,
   loadCaptureSetup,
   normalizeCaptureSetup,
+  normalizeCaptureSource,
   saveCaptureSetup,
 } from "./capture-preferences.ts";
 
@@ -13,7 +15,13 @@ const storage = (values: Record<string, string>) => ({
   getItem: (key: string) => values[key] ?? null,
   setItem: () => {},
 });
-const defaults = { cameraOn: true, micOn: true, mode: "screen-camera", systemAudio: true } as const;
+const defaults = {
+  cameraOn: true,
+  micOn: true,
+  mode: "screen-camera",
+  source: "full-screen",
+  systemAudio: true,
+} as const;
 
 describe("capture preferences", () => {
   // Source app.tsx:1087-1103: a fresh account opens on screen+camera, camera on, mic on.
@@ -36,7 +44,13 @@ describe("capture preferences", () => {
           [CAPTURE_SYSTEM_AUDIO_KEY]: "false",
         }),
       ),
-    ).toEqual({ cameraOn: false, micOn: false, mode: "screen", systemAudio: false });
+    ).toEqual({
+      cameraOn: false,
+      micOn: false,
+      mode: "screen",
+      source: "full-screen",
+      systemAudio: false,
+    });
   });
 
   it("drops a camera mode when the camera was off or the value is junk", () => {
@@ -58,6 +72,7 @@ describe("capture preferences", () => {
         cameraOn: false,
         micOn: false,
         mode: "screen",
+        source: "window",
         systemAudio: true,
       },
     );
@@ -66,6 +81,7 @@ describe("capture preferences", () => {
       [CAPTURE_CAMERA_KEY, "false"],
       [CAPTURE_MIC_KEY, "false"],
       [CAPTURE_SYSTEM_AUDIO_KEY, "true"],
+      [CAPTURE_SOURCE_KEY, "window"],
     ]);
     expect(() =>
       saveCaptureSetup(
@@ -77,5 +93,34 @@ describe("capture preferences", () => {
         defaults,
       ),
     ).not.toThrow();
+  });
+
+  // Source app.tsx:554/1105/3758 + 564-567: the chosen source is remembered, region only exists on macOS.
+  it("restores the saved source and writes it back on save", () => {
+    expect(loadCaptureSetup(storage({ [CAPTURE_SOURCE_KEY]: "region" })).source).toBe("region");
+    expect(loadCaptureSetup(storage({ [CAPTURE_SOURCE_KEY]: "window" })).source).toBe("window");
+    expect(loadCaptureSetup(storage({ [CAPTURE_SOURCE_KEY]: "region" }), false).source).toBe(
+      "full-screen",
+    );
+    expect(loadCaptureSetup(storage({ [CAPTURE_SOURCE_KEY]: "nonsense" })).source).toBe(
+      "full-screen",
+    );
+    const written: Record<string, string> = {};
+    saveCaptureSetup(
+      { setItem: (k: string, v: string) => void (written[k] = v) },
+      { cameraOn: true, micOn: true, mode: "screen-camera", source: "region", systemAudio: true },
+    );
+    expect(written[CAPTURE_SOURCE_KEY]).toBe("region");
+    expect(normalizeCaptureSource("region", false)).toBe("full-screen");
+    expect(normalizeCaptureSource("window", false)).toBe("window");
+  });
+
+  it("a camera-only setup forgets the source rather than restoring a region behind it", () => {
+    const written: Record<string, string> = {};
+    saveCaptureSetup(
+      { setItem: (k: string, v: string) => void (written[k] = v) },
+      { cameraOn: true, micOn: true, mode: "camera", source: "region", systemAudio: true },
+    );
+    expect(written[CAPTURE_SOURCE_KEY]).toBe("full-screen");
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   agentNativeNaming,
   desktopRecorderError,
+  isScreenOnlyPermissionFailure,
   desktopUpdateRestartMessage,
   isPermissionFailure,
   recorderError,
@@ -103,6 +104,20 @@ describe("recording permission banner panes", () => {
     // Camera mode with the camera off has no pane button at all; the source still shows the
     // banner (title + Try again), which is why the render no longer gates on panes.length.
     expect(recordingPermissionPanes("camera", false, false)).toEqual([]);
+  });
+
+  // Source app.tsx:5513-5522 gives a screen-only denial the Screen button alone. The desktop host's message for that
+  // condition is "Screen recording permission required: ...", so it must not offer microphone and speech panes.
+  it("treats a screen-recording-only denial as its own case", () => {
+    expect(
+      isScreenOnlyPermissionFailure(
+        "Screen recording permission required: open System Settings > Privacy & Security > Screen & System Audio Recording and enable Agent-Native, then reopen the recorder.",
+      ),
+    ).toBe(true);
+    expect(isScreenOnlyPermissionFailure("Microphone permission denied")).toBe(false);
+    expect(isScreenOnlyPermissionFailure("Camera and screen recording permission required")).toBe(
+      false,
+    );
   });
 
   it("recognises a capture-permission message", () => {

@@ -230,9 +230,6 @@ export const LOOPBACK_FIXTURE_ORIGIN = "http://127.0.0.1:4173";
 export const LABS_ORIGIN = "https://labs.agent-native.com";
 
 export const CRM_BETA_ORIGIN = "https://beta.crm-2.agent-native.com";
-// Slides used to run on its own beta host here. Steve 11-11: point Slides at Labs like the other nine apps, with the
-// replica path /decks-2 - no new beta site, no DNS. The beta origin is therefore no longer allowed for a desktop app
-// (appProfile.test.ts pins that), so the constant is gone rather than left as an unused escape hatch.
 
 export const PROOF_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
   origins: [LOOPBACK_FIXTURE_ORIGIN, CRM_BETA_ORIGIN],
@@ -296,40 +293,29 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
   {
     workspaceId: "beta",
     displayName: "Labs",
-    apps: [
-      ...(
-        [
-          ["mail", "Mail", "mail-2", "mail"],
-          ["calendar", "Calendar", "calendar-2", "calendar"],
-          ["content", "Content", "content-2", "file"],
-          ["tasks", "Tasks", "tasks-2", "checklist"],
-          ["crm", "CRM", "crm-2", "users"],
-          ["analytics", "Analytics", "analytics-2", "chart-bar"],
-          ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
-          ["voice", "Voice", "voice-2", "microphone"],
-          ["clips", "Clips", "clips", "video"],
-        ] satisfies ReadonlyArray<readonly [string, string, string, string]>
-      ).map(([appId, displayName, host, icon]) => ({
-        appId,
-        displayName,
-        icon,
-        catalogId: host,
-        origin: LABS_ORIGIN,
-        startPath: `/${host}`,
-        capabilities: ["preview"] as const,
-        source: "workspace-app" as const,
-      })),
-      {
-        appId: "slides",
-        displayName: "Slides",
-        icon: "presentation",
-        catalogId: "slides",
-        origin: LABS_ORIGIN,
-        startPath: "/decks-2",
-        capabilities: ["preview"],
-        source: "workspace-app",
-      },
-    ],
+    apps: (
+      [
+        ["mail", "Mail", "mail-2", "mail"],
+        ["calendar", "Calendar", "calendar-2", "calendar"],
+        ["content", "Content", "content-2", "file"],
+        ["tasks", "Tasks", "tasks-2", "checklist"],
+        ["crm", "CRM", "crm-2", "users"],
+        ["analytics", "Analytics", "analytics-2", "chart-bar"],
+        ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
+        ["voice", "Voice", "voice-2", "microphone"],
+        ["clips", "Clips", "clips", "video"],
+        ["slides", "Slides", "decks-2", "presentation"],
+      ] satisfies ReadonlyArray<readonly [string, string, string, string]>
+    ).map(([appId, displayName, host, icon]) => ({
+      appId,
+      displayName,
+      icon,
+      catalogId: host,
+      origin: LABS_ORIGIN,
+      startPath: `/${host}`,
+      capabilities: ["preview"] as const,
+      source: "workspace-app" as const,
+    })),
   },
 ];
 export const DESKTOP_ORIGIN_ALLOWLIST: AppOriginAllowlist = {

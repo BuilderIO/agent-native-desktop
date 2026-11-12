@@ -11,7 +11,7 @@ import {
   unreachableMessage,
 } from "./AgentNativeAppClient.ts";
 
-const MCP = "https://beta.slides.agent-native.com/mcp";
+const MCP = "https://labs.agent-native.com/decks-2/mcp";
 
 function fakeFetch(
   respond: (url: string, body: Record<string, unknown>) => Response,
@@ -25,7 +25,8 @@ const json = (body: unknown, status = 200) =>
 
 describe("mcpUrlFor", () => {
   it("appends /mcp under the app's base path", () => {
-    expect(mcpUrlFor("https://beta.slides.agent-native.com/")).toBe(MCP);
+    expect(mcpUrlFor("https://labs.agent-native.com/decks-2")).toBe(MCP);
+    expect(mcpUrlFor("https://labs.agent-native.com/decks-2/")).toBe(MCP);
     expect(mcpUrlFor("https://labs.agent-native.com/mail-2")).toBe(
       "https://labs.agent-native.com/mail-2/mcp",
     );
@@ -93,7 +94,7 @@ describe("Labs edge block classification", () => {
   });
 
   it("only applies to Labs, to 403, and to HTML", () => {
-    expect(isLabsEdgeBlock("https://beta.slides.agent-native.com/mcp", 403, headers())).toBe(false);
+    expect(isLabsEdgeBlock("https://outside.example/mcp", 403, headers())).toBe(false);
     expect(isLabsEdgeBlock(labs, 401, headers())).toBe(false);
     expect(
       isLabsEdgeBlock(
@@ -334,6 +335,28 @@ describe("app calls", () => {
       ),
     );
     expect(failed).toEqual({ isError: true, text: "title: expected string" });
+    for (const expiresAt of [1_800_000_000_000, undefined, "1800000000000"]) {
+      const approval = { url: `${MCP}/approvals/test`, actionName: "create-deck" };
+      const held = await callAppTool(
+        connection,
+        "create-deck",
+        {},
+        fakeFetch(() =>
+          json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              isError: true,
+              _meta: { "agent-native/approvalReview": { ...approval, expiresAt } },
+            },
+          }),
+        ),
+      );
+      expect(held.approval).toEqual({
+        ...approval,
+        ...(typeof expiresAt === "number" ? { expiresAt } : {}),
+      });
+    }
   });
 });
 

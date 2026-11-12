@@ -21,6 +21,25 @@ The call offer, dark consent card and recording capsule reuse one inactive nativ
 
 The title-bearing offer is 147 by 184 points; the untitled variant is 123 by 152. Acceptance starts once, waits at least five seconds and requires recording acknowledgement before the 42 by 70 capsule replaces consent. Preflight failures restore controls, pending-finish failures expose Retry, and account or call loss revokes old actions. Slow loading cannot overwrite a newer widget role.
 
+### Clicking a widget card activates the app and can raise an already-visible main window (11-10)
+
+M5 item 1 says _"clicking the notification opens the main desktop app window"_, twice now, and the app-side path does
+not do it: the notice's primary runs `acceptRecording` -> `startRecording` -> `newNote` -> `openNote(id,
+{reveal:false})`, and `openApp` skips `showInactive()` whenever `reveal === false` (`DesktopNative.ts:804-826`).
+Nothing else on that path calls `show`/`showInactive`; `openShell` does, but only the tray/settings entries
+reach it.
+
+What is left is macOS activation: the notice is a **focusable** panel (`meetingSurfaceFocusable`, made focusable
+by `37d890c60` because a window that cannot become key never receives the click at all), and clicking a panel of
+an inactive app activates that app, which orders its normal windows front — so a main window that is visible but
+behind comes forward even though no code asked for it. The reference avoids this by using a genuinely
+non-activating panel (`NSWindowStyleMaskNonactivatingPanel`); Electron exposes `type: "panel"` but not that mask,
+so the fix is a shared-shell seam: a non-activating panel option on the floating surface windows, or a
+`setFocusable(false)` panel with an AppKit click-forward shim so the press still lands.
+
+Recorded, not built here: the window host is the integrator's seam, and the alternative (making the panel
+non-focusable again) is the click-through bug #271 fixed.
+
 ## Visibility and account conditions
 
 No idle floating capsule is shown. Detection may present an offer; recording keeps the capsule visible. Call exit alone neither invents a finish prompt nor establishes that capture should stop. Conditional automatic stop requires authoritative system-transcription timing and the last microphone-app exit signal. The clock transport is integrated; per-platform call-end events are insufficient. Account-assigned decision and browser-extension branches remain separate conditions.
@@ -72,7 +91,7 @@ from the calendar `joinUrl` would be wrong in a visible way (a calendar join lin
 conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
 (`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
 
-## Notice action is a split button in the original (recorded, not built)
+## Notice action is a split button in the original (built 11/10; two rows still open)
 
 Measured 11/6 against the real notice capture (`granola-states/2-call-detected/real-notice-zoom-1104/`):
 the original's action row is a **segmented control** — a primary segment (icon + label + second line)
@@ -83,11 +102,38 @@ notice was not triggered by a mic app), `Cancel` (only while auto-start is count
 button and its `menuItems` at notification chunk 1154-1265 (group `flex shrink-0 rounded-xl shadow-xs`,
 disclosure `h-12 rounded-l-none border-l-0 p-1.5`, menu items at 1208-1265).
 
-Ours is a single button with no disclosure and no menu, so three of those four actions have no control.
-Not built here on purpose: it needs a popover inside a 104 pt-tall transparent panel window, a window
-resize path while the menu is open, and three new notice actions wired through the surface action
-allowlist. That is a flow restructure, not a style change. The action's height already matches the
-source's 48 px (`a93d219e2`), so the card geometry is correct without it.
+Ours used to be a single button with no disclosure and no menu. Built 11/10: the card now renders the
+segmented group (primary `rounded-r-none` + disclosure `rounded-l-none` with a chevron), the menu under
+the card, and the window grows to `card + menu + 6 + 24` while it is open, keeping its top edge and its
+404 pt width — the same shape as the original's `notification-dropdown-open` resize, which changes only
+the height (`i.setSize(404, o + 24)`, main index.js 157675-157683).
+
+Rows, and how each is backed now: `Join Meeting` (`options.openJoinUrl`, the same seam the primary uses),
+`Open Meeting Notes` (`actions.newNote`, the tray's new-note path), `Turn off notifications for <app>`
+(`notificationApplicationId` from the detector event, written to `silencedAppIds` through the settings
+queue), `Change Notification Settings` (`actions.openSettings`). Renderer receipt:
+`widgets/notice-menu-1110/receipt.json` (31 checks, real Electron, no installed app).
+
+Still open, recorded rather than approximated:
+
+- `Cancel` exists in the original only while auto-start is counting; we have no auto-start countdown.
+- `Change Notification Settings` opens settings but not the notifications page: the shell's
+  `openShell` takes only a target, so the page hint is the renderer's to add.
+- The original reserves a 400 pt content height while its dropdown is open (window 424). Ours reserves
+  the menu's own measured height, which keeps the click-blocking window area as small as the rows need.
+- The rows are buttons inside GET forms (the only dispatch channel this document has); the original's
+  are Radix `role="menuitem"` items, so the accessible role differs.
+
+### Turning an app's notifications back on has no control (11/10)
+
+`Turn off notifications for <app>` now writes `silencedAppIds`, but nothing reads that list back to a
+person: `readNotificationPreferences`/`updateNotificationPreferences` have no caller outside
+`agent-native/native/meetings`, the meeting settings adapter carries only the legacy `MeetingPreferences`
+(`autoDetect`, audio source), and no settings surface lists silenced applications. So a press on that row
+is one-way in the app — the app it names stops offering notes and only the preferences file can undo it.
+The original's `Change Notification Settings` leads to a page that does list them, which is why its row is
+reversible. Closing this needs the settings consumer (shared shell) to expose the field, or a control of
+our own on a surface this lane owns; recorded rather than approximated.
 
 ## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
 
@@ -130,3 +176,26 @@ menu bar is shared code that this lane does not own; this is the itemised diff f
 - gaps to close before building: we have no `join_meeting` action (we hold the join URL but never open it),
   no per-app notification mute preference, and the menu needs the resize IPC above. The primary button's
   click path is also unproven (poster dead), so a menu behind it cannot be verified natively yet.
+
+### Level display: what a capture that stops reporting must look like (11/10 15:4x)
+
+The M5 saw two different frozen meters and they are two different defects.
+
+1. **A cleared stream** (`onAudioLevelsCleared` -> `setAudioLevels(null)`) painted the resting offsets and armed no
+   watchdog, so the bars never moved again while the recording stayed live. That is what a capture channel going away
+   looks like, with no error at all. The reference animates the meter whenever it has no gain to draw (nub
+   `nub-mzdBUjNK.js:470-495`), so a cleared stream now starts the same self-animation and logs
+   `widget: the level stream cleared; animating the meter on its own`.
+2. **An error state** (transcription failed) is a _different_ face in the reference: `transcriptionState` `starting`
+   or `error` replaces the capture row with a 12 px spinner at 40 % white (`nub-mzdBUjNK.js:6959-6972`, ring recipe
+   `:4116`) next to the `!` badge, and never draws a meter at all. Ours kept drawing `.live-meter` there, which is why
+   the report reads "bars stop, three static green dots, yellow `!`".
+
+Both are fixed in the dock (team-dmg `40d0e84e0d` and its follow-up PR #329). What is **not** fixed is why the capture
+stops: that needs the M5's own log (`meeting failed: …` from `03c50c30`, `widget: hiding the recording dock`,
+`widget: no audio levels arrived`, and now the new cleared-stream line) on a build carrying these commits.
+
+Related helper contract, corrected here: the helper used to emit a level only when _both_ channels had a current
+window (`MeetingLevels::paired()`), so a stalled system tap silenced the microphone level for the rest of the call.
+Each channel now reports on its own and the other side falls back to its last value/silence, matching the app-side
+meter's single gain `max(microphone, system)`.

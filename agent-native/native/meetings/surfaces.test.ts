@@ -6,6 +6,7 @@ import {
   type MenuEntry,
   type SurfaceWindow,
   type SurfaceWindowOptions,
+  type MeetingSurfacesOptions,
 } from "./surfaces.ts";
 import { surfaceStyles } from "./surface-styles.ts";
 
@@ -15,7 +16,16 @@ function fixture(
   cursorPoint?: () => { x: number; y: number },
   widgetDisplay?: Parameters<typeof bootMeetingSurfaces>[0]["widgetDisplay"],
   compactCallOffers = false,
-  pointerOptions: { noCursor?: boolean; backgroundProof?: boolean } = {},
+  pointerOptions: {
+    noCursor?: boolean;
+    backgroundProof?: boolean;
+    readMeetingAppIcon?: MeetingSurfacesOptions["readMeetingAppIcon"];
+    /**
+     * Electron queues a script on a window that has no document yet and the promise never settles. Ask the
+     * fake for the same answer so a render that reads before its first load fails instead of hanging.
+     */
+    documentlessJavaScriptNeverSettles?: boolean;
+  } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
 ) {
   let owner = true,
@@ -36,10 +46,27 @@ function fixture(
     scripts: string[] = [];
     gate?: Promise<void>;
     onLoad?: () => void;
+    // Whether the page "still carries" the document an in-place patch is aimed at. Off by default, so a
+    // surface reloads exactly as it always did unless a test says the live page accepts the patch.
+    morphAccepts = false;
+    /** Mirrors Electron: a window with no document never answers a script. */
+    documentlessJavaScriptNeverSettles = false;
     webContents = {
       executeJavaScript: async (script: string) => {
         this.scripts.push(script);
+        if (
+          this.documentlessJavaScriptNeverSettles &&
+          this.loads.length === 0 &&
+          !script.includes("data-surface-morph")
+        )
+          throw new Error("executeJavaScript on a window with no document never settles");
         await this.measurementGate;
+        if (script.includes("data-surface-morph")) return this.morphAccepts;
+        if (script.includes("notice-menu"))
+          return {
+            card: 66,
+            menu: script.includes('stack.dataset.menu = "open"') ? 96 : 0,
+          };
         if (script.includes(".offer-card")) return { x: 4, y: 3, width: 96, height: 116 };
         return script.includes(".recording-pill")
           ? { x: 4, y: 4, width: 34, height: 62 }
@@ -88,7 +115,7 @@ function fixture(
     }
     action(id: string) {
       const html = decodeURIComponent(this.loads.at(-1)!);
-      const href = [...html.matchAll(/href="([^"]+)"/g)]
+      const href = [...html.matchAll(/\s(?:href|action)="([^"]+)"/g)]
         .map((m) => m[1]!)
         .find((h) => h.endsWith("/" + id));
       NodeAssert.ok(href);
@@ -115,6 +142,9 @@ function fixture(
   const surfaces = bootMeetingSurfaces({
     platform: "darwin",
     compactCallOffers,
+    ...(pointerOptions.readMeetingAppIcon
+      ? { readMeetingAppIcon: pointerOptions.readMeetingAppIcon }
+      : {}),
     ...(pointerOptions.noCursor
       ? {}
       : { cursorPoint: () => hoverPoint ?? cursorPoint?.() ?? { x: -10000, y: -10000 } }),
@@ -124,6 +154,8 @@ function fixture(
     createWindow(options) {
       optionsSeen.push(options);
       const w = new FakeWindow();
+      w.documentlessJavaScriptNeverSettles =
+        pointerOptions.documentlessJavaScriptNeverSettles === true;
       windows.push(w);
       return w;
     },
@@ -154,6 +186,7 @@ function fixture(
       openSettings: () => calls.push("settings"),
       openMeeting: (id) => calls.push(id),
       openQuickChat: () => calls.push("quick"),
+      silenceDetectedApp: (id) => calls.push(`mute:${id}`),
       ...(submit
         ? {
             submitQuickChat: (prompt: string) => {
@@ -632,7 +665,8 @@ NodeTest.test("notice primary shares the source action button size", async () =>
   const primary = html.slice(start, html.indexOf("</a>", start));
   NodeAssert.match(primary, /width="24"/);
   NodeAssert.doesNotMatch(primary, /width="20"/);
-  NodeAssert.match(primary, /&amp; open note/);
+  // Source notification bundle 1180-1191: no open-app subtitle without a join URI.
+  NodeAssert.doesNotMatch(primary, /class="primary-sub"/);
   NodeAssert.match(primary, /Take notes/);
   f.surfaces.dispose();
 });
@@ -792,7 +826,8 @@ NodeTest.test("the notice rail is dashed without a calendar event", async () => 
   const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
   NodeAssert.match(html, /class="notice-mark"/);
   NodeAssert.equal(html.includes("notice-mark dashed"), false);
-  NodeAssert.match(html, /open note/);
+  // Source notification bundle 1180-1191: a calendar event alone supplies no join URI.
+  NodeAssert.doesNotMatch(html, /class="primary-sub"/);
   f.surfaces.dispose();
 });
 
@@ -965,15 +1000,46 @@ NodeTest.skip(
   },
 );
 
-NodeTest.test("both recording capsule rows open the note without toggling transcript", async () => {
+// Retires "both recording capsule rows open the note without toggling transcript" (which asserted two note
+// links in the capsule). Steve's 11-10 08:48 report, item 8, says the capsule has "two buttons cickable vs
+// one" and the reference has one; the rows now live inside a single target, so the old count is wrong by
+// intent rather than by accident. The rows still open the note, once, through that one target.
+NodeTest.test("a hover that opens the transcript says so in the log", async () => {
+  // Item 7 of the M5 report: hovering the pill does not open the panel there, and nothing in the log says
+  // whether the pointer sampler ever fired or which gate stopped it. This line makes the next run answerable.
+  const f = fixture();
+  const state = { upcoming: [], recording: true };
+  await f.surfaces.update(state);
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    false,
+    "nothing is logged before a pointer is over the pill",
+  );
+  await f.hover(state);
+  await f.surfaces.update(state);
+  NodeAssert.ok(
+    f.logLines.some((line) => line.includes("opening the transcript")),
+    f.logLines.join(" | "),
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the recording capsule is one click target that opens the note", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
   const pill = f.windows[0]!;
   const html = decodeURIComponent(pill.loads.at(-1)!);
-  const rows = [...html.matchAll(/href="([^"]+\/notes)"/g)].map((match) => match[1]!);
-  NodeAssert.equal(rows.length, 2);
-  for (const action of rows) pill.navigate(action);
-  NodeAssert.deepEqual(f.calls, ["notes", "notes"]);
+  const capsule = /<nav class="recording-pill"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const anchors = [...capsule.matchAll(/<a [^>]*href="([^"]+)"[^>]*class="([^"]*)"/g)];
+  NodeAssert.equal(anchors.length, 1, "the capsule has one hit target");
+  NodeAssert.match(anchors[0]![2]!, /pill-target/);
+  NodeAssert.ok(anchors[0]![1]!.endsWith("/notes"));
+  NodeAssert.match(
+    capsule,
+    /class="pill-target"[\s\S]*class="pill-note"[\s\S]*class="pill-transcript"/,
+  );
+  pill.navigate(anchors[0]![1]!);
+  NodeAssert.deepEqual(f.calls, ["notes"]);
   NodeAssert.equal(f.windows.length, 1);
   f.surfaces.dispose();
 });
@@ -1059,7 +1125,8 @@ NodeTest.test(
     const html = decodeURIComponent(f.windows[1]!.loads.at(-1)!);
     NodeAssert.match(html, /class="notice-mark"/);
     NodeAssert.equal(html.includes("notice-mark dashed"), false);
-    NodeAssert.match(html, /open note/);
+    // Source notification bundle 1180-1191: a calendar event alone supplies no join URI.
+    NodeAssert.doesNotMatch(html, /class="primary-sub"/);
     NodeAssert.equal(offer.hidden, 1);
     f.surfaces.dispose();
   },
@@ -1513,9 +1580,12 @@ NodeTest.test("meter silence turns warning colored and clear restores minimum", 
   t.mock.timers.tick(3001);
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#BD4A30/);
+  // A cleared stream no longer paints the minimum offsets and stops: it starts the meter's own animation
+  // (nub 470-495), so a capture channel that stops reporting cannot leave a frozen bar row on screen.
+  const beforeClear = w.scripts.length;
   f.surfaces.setAudioLevels(null);
-  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
-  NodeAssert.match(w.scripts.at(-1)!, /\[8\.5,8\.5,8\.5\]/);
+  NodeAssert.ok(w.scripts.length > beforeClear, "clearing hands the meter its own animation");
+  NodeAssert.doesNotMatch(w.scripts.at(-1)!, /#BD4A30/, "and the warning colour is gone");
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
   f.surfaces.dispose();
@@ -1803,6 +1873,14 @@ NodeTest.test("the notice action is the source's 48 px segmented button", () => 
 });
 
 /** The primary control's label, read off the anchor itself so a stray match elsewhere cannot pass it. */
+/** The disclosure menu's rows, in document order, from a rendered notice document. */
+function menuLabels(html: string): string[] {
+  const menu = /<div class="notice-menu">([\s\S]*?)<\/div><\/div>/.exec(html)?.[1] ?? "";
+  return [...menu.matchAll(/<button type="submit">([^<]+)<\/button>/g)].map((m) => m[1]!);
+}
+const tick = async () => {
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+};
 function noticePrimary(html: string): string {
   return /<a[^>]*class="primary"[^>]*aria-label="([^"]*)"/.exec(html)?.[1] ?? "";
 }
@@ -1832,6 +1910,8 @@ NodeTest.test("the ask notice joins the meeting app when the event has a join li
     true,
     undefined,
     "Zoom",
+    // Source notification bundle 977-986: the Join label requires a join URI.
+    "https://example.com/qa-meeting",
   );
   const html = f.windows[0]!.loads.map((url) => decodeURIComponent(url)).join("\n");
   NodeAssert.equal(noticePrimary(html), "Join Zoom");
@@ -1847,6 +1927,94 @@ NodeTest.test(
     NodeAssert.match(surfaceStyles, /body\.dock\.expanded\{padding:4px\}/);
   },
 );
+
+NodeTest.test(
+  "the first hover transcript render does not read a document the window does not have yet",
+  async () => {
+    // The transcript render reads the bubble viewport's scroll position before it loads, to keep a live
+    // reader's place. On the first hover the window has just been created and has no document, and Electron
+    // never answers a script for a window like that - so the render waited forever and the panel never
+    // painted. The read now happens only for a window that already carries our transcript document.
+    const f = fixture(false, undefined, undefined, undefined, false, {
+      documentlessJavaScriptNeverSettles: true,
+    });
+    const state = { upcoming: [], recording: true };
+    await f.surfaces.update(state);
+    await f.hover(state);
+    await f.surfaces.update(state);
+    NodeAssert.equal(f.windows.length, 2, "the hover panel window is created");
+    const panel = f.windows[1]!;
+    // Without the guard this is 0: the render never gets past the pre-load read.
+    NodeAssert.ok(panel.loads.length >= 1, "and it gets its document on the first hover");
+    NodeAssert.match(decodeURIComponent(panel.loads[0]!), /bubble-viewport/);
+    NodeAssert.ok(panel.shown >= 1, "and it is shown");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "pressing Start draws the recording pill before the note and the capture exist",
+  async () => {
+    // Creating the note and starting capture are network and session work that takes seconds; the press has
+    // to answer in under 100 ms, so the pill is drawn from the press itself and the real state lands over it.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA start feedback", "started", undefined, "Zoom", true);
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    // The pill renders from the press; the load and pointer work still take a few turns of the loop.
+    for (let i = 0; i < 80; i++) await Promise.resolve();
+    const dock = f.windows.find((w) => w !== notice);
+    NodeAssert.ok(dock, "the pill window is created from the press");
+    NodeAssert.equal(dock.shown, 1, "and it is shown without waiting for a state update");
+    NodeAssert.deepEqual(
+      { width: dock.bounds?.width, height: dock.bounds?.height },
+      { width: 42, height: 70 },
+      "it is the recording pill, not another card",
+    );
+    NodeAssert.match(decodeURIComponent(dock.loads.at(-1)!), /Starting/);
+    NodeAssert.deepEqual(f.calls, ["start"], "the real start still runs exactly once");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a start that fails takes the optimistic pill back down", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord("QA start rollback", "started", undefined, "Zoom", true);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const dock = f.windows.find((w) => w !== notice)!;
+  NodeAssert.equal(dock.shown, 1);
+  await f.surfaces.recordingStartFailed?.();
+  NodeAssert.ok(dock.hidden > 0, "the pill is gone: it never recorded");
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the pill keeps breathing when the audio level stream goes quiet", async (t) => {
+  // A producer that stops reporting must not leave the meter frozen mid-call: the reference animates it on its
+  // own whenever it has no gain to draw (nub 470-495), and a stale level is exactly that case.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "11111111-1111-4111-8111-111111111111",
+    microphone: 0.4,
+    system: 0,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  const written = dock.scripts.length;
+  t.mock.timers.tick(2000);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter keeps moving once the level stream stops",
+  );
+  f.surfaces.dispose();
+});
 
 NodeTest.test("the transcript bubbles carry the source's own type and bubble box", () => {
   // nub chunk 2054-2086: the utterance column is `px-4 py-1.5 first:pt-0 last:pb-0`, the bubble is
@@ -1895,6 +2063,146 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+NodeTest.test(
+  "the notice's disclosure menu carries the original's rows, in its order",
+  async () => {
+    // Original notification chunk 1208-1265: `Join Meeting` only with a join URI, `Open Granola`, a
+    // separator, `Turn off notifications for <app>` only for a mic-app trigger, then
+    // `Change Notification Settings`. The primary button is a segmented control with a disclosure
+    // chevron (1154-1210), which we had no equivalent of at all.
+    const f = fixture();
+    await f.surfaces.showAskToRecord(
+      "QA menu",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      "https://example.com/qa-meeting",
+    );
+    const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+    NodeAssert.match(html, /class="notice-action-group"/);
+    NodeAssert.match(html, /class="notice-toggle"/);
+    NodeAssert.match(html, /class="notice-menu"/);
+    NodeAssert.match(html, /class="notice-backdrop"/);
+    NodeAssert.match(html, /data-menu="closed"/);
+    // A calendar notice has no detected app, so there is nothing to silence.
+    NodeAssert.deepEqual(menuLabels(html), [
+      "Join Meeting",
+      "Open Meeting Notes",
+      "Change Notification Settings",
+    ]);
+    NodeAssert.equal(html.includes("Turn off notifications for"), false);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a detected notice offers to silence the app that triggered it", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA detected menu",
+    "started",
+    undefined,
+    "Zoom",
+    false,
+    "QA standup",
+    undefined,
+    undefined,
+    "us.zoom.xos",
+  );
+  const html = decodeURIComponent(f.windows[0]!.loads.at(-1)!);
+  NodeAssert.deepEqual(menuLabels(html), [
+    "Open Meeting Notes",
+    "Turn off notifications for Zoom",
+    "Change Notification Settings",
+  ]);
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("mute"));
+  NodeAssert.deepEqual(f.calls, ["mute:us.zoom.xos"]);
+  NodeAssert.equal(notice.hidden, 1, "the notice goes away with the app it silences");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "the menu opens over the live document and grows the window instead of reloading",
+  async () => {
+    // The original resizes the notification window while its dropdown is open
+    // (`notification-dropdown-open`, main index.js 157675-157683) and keeps the card in place. A reload
+    // here would replay the card's entrance animation on every menu click.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA menu size", "started", undefined, "Zoom", true);
+    const notice = f.windows[0]!;
+    const loads = notice.loads.length;
+    const closed = notice.bounds!.height;
+    notice.navigate(notice.action("menu"));
+    await tick();
+    NodeAssert.equal(notice.loads.length, loads, "the document is patched, not reloaded");
+    NodeAssert.ok(
+      notice.scripts.some((script) => script.includes('stack.dataset.menu = "open"')),
+      "the live page was told to open",
+    );
+    NodeAssert.equal(
+      notice.bounds!.height,
+      66 + 96 + 6 + 24,
+      "the window grows to card + menu + 24",
+    );
+    notice.navigate(notice.action("menu"));
+    await tick();
+    NodeAssert.equal(notice.bounds!.height, closed, "closing restores the card height");
+    NodeAssert.equal(
+      notice.bounds!.y,
+      4,
+      "the card keeps its top edge while the window grows down",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("each menu row dispatches the action it names and the notice closes", async () => {
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA menu rows",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://example.com/qa-meeting-row",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("open"));
+  NodeAssert.deepEqual(f.calls, ["new"]);
+  NodeAssert.equal(notice.hidden, 1);
+  f.surfaces.dispose();
+
+  const g = fixture();
+  await g.surfaces.showAskToRecord(
+    "QA menu rows",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://example.com/qa-meeting-row",
+  );
+  const joined = g.windows[0]!;
+  joined.navigate(joined.action("join"));
+  NodeAssert.deepEqual(g.joinOpens, ["https://example.com/qa-meeting-row"]);
+  NodeAssert.deepEqual(g.calls, [], "joining from the menu does not also start a note");
+  NodeAssert.equal(joined.hidden, 1);
+  g.surfaces.dispose();
+
+  const h = fixture();
+  await h.surfaces.showAskToRecord("QA menu rows", "started", undefined, "Zoom", true);
+  const settings = h.windows[0]!;
+  settings.navigate(settings.action("settings"));
+  NodeAssert.deepEqual(h.calls, ["settings"]);
+  h.surfaces.dispose();
+});
 
 NodeTest.test("a notice without a join link opens no link", async () => {
   const f = fixture();
@@ -1956,6 +2264,147 @@ NodeTest.test(
     f.surfaces.dispose();
   },
 );
+
+const morphScripts = (w: { scripts: string[] }) =>
+  w.scripts.filter((script) => script.includes("data-surface-morph"));
+const morphPayload = (script: string) =>
+  JSON.parse(/next = (\{.*\});\n/.exec(script)![1]!) as {
+    className: string;
+    version: string;
+    html: string;
+  };
+
+NodeTest.test(
+  "a state change patches the live recording pill instead of reloading it",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const dock = f.windows[0]!;
+    NodeAssert.equal(dock.loads.length, 1);
+    dock.morphAccepts = true;
+    await f.surfaces.update({
+      upcoming: [],
+      recording: true,
+      liveNote: { id: "n1", title: "Weekly sync" },
+    } as never);
+    NodeAssert.equal(dock.loads.length, 1, "the page that is up is patched, not navigated again");
+    const patch = morphScripts(dock).at(-1);
+    NodeAssert.ok(patch, "the second render asks the page to patch itself");
+    const body = morphPayload(patch);
+    NodeAssert.match(body.className, /^dock/);
+    // The pill shows no title, so the visible difference is the version its links carry.
+    NodeAssert.notEqual(body.version, "dock:1");
+    // The patch carries the new version's action links, and a click on one reaches the host.
+    const href = /href="(meeting-action:\/\/dock\/\d+\/notes)"/.exec(body.html)?.[1];
+    NodeAssert.ok(href, "the patched markup keeps its action links");
+    NodeAssert.ok(patch.includes(JSON.stringify(`dock:${/\/dock\/(\d+)\//.exec(href)![1]}`)));
+    const before = f.calls.length;
+    dock.navigate(href);
+    NodeAssert.equal(f.calls.length, before + 1, "the patched version's link reaches the host");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("a page that no longer carries the last document gets a fresh load", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  dock.morphAccepts = false; // the live page answers "not the document you think it is"
+  await f.surfaces.update({
+    upcoming: [],
+    recording: true,
+    liveNote: { id: "n1", title: "Weekly sync" },
+  } as never);
+  NodeAssert.equal(morphScripts(dock).length, 1, "the patch was tried once");
+  NodeAssert.equal(dock.loads.length, 2, "and a refused patch falls back to loading the document");
+  NodeAssert.notEqual(dock.loads[1], dock.loads[0], "the fallback document is the new version");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a pill that was hidden comes back as a fresh document so its entrance plays",
+  async () => {
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const dock = f.windows[0]!;
+    dock.morphAccepts = true;
+    await f.surfaces.update({ upcoming: [], recording: false });
+    const patchesBefore = morphScripts(dock).length;
+    await f.surfaces.update({ upcoming: [], recording: true });
+    NodeAssert.equal(
+      morphScripts(dock).length,
+      patchesBefore,
+      "no patch is aimed at a hidden page",
+    );
+    NodeAssert.equal(dock.loads.length, 2, "showing it again loads a new document");
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("surfaces other than the pill and its transcript always reload", async () => {
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  const offer = f.windows[0]!;
+  offer.morphAccepts = true;
+  await f.surfaces.showAskToRecord("QA test call", "started", undefined, "Call app", false);
+  NodeAssert.equal(morphScripts(offer).length, 0);
+  NodeAssert.ok(offer.loads.length >= 2);
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "the recording pill's capture row enters over 200 ms and tints inset on hover",
+  async () => {
+    // Source: the capture row animates height 0 to 30 and opacity 0 to 1, easeInOut over 0.2 s, and its hover
+    // tint is an absolutely positioned overlay (2 px side and bottom inset, 2 px top / 16 px bottom radius).
+    NodeAssert.match(
+      surfaceStyles,
+      /@keyframes capture-in\{from\{height:0;opacity:0\}to\{height:30px;opacity:1\}\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.recording-pill:not\(\.recovery\) \.pill-transcript\{[^}]*animation:capture-in \.2s ease-in-out\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /\.capture-tint\{[^}]*top:0;right:2px;bottom:2px;left:2px;border-radius:2px 2px 16px 16px\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /prefers-reduced-motion:reduce\)\{\.recording-pill:not\(\.recovery\) \.pill-transcript\{animation:none\}/,
+    );
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const html = decodeURIComponent(f.windows[0]!.loads[0]!);
+    NodeAssert.match(
+      html,
+      /class="pill-transcript"[^>]*><span class="capture-tint" aria-hidden="true"><\/span><span class="live-meter"/,
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "the hover transcript panel scales in from its bottom corner on the dock's side",
+  () => {
+    // Source: scale .98 to 1 with opacity over 100 ms, origin-bottom-right when the dock is on the right.
+    NodeAssert.match(
+      surfaceStyles,
+      /body\.transcript \.recording-panel\{transform-origin:100% 100%\}/,
+    );
+    NodeAssert.match(
+      surfaceStyles,
+      /@keyframes transcript-in\{from\{transform:scale\(\.98\);opacity:0\}to\{transform:scale\(1\);opacity:1\}\}/,
+    );
+  },
+);
+
+NodeTest.test("the recording pill's note row hovers to white at 10%", () => {
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill:not\(\.recovery\) \.pill-note:hover\{background:rgba\(255,255,255,\.1\)\}/,
+  );
+});
 
 NodeTest.test("notice waits for the meeting launch and ignores duplicate presses", async () => {
   let finish!: () => void;
@@ -2051,72 +2500,290 @@ NodeTest.test("late launch completion cannot start notes after owner loss", asyn
   }
 });
 
-NodeTest.test("late launch completion cannot start notes for a replacement notice", async () => {
-  const launched = Promise.withResolvers<void>();
-  const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched.promise);
+NodeTest.test("late app icon cannot invalidate an in-flight Join capability", async () => {
+  let releaseIcon!: (icon: string) => void;
+  let releaseLaunch!: () => void;
+  const icon = new Promise<string>((resolve) => {
+    releaseIcon = resolve;
+  });
+  const launch = new Promise<void>((resolve) => {
+    releaseLaunch = resolve;
+  });
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    { readMeetingAppIcon: async () => icon },
+    async () => launch,
+  );
   try {
     await f.surfaces.showAskToRecord(
-      "QA launch",
+      "QA test join",
       "started",
       undefined,
-      "Call",
+      undefined,
       true,
       undefined,
-      "Call",
-      "https://meeting.example/test",
+      "Meeting",
+      "https://meeting.example/qa",
+      "meeting",
     );
     const notice = f.windows[0]!;
     notice.navigate(notice.action("start"));
-    await f.surfaces.showAskToRecord("QA replacement", "started");
-    launched.resolve();
-    await launched.promise;
-    NodeAssert.deepEqual(f.calls, []);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    const loads = notice.loads.length;
+    releaseIcon("data:image/png;base64,AAAA");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.equal(notice.loads.length, loads, "icon must preserve the live action version");
+    const script = notice.scripts.find((value) => value.includes("data-notice-icon"));
+    NodeAssert.ok(script, "icon patches its own slot in the existing document");
+    let installed = false;
+    NodeVM.runInNewContext(script, {
+      document: {
+        body: { dataset: { meterVersion: "notice:1" } },
+        querySelector: () => ({
+          replaceChildren() {
+            installed = true;
+          },
+        }),
+        createElement: () => ({ style: {} }),
+      },
+    });
+    NodeAssert.equal(installed, true, "the guarded DOM patch executes");
+    releaseLaunch();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.deepEqual(f.calls, ["start"], "notes start after the actual launch completes");
+  } finally {
+    f.surfaces.dispose();
+  }
+});
+NodeTest.test("late icon from a replaced meeting never patches the new notice", async () => {
+  let release!: (icon: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  const f = fixture(false, undefined, undefined, undefined, false, {
+    readMeetingAppIcon: async () => pending,
+  });
+  try {
+    await f.surfaces.showAskToRecord(
+      "QA test old",
+      "started",
+      undefined,
+      undefined,
+      true,
+      undefined,
+      "Meeting",
+      "https://meeting.example/qa",
+      "meeting",
+    );
+    await f.surfaces.showReminder("QA test reminder");
+    release("data:image/png;base64,AAAA");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.equal(
+      f.windows[0]!.scripts.some((s) => s.includes("data-notice-icon")),
+      false,
+    );
+    NodeAssert.doesNotMatch(decodeURIComponent(f.windows[0]!.loads.at(-1)!), /<img/);
   } finally {
     f.surfaces.dispose();
   }
 });
 
-NodeTest.test("a note can be started from a notice without reopening the meeting", async () => {
-  // The reference notice offers a note-only action beside the join action: starting a note never opens
-  // the meeting, so a user already in the call records without relaunching it. Ours had a single
-  // control that always opened the meeting link first (Steve 11-12, rows 277/280).
-  const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA test already in call",
-    "upcoming",
-    undefined,
-    "Zoom",
-    true,
-    "QA test already in call",
-    "Zoom",
-    "https://zoom.us/j/123",
+NodeTest.test(
+  "compact offer form submissions retain action authority and expire after dismissal",
+  async () => {
+    const f = fixture(false, undefined, undefined, undefined, true);
+    try {
+      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      const offer = f.windows[0]!;
+      const start = offer.action("start");
+      const dismiss = offer.action("dismiss");
+      offer.navigate(start + "?unexpected=value");
+      NodeAssert.deepEqual(f.calls, []);
+      const hidden = offer.hidden;
+      offer.navigate(dismiss + "?");
+      NodeAssert.equal(offer.hidden, hidden + 1);
+      offer.navigate(start + "?");
+      NodeAssert.deepEqual(f.calls, []);
+      await f.surfaces.showAskToRecord("", "started", undefined, undefined, false);
+      offer.navigate(start + "?");
+      NodeAssert.deepEqual(f.calls, []);
+      const currentStart = offer.action("start") + "?";
+      offer.navigate(currentStart);
+      offer.navigate(currentStart);
+      NodeAssert.deepEqual(f.calls, ["start"]);
+    } finally {
+      f.surfaces.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "the quiet-call warning and the auto-stop toast carry the original's copy",
+  async () => {
+    // 3f46a989…:4840-4912 - title "Are you still there?", body picked by whether an auto-stop is
+    // configured, actions "I'm still here" / "Stop transcribing"; the toast after an auto-stop reads
+    // "Transcription stopped after N minutes of inactivity" with "Dismiss" / "Resume"
+    // (90616dbf…:301140-301160).
+    const f = fixture();
+    await f.surfaces.update({
+      upcoming: [],
+      recording: true,
+      inactivityWarning: { autoStopAt: 1_120_000 },
+    });
+    const warned = f.windows.find((w) =>
+      decodeURIComponent(w.loads.at(-1) ?? "").includes("still there"),
+    );
+    NodeAssert.ok(warned, "the warning is rendered");
+    NodeAssert.match(decodeURIComponent(warned.loads.at(-1)!), /Are you still there\?/);
+    NodeAssert.ok(warned.action("inactivity-keep"), "I'm still here is a control");
+    NodeAssert.ok(warned.action("inactivity-stop"), "Stop transcribing is a control");
+    f.surfaces.dispose();
+
+    const g = fixture();
+    await g.surfaces.update({ upcoming: [], recording: true, inactivityStop: { minutes: 2 } });
+    const stopped = g.windows.find((w) =>
+      decodeURIComponent(w.loads.at(-1) ?? "").includes("minutes of inactivity"),
+    );
+    NodeAssert.ok(stopped, "the auto-stop toast is rendered");
+    NodeAssert.ok(stopped.action("inactivity-dismiss"), "Dismiss is a control");
+    NodeAssert.ok(stopped.action("inactivity-resume"), "Resume is a control");
+    g.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "an error during a live recording keeps the pill, with the warning badge",
+  async () => {
+    // The original never hides the nub for an error: the pill stays with `face: working` and a `!` badge
+    // (nub 6025-6033 badge classes, 6959-6972 spinner, 8345-8346 the state the badge is keyed on).
+    const f = fixture();
+    await f.surfaces.update({ upcoming: [], recording: true });
+    const pill = f.windows[0]!;
+    const hiddenBefore = pill.hidden;
+    await f.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+    NodeAssert.equal(pill.hidden, hiddenBefore, "the pill is not hidden by the error");
+    const html = decodeURIComponent(pill.loads.at(-1)!);
+    NodeAssert.match(html, /transcription-warning/);
+    NodeAssert.match(html, />!</);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("the warning badge stays inside the 42x70 dock window", async () => {
+  // Steve 11/10: the yellow `!` was clipped by the dock window's top-right edge. The badge is
+  // 18 px at -4/-4 of the pill (nub 6025-6033), and the pill sits in the window's 4 px body
+  // padding, so the overhang must anchor to the pill and fit inside that inset.
+  const inset = /body\.dock\{padding:(\d+)px\}/.exec(surfaceStyles)?.[1];
+  NodeAssert.equal(inset, "4", "the dock body keeps the window's 4 px inset");
+  const pad = Number(inset);
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill\{position:relative;/,
+    "the badge must anchor to the pill, not to the window viewport",
   );
-  const notice = f.windows.at(-1)!;
-  notice.navigate(notice.action("note"));
-  NodeAssert.deepEqual(f.joinOpens, []);
-  NodeAssert.deepEqual(f.calls, ["start"]);
-  // The press itself is logged, so a later run can tell a note press from a join press without guessing.
-  NodeAssert.ok(f.logLines.includes("notice: press note (no meeting opened)"));
+  const badge = /\.transcription-warning\{([^}]*)\}/.exec(surfaceStyles)?.[1] ?? "";
+  const top = Number(/top:(-?\d+)px/.exec(badge)?.[1]);
+  const right = Number(/right:(-?\d+)px/.exec(badge)?.[1]);
+  const size = Number(/width:(\d+)px/.exec(badge)?.[1]);
+  NodeAssert.equal(size, 18, "the badge is 18 px, the reference's size-4.5");
+  NodeAssert.ok(-top <= pad, `top overhang ${-top}px must fit the ${pad}px inset`);
+  NodeAssert.ok(-right <= pad, `right overhang ${-right}px must fit the ${pad}px inset`);
+  NodeAssert.doesNotMatch(badge, /left:/, "one side offset, not two");
+  // The pill is 34x62 in a 42x70 window: with a 4 px overhang the badge's outer edges land on the
+  // window edge, never past it (18 px badge, pill right edge 4+34=38, +4 = 42).
+  const pill = /\.recording-pill\{[^}]*width:(\d+)px/.exec(surfaceStyles)?.[1];
+  const windowWidth = 42; // surfaces.ts dimensions.dock
+  NodeAssert.ok(
+    pad + Number(pill) + -right <= windowWidth,
+    `badge right edge ${pad + Number(pill) + -right} must fit the ${windowWidth}px window`,
+  );
+});
+
+NodeTest.test("a cleared level stream keeps the pill breathing", async (t) => {
+  // A capture that stops reporting hands the shell `onAudioLevelsCleared` -> setAudioLevels(null). That used to
+  // write a meter at rest and arm nothing, so the bars never moved again even though the recording was still
+  // live - the frozen row of green dots players reported mid-call.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 2_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "22222222-2222-4222-8222-222222222222",
+    microphone: 0.4,
+    system: 0.1,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  f.surfaces.setAudioLevels!(null);
+  const written = dock.scripts.length;
+  t.mock.timers.tick(600);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter animates on its own once the level stream clears",
+  );
   f.surfaces.dispose();
 });
 
-NodeTest.test("the notice's primary press still joins and then starts the note", async () => {
-  // The primary press still opens the meeting and then starts the note; that behaviour stays.
-  const f = fixture();
-  await f.surfaces.showAskToRecord(
-    "QA test primary",
-    "upcoming",
-    undefined,
-    "Zoom",
-    true,
-    "QA test primary",
-    "Zoom",
-    "https://zoom.us/j/123",
+NodeTest.test("an error state swaps the frozen meter for the reference's spinner", async () => {
+  // The reference replaces the capture meter with a 12 px spinner while transcription is starting or in an
+  // error state (nub 6959-6972). Ours kept drawing the meter, so a dead capture channel showed a frozen row
+  // of green dots - Steve's "bars stop -> three static green dots" - next to the `!`.
+  const live = fixture();
+  await live.surfaces.update({ upcoming: [], recording: true });
+  const liveHtml = decodeURIComponent(live.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(liveHtml, /class="live-meter"/, "a live recording still draws the meter");
+  NodeAssert.doesNotMatch(liveHtml, /class="pill-spinner"/);
+  live.surfaces.dispose();
+
+  const errored = fixture();
+  await errored.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+  const html = decodeURIComponent(errored.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="pill-spinner"/, "the error state shows the spinner");
+  NodeAssert.doesNotMatch(html, /class="live-meter"/, "and not a meter that can never move again");
+  NodeAssert.match(surfaceStyles, /\.pill-spinner\{[^}]*animation:pill-spin 1s linear infinite/);
+  NodeAssert.match(
+    surfaceStyles,
+    /prefers-reduced-motion:reduce\)\{\.pill-spinner\{animation:none\}/,
   );
-  const notice = f.windows.at(-1)!;
+  errored.surfaces.dispose();
+
+  const starting = fixture();
+  await starting.surfaces.showAskToRecord("QA spinner", "started", undefined, "Zoom", true);
+  const notice = starting.windows[0]!;
   notice.navigate(notice.action("start"));
-  await Promise.resolve();
-  NodeAssert.deepEqual(f.joinOpens, ["https://zoom.us/j/123"]);
-  NodeAssert.deepEqual(f.calls, ["start"]);
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const optimistic = starting.windows.find((w) => w !== notice)!;
+  const optimisticHtml = decodeURIComponent(optimistic.loads.at(-1)!);
+  NodeAssert.match(optimisticHtml, /Starting/);
+  NodeAssert.match(
+    optimisticHtml,
+    /class="pill-spinner"/,
+    "the optimistic Starting… pill spins too",
+  );
+  starting.surfaces.dispose();
+});
+
+NodeTest.test("an idle state without a warning still clears the pill", async () => {
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const pill = f.windows[0]!;
+  const before = pill.hidden;
+  await f.surfaces.update({ upcoming: [], recording: false });
+  NodeAssert.ok(pill.hidden > before, "no warning and no recording still hides it");
   f.surfaces.dispose();
 });

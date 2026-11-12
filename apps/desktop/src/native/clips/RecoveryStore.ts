@@ -263,6 +263,38 @@ export function createRecoveryStore(dir: string) {
       }
       return result.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
     },
+    /**
+     * Source native_fullscreen_recording_clear_upload + the orphan sweep: once a recording finished uploading, the
+     * local backup is dead weight - it fills the disk and keeps a clip nobody needs in the "needs attention" list.
+     * Video first, then the metadata pointing at it, so a crash between the two leaves an orphan the list already
+     * ignores rather than a live pointer to a missing file. Anything unreadable or not ours is left alone.
+     */
+    async pruneCompleted(identity: string, keepId?: string): Promise<number> {
+      if (!validIdentity(identity)) return 0;
+      await assertDirectory();
+      let names: string[];
+      try {
+        names = await NodeFSP.readdir(dir);
+      } catch {
+        return 0;
+      }
+      let removed = 0;
+      for (const name of names) {
+        if (!name.endsWith(".json") || !uuid.test(name.slice(0, -5))) continue;
+        const id = name.slice(0, -5);
+        if (keepId !== undefined && id === keepId) continue;
+        try {
+          const row = await metadata(id, identity);
+          if (row.phase !== "completed") continue;
+          await NodeFSP.unlink(NodePath.join(dir, row.localFile)).catch(() => {});
+          await NodeFSP.unlink(NodePath.join(dir, `${id}.json`)).catch(() => {});
+          removed += 1;
+        } catch {
+          /* Not ours, malformed or unreadable: leave it exactly as it is. */
+        }
+      }
+      return removed;
+    },
     /** Caller owns and must close this read-only handle; never expose it to a renderer. */
     openExport: open,
   };

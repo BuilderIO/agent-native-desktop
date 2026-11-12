@@ -17,12 +17,17 @@ import { PermissionRecoveryBanner } from "./components/PermissionRecoveryBanner.
 import { SessionExpiredBanner } from "./components/SessionExpiredBanner.tsx";
 import { ServerUnavailableBanner } from "./components/ServerUnavailableBanner.tsx";
 import { UpdateBanner } from "./components/UpdateBanner.tsx";
-import { loadCaptureSetup, saveCaptureSetup } from "./lib/capture-preferences.ts";
+import {
+  loadCaptureSetup,
+  normalizeCaptureSource,
+  saveCaptureSetup,
+} from "./lib/capture-preferences.ts";
 import { UpdateRestartBanner } from "./components/UpdateRestartBanner.tsx";
 import { Button } from "./components/ui/button.tsx";
 import {
   desktopUpdateRestartMessage,
   isPermissionFailure,
+  isScreenOnlyPermissionFailure,
   desktopRecorderError,
   recordingPermissionPanes,
 } from "./lib/recorder-error.ts";
@@ -43,6 +48,11 @@ import {
   screenAllowedButBlocked,
   screenAllowedButBlockedMessage,
 } from "./lib/permission-banner.ts";
+import {
+  getPopoverAutoSizeOptions,
+  POPOVER_RESIZE_SETTLE_MS,
+  shouldResizePopover,
+} from "./lib/popover-sizing.ts";
 import { retryTarget } from "./lib/retry-action.ts";
 import { MicOffConfirmation } from "./components/MicOffConfirmation.tsx";
 import {
@@ -73,12 +83,18 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   // fresh profile starts on screen + camera. The port always reopened on screen-only.
   const [restoredSetup] = useState(() => loadCaptureSetup(window.localStorage));
   const [captureMode, setCaptureState] = useState<CaptureMode>(restoredSetup.mode);
+  // Source app.tsx:3758 saves the source too, so the region/window a person picked survives a reopen.
+  const savedSource = () =>
+    normalizeCaptureSource(
+      state.capture === "region" ? "region" : state.capture === "window" ? "window" : "full-screen",
+    );
   const setCaptureMode = (mode: CaptureMode) => {
     setCaptureState(mode);
     saveCaptureSetup(window.localStorage, {
       cameraOn: mode !== "screen",
       micOn: state.mic,
       mode,
+      source: savedSource(),
       systemAudio: mode === "camera" ? systemAudio : systemAudio,
     });
   };
@@ -98,19 +114,53 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     [],
   );
   const appRef = useRef<HTMLDivElement>(null);
+  // The host creates this window hidden and shows it afterwards, so visibility has to be tracked as state: reading
+  // `document.visibilityState` during render would leave auto-size disabled for ever when the page mounted hidden.
+  const [popoverVisible, setPopoverVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState === "visible",
+  );
+  useEffect(() => {
+    const onVisibility = () => setPopoverVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  // Source app.tsx usePopoverAutoSize (987-1030) + lib/popover-sizing.ts: the recorder view sizes to 320 and stops asking
+  // for a resize while the popover is hidden or a start is pending, where the host would move a window nobody is looking at.
+  const popoverAutoSize = getPopoverAutoSizeOptions(
+    "recorder",
+    popoverVisible,
+    recorderStartPending(state.phase),
+  );
   useLayoutEffect(() => {
     const node = appRef.current;
-    if (!node) return;
-    const resize = () => {
+    if (!node || popoverAutoSize.disabled) return;
+    let frame = 0;
+    let settle = 0;
+    let last = { height: 0, width: 0 };
+    const push = () => {
+      frame = 0;
+      const rect = node.getBoundingClientRect();
+      const next = { height: Math.ceil(rect.height), width: Math.ceil(rect.width) };
+      if (!shouldResizePopover(next, last)) return;
+      last = next;
       void bridge()
-        .request("resize", { height: Math.ceil(node.getBoundingClientRect().height) })
+        .request("resize", { height: next.height, width: popoverAutoSize.width })
         .catch(() => {});
     };
-    const observer = new ResizeObserver(resize);
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(push);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(push, POPOVER_RESIZE_SETTLE_MS);
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(node);
-    resize();
-    return () => observer.disconnect();
-  }, []);
+    schedule();
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+    };
+  }, [popoverAutoSize.disabled, popoverAutoSize.width]);
   // Source app.tsx:3084-3095: Escape dismisses the popover when nothing else is open.
   // The HTML popover (RecorderPage.ts:686) already does this; the React build needs the
   // same listener so the account menu and the popover close on Escape either way.
@@ -126,6 +176,50 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [state.phase]);
+  // Source lib/recording-title.ts: the title input opens with the foreground window's name, and a title the
+  // person typed is never overwritten. A null answer (no accessibility access, no foreground window) leaves
+  // the page's own default in place.
+  const titleTouched = useRef(false);
+  useEffect(() => {
+    const input = element<HTMLInputElement>("title");
+    if (!input) return;
+    const touched = () => {
+      titleTouched.current = true;
+    };
+    input.addEventListener("input", touched);
+    return () => input.removeEventListener("input", touched);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void bridge()
+      .request("suggestedTitle", { mode: captureMode, source: savedSource() })
+      .then((suggested) => {
+        if (cancelled || !suggested || typeof suggested !== "object") return;
+        const { title, titleSource, sourceAppName, sourceWindowTitle } = suggested as {
+          title?: unknown;
+          titleSource?: unknown;
+          sourceAppName?: unknown;
+          sourceWindowTitle?: unknown;
+        };
+        if (typeof title !== "string" || !title.trim()) return;
+        const input = element<HTMLInputElement>("title");
+        if (!input) return;
+        // The engine reads these off the input when it builds the create-recording request, and they describe the
+        // suggestion itself, so they are recorded even when the person typed their own title.
+        const dataset = input.dataset as Record<string, string | undefined>;
+        if (typeof titleSource === "string") dataset.titleSource = titleSource;
+        if (typeof sourceAppName === "string") dataset.sourceAppName = sourceAppName;
+        if (typeof sourceWindowTitle === "string") dataset.sourceWindowTitle = sourceWindowTitle;
+        if (!titleTouched.current) input.value = title;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // One request per recorder window; the mode/source at open are what the source uses to name the clip.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, []);
+
   const chooseMode = (mode: CaptureMode) => {
     setCaptureMode(mode);
     change("mode", mode === "camera" ? "camera" : "screen");
@@ -142,9 +236,13 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   useEffect(() => {
     if (restoredSetupApplied.current || state.phase !== "idle") return;
     restoredSetupApplied.current = true;
-    if (!restoredSetup.cameraOn || restoredSetup.mode === "screen") return;
-    change("mode", restoredSetup.mode === "camera" ? "camera" : "screen");
-    if (!state.camera) click("camera");
+    if (restoredSetup.cameraOn && restoredSetup.mode !== "screen") {
+      change("mode", restoredSetup.mode === "camera" ? "camera" : "screen");
+      if (!state.camera) click("camera");
+    }
+    // Source app.tsx:1105 restores the saved source as well; a camera-only setup has no source row.
+    if (restoredSetup.mode !== "camera" && restoredSetup.source !== "full-screen")
+      change("mode", restoredSetup.source);
     // One pass on mount: the restore must not re-fire when the engine state changes (the ref guards repeats),
     // so the extra dependencies the rule sees here are deliberate.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
@@ -173,7 +271,9 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
   const bannerPanes: MacosPrivacyPane[] = permissionRecording
     ? state.retry === "camera"
       ? ["camera"]
-      : recordingPermissionPanes(captureMode, state.camera, state.mic)
+      : isScreenOnlyPermissionFailure(state.error)
+        ? ["screen"]
+        : recordingPermissionPanes(captureMode, state.camera, state.mic)
     : failure.panes;
   const screenPaneBlocked = permissionRecording && bannerPanes.includes("screen");
   // The source's static pane list cannot tell "permission missing" from "allowed but blocked", so
@@ -289,10 +389,28 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
           {captureMode !== "camera" ? (
             <SourceRow
               value={state.capture === "window" && state.sourceId ? state.sourceId : source}
-              onChange={(next) => change("mode", next === "full-screen" ? "screen" : next)}
+              onChange={(next) => {
+                change("mode", next === "full-screen" ? "screen" : next);
+                saveCaptureSetup(window.localStorage, {
+                  cameraOn: captureMode !== "screen",
+                  micOn: state.mic,
+                  mode: captureMode,
+                  source: normalizeCaptureSource(next),
+                  systemAudio,
+                });
+              }}
               includeRegion
               recentWindows={state.capture === "window" ? state.sources : []}
-              onWindowSelect={(id) => change("source", id)}
+              onWindowSelect={(id) => {
+                change("source", id);
+                saveCaptureSetup(window.localStorage, {
+                  cameraOn: captureMode !== "screen",
+                  micOn: state.mic,
+                  mode: captureMode,
+                  source: "window",
+                  systemAudio,
+                });
+              }}
             />
           ) : null}
           <MediaDeviceRow
@@ -326,11 +444,12 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 cameraOn: captureMode !== "screen",
                 micOn: !state.mic,
                 mode: captureMode,
+                source: savedSource(),
                 systemAudio,
               });
               click("mic");
             }}
-            systemAudio={captureMode !== "camera" && systemAudio}
+            systemAudio={systemAudio}
             onSystemAudioToggle={(enabled) => {
               if (enabled && captureMode === "camera") chooseMode("screen-camera");
               setSystemAudio(enabled);
@@ -339,6 +458,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
                 cameraOn: captureMode !== "screen",
                 micOn: state.mic,
                 mode: captureMode,
+                source: savedSource(),
                 systemAudio: enabled,
               });
             }}
@@ -364,7 +484,7 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             {failure.kind === "storage" ? (
               <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
             ) : failure.kind === "session-expired" ? (
-              <SessionExpiredBanner onReconnect={() => request("idle")} />
+              <SessionExpiredBanner onReconnect={() => request("reconnectSession")} />
             ) : failure.kind === "server-unavailable" ? (
               <ServerUnavailableBanner onRetry={() => click("start")} />
             ) : permissionRecording || failure.kind === "speech" ? (
@@ -394,13 +514,13 @@ function Recorder({ recoveryEntry }: { recoveryEntry: React.ReactNode }) {
             )}
           </>
         ) : null}
+        {/* Source app.tsx:5537-5542: the standalone storage banner is the LAST child of the scrollable content region
+            (it ends at 5555), not a sibling of it - so it scrolls with the rows and sits above the bottom bar. */}
+        {!state.error && state.authed && state.storageMissing ? (
+          <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
+        ) : null}
       </div>
       {recoveryEntry}
-      {/* Source app.tsx:5537-5542: the standalone storage banner shows only when there is no
-          capture error, the account is signed in, and local recording mode is off. */}
-      {!state.error && state.authed && state.storageMissing ? (
-        <StorageConnectionBanner onConnect={() => request("openStorageSetup")} />
-      ) : null}
       <div className="bottom-row">
         {state.voiceDictationEnabled ? (
           <BottomHint label="Dictate" shortcut={state.voiceShortcutLabel} />

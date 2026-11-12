@@ -1,4 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the local recorder document and private recovery files.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- Main owns the local recorder document
+// and private recovery files, and the menu-bar deadman mirrors the source tray loop (src-tauri/src/tray.rs 451-462):
+// a wall-clock 1s check that clears a stale recording state.
 import * as Electron from "electron";
 import { DateTime } from "effect";
 import { createBubbleHost } from "./BubbleHost.ts";
@@ -11,6 +13,9 @@ import { createRecorderOverlays, normalizedRegion, type OverlayMode } from "./Ov
 import { recorderPermissions, openRecorderPermission } from "./Permissions.ts";
 import { createScreenPermissionRecovery } from "./ScreenPermissionRecovery.ts";
 import { DEFAULT_RECORDING_SHORTCUTS, recordingShortcuts } from "./RecordingShortcuts.ts";
+import { buildCaptureTitle } from "./CaptureTitle.ts";
+import { injectWebmDuration, shouldPatchWebmDuration } from "./WebmDuration.ts";
+import { activeWindow } from "../../snapShot/ActiveWindow.ts";
 import { readStoredPreferences } from "./LocalFeatureConfigServices.ts";
 import { recorderHtml } from "./RecorderPage.ts";
 import { createClipUpload, type ClipUploadInput } from "./Upload.ts";
@@ -60,6 +65,20 @@ export function recorderPosition(anchor: Bounds, area: Bounds, width = 320, heig
   };
 }
 
+/** Default resolver: the OS foreground window, wrapped so a failure can never break the popover. */
+async function defaultActiveWindowContext(): Promise<{
+  appName?: string;
+  windowTitle?: string;
+} | null> {
+  try {
+    const window = await activeWindow("darwin");
+    if (!window) return null;
+    return { appName: window.owner.name, windowTitle: window.title };
+  } catch {
+    return null;
+  }
+}
+
 export async function createRecorderHost(options: {
   stateDir: string;
   platform: string;
@@ -73,7 +92,13 @@ export async function createRecorderHost(options: {
   openSettings?(): void;
   relaunchApp?(): Promise<void>;
   settings?: Omit<SettingsHostOptions, "stateDir" | "platform" | "session" | "isCurrent">;
+  /** Foreground window used for the suggested clip title; injectable so tests never touch the OS. */
+  activeWindowContext?(): Promise<{ appName?: string; windowTitle?: string } | null>;
   registerWindow(window: Electron.BrowserWindow): void;
+  /** Source tray.rs `tray_recording_status`: the menu bar shows the timer and the stop glyph while a recording runs. */
+  onRecordingStatus?(status: { active: boolean; paused: boolean; elapsedMs: number }): void;
+  /** Source tray.rs 421-434: a menu-bar click toggles the popover when nothing is recording. */
+  toggle?(): void;
   onError(error: unknown): void;
 }) {
   const screenRecovery = createScreenPermissionRecovery(
@@ -102,6 +127,7 @@ export async function createRecorderHost(options: {
   // value preserves current behaviour until the catalog decision passes the Labs base in.
   const serviceBaseUrl = options.serviceBaseUrl ?? "https://beta.clips.agent-native.com";
   const authSessionUrl = new URL("/_agent-native/auth/session", serviceBaseUrl).href;
+
   const windows = new Map<Mode, Electron.BrowserWindow>();
   const loading = new Map<Mode, Promise<Electron.BrowserWindow>>();
   const captureSession = Electron.session.fromPartition("clips-recorder");
@@ -178,7 +204,7 @@ export async function createRecorderHost(options: {
           if (key === "pauseShortcut") pauseRecordingAction();
           if (key === "cancelShortcut") cancelRecordingAction();
         },
-        onShortcutSaved: (key, value) => shortcutPreferenceSaved(key, value),
+        setShortcut: (key, value, previous) => shortcutPreferenceSaved(key, value, previous),
       });
       const host = settingsHost;
       const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
@@ -187,13 +213,18 @@ export async function createRecorderHost(options: {
       owner.cookies.on("changed", changed);
       stopSettingsWatching = () => owner.cookies.removeListener("changed", changed);
     }
+    const host = settingsHost;
     windows.get(mode)?.destroy();
-    const window = await windowFor(mode);
-    if (!settingsCurrent()) {
-      window.destroy();
+    const window = await windowFor(mode, undefined, advanced ? "advanced" : undefined);
+    if (
+      !settingsCurrent() ||
+      settingsHost !== host ||
+      windows.get(mode) !== window ||
+      window.isDestroyed()
+    ) {
+      if (!window.isDestroyed()) window.destroy();
       throw new Error("Recorder workspace changed");
     }
-    if (advanced) await window.loadFile(document, { hash: "settings?tab=advanced" });
     window.showInactive();
     windows.get("popover")?.hide();
   }
@@ -205,6 +236,8 @@ export async function createRecorderHost(options: {
   let captureIdentity: string | undefined;
   let retainedCaptureIdentity: string | undefined;
   let captureId: string | undefined;
+  // Source clips-local-export: the saved copy needs the recording's own duration to patch its container.
+  let captureDurationMs = 0;
   let spooled = false;
   let completed: { id: string; url: string; epoch: number } | undefined;
   let completionState:
@@ -225,6 +258,24 @@ export async function createRecorderHost(options: {
   const liveSpool = createLiveCaptureSpool(dir);
   let liveCaptureAttempted = false;
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
+  // Source tray.rs 451-462: a 1s loop clears the menu-bar recording state when the page stops writing status for 2.5s,
+  // so a hung or crashed surface cannot leave a timer ticking in the menu bar.
+  let lastStatusAt = 0;
+  let statusDeadman: ReturnType<typeof setInterval> | undefined;
+  const watchStatusDeadman = () => {
+    lastStatusAt = Date.now();
+    if (statusDeadman) return;
+    statusDeadman = setInterval(() => {
+      if (disposed || !lifetime.active) return;
+      if (Date.now() - lastStatusAt <= 2500) return;
+      options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
+    }, 1000);
+  };
+  const stopStatusDeadman = () => {
+    if (!statusDeadman) return;
+    clearInterval(statusDeadman);
+    statusDeadman = undefined;
+  };
   const current = () => {
     if (disposed || !ownedSession) return false;
     try {
@@ -430,12 +481,16 @@ export async function createRecorderHost(options: {
       Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint())
     );
   }
-  async function windowFor(mode: Mode, cameraDeviceId?: string) {
+  async function windowFor(mode: Mode, cameraDeviceId?: string, settingsTab?: "advanced") {
     const loadingWindow = loading.get(mode);
     if (loadingWindow) return loadingWindow;
     const existing = windows.get(mode);
     if (existing && !existing.isDestroyed()) return existing;
-    const work = (async () => {
+    const pending = Promise.withResolvers<Electron.BrowserWindow>();
+    const work = pending.promise;
+    loading.set(mode, work);
+    const epoch = uploadEpoch;
+    void (async () => {
       const fullSurface = [
         "countdown",
         "region",
@@ -456,6 +511,8 @@ export async function createRecorderHost(options: {
           bubbleCutout = false;
         }
       }
+      if (mode === "bubble" && (disposed || epoch !== uploadEpoch || !current() || !active()))
+        throw new Error("Camera preview is no longer active");
       const display = captureDisplay();
       const window = new Electron.BrowserWindow({
         width:
@@ -523,7 +580,11 @@ export async function createRecorderHost(options: {
         });
       window.on("closed", () => {
         if (mode === "bubble") bubbleHost.stop();
+        // Source lib.rs 188: the floating controls window going away resets the menu-bar item.
+        if (mode === "controls")
+          options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
         if (windows.get(mode) === window) windows.delete(mode);
+        if (loading.get(mode) === work) loading.delete(mode);
       });
       if (mode === "popover")
         window.on("blur", () => {
@@ -536,23 +597,29 @@ export async function createRecorderHost(options: {
           send("popover", "hide");
           window.hide();
         });
-      await window.loadFile(document, {
-        hash:
-          mode === "bubble" && cameraDeviceId
-            ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
-            : mode,
-      });
+      try {
+        await window.loadFile(document, {
+          hash:
+            mode === "bubble" && cameraDeviceId
+              ? `${mode}?cameraDeviceId=${encodeURIComponent(cameraDeviceId)}`
+              : mode === "settings" && settingsTab
+                ? `${mode}?tab=${settingsTab}`
+                : mode,
+        });
+      } catch (error) {
+        if (!window.isDestroyed()) window.destroy();
+        throw error;
+      }
       if (disposed) {
         window.destroy();
         throw new Error("Recorder closed");
       }
       return window;
-    })();
-    loading.set(mode, work);
+    })().then(pending.resolve, pending.reject);
     try {
       return await work;
     } finally {
-      loading.delete(mode);
+      if (loading.get(mode) === work) loading.delete(mode);
     }
   }
   const overlays = createRecorderOverlays({
@@ -567,17 +634,31 @@ export async function createRecorderHost(options: {
   });
   function idle() {
     lifetime.send("idle");
+    // Source tray.rs `reset_tray_recording` (lib.rs 188): the menu-bar item drops out of its recording state when the
+    // recording does, whatever ended it - a normal stop, a crash of the popover, or dispose.
+    stopStatusDeadman();
+    options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     overlays.clear();
     void reconcileGuides();
     for (const mode of ["controls", "bubble"] as const) {
       windows.get(mode)?.destroy();
       windows.delete(mode);
+      loading.delete(mode);
     }
   }
   async function show(anchor?: Bounds) {
     if (disposed) throw new Error("Recorder closed");
     if (active()) {
-      windows.get("controls")?.showInactive();
+      const epoch = uploadEpoch;
+      const controls = await windowFor("controls");
+      if (
+        disposed ||
+        epoch !== uploadEpoch ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
+      controls.showInactive();
       return;
     }
     if (options.settings) {
@@ -608,6 +689,7 @@ export async function createRecorderHost(options: {
         throw new Error("Could not verify sign-in. Please try again.");
     }
     const window = await windowFor("popover");
+    if (disposed || window.isDestroyed() || windows.get("popover") !== window) return;
     const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
     const target = anchor ??
       options.anchor?.() ?? {
@@ -676,7 +758,12 @@ export async function createRecorderHost(options: {
   }
   async function copyRecording(
     assertBound: () => void,
-    openSource: () => Promise<{ handle: NodeFSP.FileHandle; size: number }>,
+    openSource: () => Promise<{
+      handle: NodeFSP.FileHandle;
+      size: number;
+      mimeType: string;
+      durationMs: number;
+    }>,
   ) {
     if (saving) throw new Error("A local recording save is already running");
     saving = true;
@@ -692,6 +779,24 @@ export async function createRecorderHost(options: {
       const source = await openSource();
       try {
         await exportRecordingFile(choice.filePath, source, assertBound);
+        // Source clips-local-export: a MediaRecorder webm has no Duration, so the saved copy cannot be scrubbed.
+        // Patch it here, and on any failure keep the file exactly as exported rather than failing the save.
+        if (shouldPatchWebmDuration(source.mimeType, source.durationMs, source.size)) {
+          try {
+            const exported = await NodeFSP.readFile(choice.filePath);
+            assertBound();
+            const original = new Uint8Array(
+              exported.buffer,
+              exported.byteOffset,
+              exported.byteLength,
+            );
+            const patched = injectWebmDuration(original, source.durationMs);
+            // The transform hands back the same array when it did nothing; only write a real change.
+            if (patched !== original) await NodeFSP.writeFile(choice.filePath, patched);
+          } catch {
+            // Keep the exported copy untouched.
+          }
+        }
       } catch {
         assertBound();
         throw new Error("Could not save a local copy; the recording was kept");
@@ -725,7 +830,7 @@ export async function createRecorderHost(options: {
         stat.size !== initial.size
       )
         throw new Error("Local recording copy unavailable");
-      return { handle, size: stat.size };
+      return { handle, size: stat.size, mimeType: "video/webm", durationMs: captureDurationMs };
     } catch (error) {
       await handle.close();
       throw error;
@@ -1080,6 +1185,33 @@ export async function createRecorderHost(options: {
       await openGuidesEditor();
       return;
     }
+    if (command === "suggestedTitle") {
+      // (handled below; the resolver keeps the OS lookup out of the command body so tests can stub it)
+    }
+    // Source lib/recording-title.ts + app.tsx:5266: the recorder names itself after the foreground window, so a
+    // clip reads "Figma - Design file - 8 November 2026" instead of the fixed "Desktop recording" label. Any
+    // failure (no accessibility access, no foreground window) returns null and the page keeps its default.
+    if (command === "suggestedTitle") {
+      try {
+        const context = await (options.activeWindowContext ?? defaultActiveWindowContext)();
+        if (!context) return null;
+        const setup = object(payload) ? payload : {};
+        const requestedMode = setup.mode;
+        const mode =
+          requestedMode === "camera" || requestedMode === "screen-camera"
+            ? requestedMode
+            : "screen";
+        const displaySurface = setup.source === "window" ? "window" : "monitor";
+        return buildCaptureTitle({
+          appName: context.appName,
+          windowTitle: context.windowTitle,
+          displaySurface,
+          mode,
+        });
+      } catch {
+        return null;
+      }
+    }
     if (command === "featureConfig") {
       if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
       return options.settings.services.getFeatureConfig(options.session());
@@ -1201,13 +1333,14 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity)
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
-      lifetime.send("recording");
+      if (lifetime.send("recording") === null) return;
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
-        idle();
+        if (epoch === uploadEpoch) idle();
         throw new Error("Recording workspace changed");
       }
+      if (!active() || controls.isDestroyed() || windows.get("controls") !== controls) return;
       controls.setPosition(area.x + Math.round((area.width - 193) / 2), area.y + area.height - 70);
       controls.showInactive();
       send("controls", lastStatus);
@@ -1216,17 +1349,28 @@ export async function createRecorderHost(options: {
       // reach the clip. The setting existed and nothing drew it.
       {
         const config = await featureConfigForEditor();
+        if (!current() || epoch !== uploadEpoch) {
+          if (epoch === uploadEpoch) idle();
+          throw new Error("Recording workspace changed");
+        }
+        if (!active()) return;
         const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
         const rects = Array.isArray(guides?.rects) ? (guides.rects as never[]) : [];
         if (guides?.enabled !== false && rects.length > 0) await overlays.showGuides(rects);
       }
+      if (!current() || epoch !== uploadEpoch) {
+        if (epoch === uploadEpoch) idle();
+        throw new Error("Recording workspace changed");
+      }
+      if (!active()) return;
       if (payload.region !== undefined) {
         if (!normalizedRegion(payload.region)) throw new Error("Invalid recording region");
         await overlays.showBorder(payload.region);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active()) return;
       }
       if (payload.camera === true) {
         const deviceId =
@@ -1235,9 +1379,10 @@ export async function createRecorderHost(options: {
             : undefined;
         const bubble = await windowFor("bubble", deviceId);
         if (!current() || epoch !== uploadEpoch) {
-          idle();
+          if (epoch === uploadEpoch) idle();
           throw new Error("Recording workspace changed");
         }
+        if (!active() || bubble.isDestroyed() || windows.get("bubble") !== bubble) return;
         bubble.setPosition(area.x + 28, area.y + area.height - 220);
         bubble.showInactive();
       }
@@ -1264,6 +1409,12 @@ export async function createRecorderHost(options: {
             : 0,
       });
       send("controls", lastStatus);
+      watchStatusDeadman();
+      options.onRecordingStatus?.({
+        active: true,
+        paused: payload.phase === "paused",
+        elapsedMs: payload.elapsedMs,
+      });
       return;
     }
     if (
@@ -1274,6 +1425,7 @@ export async function createRecorderHost(options: {
       payload.durationMs >= 0
     ) {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
+      const epoch = uploadEpoch;
       lifetime.send("finishing");
       overlays.clear();
       windows.get("bubble")?.destroy();
@@ -1285,12 +1437,31 @@ export async function createRecorderHost(options: {
       };
       const controls = await windowFor("controls");
       if (!current()) throw new Error("Recorder workspace changed");
+      if (
+        epoch !== uploadEpoch ||
+        lifetime.state !== "finishing" ||
+        windows.get("controls") !== controls ||
+        controls.isDestroyed()
+      )
+        return;
       controls.setSize(340, 79);
       controls.showInactive();
       publishCompletion();
       return;
     }
     if (command === "idle") {
+      idle();
+      await show();
+      return;
+    }
+    // Source app.tsx 4504-4517 `reconnectSession`, which is what the SessionExpiredBanner's button calls: check the
+    // shared session again, open the sign-in surface when it is still signed out, and otherwise return the recorder to
+    // idle so the banner clears. The port used to answer that button with "idle", so it never re-checked anything.
+    if (command === "reconnectSession") {
+      // Source app.tsx 4504-4517 `reconnectSession`, which the SessionExpiredBanner's button calls. `show()` already
+      // verifies the shared session on the way in (it opens sign-in on a signed-out answer and refuses a refused
+      // workspace), so this is the same path `idle` takes - named for what the button means instead of repeating the
+      // check a second time.
       idle();
       await show();
       return;
@@ -1363,6 +1534,9 @@ export async function createRecorderHost(options: {
     if (command === "recoveryList" && payload === undefined) {
       try {
         const bound = await recoveryIdentity();
+        // Source native_fullscreen_recording_clear_upload: an already-uploaded backup is dead weight, so the list a
+        // person is about to see also drops those files. The capture in progress is never pruned.
+        await recovery.pruneCompleted(bound.identity, captureId).catch(() => {});
         const entries = await recovery.list(bound.identity);
         bound.assert();
         return entries.filter((entry) => !(active() && entry.id === captureId));
@@ -1426,7 +1600,12 @@ export async function createRecorderHost(options: {
           const file = await recovery.openExport(id, bound.identity);
           try {
             bound.assert();
-            return file;
+            return {
+              handle: file.handle,
+              size: file.size,
+              mimeType: file.metadata.mimeType,
+              durationMs: file.metadata.durationMs,
+            };
           } catch (error) {
             await file.handle.close();
             throw error;
@@ -1524,6 +1703,7 @@ export async function createRecorderHost(options: {
           throw new Error("Recording workspace changed");
       };
       liveCaptureAttempted = true;
+      if (Number.isFinite(payload.durationMs)) captureDurationMs = payload.durationMs;
       return liveSpool.append(
         {
           captureId: id,
@@ -1566,6 +1746,8 @@ export async function createRecorderHost(options: {
       payload.durationMs > 0
     ) {
       const title = normalizeTitle(payload.title);
+      if (Number.isFinite(payload.durationMs) && payload.durationMs > 0)
+        captureDurationMs = payload.durationMs;
       if (!retainedCaptureIdentity) throw new Error("Recording workspace changed");
       if (uploadInFlight) throw new Error("An upload is already running");
       const epoch = uploadEpoch;
@@ -1586,6 +1768,13 @@ export async function createRecorderHost(options: {
         ...(typeof payload.width === "number" ? { width: payload.width } : {}),
         ...(typeof payload.height === "number" ? { height: payload.height } : {}),
         ...(title === undefined ? {} : { title }),
+        ...(typeof payload.titleSource === "string" ? { titleSource: payload.titleSource } : {}),
+        ...(typeof payload.sourceAppName === "string"
+          ? { sourceAppName: payload.sourceAppName }
+          : {}),
+        ...(typeof payload.sourceWindowTitle === "string"
+          ? { sourceWindowTitle: payload.sourceWindowTitle }
+          : {}),
       };
       uploadInFlight = true;
       try {
@@ -1733,18 +1922,21 @@ export async function createRecorderHost(options: {
     accelerator: string | null,
     action: () => void,
   ) {
-    if (!accelerator) return;
+    if (!accelerator) return true;
     const conflict = () => {
       if (!shortcutConflictReported) options.onError(new Error("Clips shortcut is already in use"));
       shortcutConflictReported = true;
     };
     if (Electron.globalShortcut.isRegistered(accelerator)) {
       conflict();
-      return;
+      return false;
     }
-    if (Electron.globalShortcut.register(accelerator, action))
+    if (Electron.globalShortcut.register(accelerator, action)) {
       persistentShortcuts.set(key, accelerator);
-    else conflict();
+      return true;
+    }
+    conflict();
+    return false;
   }
   function releasePersistentShortcut(key: ShortcutPreference) {
     const accelerator = persistentShortcuts.get(key);
@@ -1754,16 +1946,40 @@ export async function createRecorderHost(options: {
   }
   for (const key of Object.keys(shortcutActions) as ShortcutPreference[])
     registerPersistentShortcut(key, shortcutAccelerators[key], shortcutActions[key]);
-  // Settings saves a replacement: drop the launch registration so only the new value stays live, and
-  // restore the source's default when a value is cleared.
-  function shortcutPreferenceSaved(key: string, value: string) {
-    if (!(key in shortcutActions)) return;
+  const shortcutRevisions = new Map<ShortcutPreference, number>();
+  function shortcutPreferenceSaved(key: string, value: string, savedPrevious?: string) {
+    if (!(key in shortcutActions) || disposed) throw new SettingsError("session_changed");
     const preference = key as ShortcutPreference;
-    releasePersistentShortcut(preference);
-    if (!value.trim()) {
-      const fallback = shortcutDefaults[preference];
-      if (fallback) registerPersistentShortcut(preference, fallback, shortcutActions[preference]);
+    const previous = persistentShortcuts.get(preference);
+    const next = value || shortcutDefaults[preference];
+    const rollbackValue =
+      savedPrevious === undefined ? previous : savedPrevious || shortcutDefaults[preference];
+    const unchanged = previous === next || (!previous && !next);
+    if (unchanged && rollbackValue === previous) return;
+    if (!unchanged && value && Electron.globalShortcut.isRegistered(value))
+      throw new SettingsError("invalid");
+    if (!unchanged) releasePersistentShortcut(preference);
+    try {
+      if (
+        !unchanged &&
+        next &&
+        (value || !Electron.globalShortcut.isRegistered(next)) &&
+        !registerPersistentShortcut(preference, next, shortcutActions[preference])
+      )
+        throw new SettingsError("operation_failed");
+    } catch (error) {
+      if (previous) registerPersistentShortcut(preference, previous, shortcutActions[preference]);
+      throw error;
     }
+    const revision = (shortcutRevisions.get(preference) ?? 0) + 1;
+    shortcutRevisions.set(preference, revision);
+    return () => {
+      if (disposed || shortcutRevisions.get(preference) !== revision) return;
+      shortcutRevisions.set(preference, revision + 1);
+      releasePersistentShortcut(preference);
+      if (rollbackValue)
+        registerPersistentShortcut(preference, rollbackValue, shortcutActions[preference]);
+    };
   }
   function releaseCapture() {
     if (uploadInFlight) return;
@@ -1881,6 +2097,60 @@ export async function createRecorderHost(options: {
   }
   return {
     show,
+    /** Source tray.rs `toggle_popover`: the menu-bar icon hides the popover when it is already up. */
+    toggle() {
+      const window = windows.get("popover");
+      if (window && !window.isDestroyed() && window.isVisible()) {
+        window.hide();
+        return;
+      }
+      void show().catch(options.onError);
+    },
+    /**
+     * What the Clips menu-bar menu needs (src-tauri/src/tray.rs `build_menu_with_meetings`): whether a recording is
+     * running, which decides the stop item's label and enabled state. This desktop build has no meetings section inside
+     * Clips, so that flag is always false.
+     */
+    menuState() {
+      return { recordingActive: active(), meetingActive: false };
+    },
+    /** The menu's stop item: source emits `clips:recorder-stop`, which is this same controls-surface stop. */
+    stopFromMenu() {
+      if (active()) send("controls", "stop");
+    },
+    /** Source tray.rs 270-278: the check item reads `feature_config.region_guides.always_visible`. */
+    async regionGuidesVisible() {
+      const config = await featureConfigForEditor();
+      const guides = object(config?.regionGuides) ? config?.regionGuides : undefined;
+      return guides?.alwaysVisible === true;
+    },
+    /**
+     * Source tray.rs 363-385 `toggle-region-guides`: flip `always_visible`, open the guide editor when nothing is defined
+     * yet, save through the feature-config service and re-run the guides reconcile - the same path the settings window's
+     * toggle takes.
+     */
+    async toggleRegionGuides(): Promise<boolean> {
+      if (!options.settings) throw new Error("Settings are unavailable. Try reopening the app.");
+      const owner = options.session();
+      const config = (await featureConfigForEditor()) ?? {};
+      const guides = object(config?.regionGuides) ? config.regionGuides : {};
+      const next = !(guides?.alwaysVisible === true);
+      const rects = Array.isArray(guides?.rects) ? guides.rects : [];
+      if (next && rects.length === 0) await openGuidesEditor();
+      await options.settings.services.setFeatureConfig(owner, {
+        ...config,
+        regionGuides: { ...guides, enabled: true, alwaysVisible: next },
+      } as never);
+      await reconcileGuides();
+      return next;
+    },
+    /** Source tray.rs 389-396: toggle the popover webview's devtools. */
+    toggleDevTools() {
+      const window = windows.get("popover");
+      if (!window || window.isDestroyed()) return;
+      if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools();
+      else window.webContents.openDevTools({ mode: "detach" });
+    },
     reconcileSession() {
       if (ownedSession && current()) return;
       let next: Electron.Session | undefined;

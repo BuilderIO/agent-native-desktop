@@ -1,4 +1,5 @@
 import { parseMeetingPreferences, type MeetingPreferences } from "./preferences.ts";
+import { surfaceStyles } from "./surface-styles.ts";
 import {
   configureMeetingPanel,
   meetingPanelOptions,
@@ -36,7 +37,6 @@ export type AuxiliaryKind =
   | "privacy"
   | "preview"
   | "accessibility"
-  | "listening"
   | "status";
 
 export interface PresenceParticipant {
@@ -72,11 +72,6 @@ export interface AccessibilityState {
   title: string;
   body: string;
   bounds?: Rect;
-}
-
-export interface ListeningState {
-  active: boolean;
-  title?: string;
 }
 
 export interface StatusState {
@@ -121,7 +116,6 @@ export interface MeetingAuxiliary {
   showPrivacy(state: PrivacyState): Promise<void>;
   showPreview(state: PreviewState): Promise<void>;
   showAccessibility(state: AccessibilityState): Promise<void>;
-  showListening(state: ListeningState): Promise<void>;
   showStatus(state: StatusState): Promise<void>;
   hide(kind: AuxiliaryKind): void;
   revoke(): void;
@@ -152,7 +146,6 @@ const dimensions: Record<AuxiliaryKind, { width: number; height: number }> = {
   privacy: { width: 440, height: 300 },
   preview: { width: 360, height: 220 },
   accessibility: { width: 558, height: 124 },
-  listening: { width: 400, height: 160 },
   status: { width: 360, height: 200 },
 };
 const expandedPresence = { width: 416, height: 376 };
@@ -177,7 +170,10 @@ interface Controller {
   run(id: string, arg: string | undefined): void;
 }
 
-const styles = `:root{color-scheme:light dark;--surface:#fff;--ink:#26251f;--muted:#6f6d63;--border:#0000001a;--fill:#f1efe7;--accent:#4a5b16;--accent-ink:#fff;--warn:#9c3d18;--good:#2f6b2f}
+// The shared sheet brings the surface palette (--surface/--ink/--muted/--hairline and the dark equivalents); this module
+// keeps only the tokens it owns. --border used to be its own name for the same hairline.
+const styles = `${surfaceStyles}
+:root{--border:var(--hairline);--fill:#f1efe7;--accent:#4a5b16;--accent-ink:#fff;--warn:#9c3d18;--good:#2f6b2f}
 @media (prefers-color-scheme:dark){:root{--surface:#302f2c;--ink:#f5f4ef;--muted:#a7a59c;--border:#ffffff1f;--fill:#232220;--accent:#8ea125;--accent-ink:#1c1c17;--warn:#e0906d;--good:#bdd8b5}}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:transparent;color:var(--ink);font:12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{padding:6px}
 .card{display:flex;flex-direction:column;gap:8px;height:100%;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 24px #00000026}
@@ -196,12 +192,6 @@ a.icon{display:inline-flex;align-items:center;justify-content:center;width:20px;
 .people{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}.people li{display:flex;align-items:center;gap:8px;min-height:28px;overflow-wrap:anywhere}
 .avatar{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:50%;background:var(--fill);color:var(--muted);font-weight:600;font-size:10px}
 .chooser{display:flex;gap:4px;flex-wrap:wrap}.chooser a{min-height:24px;padding:0 8px;font-size:11px}
-.listening .card{flex-direction:row;align-items:center;gap:8px;height:auto;padding:8px 20px;border:0;border-radius:16px;box-shadow:none;overflow:hidden;user-select:none}
-.listening .tile{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border-radius:12px;background:var(--fill);color:var(--muted)}
-.listening .tile svg{width:28px;height:28px}
-.listening .stack{display:flex;min-width:0;flex:1;flex-direction:column;gap:2px}
-.listening .title{font-size:16px;font-weight:430;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.listening .sub{font-size:14px}
 .presence{color-scheme:dark;font-family:'Inter','Inter Variable',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--surface:#282827;--ink:#f5f5f1;--muted:#adada8;--border:#555551;--fill:#3a3a38;--accent:#b4c546;--accent-ink:#282827;--warn:#f2b8b5;--good:#b4c546}
 .presence .card{position:relative;overflow-y:auto;gap:0;padding:14px;border:1px solid #555551;border-radius:24px;background:#282827;box-shadow:0 10px 30px #00000059;color:#f5f5f1}
 .presence.perm .card{border-radius:36px;padding:22px}
@@ -257,7 +247,7 @@ function initials(name: string): string {
   return (letters || "?").toUpperCase().slice(0, 2);
 }
 
-function page(inner: string, variant = ""): string {
+export function page(inner: string, variant = ""): string {
   const body = variant ? ` class="${variant}"` : "";
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${styles}</style></head><body${body}>${inner}</body></html>`;
 }
@@ -434,7 +424,7 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
       window,
       kind === "permissions"
         ? "pop-up-menu"
-        : kind === "privacy" || kind === "listening" || kind === "status"
+        : kind === "privacy" || kind === "status"
           ? "screen-saver"
           : "floating",
       options.platform,
@@ -1118,23 +1108,6 @@ export function bootMeetingAuxiliary(options: MeetingAuxiliaryOptions): MeetingA
         bounds: snapshot.bounds
           ? { ...snapshot.bounds }
           : anchoredBounds("accessibility", resolveWorkArea(), "bottom"),
-        clickThrough: true,
-        run() {},
-      }));
-    },
-    showListening(state) {
-      if (!state.active) {
-        hide("listening");
-        return Promise.resolve();
-      }
-      const title = state.title ?? "Listening";
-      return render("listening", () => ({
-        html: page(
-          `<div class="card"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/></svg></div><div class="stack"><div class="title">${escapeHtml(title)}</div><div class="sub">${escapeHtml("Meeting audio is being captured.")}</div></div></div>`,
-          "listening",
-        ),
-        allowed: [],
-        bounds: anchoredBounds("listening", resolveWorkArea()),
         clickThrough: true,
         run() {},
       }));

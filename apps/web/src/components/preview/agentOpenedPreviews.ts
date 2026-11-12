@@ -12,8 +12,13 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
+import { isElectron } from "../../env";
 import { getClientSettings } from "../../hooks/useSettings";
-import { workspaceAppEntries } from "@agent-native/shell";
+import {
+  authorizeWorkspaceAppDevice,
+  showWorkspaceAppBesideChat,
+  workspaceAppEntries,
+} from "@agent-native/shell";
 import {
   browserMiniPlayerSource,
   type PreviewMiniPlayerSource,
@@ -42,9 +47,9 @@ export function revealServerTabs(
   options: { readonly autoShowFloatingPreview: boolean },
 ): void {
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
-  for (const session of sessions) {
+  const floatOrFocus = (session: PreviewSessionSnapshot) => {
     const force = session.revealRequest?.force === true;
-    if (!options.autoShowFloatingPreview && !force) continue;
+    if (!options.autoShowFloatingPreview && !force) return;
     const surface = useRightPanelStore
       .getState()
       .byThreadKey[scopedThreadKey(threadRef)]?.surfaces.find(
@@ -55,6 +60,36 @@ export function revealServerTabs(
     } else if (!surface) {
       usePreviewMiniPlayerStore.getState().open(threadRef, browserMiniPlayerSource(session.tabId));
     }
+  };
+  const entries = isElectron ? workspaceAppEntries() : [];
+  // Only the thread on screen may move the app pane; a background thread's agent must not.
+  const threadOnScreen =
+    typeof window !== "undefined" && window.location.href.includes(threadRef.threadId);
+  for (const session of sessions) {
+    const url = session.navStatus._tag === "Idle" ? undefined : session.navStatus.url;
+    const app = workspaceAppEntryForSession({ profileId: session.profileId, url }, entries);
+    // An app's access approval is not the app. The desktop answers it with the session the person is
+    // already signed in with; only when it cannot does the app's own approval page float.
+    if (app !== undefined && url !== undefined && /\/mcp\/connect(?:[/?#]|$)/.test(url)) {
+      void authorizeWorkspaceAppDevice(app, url).then(
+        (approved) => {
+          if (!approved) floatOrFocus(session);
+        },
+        () => floatOrFocus(session),
+      );
+      continue;
+    }
+    if (app === undefined || !threadOnScreen) {
+      floatOrFocus(session);
+      continue;
+    }
+    // An app the agent opens belongs in the app pane beside the chat, not floating over the conversation.
+    void showWorkspaceAppBesideChat(app, url).then(
+      (shown) => {
+        if (!shown) floatOrFocus(session);
+      },
+      () => floatOrFocus(session),
+    );
   }
 }
 
@@ -68,7 +103,7 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
   const sessions = Object.values(state.sessions);
   // A preview the agent opened on a workspace app is that app's own tab, not a browser tab. Its
   // session stays the one the agent drives, so operations keep targeting what the user sees.
-  const entries = workspaceAppEntries();
+  const entries = isElectron ? workspaceAppEntries() : [];
   const sessionUrl = (session: (typeof sessions)[number]): string | undefined =>
     session.navStatus._tag === "Idle" ? undefined : session.navStatus.url;
   const appSessions = sessions.flatMap((session) => {

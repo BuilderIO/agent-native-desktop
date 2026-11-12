@@ -94,3 +94,70 @@ NodeTest.test("long desktop profile paths still use a short private socket", asy
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });
+
+// A capture that must survive a whole meeting cannot be ended by one line the host cannot read. The socket also
+// carries the level stream, so a single unreadable frame used to destroy it, kill the helper and stop the recording
+// mid-call (bars frozen, warning badge). Each line is independent JSON: report it and keep the stream.
+const noisyServer = `
+const net = require('node:net');
+process.on('SIGTERM', () => {});
+net.createServer(socket => {
+  let data = '';
+  socket.on('data', chunk => {
+    data += chunk;
+    let end;
+    while ((end = data.indexOf('\\n')) >= 0) {
+      const request = JSON.parse(data.slice(0, end));
+      data = data.slice(end + 1);
+      if (request.method === 'noisy') {
+        socket.write(JSON.stringify({jsonrpc:'2.0', method:'capture.audio.level', params:{source:'microphone', level:0.5}}) + '\\n');
+        socket.write('this is not json\\n');
+        socket.write(JSON.stringify({jsonrpc:'2.0', method:'capture.audio.level', params:{source:'microphone', level:0.75}}) + '\\n');
+      }
+      socket.write(JSON.stringify({jsonrpc:'2.0', id:request.id, result:{ready:true}}) + '\\n');
+    }
+  });
+}).listen(process.argv[1]);
+`;
+
+NodeTest.test("one unreadable frame is reported and the capture keeps running", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "capture-noisy-"));
+  let child: NodeChildProcess.ChildProcess | undefined;
+  const levels: unknown[] = [];
+  const rejected: unknown[] = [];
+  const host = new CaptureHelperHost("unused", dir, {
+    spawn: (socket) =>
+      (child = NodeChildProcess.spawn(process.execPath, ["-e", noisyServer, socket])),
+  });
+  try {
+    let bothArrived: () => void = () => {};
+    const both = new Promise<void>((resolve) => {
+      bothArrived = resolve;
+    });
+    host.on("capture.audio.level", (params) => {
+      levels.push(params);
+      if (levels.length >= 2) bothArrived();
+    });
+    host.on("protocol-error", (report) => rejected.push(report));
+    await host.request("health.ping", {});
+    await host.request("noisy", {});
+    // The milestone is the second level frame itself, not a clock: the bad line sits between the two, so
+    // reaching the second proves the stream survived it.
+    await both;
+    NodeAssert.deepEqual(
+      levels.map((level) => (level as { level: number }).level),
+      [0.5, 0.75],
+      "the frame after the unreadable one still arrives",
+    );
+    NodeAssert.equal(rejected.length, 1, "and the unreadable frame is reported once");
+    NodeAssert.match(JSON.stringify(rejected[0]), /not JSON/);
+    NodeAssert.equal(child?.exitCode, null, "the helper is not killed");
+    NodeAssert.equal(child?.signalCode, null);
+    // The host still answers, i.e. the socket was not torn down.
+    await host.request("health.ping", {});
+  } finally {
+    await host.stop().catch(() => {});
+    child?.kill("SIGKILL");
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});

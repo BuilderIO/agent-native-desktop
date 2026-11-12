@@ -11,6 +11,13 @@ function fixture(
     beforeSave?: () => Promise<void>;
     expectedIdentity?: () => string | undefined;
     finalFailureOnce?: boolean;
+    finalFailureAlways?: boolean;
+    rejectChunkStatus?: number;
+    hangFinalOnce?: boolean;
+    chunkTimeoutMs?: number;
+    htmlFinalStatus?: number;
+    hangCreate?: boolean;
+    requestTimeoutMs?: number;
     createFailureOnce?: boolean;
     checkpoint?: boolean;
     serviceBaseUrl?: string;
@@ -39,6 +46,14 @@ function fixture(
         return Response.json({ email, userId: email, orgId: "qa" });
       if (refusal) return Response.json({ error: "refused" }, { status: refusal });
       if (options.refusalBody) return Response.json(options.refusalBody);
+      if (url.endsWith("/create-recording") && options.hangCreate)
+        // A real fetch rejects when its signal aborts; without that this bound could never fire.
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = (init as RequestInit | undefined)?.signal;
+          if (!signal) return;
+          if (signal.aborted) return reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
       if (url.endsWith("/create-recording")) {
         createCalls++;
         if (options.createFailureOnce && createCalls === 1) throw new Error("Create response lost");
@@ -57,13 +72,32 @@ function fixture(
         verificationPending: !ready,
       };
       if (url.endsWith("/status")) {
-        if ((options.finalFailureOnce && finalCalls === 1) || options.createFailureOnce)
+        if (
+          options.finalFailureAlways ||
+          (options.finalFailureOnce && finalCalls === 1) ||
+          options.createFailureOnce
+        )
           return Response.json({ recording: { id: serverId, status: "uploading" } });
         return Response.json({ recording: { id: serverId, ...receipt } });
       }
       if (new URL(url).searchParams.get("isFinal") === "1") {
         finalCalls++;
-        if (options.finalFailureOnce && finalCalls === 1)
+        if (options.hangFinalOnce && finalCalls === 1)
+          // A real fetch rejects when its signal aborts; this mock has to do the same or the bound cannot fire.
+          return new Promise<Response>((_resolve, reject) => {
+            const signal = (init as RequestInit | undefined)?.signal;
+            if (!signal) return;
+            if (signal.aborted) return reject(signal.reason);
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        if (options.htmlFinalStatus)
+          return new Response("<!doctype html><html><body>gateway</body></html>", {
+            status: options.htmlFinalStatus,
+            headers: { "Content-Type": "text/html" },
+          });
+        if (options.rejectChunkStatus)
+          return new Response("bad request", { status: options.rejectChunkStatus });
+        if (options.finalFailureAlways || (options.finalFailureOnce && finalCalls === 1))
           throw new Error("Final request not accepted");
       }
       const params = new URL(url).searchParams;
@@ -81,6 +115,10 @@ function fixture(
     ...(options.serviceBaseUrl ? { serviceBaseUrl: options.serviceBaseUrl } : {}),
     ...(options.checkpoint ? { checkpoint: async () => {} } : {}),
     ...(options.expectedIdentity ? { expectedIdentity: options.expectedIdentity } : {}),
+    ...(options.chunkTimeoutMs === undefined ? {} : { chunkTimeoutMs: options.chunkTimeoutMs }),
+    ...(options.requestTimeoutMs === undefined
+      ? {}
+      : { requestTimeoutMs: options.requestTimeoutMs }),
     session: () => session,
     isCurrent: () => current,
     open: (id) => {
@@ -162,7 +200,9 @@ describe("desktop clip upload", () => {
 
   it("rechecks a pending finalization without creating or uploading another clip", async () => {
     const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     expect(f.opened).toHaveLength(0);
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
     await expect(
@@ -177,7 +217,9 @@ describe("desktop clip upload", () => {
 
   it("checks status only after a checkpointed final acknowledgment is pending", async () => {
     const f = fixture({ pending: true, checkpoint: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     const posts = f.requests.filter((r) => r.init?.method === "POST").length;
     const originalId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
     f.setReady();
@@ -222,7 +264,10 @@ describe("desktop clip upload", () => {
 
   it("does not open a ready receipt with missing source bytes", async () => {
     const f = fixture({ wrongBytes: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("did not match");
+    // Source lib/upload-verification.ts `verifyFinalizeReceipt` names the confirmed byte count in this sentence.
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "Clip may be incomplete. The server confirmed 2 of 3 source bytes; the local backup was kept.",
+    );
     expect(f.opened).toHaveLength(0);
     expect(f.saved).toHaveLength(1);
   });
@@ -261,7 +306,9 @@ describe("desktop clip upload", () => {
 
   it("discards only pending memory and preserves the durable backup", async () => {
     const f = fixture({ pending: true });
-    await expect(f.uploader.upload(f.input)).rejects.toThrow("verification is pending");
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server could not finish verifying this upload. The local copy is still saved; retry to continue.",
+    );
     const firstId = (f.saved[0] as { metadata: { id: string } }).metadata.id;
     f.uploader.discardPending();
     f.setReady();
@@ -325,19 +372,73 @@ describe("desktop clip upload", () => {
   });
 
   it("never resends an uncertain final request after a user retry", async () => {
-    const f = fixture({ finalFailureOnce: true });
+    // The source retries a chunk up to three times, so this scenario now needs a failure that outlasts that
+    // budget: the point of the test - an uncertain final request is never resent on a user retry - is unchanged.
+    const f = fixture({ finalFailureAlways: true });
     await expect(f.uploader.upload(f.input)).rejects.toThrow("Final request not accepted");
     await expect(f.uploader.upload(f.input)).rejects.toThrow("uncertain");
     const creates = f.requests.filter((r) => r.url.pathname.endsWith("/create-recording"));
     const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
     expect(creates).toHaveLength(1);
-    expect(finals).toHaveLength(1);
+    // One attempt per retry budget (source clips-local-export uploadChunk: 3 attempts), then it gives up. What
+    // this test guards is unchanged: the user retry above never created a second recording or a fourth final.
+    expect(finals).toHaveLength(3);
     expect(
       f.requests.filter(
         (r) => r.url.pathname.endsWith("/chunk") && r.url.searchParams.get("isFinal") === "0",
       ),
     ).toHaveLength(1);
     expect(f.opened).toHaveLength(0);
+  });
+
+  it("retries a chunk the network dropped, and keeps exactly one recording", async () => {
+    const f = fixture({ finalFailureOnce: true });
+    await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
+    const creates = f.requests.filter((r) => r.url.pathname.endsWith("create-recording"));
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(creates).toHaveLength(1);
+    expect(finals).toHaveLength(2);
+  });
+
+  it("bounds a chunk request, so a stalled connection fails and is retried", async () => {
+    const f = fixture({ hangFinalOnce: true, chunkTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).resolves.toBeTruthy();
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(2);
+  });
+
+  // Source uploadChunk: an HTML page from a proxy or CDN is reported as such, not as a generic parse failure.
+  // Source recording-start-guard: a create request that never answers is a failure, not an indefinite wait.
+  it("gives up on a create request that never answers, and keeps the recording", async () => {
+    const f = fixture({ hangCreate: true, requestTimeoutMs: 10 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server did not answer within 1 seconds; the local recording was kept",
+    );
+  });
+
+  it("names a platform page instead of pretending the result was malformed", async () => {
+    const f = fixture({ htmlFinalStatus: 200 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (200)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(1);
+  });
+
+  it("retries a platform page when it comes with a server error", async () => {
+    const f = fixture({ htmlFinalStatus: 503 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow(
+      "The server answered with a page instead of a result (503)",
+    );
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(3);
+  });
+
+  it("does not retry a chunk the server rejected as a bad request", async () => {
+    const f = fixture({ rejectChunkStatus: 400 });
+    await expect(f.uploader.upload(f.input)).rejects.toThrow("Recording request failed (400)");
+    const finals = f.requests.filter((r) => r.url.searchParams.get("isFinal") === "1");
+    expect(finals).toHaveLength(1);
   });
 
   it("keeps an uncertain creation recover-only when upload mode cannot be recovered", async () => {

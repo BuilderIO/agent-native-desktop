@@ -257,7 +257,7 @@ it("uses the registered remote beta host and rejects the legacy deployment alias
   expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
 });
 
-it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", () => {
+it("maps all ten apps onto the shared Labs origin with stable app identities", () => {
   const { entries, rejected } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   expect(rejected).toEqual([]);
   expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
@@ -272,16 +272,22 @@ it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", ()
     "/clips",
     "/decks-2",
   ]);
-  // Steve 11-11: Slides is the tenth Labs app now, so every desktop app must be on the Labs origin - the loop covers
-  // all ten instead of the nine it covered while Slides still pointed at its own beta host.
   for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
   expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(10);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
-  expect(entries[9]?.url).toBe("https://labs.agent-native.com/decks-2");
-  expect(appOriginForProfile(entries[9]!.profileId)).toBe("https://labs.agent-native.com");
+  expect(entries[9]).toMatchObject({
+    workspaceId: "beta",
+    appId: "slides",
+    catalogId: "decks-2",
+    profileId: "anapp-4-beta-6-slides",
+    url: "https://labs.agent-native.com/decks-2",
+  });
+  expect(checkAppOrigin("https://beta.slides.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
+    false,
+  );
   expect(
     checkAppOrigin("https://labs.agent-native.com.evil.test", DESKTOP_ORIGIN_ALLOWLIST).ok,
   ).toBe(false);
@@ -289,10 +295,6 @@ it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", ()
     false,
   );
   expect(checkAppOrigin("https://beta.clips.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
-    false,
-  );
-  // The old Slides host must not stay reachable: a leftover allowlist entry would let a beta build load in the app.
-  expect(checkAppOrigin("https://beta.slides.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
     false,
   );
 });

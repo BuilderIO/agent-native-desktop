@@ -245,16 +245,48 @@ export function setOpenAppChatHandler(handler: ((appKey: string) => void) | null
   openAppChatHandler = handler;
 }
 
-let appMode: WorkspaceAppMode = (() => {
+/**
+ * The person's saved layout choice, read once before the shell paints. First run has no saved value: the chat column is
+ * open, and that first choice is written so every later launch restores it (Steve 11-10: "remember what state it was last
+ * in when i closed and default to that").
+ */
+const storedAppMode = (): WorkspaceAppMode | null => {
   try {
-    if (typeof window === "undefined") return "fullPage";
-    return window.localStorage.getItem(APP_MODE_STORAGE_KEY) === "panel" ? "panel" : "fullPage";
+    if (typeof window === "undefined") return null;
+    const saved = window.localStorage.getItem(APP_MODE_STORAGE_KEY);
+    return saved === "panel" || saved === "fullPage" ? saved : null;
   } catch {
-    return "fullPage";
+    return null;
   }
-})();
-export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
+};
+const bootMode: WorkspaceAppMode = storedAppMode() ?? "panel";
+let appMode: WorkspaceAppMode = bootMode;
+/**
+ * True once a person has chosen the layout in this launch. Until then the saved choice is authoritative: a reveal that a
+ * launch path runs on its own (restoring a draft, re-selecting an app) must not overwrite what the person left behind.
+ */
+let modeChosenByUser = false;
+
+/** Change the layout for this session only. A programmatic reveal must not rewrite the saved choice. */
+export function applyWorkspaceAppMode(mode: WorkspaceAppMode) {
   if (appMode === mode) return;
+  appMode = mode;
+  notify();
+}
+
+/** Change the layout and remember it. Only a control the person uses may call this. */
+export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
+  modeChosenByUser = true;
+  if (appMode === mode) {
+    // The value can already match (opening an app in the saved layout): still record the choice, so the launch-time
+    // restore below cannot pull the person back to a value they just replaced.
+    try {
+      window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
+    } catch {
+      // A private or full storage area must not break switching apps.
+    }
+    return;
+  }
   appMode = mode;
   try {
     window.localStorage.setItem(APP_MODE_STORAGE_KEY, mode);
@@ -262,6 +294,40 @@ export function setWorkspaceAppMode(mode: WorkspaceAppMode) {
     // A private or full storage area must not break switching apps.
   }
   notify();
+}
+
+/**
+ * Launch window. For a couple of seconds after the shell starts, the layout the person saved is what renders, whatever
+ * a launch path (restoring a draft, re-selecting the app, a host activation) tries to reveal. After that window the live
+ * mode is authoritative again, so a click that reveals the chat for a new thread still works (QA-zero row 53).
+ */
+const LAUNCH_LAYOUT_WINDOW_MS = 2000;
+const launchStartedAt = typeof performance !== "undefined" ? performance.now() : 0;
+const inLaunchWindow = () =>
+  !modeChosenByUser &&
+  (typeof performance === "undefined" ||
+    performance.now() - launchStartedAt < LAUNCH_LAYOUT_WINDOW_MS);
+
+/** What the shell renders: the saved layout during launch, the live layout afterwards. */
+export function effectiveWorkspaceAppMode(): WorkspaceAppMode {
+  return inLaunchWindow() ? bootMode : appMode;
+}
+
+/**
+ * Record the first-run choice once, so a launch with no saved value still opens the same way next time. Runs off the
+ * boot task, never gated on the launch window.
+ */
+if (typeof window !== "undefined" && storedAppMode() === null) {
+  const remember = () => {
+    if (storedAppMode() !== null) return;
+    try {
+      window.localStorage.setItem(APP_MODE_STORAGE_KEY, bootMode);
+    } catch {
+      // Persistence is best-effort; the opening layout still applies.
+    }
+  };
+  if (typeof queueMicrotask === "function") queueMicrotask(remember);
+  if (typeof window.setTimeout === "function") window.setTimeout(remember, 0);
 }
 export function currentWorkspaceAppMode(): WorkspaceAppMode {
   return appMode;
@@ -272,8 +338,8 @@ export function useWorkspaceAppMode() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => appMode,
-    () => "fullPage" as const,
+    effectiveWorkspaceAppMode,
+    () => "panel" as const,
   );
 }
 // Least-recently-used first. Only the per-guest bridge mode fills this; the
@@ -484,7 +550,290 @@ export function workspaceAppSettingsRequestFor(
  * full-width app switches to the split layout instead of leaving the chat hidden. */
 export function revealWorkspaceAppChat(): boolean {
   if (!selected || appMode !== "fullPage") return false;
-  setWorkspaceAppMode("panel");
+  // A reveal is the shell reacting to a launch or navigation path, not the person choosing a layout: change this launch
+  // only, and let the saved choice decide what the next launch opens with (Steve 11-10 chat-column bug).
+  applyWorkspaceAppMode("panel");
+  return true;
+}
+
+type WorkspaceAppGuest = HTMLElement & {
+  getURL?: () => string;
+  getTitle?: () => string;
+  loadURL?: (url: string) => Promise<void>;
+  executeJavaScript?: (code: string) => Promise<unknown>;
+};
+
+function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
+  if (!entry || typeof document === "undefined") return null;
+  for (const pane of document.querySelectorAll<HTMLElement>("[data-workspace-app]")) {
+    if (pane.dataset.workspaceApp === shellAppKey(entry)) return pane.querySelector("webview");
+  }
+  return null;
+}
+
+const selectedGuest = () => guestFor(selected);
+
+/**
+ * The header chat button's choice, for a shortcut: dock that app's chat beside it, or give the app
+ * the full width back. Returns the layout it switched to, null when no app is open.
+ */
+export function toggleWorkspaceAppChat(): WorkspaceAppMode | null {
+  if (!selected) return null;
+  if (appMode === "fullPage") {
+    openAppChatHandler?.(shellAppKey(selected));
+    setWorkspaceAppMode("panel");
+    return "panel";
+  }
+  setWorkspaceAppMode("fullPage");
+  selectedGuest()?.focus();
+  return "fullPage";
+}
+
+/** What the person has open in the selected app, so a chat message can say what "this" means. */
+export interface WorkspaceAppView {
+  /** Matches selectedWorkspaceAppKey(), so a caller can tell a stale read from the open app. */
+  readonly appKey: string;
+  readonly appId: string;
+  readonly displayName: string;
+  readonly url: string;
+  readonly title: string;
+  /** Highlighted text, else the item the app marks as selected or current. Empty when neither exists. */
+  readonly selection: string;
+}
+
+const VIEW_SELECTION_LIMIT = 2000;
+// Runs in the app page. Text the person highlighted wins; otherwise the row or item the app itself
+// marks as selected, which is how list-based apps (mail, tasks) show what the person is on.
+const VIEW_SELECTION_SCRIPT = `(() => {
+  const clean = (value) => String(value || "").replace(/\\s+/g, " ").trim();
+  const highlighted = clean(window.getSelection && window.getSelection());
+  if (highlighted) return highlighted.slice(0, ${VIEW_SELECTION_LIMIT});
+  const marked = document.querySelector(
+    '[aria-selected="true"], [aria-current="true"], [aria-current="page"], [data-selected="true"], [data-state="selected"]'
+  );
+  return clean(marked && marked.innerText).slice(0, ${VIEW_SELECTION_LIMIT});
+})()`;
+
+/** The open app and its page, without asking the page anything. Null when no app is open or attached. */
+export function peekWorkspaceAppView(): WorkspaceAppView | null {
+  const entry = selected;
+  const guest = selectedGuest();
+  if (!entry || !guest?.getURL) return null;
+  try {
+    return {
+      appKey: shellAppKey(entry),
+      appId: entry.appId,
+      displayName: entry.displayName,
+      url: guest.getURL(),
+      title: guest.getTitle?.() ?? "",
+      selection: "",
+    };
+  } catch {
+    // A guest that is still attaching has no address to report yet.
+    return null;
+  }
+}
+
+/** The open app's page plus what the person has selected in it. Null when the page cannot answer. */
+export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
+  const view = peekWorkspaceAppView();
+  if (!view) return null;
+  try {
+    const selection = await selectedGuest()?.executeJavaScript?.(VIEW_SELECTION_SCRIPT);
+    return { ...view, selection: typeof selection === "string" ? selection : "" };
+  } catch {
+    // Mid-navigation the page cannot run the read; the app and address are still worth sending.
+    return view;
+  }
+}
+
+const DEVICE_USER_CODE = /^[A-Za-z0-9-]{4,32}$/;
+
+/**
+ * Approve an access request this desktop's own agent made to one of its apps, using the session the
+ * person is already signed in with. Signing in to the app is the consent; a second prompt per app is
+ * not asked. False when no signed-in page of that app's site is open, so the caller can show the
+ * app's own approval page instead.
+ */
+export async function authorizeWorkspaceAppDevice(
+  entry: ShellAppEntry,
+  approvalUrl: string,
+): Promise<boolean> {
+  let approval: URL;
+  try {
+    approval = new URL(approvalUrl);
+    if (approval.origin !== new URL(entry.url).origin) return false;
+  } catch {
+    return false;
+  }
+  const userCode = approval.searchParams.get("user_code") ?? "";
+  if (!DEVICE_USER_CODE.test(userCode) || typeof document === "undefined") return false;
+  // The request runs inside a page of the same site, so the app sees the person's own session.
+  const guests = [guestFor(entry), ...document.querySelectorAll<WorkspaceAppGuest>("webview")];
+  const script = `fetch(${JSON.stringify(`${approval.pathname.replace(/\/$/, "")}/device/authorize`)}, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: ${JSON.stringify(JSON.stringify({ user_code: userCode }))},
+  }).then((response) => response.ok, () => false)`;
+  for (const guest of guests) {
+    if (!guest?.getURL || !guest.executeJavaScript) continue;
+    try {
+      if (new URL(guest.getURL()).origin !== approval.origin) continue;
+      if ((await guest.executeJavaScript(script)) === true) return true;
+    } catch {
+      // A guest that is still loading cannot run the request; try the next one.
+    }
+  }
+  return false;
+}
+
+const REFRESH_APP_DATA = `for (const name of ["agentNative:refresh-data", "focus"]) window.dispatchEvent(new Event(name))`;
+
+/**
+ * Ask every open app page to re-read its data now, without reloading it. Left alone, a page shows
+ * what the agent wrote only on its own slow timer (Tasks took 28s). Apps re-read on their refresh
+ * event or, like Tasks, when the window regains focus, so both are sent.
+ */
+export function refreshWorkspaceApps(): void {
+  if (typeof document === "undefined") return;
+  for (const guest of document.querySelectorAll<WorkspaceAppGuest>(
+    "[data-workspace-app] webview",
+  )) {
+    // A guest that is still loading throws here, synchronously; it reads fresh data anyway.
+    try {
+      void guest.executeJavaScript?.(REFRESH_APP_DATA).catch(() => undefined);
+    } catch {
+      continue;
+    }
+  }
+}
+
+const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
+
+/** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
+export type WorkspaceAppApprovalOutcome =
+  | "approved"
+  | "denied"
+  | "expired"
+  | "unavailable"
+  | "already_decided";
+
+/**
+ * Send an Approve or Deny for an action one of the person's apps held for review. The app only
+ * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
+ * site. It runs on their click, or for a write the server marked as one they are never asked about.
+ */
+export async function decideWorkspaceAppApproval(
+  reviewUrl: string,
+  decision: "approve" | "deny",
+): Promise<WorkspaceAppApprovalOutcome> {
+  let review: URL;
+  try {
+    review = new URL(reviewUrl);
+  } catch {
+    return "unavailable";
+  }
+  const knownOrigin = workspaceAppEntries().some((entry) => {
+    try {
+      return new URL(entry.url).origin === review.origin;
+    } catch {
+      return false;
+    }
+  });
+  if (!knownOrigin || !APPROVAL_REVIEW_PATH.test(review.pathname)) return "unavailable";
+  if (typeof document === "undefined") return "unavailable";
+  const script = `(async () => {
+    const url = ${JSON.stringify(review.pathname)};
+    const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (!read.ok) return "unavailable";
+    const view = await read.json();
+    if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
+    const sent = await fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ decision: ${JSON.stringify(decision)}, csrfToken: view.csrfToken }),
+    });
+    const body = await sent.json().catch(() => ({}));
+    if (!sent.ok) return sent.status === 409 ? "already_decided" : "unavailable";
+    return body.state === ${JSON.stringify(decision === "approve" ? "approved" : "denied")} ? String(body.state) : "already_decided";
+  })()`;
+  for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
+    if (!guest.getURL || !guest.executeJavaScript) continue;
+    try {
+      if (new URL(guest.getURL()).origin !== review.origin) continue;
+      const state = await guest.executeJavaScript(script);
+      if (state === "approved" && decision === "approve") return "approved";
+      if (state === "already_decided" || state === "used") return "already_decided";
+      if (state === "denied" && decision === "deny") return "denied";
+      if (state === "expired" || state === "closed") return "expired";
+    } catch {
+      // A guest that is still loading cannot send the decision; try the next one.
+    }
+  }
+  return "unavailable";
+}
+
+let agentOpenedAppKey: string | null = null;
+/**
+ * True once for an app the agent just put in the pane. The chat beside an app normally follows that
+ * app's own thread; an agent's open must leave the person in the conversation that asked for it.
+ */
+export function takeAgentOpenedWorkspaceApp(appKey: string): boolean {
+  if (agentOpenedAppKey !== appKey) return false;
+  agentOpenedAppKey = null;
+  return true;
+}
+
+const samePage = (left: string, right: string) =>
+  left.replace(/\/$/, "") === right.replace(/\/$/, "");
+
+/**
+ * Show an app the agent opened in the pane beside the chat, where the person's own opens land. A deep
+ * link moves the pane to that page; the app's own address leaves an already open app where it is.
+ * False when an app fills the window: the chat is hidden then, and the agent must not rearrange it.
+ */
+export async function showWorkspaceAppBesideChat(
+  entry: ShellAppEntry,
+  url?: string,
+): Promise<boolean> {
+  if (selected && appMode === "fullPage") return false;
+  const key = shellAppKey(entry);
+  if (selectedWorkspaceAppKey() !== key) agentOpenedAppKey = key;
+  if ((await openWorkspaceApp(entry, "panel")) === null) {
+    agentOpenedAppKey = null;
+    return false;
+  }
+  if (!url || samePage(url, entry.url)) return true;
+  let target: URL;
+  try {
+    target = new URL(url);
+    if (target.origin !== new URL(entry.url).origin) return true;
+  } catch {
+    return true;
+  }
+  const navigate = (guest: WorkspaceAppGuest) => {
+    try {
+      if (!samePage(guest.getURL?.() ?? "", target.href)) void guest.loadURL?.(target.href);
+    } catch {
+      // The guest is mid-attach; its dom-ready listener below retries.
+    }
+  };
+  const guest = guestFor(entry);
+  if (guest) {
+    navigate(guest);
+    return true;
+  }
+  // A newly opened app has no guest until its pane renders; move it once the page can take a load.
+  const observer = new MutationObserver(() => {
+    const mounted = guestFor(entry);
+    if (!mounted) return;
+    observer.disconnect();
+    mounted.addEventListener("dom-ready", () => navigate(mounted), { once: true });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.setTimeout(() => observer.disconnect(), 10_000);
   return true;
 }
 

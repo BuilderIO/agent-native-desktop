@@ -14,6 +14,7 @@ import {
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
   setOpenAppChatHandler,
+  takeAgentOpenedWorkspaceApp,
   workspaceAppEntries,
   shellAppKey,
   type ShellAppEntry,
@@ -101,6 +102,7 @@ function ChatRouteLayout() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the open app so the sticky chat shows that app's thread
   useEffect(() => {
     if (appMode !== "panel" || openAppKey === null) return;
+    if (takeAgentOpenedWorkspaceApp(openAppKey)) return;
     chooseChatForApp(openAppKey);
   }, [appMode, openAppKey]);
   const workspaceAppError = useWorkspaceAppError();

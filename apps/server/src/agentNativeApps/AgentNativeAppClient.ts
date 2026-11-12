@@ -32,7 +32,13 @@ export interface AgentNativeAppTool {
 export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>()(
   "AgentNativeAppError",
   {
-    kind: Schema.Literals(["unauthorized", "forbidden", "unavailable", "protocol"]),
+    kind: Schema.Literals([
+      "unauthorized",
+      "forbidden",
+      "unavailable",
+      "protocol",
+      "arguments_too_large",
+    ]),
     message: Schema.String,
   },
 ) {}
@@ -115,7 +121,8 @@ export async function startDeviceAuthorization(
   const response = await fetchImpl(`${mcpUrl}/connect/device/start`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent" }),
+    // Without the full catalog an app exposes only its generic connector tools, none of its own actions.
+    body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent", fullCatalog: true }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok)
@@ -285,20 +292,66 @@ export async function describeApp(
   };
 }
 
+/** An app's request for the person to approve one action before it runs. */
+export interface AppActionApproval {
+  readonly url: string;
+  readonly actionName: string;
+  readonly expiresAt?: number;
+}
+
+export interface AppToolCallResult {
+  readonly isError: boolean;
+  readonly text: string;
+  readonly structured?: unknown;
+  readonly approval?: AppActionApproval;
+}
+
+// The marker an Agent-Native app sets on a call it held for the person's review.
+const APPROVAL_REVIEW_META = "agent-native/approvalReview";
+
+function approvalFromMeta(meta: unknown, mcpUrl: string): AppActionApproval | undefined {
+  if (typeof meta !== "object" || meta === null) return undefined;
+  const review = (meta as Record<string, unknown>)[APPROVAL_REVIEW_META];
+  if (typeof review !== "object" || review === null) return undefined;
+  const { url, actionName, expiresAt } = review as {
+    url?: unknown;
+    actionName?: unknown;
+    expiresAt?: unknown;
+  };
+  if (typeof url !== "string" || typeof actionName !== "string") return undefined;
+  try {
+    // An approval page on another site is not this app's to ask for.
+    if (new URL(url).origin !== new URL(mcpUrl).origin) return undefined;
+  } catch {
+    return undefined;
+  }
+  return {
+    url,
+    actionName,
+    ...(typeof expiresAt === "number" && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+  };
+}
+
 export async function callAppTool(
   connection: AgentNativeAppConnection,
   name: string,
   args: unknown,
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
-): Promise<{ readonly isError: boolean; readonly text: string; readonly structured?: unknown }> {
+): Promise<AppToolCallResult> {
   const result = (await rpc(
     connection,
     "tools/call",
     { name, arguments: args ?? {} },
     fetchImpl,
     signal,
-  )) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
+  )) as {
+    content?: unknown;
+    isError?: unknown;
+    structuredContent?: unknown;
+    _meta?: unknown;
+  } | null;
+  const approval = approvalFromMeta(result?._meta, connection.mcpUrl);
   const text = Array.isArray(result?.content)
     ? result.content
         .map((part: { type?: unknown; text?: unknown }) =>
@@ -311,6 +364,7 @@ export async function callAppTool(
     isError: result?.isError === true,
     text,
     ...(result?.structuredContent === undefined ? {} : { structured: result.structuredContent }),
+    ...(approval === undefined ? {} : { approval }),
   };
 }
 

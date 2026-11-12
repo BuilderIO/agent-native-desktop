@@ -250,6 +250,7 @@ export function createMeetingFlow(options: {
         async () => host.terminateSession(),
         async () => bound,
         sources,
+        log,
       );
       owner = run;
       if (options.onAudioLevels) {

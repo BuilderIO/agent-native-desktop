@@ -213,9 +213,8 @@ NodeTest.test("auxiliary windows are local, background, and torn down on dispose
   await f.auxiliary.showAccessibility({ title: "Access", body: "Body" });
   await f.auxiliary.showPrivacy({ screenSharing: true, captureProtected: true });
   await f.auxiliary.showPermissions(denied);
-  await f.auxiliary.showListening({ active: true, title: "Listening" });
   await f.auxiliary.showPresence({ participants: [{ name: "Ada" }] });
-  NodeAssert.equal(f.windows.length, 7);
+  NodeAssert.equal(f.windows.length, 6);
   NodeAssert.ok(
     f.optionsSeen.every(
       (o) =>
@@ -236,7 +235,7 @@ NodeTest.test("auxiliary windows are local, background, and torn down on dispose
   f.auxiliary.revoke();
   NodeAssert.ok(f.windows.every((w) => w.destroyed));
   await f.auxiliary.showStatus({ title: "Later", body: "Body" });
-  NodeAssert.equal(f.windows.length, 7);
+  NodeAssert.equal(f.windows.length, 6);
 });
 
 NodeTest.test("background proof hides every surface instead of presenting it", async () => {
@@ -578,30 +577,17 @@ NodeTest.test("privacy protection is requested honestly and only when supported"
   NodeAssert.equal(dismissable.hidden, 1);
 });
 
-NodeTest.test("listening toggles and status renders escaped local text", async () => {
+NodeTest.test("there is no listening banner: the capsule already carries the state", async () => {
+  // Retired 11/10 with Steve's P0: the "Meeting audio is being captured." banner was ours, not
+  // the reference's (its only "Listening" is the nub's own aria-label, nub-mzdBUjNK.js:6315),
+  // and the capsule bars already show the state.
   const f = fixture();
-  await f.auxiliary.showListening({ active: true, title: "Capturing" });
-  const listening = f.windows[0]!;
-  NodeAssert.match(markup(listening), /Capturing/);
-  await f.auxiliary.showListening({ active: false });
-  NodeAssert.equal(listening.hidden, 1);
   await f.auxiliary.showStatus({ title: "Note <ready>", body: "Body & more" });
-  const html = markup(f.windows[1]!);
+  const html = markup(f.windows[0]!);
   NodeAssert.match(html, /Note &lt;ready&gt;/);
   NodeAssert.match(html, /Body &amp; more/);
   NodeAssert.doesNotMatch(html, /Note <ready>/);
-});
-
-NodeTest.test("listening card is a single-row tile card with the source chrome", async () => {
-  const f = fixture();
-  await f.auxiliary.showListening({ active: true, title: "Listening" });
-  const html = markup(f.windows[0]!);
-  NodeAssert.match(html, /<body class="listening">/);
-  NodeAssert.match(html, /class="card"><div class="tile">/);
-  NodeAssert.match(html, /<div class="stack"><div class="title">Listening<\/div>/);
-  NodeAssert.match(html, /Meeting audio is being captured\./);
-  NodeAssert.match(html, /viewBox="0 0 24 24"/);
-  NodeAssert.doesNotMatch(html, /class="head"/);
+  NodeAssert.equal(f.windows.length, 1);
 });
 
 NodeTest.test("permission guide dismissal releases its host watcher", async () => {

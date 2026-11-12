@@ -20,7 +20,8 @@
     "./meeting-desktop": "./meetings/desktop.ts",
     "./meeting-surfaces": "./meetings/surfaces.ts",
     "./meeting-desktop-electron": "./meetings/electron.ts",
-    "./widgets": "./widgets/enabled.ts"
+    "./widgets": "./widgets/enabled.ts",
+    "./meeting-surface-styles": "./meetings/surface-styles.ts"
   },
   "scripts": {
     "build:voice": "node dictation/local-helper/build.ts",
