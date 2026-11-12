@@ -1175,6 +1175,10 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:decide-app-action-approval",
+      tag: WS_METHODS.appActionApprovalDecide,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

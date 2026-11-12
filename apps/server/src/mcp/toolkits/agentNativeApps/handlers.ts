@@ -156,6 +156,15 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
 
+const actionCaller = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map((invocation) => ({
+    environmentId: invocation.environmentId,
+    threadId: invocation.thread?.threadId,
+    requestNamespace: invocation.requestNamespace,
+    providerInstanceId: invocation.thread?.providerInstanceId,
+  })),
+);
+
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
 ) {
@@ -201,7 +210,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (query !== undefined && query.trim().length > 0) {
         const scope = yield* callerScope;
         const searched = yield* state.apps
-          .call(state.entry, state.connection, "tool-search", { query })
+          .call(state.entry, state.connection, "tool-search", { query }, yield* actionCaller)
           .pipe(Effect.mapError(failureFor(state.entry)));
         if (searched.isError)
           return yield* new OrchestratorMcpFailure({
@@ -264,13 +273,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const scope = yield* callerScope;
+      const caller = yield* actionCaller;
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const searched = yield* apps.call(entry, connection.value, "tool-search", { query });
+        const searched = yield* apps.call(
+          entry,
+          connection.value,
+          "tool-search",
+          { query },
+          caller,
+        );
         if (searched.isError)
           return { matches: [], candidates: [], unavailable: entry.name, approval: undefined };
         const matches = normalizeToolMatches(searched.structured ?? parseJson(searched.text));
@@ -388,14 +404,28 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
+      const caller = yield* actionCaller;
       const call = state.apps
-        .call(state.entry, state.connection, tool, args ?? {})
+        .call(state.entry, state.connection, tool, args ?? {}, caller)
         .pipe(Effect.mapError(failureFor(state.entry)));
       const scope = yield* callerScope;
-      const preCleared = !appActionAsksThePerson(tool, args);
+      const reversible = !appActionAsksThePerson(tool, args);
       const track = (held: boolean) =>
         state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);
+      const needsApproval = (
+        approval: NonNullable<AgentNativeApps.GatedAppToolCallResult["actionApproval"]>,
+      ) => ({
+        status: "needs_approval" as const,
+        kind: "desktop_action" as const,
+        ...approval,
+        app: state.entry.app,
+        appName: state.entry.name,
+        tool,
+        message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
+      });
       let result = yield* call;
+      if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
+      const preCleared = reversible || result.preCleared === true;
       let asksThePerson = !preCleared;
       // A repeat of a pre-cleared call: the chat is approving it with the person's own session, so
       // give that a moment to land before falling back to asking them.
@@ -405,6 +435,12 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           result = yield* call;
         }
         track(false);
+        if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
+        if (result.approval !== undefined && !reversible)
+          return {
+            status: "error" as const,
+            text: "The approved app action could not be cleared yet. Retry the same call with exactly the same arguments; do not ask for approval again.",
+          };
         asksThePerson = true;
       }
       // The app held this action for review. Sending, deleting and inviting wait for the person's

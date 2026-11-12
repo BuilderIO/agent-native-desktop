@@ -1,9 +1,15 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  AppActionApprovalId,
+  EnvironmentId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- the eval calls tools registered through McpHttpServer, never raw registrations
 import { McpSchema, McpServer } from "effect/ai";
 
+import { appActionAsksThePerson } from "../../apps/server/src/agentNativeApps/appActionApproval.ts";
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import * as McpHttpServer from "../../apps/server/src/mcp/McpHttpServer.ts";
@@ -13,7 +19,7 @@ import * as PreviewAutomationBroker from "../../apps/server/src/mcp/PreviewAutom
 import { layer } from "../../apps/server/src/mcp/toolkits/agentNativeApps/handlers.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 
-/** Runs the real app-call handler over an app that holds the call, without contacting an app. */
+/** Exercises server-held and app-held results through the real handler without contacting an app. */
 export const heldAppCall = Effect.fn("evaluateMcpToolUse.heldAppCall")(function* (
   args: Record<string, unknown>,
 ) {
@@ -32,15 +38,27 @@ export const heldAppCall = Effect.fn("evaluateMcpToolUse.heldAppCall")(function*
     describe: () => Effect.succeed({ instructions: "", tools: [] }),
     markRead: () => true,
     trackHeld: () => false,
-    call: () =>
-      Effect.succeed({
-        isError: true,
-        text: "Held for approval",
-        approval: {
-          url: `${entry.url}/_agent-native/mcp/approvals/test`,
-          actionName: "manage-event",
-        },
-      }),
+    call: (_entry, _connection, tool, input) =>
+      Effect.succeed(
+        appActionAsksThePerson(tool, input)
+          ? {
+              isError: false,
+              text: "Approval needed",
+              actionApproval: {
+                id: AppActionApprovalId.make("eval-approval"),
+                expiresAt: 300000,
+                arguments: input,
+              },
+            }
+          : {
+              isError: true,
+              text: "Held for approval",
+              approval: {
+                url: `${entry.url}/_agent-native/mcp/approvals/test`,
+                actionName: "manage-event",
+              },
+            },
+      ),
   });
   return yield* McpServer.McpServer.pipe(
     Effect.flatMap((server) => server.callTool({ name: "agent_native_app_call", arguments: args })),

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import type { TimelineEntry } from "../../session-logic";
 import type { ToolApprovalRequest } from "./toolApprovalRequest";
 import { PendingAppApprovals } from "./PendingAppApprovals";
@@ -16,7 +18,20 @@ vi.mock("../../localApi", () => ({
 }));
 
 const approvalState = vi.hoisted(() => ({ request: null as ToolApprovalRequest | null }));
-const decideApproval = vi.hoisted(() => vi.fn(async () => "approved" as const));
+const decideApproval = vi.hoisted(() =>
+  vi.fn<() => Promise<import("@agent-native/shell").WorkspaceAppApprovalOutcome>>(
+    async () => "approved",
+  ),
+);
+const serverDecision = vi.hoisted(() => vi.fn());
+vi.mock("../../state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  return {
+    serverEnvironment: { decideAppActionApproval: { permissionAtom: () => allowed } },
+  };
+});
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => serverDecision }));
 vi.mock("@agent-native/shell", () => ({
   decideWorkspaceAppApproval: decideApproval,
   refreshWorkspaceApps: vi.fn(),
@@ -46,7 +61,8 @@ const entries = [
 
 function setup() {
   openExternal.mockClear();
-  decideApproval.mockClear();
+  decideApproval.mockReset().mockResolvedValue("approved");
+  serverDecision.mockReset();
   approvalState.request = null;
 }
 
@@ -144,5 +160,120 @@ describe("PendingAppApprovals expiry", () => {
       expect(decideApproval).not.toHaveBeenCalled();
     }
     expect(timers.size).toBe(0);
+  });
+});
+
+describe("app decision continuations", () => {
+  const original = {
+    environmentId: EnvironmentId.make("original-environment"),
+    threadId: ThreadId.make("original-thread"),
+  };
+  const other = {
+    environmentId: EnvironmentId.make("other-environment"),
+    threadId: ThreadId.make("other-thread"),
+  };
+  const held = { ...request, actionName: "invite-event-participants" };
+  it.each([false, true])(
+    "captures the request destination before awaiting (desktop: %s)",
+    async (desktop) => {
+      setup();
+      const gate = desktop
+        ? {
+            ...held,
+            desktopAction: {
+              id: "gate",
+              app: "calendar",
+              tool: held.actionName,
+              arguments: { attendees: "a@example.com" },
+            },
+          }
+        : held;
+      let resolveDecision!: () => void;
+      if (desktop)
+        serverDecision.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolveDecision = () => resolve(AsyncResult.success(undefined));
+            }),
+        );
+      else
+        decideApproval.mockImplementation(
+          () =>
+            new Promise((resolve) => {
+              resolveDecision = () => resolve("approved");
+            }),
+        );
+      const send = vi.fn(async (_text: string, _target: typeof original | undefined) => {});
+      await using screen = await render(
+        <TimelineAppApprovalCard request={gate} threadRef={original} onSendAppMessage={send} />,
+      );
+      if (desktop) await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+      await userEvent.click(
+        page.getByRole("button", { name: "Approve invite-event-participants in Mail" }),
+      );
+      await screen.rerender(
+        <TimelineAppApprovalCard request={gate} threadRef={other} onSendAppMessage={send} />,
+      );
+      resolveDecision();
+      await vi.waitFor(() =>
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("Run it again"),
+          original,
+        ),
+      );
+      if (desktop)
+        expect(serverDecision).toHaveBeenCalledWith({
+          environmentId: original.environmentId,
+          input: { threadId: original.threadId, id: "gate", decision: "approve" },
+        });
+    },
+  );
+
+  it.each(["already_decided", "expired"] as const)(
+    "never continues a stale %s app request",
+    async (outcome) => {
+      setup();
+      decideApproval.mockResolvedValue(outcome);
+      const send = vi.fn(async () => {});
+      await using _screen = await render(
+        <TimelineAppApprovalCard request={held} threadRef={original} onSendAppMessage={send} />,
+      );
+      await userEvent.click(
+        page.getByRole("button", { name: "Deny invite-event-participants in Mail" }),
+      );
+      await expect
+        .element(
+          page.getByText(
+            outcome === "expired" ? /This request expired/ : /already decided or used/,
+          ),
+        )
+        .toBeVisible();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a failed server decision inline without continuing the agent", async () => {
+    setup();
+    serverDecision.mockResolvedValue(
+      AsyncResult.failure(Cause.fail(new Error("This approval expired."))),
+    );
+    const send = vi.fn(async () => {});
+    const gate = {
+      ...held,
+      desktopAction: {
+        id: "gate",
+        app: "calendar",
+        tool: held.actionName,
+        arguments: { attendees: "a@example.com" },
+      },
+    };
+    await using _screen = await render(
+      <TimelineAppApprovalCard request={gate} threadRef={original} onSendAppMessage={send} />,
+    );
+    await userEvent.click(
+      page.getByRole("button", { name: "Approve invite-event-participants in Mail" }),
+    );
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
   });
 });

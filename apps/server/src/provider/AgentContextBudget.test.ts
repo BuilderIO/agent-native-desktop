@@ -11,6 +11,7 @@ import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
+import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
 import {
@@ -134,6 +135,14 @@ it.effect("agent context matches the committed budget", () =>
       McpHttpServer.layerTools.pipe(
         Layer.provideMerge(McpServer.McpServer.layer),
         Layer.provide(toolHandlerServices),
+        Layer.provide(
+          Layer.mock(AgentNativeApps.AgentNativeApps)({
+            list: () => [],
+            find: () => undefined,
+            markRead: () => false,
+            trackHeld: () => false,
+          }),
+        ),
       ),
     ),
   ),
