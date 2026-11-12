@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { decideWorkspaceAppApproval, type WorkspaceAppApprovalOutcome } from "@agent-native/shell";
@@ -115,12 +116,9 @@ function ActionDecision({
       (outcome === "approved" && decision === "approve") ||
       (outcome === "denied" && decision === "deny")
     )
-      void send?.(
-        outcome === "approved"
-          ? `Approved ${request.tool} in ${request.app}. Run it again now with the same arguments.`
-          : `Denied ${request.tool} in ${request.app}. Do not run it.`,
-        target,
-      ).catch(() => setError("Could not tell the agent. Send it a message to continue."));
+      void send?.(appActionApprovalMessage(decision, request.tool, request.app), target).catch(() =>
+        setError("Could not tell the agent. Send it a message to continue."),
+      );
   };
   const submit = async (decision: "approve" | "deny") => {
     if (!allowed || state === "sending" || request.expiresAt <= Date.now()) {

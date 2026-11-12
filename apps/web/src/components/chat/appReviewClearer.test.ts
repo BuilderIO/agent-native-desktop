@@ -1,3 +1,5 @@
+import { AppActionApprovalError } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { WorkspaceAppApprovalOutcome } from "@agent-native/shell";
 import { AsyncResult } from "effect/reactivity";
@@ -96,5 +98,94 @@ describe("silent review list refreshes", () => {
     expect(clear).toHaveBeenCalledTimes(1001);
     expect(refresh).not.toHaveBeenCalled();
     expect(report).not.toHaveBeenCalled();
+  });
+});
+
+describe("pre-cleared app reviews", () => {
+  it("shares in-flight and completed clears across consumers and remounts by record id", async () => {
+    const owner = {};
+    let resolve!: (outcome: WorkspaceAppApprovalOutcome) => void;
+    const pending = new Promise<WorkspaceAppApprovalOutcome>((done) => {
+      resolve = done;
+    });
+    const clear = vi.fn(() => pending);
+    const report = vi.fn(async () => AsyncResult.success(undefined));
+    const first = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
+    const second = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
+    expect(second).toBe(first);
+    expect(appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000)).toBe(first);
+    resolve("approved");
+    expect(await first).toBe("approved");
+    expect(await appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0)).toBe(
+      "approved",
+    );
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledExactlyOnceWith("approved");
+    await appReviewClearer(owner)("env:thread:other", 10000, clear, report, 0);
+    await appReviewClearer({})("env:thread:id", 10000, clear, report, 0);
+    expect(clear).toHaveBeenCalledTimes(3);
+    await appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000);
+    expect(clear).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(["approved", "already_decided", "expired"] as const)(
+    "accepts not_found only after a successful app clear (%s)",
+    async (outcome) => {
+      const error = new AppActionApprovalError({ reason: "not_found" });
+      const result = appReviewClearer({})(
+        "id",
+        10000,
+        async () => outcome,
+        async () => AsyncResult.failure(Cause.fail(error)),
+        0,
+      );
+      if (outcome === "expired") await expect(result).rejects.toBe(error);
+      else expect(await result).toBe(outcome);
+    },
+  );
+
+  it("keeps unavailable clears for manual fallback across refetches", async () => {
+    const clearer = appReviewClearer({});
+    const clear = vi.fn(async () => "unavailable" as const);
+    const report = vi.fn(async () => AsyncResult.success(undefined));
+    expect(await clearer("id", 10000, clear, report, 0)).toBe("unavailable");
+    expect(await clearer("id", 10000, clear, report, 0, {})).toBe("unavailable");
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(clearer.needsDecision("id", 0)).toBe(true);
+  });
+
+  it("retains a rejected clear for manual fallback", async () => {
+    const clearer = appReviewClearer({});
+    const error = new Error("Could not reach the app.");
+    const clear = vi.fn(async () => {
+      throw error;
+    });
+    const report = vi.fn(async () => AsyncResult.success(undefined));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const result = clearer("id", 10000, clear, report, 0);
+      expect(clearer("id", 10000, clear, report, 0)).toBe(result);
+      await expect(result).rejects.toBe(error);
+    }
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(clearer.needsDecision("id", 0)).toBe(true);
+    expect(clearer.failure("id", 0)).toBe(error);
+  });
+
+  it("retries only a successful clear's rejected report", async () => {
+    const clearer = appReviewClearer({});
+    const clear = vi.fn(async () => "approved" as const);
+    const report = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Disconnected"))
+      .mockResolvedValue(AsyncResult.success(undefined));
+    await expect(clearer("id", 10000, clear, report, 0)).rejects.toThrow("Disconnected");
+    expect(clearer.needsDecision("id", 0)).toBe(true);
+    await expect(clearer("id", 10000, clear, report, 0)).rejects.toThrow("Disconnected");
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(await clearer("id", 10000, clear, report, 0, {})).toBe("approved");
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(2);
   });
 });
