@@ -71,9 +71,14 @@ describe("app tool presentation", () => {
       "Waiting for the app's review",
     ],
     [{ status: "held" }, "Waiting for the app's review"],
-    [{ status: "error", text: "Permission denied.\nTry again." }, "Permission denied. Try again."],
-    [{ isError: true, error: { message: "App unavailable" } }, "App unavailable"],
+    [{ status: "error", text: "Permission denied.\nTry again." }, "App action failed"],
+    [{ isError: true, error: { message: "App unavailable" } }, "App action failed"],
     [{ status: "error", text: '{"secret":"hidden"}' }, "App action failed"],
+    [
+      { status: "error", text: 'Invalid action parameters. Received: {"issueId":"private-id"}' },
+      "App action failed",
+    ],
+    [{ status: "error", message: "Issue private-id could not be found" }, "App action failed"],
     [{ apps: [] }, "Nothing found"],
     [{ tools: [1] }, "1 result"],
     [{ matches: [1, 2, 3] }, "3 results"],
@@ -87,14 +92,18 @@ describe("app tool presentation", () => {
     expect(describeAppTool("agent_native_app_call", {}, output)?.outcome).toBe(outcome);
   });
 
-  it.each(["pending", "running", "waiting", "completed", "failed"])(
-    "handles lifecycle %s",
-    (status) => {
-      expect(describeAppTool("agent_native_apps", {}, undefined, status)?.outcome).toBe(
-        status === "failed" ? "App action failed" : null,
-      );
-    },
-  );
+  it.each([
+    ["pending", "Working…"],
+    ["running", "Working…"],
+    ["waiting", "Waiting"],
+    ["completed", "Done"],
+    ["failed", "App action failed"],
+    ["declined", "Declined"],
+    ["cancelled", "Stopped"],
+    ["interrupted", "Stopped"],
+  ])("handles lifecycle %s", (status, outcome) => {
+    expect(describeAppTool("agent_native_apps", {}, undefined, status)?.outcome).toBe(outcome);
+  });
 
   it.each(["apps", "app_tools", "tool_search", "app_call", "app_open"])(
     "keeps %s summaries independent of opaque provider text",
@@ -106,7 +115,7 @@ describe("app tool presentation", () => {
           [{ type: "text", text: '{"private":"data"}' }],
           "completed",
         )?.outcome,
-      ).toBeNull();
+      ).toBe("Done");
     },
   );
 
@@ -126,12 +135,14 @@ describe("app tool presentation", () => {
       },
     };
     expect(describeAppTool("agent_native_app_call", hostile, output)).toEqual({
+      appName: "App",
       title: "App · App action",
       outcome: "Done",
     });
     const revoked = Proxy.revocable({}, {});
     revoked.revoke();
     expect(describeAppTool("agent_native_app_call", revoked.proxy, revoked.proxy)).toEqual({
+      appName: "App",
       title: "App · App action",
       outcome: null,
     });

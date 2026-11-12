@@ -170,6 +170,8 @@ export function workEntryAppTool(entry: WorkLogPresentationEntry) {
   return describeAppTool(
     item?.type === "dynamic_tool" ? (item.toolName ?? item.title) : workEntryToolName(entry),
     workEntryToolInput(entry),
+    workEntryToolOutput(entry),
+    entry.toolLifecycleStatus,
   );
 }
 
@@ -544,7 +546,17 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
+  const appEntries: WorkLogPresentationEntry[] = [];
+  const appNames = new Set<string>();
+  let appTitle = "";
   for (const entry of entries) {
+    const appTool = workEntryAppTool(entry);
+    if (appTool) {
+      appEntries.push(entry);
+      appNames.add(appTool.appName === "App" ? "workspace apps" : appTool.appName);
+      appTitle = appTool.title;
+      continue;
+    }
     const t3Action = resolveT3McpSummaryAction(
       workEntryToolName(entry),
       t3ToolSummaryCall(entry).input,
@@ -592,13 +604,25 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
       `Used ${formattedNames}${allIntegrations ? ` ${sourceNames.length === 1 ? "integration" : "integrations"}` : ""}`,
     );
   }
+  if (appEntries.length > 0) {
+    const names = [...appNames];
+    const formattedNames =
+      names.length < 3
+        ? names.join(" and ")
+        : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+    labels.unshift(entries.length === 1 ? appTitle : `Used ${formattedNames}`);
+  }
   const sourcedCount = entries.filter(
     (entry) =>
+      workEntryAppTool(entry) === null &&
       entry.toolSource !== undefined &&
       resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
   ).length;
   const remainingCount =
-    entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);
+    entries.length -
+    appEntries.length -
+    sourcedCount -
+    selected.reduce((count, group) => count + group.count, 0);
   if (remainingCount > 0) {
     labels.push(`Performed ${remainingCount} other ${remainingCount === 1 ? "action" : "actions"}`);
   }
@@ -609,7 +633,12 @@ export function summarizeToolGroup(entries: ReadonlyArray<WorkLogPresentationEnt
     sentenceLabels.length < 3
       ? sentenceLabels.join(" and ")
       : `${sentenceLabels.slice(0, -1).join(", ")}, and ${sentenceLabels.at(-1)}`;
-  return { summary, hasFailure: summaries.some((group) => group.failedCount > 0) };
+  return {
+    summary,
+    hasFailure:
+      appEntries.some(workEntryDisplayIndicatesToolFailure) ||
+      summaries.some((group) => group.failedCount > 0),
+  };
 }
 
 export function toolGroupSummaryKind(

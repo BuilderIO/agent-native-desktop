@@ -102,7 +102,7 @@ function StructuredValue({
   );
 }
 
-function useFetchedTurnItem(
+function useResolvedTurnItem(
   projectedItem: OrchestrationV2ProjectedTurnItem,
   environmentId: EnvironmentId,
   source: TurnItemSource | undefined,
@@ -123,6 +123,21 @@ function useFetchedTurnItem(
   );
   const fetchedItem = detail.data?.item;
   const item = fetchedItem?.type === wireItem.type ? fetchedItem : wireItem;
+  return { item, wireItem, fetches, detail };
+}
+
+function useFetchedTurnItem(
+  projectedItem: OrchestrationV2ProjectedTurnItem,
+  environmentId: EnvironmentId,
+  source: TurnItemSource | undefined,
+  skip = false,
+) {
+  const { item, wireItem, fetches, detail } = useResolvedTurnItem(
+    projectedItem,
+    environmentId,
+    source,
+    skip,
+  );
   return {
     item,
     output: {
@@ -271,8 +286,13 @@ export function AppToolInspector({
   readonly summary: NonNullable<ReturnType<typeof describeAppTool>>;
   readonly showTitle?: boolean;
 }) {
+  const { item } = useResolvedTurnItem(props.projectedItem, props.environmentId, props.source);
+  const fetchedSummary =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
   return (
-    <AppToolDisclosure summary={summary} showTitle={showTitle}>
+    <AppToolDisclosure summary={fetchedSummary ?? summary} showTitle={showTitle}>
       <RawV2ItemInspector {...props} />
     </AppToolDisclosure>
   );
