@@ -97,13 +97,12 @@ function ThreadAppApprovals({
   useEffect(() => {
     if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
   }, [nextExpiry]);
-  const visible = items.filter((item) => item.kind !== "app_review" || !item.preCleared);
-  if (visible.length === 0 && sendError === null) return null;
+  if (items.length === 0 && sendError === null) return null;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>
         <View className="gap-3 px-4 pb-3">
-          {visible.map((request) => (
+          {items.map((request) => (
             <AppApprovalCard
               key={JSON.stringify([request.id, request.app, request.tool, request.arguments])}
               request={request}
@@ -187,7 +186,8 @@ function AppApprovalCard({
       {request.kind === "app_review" ? (
         <>
           <Text className="font-sans text-sm leading-normal text-foreground-secondary">
-            {request.app} is waiting for a review. Open it in the desktop app pane to continue.
+            {request.app} is holding this for review. Open it in the desktop app, or open the review
+            page.
           </Text>
           {request.url?.startsWith("https://") ? (
             <Button
