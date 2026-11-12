@@ -240,10 +240,14 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
     }
   }
   function noticeLinks(): [string, string][] {
-    return [
+    const links: [string, string][] = [
       ["start", noticeJoinApp ? `Join ${noticeJoinApp}` : "Take notes"],
-      ["dismiss", "Dismiss notification"],
     ];
+    // Note-only action: it starts the note and never opens the meeting, so a user already in the call
+    // records without relaunching the call app (Steve 11-12, rows 277/280).
+    if (noticeJoinApp && noticeJoinUrl) links.push(["note", "Take notes"]);
+    links.push(["dismiss", "Dismiss notification"]);
+    return links;
   }
   function armOfferExpiry() {
     if (!recordingOffer || noticeCalendar !== false || offerHovered) return;
@@ -355,6 +359,8 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
   const actions: Record<string, () => void> = {
     new: () => options.actions.newNote(),
     start: acceptRecording,
+    // The note-only action: the recording path only, never the join launch.
+    note: acceptRecording,
     stop: () => options.actions.stopRecording(),
     notes: () => options.actions.openNotes(),
     settings: () => options.actions.openSettings(),

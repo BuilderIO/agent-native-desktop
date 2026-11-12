@@ -2075,3 +2075,46 @@ NodeTest.test("late launch completion cannot start notes for a replacement notic
     f.surfaces.dispose();
   }
 });
+
+NodeTest.test("a note can be started from a notice without reopening the meeting", async () => {
+  // The reference notice offers a note-only action beside the join action: starting a note never opens
+  // the meeting, so a user already in the call records without relaunching it. Ours had a single
+  // control that always opened the meeting link first (Steve 11-12, rows 277/280).
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA test already in call",
+    "upcoming",
+    undefined,
+    "Zoom",
+    true,
+    "QA test already in call",
+    "Zoom",
+    "https://zoom.us/j/123",
+  );
+  const notice = f.windows.at(-1)!;
+  notice.navigate(notice.action("note"));
+  NodeAssert.deepEqual(f.joinOpens, []);
+  NodeAssert.deepEqual(f.calls, ["start"]);
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the notice's primary press still joins and then starts the note", async () => {
+  // The primary press still opens the meeting and then starts the note; that behaviour stays.
+  const f = fixture();
+  await f.surfaces.showAskToRecord(
+    "QA test primary",
+    "upcoming",
+    undefined,
+    "Zoom",
+    true,
+    "QA test primary",
+    "Zoom",
+    "https://zoom.us/j/123",
+  );
+  const notice = f.windows.at(-1)!;
+  notice.navigate(notice.action("start"));
+  await Promise.resolve();
+  NodeAssert.deepEqual(f.joinOpens, ["https://zoom.us/j/123"]);
+  NodeAssert.deepEqual(f.calls, ["start"]);
+  f.surfaces.dispose();
+});

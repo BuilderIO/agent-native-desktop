@@ -175,6 +175,10 @@ function MeetingOffer(props: Props & { prefix: string }) {
   );
 }
 function MeetingNotice(props: Props & { prefix: string }) {
+  // Look the dismiss link up by id: the note-only action sits between the primary and the X, so an
+  // index would point the X at the wrong action.
+  const dismissAction = props.links.find(([id]) => id === "dismiss");
+  const noteOnly = props.links.find(([id]) => id === "note");
   const phase = { upcoming: "Starting soon", started: "Meeting detected", ended: "Meeting ended" }[
     props.noticePhase
   ];
@@ -205,11 +209,20 @@ function MeetingNotice(props: Props & { prefix: string }) {
         sublabel ? h("span", { className: "primary-sub" }, sublabel) : null,
       ),
     ),
-    h(
-      ActionLink,
-      { action: props.links[1]!, prefix: props.prefix, className: "dismiss" },
-      h(IconX, { size: 14 }),
-    ),
+    noteOnly
+      ? h(
+          ActionLink,
+          { action: noteOnly, prefix: props.prefix, className: "note-only" },
+          "Take notes",
+        )
+      : null,
+    dismissAction
+      ? h(
+          ActionLink,
+          { action: dismissAction, prefix: props.prefix, className: "dismiss" },
+          h(IconX, { size: 14 }),
+        )
+      : null,
   );
 }
 function RecordingPill(props: Props & { prefix: string }) {
