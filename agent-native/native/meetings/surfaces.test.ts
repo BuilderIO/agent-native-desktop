@@ -2791,7 +2791,7 @@ NodeTest.test("an idle state without a warning still clears the pill", async () 
 NodeTest.test(
   "a notice with no join link says it takes the note without a meeting app",
   async () => {
-    // Steve's three Zoom states (rows 280): the log has to distinguish "opened the meeting link" from
+    // The reported three call states: the log has to distinguish "opened the meeting link" from
     // "started the note and touched no meeting app", or a readback cannot tell which control fired.
     const f = fixture();
     await f.surfaces.showAskToRecord("QA no link", "started");
@@ -2862,6 +2862,26 @@ NodeTest.test("a launch that settles while the notice is still up logs no stop l
     f.logLines.some((line) => line.includes("the press did not start the note")),
     false,
     `a successful press must not log a stop line: ${JSON.stringify(f.logLines)}`,
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the call offer's Take notes press names its own surface in the log", async () => {
+  // The offer card is the other place a "Take notes" press can happen with no meeting link. Its line
+  // must not read as the notice window's, and it must not be silent.
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA offer", "started", undefined, undefined, false);
+  const offer = f.windows[0]!;
+  offer.navigate(offer.action("start"));
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts from the card");
+  NodeAssert.ok(
+    f.logLines.includes("offer: starting the note without a meeting link"),
+    `expected the offer line, got ${JSON.stringify(f.logLines)}`,
+  );
+  NodeAssert.equal(
+    f.logLines.some((line) => line.startsWith("notice: starting the note")),
+    false,
+    "the card's line must not read as the notice window's",
   );
   f.surfaces.dispose();
 });
