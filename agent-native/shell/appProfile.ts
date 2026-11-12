@@ -230,7 +230,9 @@ export const LOOPBACK_FIXTURE_ORIGIN = "http://127.0.0.1:4173";
 export const LABS_ORIGIN = "https://labs.agent-native.com";
 
 export const CRM_BETA_ORIGIN = "https://beta.crm-2.agent-native.com";
-export const SLIDES_BETA_ORIGIN = "https://beta.slides.agent-native.com";
+// Slides used to run on its own beta host here. Steve 11-11: point Slides at Labs like the other nine apps, with the
+// replica path /decks-2 - no new beta site, no DNS. The beta origin is therefore no longer allowed for a desktop app
+// (appProfile.test.ts pins that), so the constant is gone rather than left as an unused escape hatch.
 
 export const PROOF_ORIGIN_ALLOWLIST: AppOriginAllowlist = {
   origins: [LOOPBACK_FIXTURE_ORIGIN, CRM_BETA_ORIGIN],
@@ -322,8 +324,8 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
         displayName: "Slides",
         icon: "presentation",
         catalogId: "slides",
-        origin: SLIDES_BETA_ORIGIN,
-        startPath: "/",
+        origin: LABS_ORIGIN,
+        startPath: "/decks-2",
         capabilities: ["preview"],
         source: "workspace-app",
       },

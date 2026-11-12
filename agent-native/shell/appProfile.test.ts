@@ -270,17 +270,18 @@ it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", ()
     "/meeting-notes-2",
     "/voice-2",
     "/clips",
-    "/",
+    "/decks-2",
   ]);
-  const labs = entries.slice(0, 9);
-  for (const entry of labs) {
+  // Steve 11-11: Slides is the tenth Labs app now, so every desktop app must be on the Labs origin - the loop covers
+  // all ten instead of the nine it covered while Slides still pointed at its own beta host.
+  for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
   expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(10);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
-  expect(entries[9]?.url).toBe("https://beta.slides.agent-native.com/");
-  expect(appOriginForProfile(entries[9]!.profileId)).toBe("https://beta.slides.agent-native.com");
+  expect(entries[9]?.url).toBe("https://labs.agent-native.com/decks-2");
+  expect(appOriginForProfile(entries[9]!.profileId)).toBe("https://labs.agent-native.com");
   expect(
     checkAppOrigin("https://labs.agent-native.com.evil.test", DESKTOP_ORIGIN_ALLOWLIST).ok,
   ).toBe(false);
@@ -288,6 +289,10 @@ it("maps nine Labs apps onto the shared Labs origin and Slides onto its own", ()
     false,
   );
   expect(checkAppOrigin("https://beta.clips.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
+    false,
+  );
+  // The old Slides host must not stay reachable: a leftover allowlist entry would let a beta build load in the app.
+  expect(checkAppOrigin("https://beta.slides.agent-native.com", DESKTOP_ORIGIN_ALLOWLIST).ok).toBe(
     false,
   );
 });
