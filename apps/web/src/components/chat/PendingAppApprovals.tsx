@@ -29,7 +29,7 @@ export function ThreadAppApprovals({
   const [now, setNow] = useState(Date.now);
   const items = query.data?.filter((item) => item.expiresAt > now) ?? [];
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tool markers invalidate the server's authoritative pending list
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- app tool status changes invalidate the server's authoritative pending list
   useEffect(() => {
     if (refreshKey === "[]") return;
     refresh();

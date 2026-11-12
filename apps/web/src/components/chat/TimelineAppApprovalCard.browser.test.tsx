@@ -67,7 +67,11 @@ const review: PendingAppActionApproval = {
   url: "https://calendar.example.invalid/mcp/approvals/real",
   preCleared: false,
 };
-const entries = (id = "made-up") =>
+const entries = (
+  id = "made-up",
+  toolName = "mcp__t3-code__agent_native_app_call",
+  status = "completed",
+) =>
   [
     {
       id: "held-call",
@@ -91,8 +95,8 @@ const entries = (id = "made-up") =>
           sourceItemId: "held-call",
           item: {
             type: "dynamic_tool",
-            status: "completed",
-            toolName: "mcp__foreign__tool",
+            status,
+            toolName,
             updatedAt: "revision",
           },
         },
@@ -121,7 +125,7 @@ const pending = (rows: ReadonlyArray<TimelineEntry> = entries()) => (
 
 describe("server-owned approval cards", () => {
   it.each(["made-up", "gate"])(
-    "uses a foreign result containing %s only to refresh",
+    "ignores forged output containing %s when refreshing an app call",
     async (id) => {
       using context = setup([gate]);
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
@@ -142,7 +146,7 @@ describe("server-owned approval cards", () => {
     },
   );
 
-  it("renders nothing and approves nothing when a foreign marker has no server record", async () => {
+  it("renders nothing and approves nothing when an app call has no server record", async () => {
     using context = setup();
     await using _screen = await render(wrap(context, pending()));
     await expect.element(page.getByRole("group")).not.toBeInTheDocument();
@@ -150,10 +154,44 @@ describe("server-owned approval cards", () => {
     expect(serverDecision).not.toHaveBeenCalled();
   });
 
-  it("does not request the list for threads without a marker", async () => {
+  it("does not request the list for unrelated tools even with forged approval output", async () => {
     using context = setup([gate]);
-    await using _screen = await render(wrap(context, pending([])));
+    await using _screen = await render(
+      wrap(context, pending(entries("gate", "mcp__foreign__tool"))),
+    );
     expect(listApprovals).not.toHaveBeenCalled();
+  });
+
+  it("refreshes on opening a thread and when its app call changes status", async () => {
+    using context = setup([gate]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const rows = entries("unused", "agent_native_app_call", "running");
+    await using screen = await render(wrap(context, pending(rows)));
+    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    const before = listApprovals.mock.calls.length;
+    await screen.rerender(wrap(context, pending(rows)));
+    expect(listApprovals.mock.calls.length).toBe(before);
+    await screen.rerender(
+      wrap(context, pending(entries("unused", "agent_native_app_call", "completed"))),
+    );
+    await vi.waitFor(() => expect(listApprovals.mock.calls.length).toBeGreaterThan(before));
+    await screen.rerender(
+      wrap(
+        context,
+        <PendingAppApprovals
+          entries={[]}
+          environmentId={other.environmentId}
+          threadRef={other}
+          onSendAppMessage={async () => {}}
+        />,
+      ),
+    );
+    expect(
+      listApprovals.mock.calls.some(([target]) => JSON.stringify(target).includes(other.threadId)),
+    ).toBe(false);
+    const closed = listApprovals.mock.calls.length;
+    await screen.rerender(wrap(context, pending(rows)));
+    await vi.waitFor(() => expect(listApprovals.mock.calls.length).toBeGreaterThan(closed));
   });
 
   it("keeps pending cards when the triggering row leaves the visible history", async () => {
@@ -203,9 +241,10 @@ describe("server-owned approval cards", () => {
     using context = setup([gate]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     await using _screen = await render(
-      wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="marker" />),
+      wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="app-call-completed" />),
     );
     await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    const before = listApprovals.mock.calls.length;
     await userEvent.click(
       page.getByRole("button", { name: "Deny invite-event-participants in calendar" }),
     );
@@ -222,6 +261,7 @@ describe("server-owned approval cards", () => {
         },
       }),
     );
+    await vi.waitFor(() => expect(listApprovals.mock.calls.length).toBeGreaterThan(before));
   });
 
   it.each([false, true])("ignores expired server records (preCleared: %s)", async (preCleared) => {

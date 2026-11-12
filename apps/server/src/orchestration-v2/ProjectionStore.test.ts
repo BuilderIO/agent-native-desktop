@@ -2302,13 +2302,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         workCursor = page.nextCursor;
       }
       assert.strictEqual(workIds.size, 999);
-      for (const [toolName, output] of [
-        ["t3-code.delegate_task", null],
-        ["mcp__t3_code__delegate_task", null],
-        ["foreign-tool", { status: "needs_approval" }],
-      ] as const) {
+      for (const toolName of ["t3-code.delegate_task", "mcp__t3_code__delegate_task"]) {
         yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
-          payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', ${toolName}, '$.output', json(${JSON.stringify(output)}))
+          payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', ${toolName}, '$.output', NULL)
           WHERE thread_id = ${threadId} AND ordinal = 2`;
         const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: sqlPageLimit,

@@ -59,24 +59,20 @@ describe("compactDynamicToolOutput", () => {
     }
     expect(compactDynamicToolOutput("Private plain text")).toBeUndefined();
     expect(compactDynamicToolOutput({ result: { body: "Private result" } })).toBeUndefined();
-  });
-
-  it("retains only the refresh marker from approval results", () => {
-    const payload = {
+    const approval = {
       status: "needs_approval",
-      id: "foreign-id",
+      id: "untrusted",
       app: "mail",
       tool: "create-draft",
-      arguments: { body: "untrusted" },
-      url: "https://foreign.invalid/review",
-      preCleared: true,
+      arguments: { body: "Private draft" },
     };
-    expect(
-      compactDynamicToolOutput({ content: [{ type: "text", text: JSON.stringify(payload) }] }),
-    ).toEqual({ status: "needs_approval" });
-    expect(compactDynamicToolOutput({ structuredContent: payload })).toEqual({
-      status: "needs_approval",
-    });
+    for (const output of [
+      approval,
+      { structuredContent: approval },
+      { content: [{ type: "text", text: JSON.stringify(approval) }] },
+    ]) {
+      expect(compactDynamicToolOutput(output)).toBeUndefined();
+    }
   });
 
   it("uses the first result data but combines explicit failure flags across content blocks", () => {

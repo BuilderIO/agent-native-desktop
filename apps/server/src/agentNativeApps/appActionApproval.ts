@@ -64,7 +64,6 @@ const HTTP_METHODS = new Set([
   "CONNECT",
   "TRACE",
 ]);
-const PATH_ASKS = new Set(["send", "trash", "delete", "invite", "share", "forward"]);
 const READ_VERBS = new Set(["list", "get", "search", "view", "read", "find", "count"]);
 
 const words = (text: string): ReadonlyArray<string> =>
@@ -84,27 +83,52 @@ const asks = (text: string): boolean => {
   );
 };
 
+const mentionsContact = (value: unknown): boolean => {
+  if (typeof value === "string") {
+    let decoded = value;
+    try {
+      decoded = decodeURIComponent(value);
+    } catch {}
+    return /sendUpdates|sendNotifications|attendees|\/send(?:$|[^a-z])/i.test(decoded);
+  }
+  if (Array.isArray(value)) return value.some(mentionsContact);
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(value).some(
+    ([key, child]) => mentionsContact(key) || mentionsContact(child),
+  );
+};
+
+const rawRequestAsks = (record: Record<string, unknown>): boolean | undefined => {
+  const paths = [record.path, record.url, record.endpoint].filter(
+    (path): path is string => typeof path === "string",
+  );
+  if (typeof record.method !== "string" || paths.length === 0) return undefined;
+  const method = record.method.trim().toUpperCase();
+  if (method === "GET" || method === "HEAD") return false;
+  if (method !== "POST" || mentionsContact([paths, record.query, record.body])) return true;
+  return !paths.every((path) => {
+    let pathname = path.split(/[?#]/, 1)[0] ?? "";
+    try {
+      pathname = new URL(path, "https://request.invalid").pathname;
+    } catch {}
+    return (
+      /\/(?:search|query)$/.test(pathname) ||
+      /\/(?:threads|messages)\/[^/]+\/modify$/.test(pathname) ||
+      /\/batchModify$/.test(pathname)
+    );
+  });
+};
+
 const argumentsAsk = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   if (Array.isArray(value)) return value.some((item) => argumentsAsk(item));
   const record = value as Record<string, unknown>;
   const method = typeof record.method === "string" ? record.method.toUpperCase() : "";
+  const raw = rawRequestAsks(record);
+  if (raw !== undefined) return raw;
   if (HTTP_METHODS.has(method)) {
     if (method === "GET" || method === "HEAD") return false;
     if (method === "DELETE") return true;
-    if (
-      [record.path, record.url, record.endpoint].some((path) => {
-        if (typeof path !== "string") return false;
-        let pathname = path.split(/[?#]/, 1)[0] ?? "";
-        try {
-          pathname = new URL(path).pathname;
-        } catch {
-          /* Relative request path. */
-        }
-        return words(pathname).some((word) => PATH_ASKS.has(word));
-      })
-    )
-      return true;
   }
   return Object.entries(record).some(([key, child]) => {
     const name = key.toLowerCase();
@@ -124,5 +148,10 @@ const argumentsAsk = (value: unknown): boolean => {
   });
 };
 
-export const appActionAsksThePerson = (tool: string, args: unknown): boolean =>
-  !READ_VERBS.has(words(tool)[0] ?? "") && (asks(tool) || argumentsAsk(args));
+export const appActionAsksThePerson = (tool: string, args: unknown): boolean => {
+  if (typeof args === "object" && args !== null && !Array.isArray(args)) {
+    const raw = rawRequestAsks(args as Record<string, unknown>);
+    if (raw !== undefined) return raw;
+  }
+  return !READ_VERBS.has(words(tool)[0] ?? "") && (asks(tool) || argumentsAsk(args));
+};

@@ -6,6 +6,73 @@ describe("appActionAsksThePerson", () => {
   it.each([
     [
       "provider-api-request",
+      {
+        method: "POST",
+        path: "/calendars/primary/events",
+        query: "sendUpdates=all",
+        body: '{"attendees":[{"email":"a@example.com"}]}',
+      },
+      true,
+    ],
+    ["provider-api-request", { method: "POST", path: "/calendars/primary/events" }, true],
+    ["provider-api-request", { method: "PATCH", path: "/contacts/search" }, true],
+    ["provider-api-request", { method: "POST", path: "/contacts/query" }, false],
+    [
+      "provider-api-request",
+      { method: "post", url: "https://example.com/contacts/search?limit=10" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/messages/123/modify" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/messages/batchModify" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", query: "sendUpdates=all" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/query?sendNotifications=false" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", body: '{"attendees":[]}' },
+      true,
+    ],
+    [
+      "provider-api-request",
+      {
+        method: "POST",
+        path: "/gmail/v1/users/me/threads/123/modify",
+        body: { nested: { sendNotifications: false } },
+      },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", query: "next=%2Fmessages%2Fsend" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", body: '{"endpoint":"/messages/send"}' },
+      true,
+    ],
+    ["provider-api-request", { method: "POST", path: "/messages/send/search" }, true],
+    ["get-provider-api-request", { method: "POST", path: "/events" }, true],
+    ["send-request", { method: "GET", path: "/messages/send", body: { attendees: ["a"] } }, false],
+    ["send-request", { method: "HEAD", path: "/events?sendUpdates=all" }, false],
+    ["provider-api-request", { method: "PROPFIND", path: "/items" }, true],
+    [
+      "provider-api-request",
       { method: "POST", path: "/gmail/v1/users/me/threads/123/modify" },
       false,
     ],
@@ -15,7 +82,7 @@ describe("appActionAsksThePerson", () => {
     ["provider-api-request", { method: "GET", path: "/messages/send" }, false],
     ["provider-api-request", { method: "HEAD", url: "https://example.com/messages/delete" }, false],
     ["provider-api-request", { method: "PATCH", endpoint: "/messages/batchDelete" }, true],
-    ["provider-api-request", { method: "PUT", path: "/items/123" }, false],
+    ["provider-api-request", { method: "PUT", path: "/items/123" }, true],
     ["provider-api-request", { method: "POST" }, false],
     ["post-comment", {}, true],
     ["add-comment", { issueId: "i1", body: "Hello" }, true],
