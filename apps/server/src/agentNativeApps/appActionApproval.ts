@@ -14,13 +14,45 @@ const ASKS = new Set([
   "purge",
   "invite",
   "share",
+  "comment",
+  "post",
+  "publish",
+  "notify",
+  "message",
+  "mention",
+  "remove",
+  "revoke",
+  "cancel",
+  "unshare",
+  "empty",
 ]);
 /** Writing a draft of a reply or forward sends nothing. */
-const DRAFTABLE = new Set(["reply", "forward"]);
+const DRAFTABLE = new Set([
+  "reply",
+  "forward",
+  "comment",
+  "post",
+  "publish",
+  "notify",
+  "message",
+  "mention",
+  "email",
+]);
 /** Argument keys that name what a multi-purpose tool will do, as in `operation: { type: "send" }`. */
 const VERB_KEYS = new Set(["type", "action", "operation", "op", "command", "method"]);
 /** People named here are sent an invitation by the app. */
-const INVITED_KEYS = new Set(["attendees", "addattendees", "guests", "invitees"]);
+const INVITED_KEYS = new Set([
+  "attendees",
+  "addattendees",
+  "guests",
+  "invitees",
+  "mentions",
+  "recipients",
+  "participants",
+  "sendnotifications",
+  "sendnotification",
+  "notifyattendees",
+]);
 const READ_VERBS = new Set(["list", "get", "search", "view", "read", "find", "count"]);
 
 const words = (text: string): ReadonlyArray<string> =>
@@ -33,7 +65,11 @@ const words = (text: string): ReadonlyArray<string> =>
 const asks = (text: string): boolean => {
   const found = words(text);
   const drafting = found.includes("draft") && !found.includes("send");
-  return found.some((word) => ASKS.has(word) && !(drafting && DRAFTABLE.has(word)));
+  return found.some(
+    (word, index) =>
+      (ASKS.has(word) || (word === "email" && index === 0)) &&
+      !(drafting && DRAFTABLE.has(word) && (index > 0 || word === "reply" || word === "forward")),
+  );
 };
 
 const argumentsAsk = (value: unknown): boolean => {
@@ -44,7 +80,8 @@ const argumentsAsk = (value: unknown): boolean => {
     if (VERB_KEYS.has(name) && typeof child === "string" && asks(child)) return true;
     if (
       INVITED_KEYS.has(name) &&
-      ((Array.isArray(child) && child.length > 0) ||
+      (child === true ||
+        (typeof child === "object" && child !== null && Object.keys(child).length > 0) ||
         (typeof child === "string" && child.trim().length > 0))
     )
       return true;

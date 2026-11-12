@@ -434,6 +434,9 @@ describe("app action approval authorization", () => {
       const result = yield* client[WS_METHODS.appActionApprovalDecide]({
         threadId: ThreadId.make("thread"),
         id: AppActionApprovalId.make("approval"),
+        app: "calendar",
+        tool: "cancel-event",
+        arguments: { eventId: "event" },
         decision: "approve",
       }).pipe(Effect.result);
       expect(result._tag).toBe(granted ? "Success" : "Failure");

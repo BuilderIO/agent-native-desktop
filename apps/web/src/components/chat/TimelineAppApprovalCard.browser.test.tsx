@@ -53,7 +53,11 @@ const entries = [
       tone: "tool",
       projectedItem: {
         sourceItemId: "held-call",
-        item: { type: "dynamic_tool", status: "completed", toolName: "agent_native_app_call" },
+        item: {
+          type: "dynamic_tool",
+          status: "completed",
+          toolName: "mcp__t3-code__agent_native_app_call",
+        },
       },
     },
   },
@@ -224,7 +228,14 @@ describe("app decision continuations", () => {
       if (desktop)
         expect(serverDecision).toHaveBeenCalledWith({
           environmentId: original.environmentId,
-          input: { threadId: original.threadId, id: "gate", decision: "approve" },
+          input: {
+            threadId: original.threadId,
+            id: "gate",
+            app: "calendar",
+            tool: held.actionName,
+            arguments: { attendees: "a@example.com" },
+            decision: "approve",
+          },
         });
     },
   );
