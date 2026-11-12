@@ -3,6 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Tool } from "effect/ai";
+import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { assert, expect, it } from "@effect/vitest";
 import { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -25,12 +27,39 @@ import {
   shellRequest,
   summarize,
   t3SystemAppend,
+  t3Default,
   t3SubagentContext,
   withDevices,
 } from "./run.ts";
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
+
+it("returns distinct PNG artifacts for the advertised preview capture fallback", () => {
+  const sample = makeSample(
+    childCase,
+    buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+  );
+  const advertised = sample.base.t3.filter((tool) => tool.name === "mcp__t3-code__preview_capture");
+  assert.lengthOf(advertised, 1);
+  assert.equal(
+    advertised[0]?.description,
+    Tool.getDescription(PreviewToolkit.tools.preview_capture),
+  );
+  const input = { url: "http://localhost:5733/clone" };
+  const first = t3Default(sample, "preview_capture", input);
+  const second = t3Default(sample, "preview_capture", input);
+  assert.containSubset(first, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-1.png",
+  });
+  assert.containSubset(second, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-2.png",
+  });
+});
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
