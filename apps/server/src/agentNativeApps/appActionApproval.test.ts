@@ -84,6 +84,39 @@ describe("appActionAsksThePerson", () => {
     ["provider-api-request", { method: "PATCH", endpoint: "/messages/batchDelete" }, true],
     ["provider-api-request", { method: "PUT", path: "/items/123" }, true],
     ["provider-api-request", { method: "POST" }, false],
+    ...["method", "Method", "METHOD", "mEtHoD"].flatMap((method) =>
+      ["path", "url", "endpoint"].flatMap((key) =>
+        [key, key.toUpperCase(), key[0]!.toUpperCase() + key.slice(1)].flatMap((path) =>
+          (
+            [
+              ["DELETE", "/events/1", true],
+              ["POST", "/unknown", true],
+              ["POST", "/contacts/search", false],
+              ["POST", "/gmail/v1/users/me/messages/123/modify", false],
+              ["POST", "/gmail/v1/users/me/threads/123/modify", false],
+              ["GET", "/messages/send", false],
+            ] as const
+          ).map<[string, Record<string, unknown>, boolean]>(([verb, target, expected]) => [
+            "provider-api-request",
+            { [method]: verb, [path]: target },
+            expected,
+          ]),
+        ),
+      ),
+    ),
+    ...["query", "body"].flatMap((key) =>
+      [key, key.toUpperCase(), key[0]!.toUpperCase() + key.slice(1)].map<
+        [string, Record<string, unknown>, boolean]
+      >((name) => [
+        "provider-api-request",
+        { Method: "POST", Path: "/contacts/search", [name]: "sendUpdates=all" },
+        true,
+      ]),
+    ),
+    ["provider-api-request", { method: "DELETE", Method: "GET", path: "/events/1" }, true],
+    ["provider-api-request", { method: "GET", Method: "DELETE", path: "/events/1" }, true],
+    ["provider-api-request", { method: "POST", path: "/events", Path: "/x/search" }, true],
+    ["provider-api-request", { method: "POST", path: "/x/search", Path: "/events" }, true],
     ["post-comment", {}, true],
     ["add-comment", { issueId: "i1", body: "Hello" }, true],
     ["add-comment", { documentId: "d1", content: "Hello", mentions: ["a@example.com"] }, true],
@@ -185,6 +218,7 @@ describe("appActionAsksThePerson", () => {
     if (expected) {
       for (const extra of [
         { method: "GET", path: "/" },
+        { Method: "GET", Path: "/" },
         { method: "POST", path: "/x/search" },
         { type: "draft" },
         { draft: true },
