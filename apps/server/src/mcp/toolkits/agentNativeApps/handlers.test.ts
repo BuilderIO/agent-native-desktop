@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AppActionApprovalId,
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -95,19 +96,7 @@ const run = <A, E>(
       tool: string,
       args: unknown,
       entry: typeof calendar,
-    ) => Effect.Effect<
-      {
-        readonly isError: boolean;
-        readonly text: string;
-        readonly structured?: unknown;
-        readonly approval?: {
-          readonly url: string;
-          readonly actionName: string;
-          readonly expiresAt?: number;
-        };
-      },
-      AgentNativeAppError
-    >;
+    ) => Effect.Effect<AgentNativeApps.GatedAppToolCallResult, AgentNativeAppError>;
     readonly describe?: () => Effect.Effect<
       {
         readonly instructions: string;
@@ -864,6 +853,127 @@ describe("a write the app holds for review", () => {
       { call: () => Effect.succeed(held) },
     ),
   );
+
+  it.effect("renders the server gate with exact arguments and no app review URL", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { attendees: "a@example.com" },
+            }),
+          );
+          expect(result).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "gate",
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { attendees: "a@example.com" },
+            expiresAt: 300000,
+          });
+          expect(result.message).toContain("Stop here");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            actionApproval: {
+              id: AppActionApprovalId.make("gate"),
+              expiresAt: 300000,
+              arguments: { attendees: "a@example.com" },
+            },
+          }),
+      },
+    ),
+  );
+
+  it.effect("never asks twice when an already approved call is also held by the app", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first.preCleared).toBe(true);
+          expect(first.message).toContain("nobody has to be asked");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "done" },
+          ),
+      },
+    );
+  });
+
+  it.effect("returns a retryable error when an approved app hold cannot be cleared", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          const result = (yield* Fiber.join(repeat)).structuredContent;
+          expect(result).toMatchObject({
+            status: "error",
+            text: expect.stringContaining("Retry the same call"),
+          });
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed({ ...held, preCleared: true }) },
+    ),
+  );
+
+  it.effect("surfaces a renewed gate if approval expires during an app-hold retry", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          expect(structured(yield* Fiber.join(repeat))).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "renewed",
+          });
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.sync(() =>
+            ++calls <= 2
+              ? { ...held, preCleared: true }
+              : {
+                  isError: false,
+                  text: "Approval needed",
+                  actionApproval: {
+                    id: AppActionApprovalId.make("renewed"),
+                    expiresAt: 300000,
+                    arguments: { type: "delete" },
+                  },
+                },
+          ),
+      },
+    );
+  });
 
   it.effect("asks the person when the chat could not clear it", () =>
     run(

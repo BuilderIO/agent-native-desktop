@@ -20,8 +20,8 @@ const DRAFTABLE = new Set(["reply", "forward"]);
 /** Argument keys that name what a multi-purpose tool will do, as in `operation: { type: "send" }`. */
 const VERB_KEYS = new Set(["type", "action", "operation", "op", "command", "method"]);
 /** People named here are sent an invitation by the app. */
-const INVITED_KEYS = new Set(["attendees", "guests", "invitees"]);
-const MAX_DEPTH = 5;
+const INVITED_KEYS = new Set(["attendees", "addattendees", "guests", "invitees"]);
+const READ_VERBS = new Set(["list", "get", "search", "view", "read", "find", "count"]);
 
 const words = (text: string): ReadonlyArray<string> =>
   text
@@ -36,16 +36,24 @@ const asks = (text: string): boolean => {
   return found.some((word) => ASKS.has(word) && !(drafting && DRAFTABLE.has(word)));
 };
 
-const argumentsAsk = (value: unknown, depth: number): boolean => {
-  if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return false;
-  if (Array.isArray(value)) return value.some((item) => argumentsAsk(item, depth + 1));
+const argumentsAsk = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value)) return value.some((item) => argumentsAsk(item));
   return Object.entries(value).some(([key, child]) => {
     const name = key.toLowerCase();
     if (VERB_KEYS.has(name) && typeof child === "string" && asks(child)) return true;
-    if (INVITED_KEYS.has(name) && Array.isArray(child) && child.length > 0) return true;
-    return argumentsAsk(child, depth + 1);
+    if (
+      INVITED_KEYS.has(name) &&
+      ((Array.isArray(child) && child.length > 0) ||
+        (typeof child === "string" && child.trim().length > 0))
+    )
+      return true;
+    if (name === "sendupdates" && typeof child === "string" && child.toLowerCase() !== "none")
+      return true;
+    if (name === "notify" && child === true) return true;
+    return argumentsAsk(child);
   });
 };
 
 export const appActionAsksThePerson = (tool: string, args: unknown): boolean =>
-  asks(tool) || argumentsAsk(args, 0);
+  !READ_VERBS.has(words(tool)[0] ?? "") && (asks(tool) || argumentsAsk(args));

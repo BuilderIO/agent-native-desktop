@@ -34,6 +34,18 @@ const NeedsApproval = Schema.Struct({
   message: Schema.String,
 });
 
+const NeedsDesktopActionApproval = Schema.Struct({
+  status: Schema.Literal("needs_approval"),
+  kind: Schema.Literal("desktop_action"),
+  id: Schema.String,
+  expiresAt: Schema.Number,
+  app: Schema.String,
+  appName: Schema.String,
+  tool: Schema.String,
+  arguments: Schema.Unknown,
+  message: Schema.String,
+});
+
 const NeedsActionApproval = Schema.Struct({
   status: Schema.Literal("needs_approval"),
   kind: Schema.Literal("action"),
@@ -127,6 +139,7 @@ const AppCallTool = Tool.make("agent_native_app_call", {
     }),
     NeedsApproval,
     NeedsActionApproval,
+    NeedsDesktopActionApproval,
   ]),
 })
   .annotate(Tool.Title, "Call Agent-Native app tool")

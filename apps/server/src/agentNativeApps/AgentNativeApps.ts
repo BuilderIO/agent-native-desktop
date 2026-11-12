@@ -3,6 +3,14 @@ import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
+import * as Crypto from "effect/Crypto";
+import {
+  AppActionApprovalId,
+  AppActionApprovalError,
+  type AppActionApprovalDecisionInput,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { appActionAsksThePerson } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -33,6 +41,43 @@ export interface AgentNativeAppEntry {
   readonly profileId: string;
   readonly mcpUrl: string;
 }
+
+export interface AppActionCaller {
+  readonly environmentId: string;
+  readonly threadId: ThreadId | undefined;
+  readonly requestNamespace: string;
+  readonly providerInstanceId: string | undefined;
+}
+
+interface ActionApproval {
+  readonly id: AppActionApprovalId;
+  readonly threadId: ThreadId | undefined;
+  readonly arguments: unknown;
+  expiresAt: number;
+  state: "pending" | "approved" | "inFlight" | "used" | "appHeld";
+  holdUrl?: string;
+}
+
+export type GatedAppToolCallResult = AppToolCallResult & {
+  readonly actionApproval?: {
+    readonly id: AppActionApprovalId;
+    readonly expiresAt: number;
+    readonly arguments: unknown;
+  };
+  readonly preCleared?: boolean;
+};
+
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, child: unknown) =>
+    typeof child === "object" && child !== null && !Array.isArray(child)
+      ? Object.fromEntries(
+          Object.keys(child)
+            .sort()
+            .map((key) => [key, (child as Record<string, unknown>)[key]]),
+        )
+      : child,
+  );
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export type ConnectOutcome =
   | { readonly status: "connected"; readonly connection: AgentNativeAppConnection }
@@ -102,7 +147,11 @@ export class AgentNativeApps extends Context.Service<
       connection: AgentNativeAppConnection,
       tool: string,
       args: unknown,
-    ) => Effect.Effect<AppToolCallResult, AgentNativeAppError>;
+      caller: AppActionCaller,
+    ) => Effect.Effect<GatedAppToolCallResult, AgentNativeAppError>;
+    readonly decideActionApproval: (
+      input: AppActionApprovalDecisionInput,
+    ) => Effect.Effect<void, AppActionApprovalError>;
     /** Records that `scope` has read `tool`'s full description; true when it already had. */
     readonly markRead: (scope: string, entry: AgentNativeAppEntry, tool: string) => boolean;
     /** Records whether `scope`'s exact call is held for a review the chat answers itself; true when it already was. */
@@ -128,6 +177,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
+  const crypto = yield* Crypto.Crypto;
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
@@ -154,6 +204,12 @@ const make = Effect.gen(function* () {
   >();
   const read = new Set<string>();
   const heldCalls = new Set<string>();
+  const actionApprovals = new Map<string, ActionApproval>();
+  const prune = (now: number) => {
+    for (const [key, approval] of actionApprovals) {
+      if (approval.expiresAt <= now && approval.state !== "inFlight") actionApprovals.delete(key);
+    }
+  };
 
   const stored = Effect.fn("AgentNativeApps.stored")(function* (entry: AgentNativeAppEntry) {
     const bytes = yield* store.get(secretName(entry.app)).pipe(Effect.orElseSucceed(Option.none));
@@ -278,9 +334,109 @@ const make = Effect.gen(function* () {
       descriptions.set(entry.app, { at: now, value });
       return value;
     }),
-    call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args) {
+    decideActionApproval: Effect.fn("AgentNativeApps.decideActionApproval")(function* (input) {
+      const now = yield* Clock.currentTimeMillis;
+      const approval = [...actionApprovals.values()].find(
+        (item) => item.id === input.id && item.threadId === input.threadId,
+      );
+      prune(now);
+      if (approval === undefined) return yield* new AppActionApprovalError({ reason: "not_found" });
+      if (approval.expiresAt <= now)
+        return yield* new AppActionApprovalError({ reason: "expired" });
+      if (
+        approval.state !== "pending" &&
+        !(
+          input.decision === "deny" &&
+          (approval.state === "approved" || approval.state === "appHeld")
+        )
+      )
+        return yield* new AppActionApprovalError({ reason: "already_decided" });
+      approval.state = input.decision === "approve" ? "approved" : "used";
+      if (input.decision === "approve")
+        approval.expiresAt = Math.min(approval.expiresAt, now + 60_000);
+    }),
+    call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
+      const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+      const now = yield* Clock.currentTimeMillis;
+      prune(now);
+      const snapshot = yield* decodeJson(canonicalJson(args ?? {})).pipe(Effect.orDie);
+      const key = canonicalJson([
+        caller.environmentId,
+        caller.threadId,
+        caller.requestNamespace,
+        caller.providerInstanceId,
+        entry.app,
+        connection.mcpUrl,
+        tool,
+        snapshot,
+      ]);
+      let approval = actionApprovals.get(key);
+      const gated = appActionAsksThePerson(tool, snapshot);
+      if (gated) {
+        if (approval?.state === "inFlight")
+          return yield* new AgentNativeAppError({
+            kind: "unavailable",
+            message: "This approved call is already running.",
+          });
+        if (approval === undefined || approval.state === "used") {
+          if (actionApprovals.size >= 1000)
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "Too many app approvals. Try again after pending requests expire.",
+            });
+          approval = {
+            id: AppActionApprovalId.make(nextId),
+            threadId: caller.threadId,
+            arguments: snapshot,
+            expiresAt: now + 300_000,
+            state: "pending",
+          };
+          actionApprovals.set(key, approval);
+        }
+        if (approval.state === "pending")
+          return {
+            isError: false,
+            text: "Approval needed",
+            actionApproval: {
+              id: approval.id,
+              expiresAt: approval.expiresAt,
+              arguments: approval.arguments,
+            },
+          };
+        approval.state = "inFlight";
+      }
+      const grant = gated ? approval : undefined;
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, args, fetch, signal),
+        callAppTool(connection, tool, snapshot, fetch, signal),
+      ).pipe(
+        Effect.flatMap((result) => {
+          if (grant !== undefined && result.approval !== undefined) {
+            if (grant.holdUrl !== undefined && grant.holdUrl !== result.approval.url) {
+              grant.state = "used";
+              return Effect.fail(
+                new AgentNativeAppError({
+                  kind: "unavailable",
+                  message:
+                    "The app's approval review changed. Retry the exact call to request a new approval.",
+                }),
+              );
+            }
+            grant.holdUrl = result.approval.url;
+            grant.state = "appHeld";
+            grant.expiresAt = Math.min(
+              grant.expiresAt,
+              result.approval.expiresAt ?? grant.expiresAt,
+            );
+            return Effect.succeed({ ...result, preCleared: true });
+          }
+          if (grant !== undefined) grant.state = "used";
+          return Effect.succeed(result);
+        }),
+        Effect.onExit(() =>
+          Effect.sync(() => {
+            if (grant?.state === "inFlight") grant.state = "used";
+          }),
+        ),
       );
     }),
     markRead: (scope, entry, tool) => {
