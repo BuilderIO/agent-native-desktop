@@ -395,43 +395,14 @@ export class MeetingChunkRecording {
   }
 
   private async upload(active: Active, chunk: StoredChunk): Promise<void> {
-    let rebound = false;
     for (let attempt = 0; ; attempt++) {
       try {
         await this.uploadOnce(active, chunk);
         return;
       } catch (error) {
-        // A rejected session is recoverable: bind a fresh one the same way start does, retry this
-        // chunk once, and never loop. The bound session keeps the ownership check it enforces on its
-        // own context, so a rebind cannot attach another account.
-        const rejected =
-          error instanceof ChunkUploadError && (error.status === 401 || error.status === 403);
-        if (
-          rejected &&
-          !rebound &&
-          this.bindSession !== undefined &&
-          !active.abort.signal.aborted
-        ) {
-          rebound = true;
-          this.log("capture: upload rejected by auth; rebinding once");
-          try {
-            const fresh = await this.bindSession({
-              app: active.context.app,
-              scope: active.context.scope,
-              baseUrl: active.context.baseUrl,
-            });
-            fresh.assertValid();
-            active.context.session = fresh;
-            continue;
-          } catch {
-            this.log(
-              "capture: upload failed after rebinding; the app session could not be renewed",
-            );
-            throw error;
-          }
-        }
-        if (rejected && rebound)
-          this.log("capture: upload failed after rebinding; the app session is still rejected");
+        // Re-binding the session here would change nothing: the flow's bindSession re-reads the same
+        // Electron session it already holds, so a retry would carry the same credentials. Say exactly
+        // what the server refused and stop, instead of pretending a renewal happened.
         if (
           active.abort.signal.aborted ||
           (error instanceof ChunkUploadError && !error.retryable) ||
