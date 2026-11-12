@@ -684,7 +684,7 @@ describe("exact app action approvals", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("burns a continuation if the app changes its hold identity", () =>
+  it.effect("keeps a changed app review visible while revoking its continuation", () =>
     Effect.gen(function* () {
       let hold = "first";
       using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -715,11 +715,30 @@ describe("exact app action approvals", () => {
       expect((yield* apps.call(entry, connection, "manage-event", args, caller)).preCleared).toBe(
         true,
       );
+      const [original] = yield* apps.listActionApprovals(
+        { threadId: caller.threadId },
+        caller.environmentId,
+      );
+      yield* TestClock.adjust("10 seconds");
       hold = "different";
-      expect(
-        (yield* apps.call(entry, connection, "manage-event", args, caller).pipe(Effect.flip))
-          .message,
-      ).toContain("review changed");
+      const changed = yield* apps.call(entry, connection, "manage-event", args, caller);
+      expect(changed.preCleared).toBe(false);
+      const reviews = yield* apps.listActionApprovals(
+        { threadId: caller.threadId },
+        caller.environmentId,
+      );
+      expect(reviews[0]!.id).not.toBe(original!.id);
+      expect(reviews).toEqual([
+        expect.objectContaining({
+          kind: "app_review",
+          app: entry.app,
+          tool: "manage-event",
+          arguments: args,
+          url: `${entry.url}/mcp/approvals/different`,
+          preCleared: false,
+          expiresAt: 60000,
+        }),
+      ]);
       expect(
         (yield* apps.call(entry, connection, "manage-event", args, caller)).actionApproval,
       ).toBeDefined();

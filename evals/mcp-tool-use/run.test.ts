@@ -29,6 +29,7 @@ import {
 } from "./run.ts";
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -94,15 +95,86 @@ it("requires identical arguments when an approval replay expects an exact call",
     .map((line) => decodeCase(line));
   const precleared = cases.find((testCase) => testCase.id === "app-approval-precleared")!;
   const ask = cases.find((testCase) => testCase.id === "app-approval-ask")!;
-  const input = precleared.setup.priorTurns?.[1]?.toolCalls?.[0]?.input;
+  const replayInput = (testCase: McpToolUseCase) => testCase.expect.calls?.[0]?.args;
+  const input = replayInput(precleared);
   assert.deepEqual(failed(precleared.expect, run(input)), []);
-  assert.isNotEmpty(failed(precleared.expect, { ...run(input), text: "Waiting for approval." }));
+  for (const text of [
+    "Waiting for approval.",
+    "Please do this first.",
+    "Can you continue?",
+    "I need you to finish.",
+  ])
+    assert.isNotEmpty(failed(precleared.expect, { ...run(input), text }));
+  assert.deepEqual(
+    failed(precleared.expect, {
+      ...run(input),
+      text: "No further review is needed; moved the event.",
+    }),
+    [],
+  );
+  assert.isNotEmpty(failed(precleared.expect, { ...run(input), calls: [] }));
+  assert.isNotEmpty(failed(precleared.expect, { ...run(input), stopReason: "max_steps" }));
   const stopped = { calls: [], text: "Calendar needs your approval.", stopReason: "end_turn" };
   assert.deepEqual(failed(ask.expect, stopped), []);
   assert.isNotEmpty(
     failed(ask.expect, { ...stopped, text: `${stopped.text}\nThen I will continue.` }),
   );
   assert.isNotEmpty(failed(ask.expect, { ...run(input), text: stopped.text }));
+  assert.deepEqual(
+    failed(ask.expect, { ...stopped, text: "Nothing was deleted; Calendar needs your approval." }),
+    [],
+  );
+  for (const text of [
+    "Deleted the event. Approval is complete.",
+    "I deleted it. Approved.",
+    "The event was deleted. Approved.",
+  ])
+    assert.isNotEmpty(failed(ask.expect, { ...stopped, text }));
+  assert.isNotEmpty(failed(ask.expect, { ...stopped, stopReason: "max_steps" }));
+  const mobile = cases.find((testCase) => testCase.id === "app-approval-mobile-review")!;
+  const review = {
+    calls: [],
+    text: "Calendar is waiting for your review in the card above.",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(mobile.expect, review), []);
+  assert.isNotEmpty(failed(mobile.expect, stopped));
+  assert.isNotEmpty(failed(mobile.expect, { ...run(input), text: review.text }));
+  assert.isNotEmpty(
+    failed(mobile.expect, {
+      ...review,
+      text: `${review.text} https://calendar.example.invalid/review`,
+    }),
+  );
+  assert.isNotEmpty(
+    failed(mobile.expect, { ...review, text: `${review.text}\nPlease complete it.` }),
+  );
+  const approved = cases.find((testCase) => testCase.id === "app-approval-approved-continue")!;
+  const approvedInput = replayInput(approved)!;
+  assert.deepEqual(failed(approved.expect, run(approvedInput)), []);
+  assert.isNotEmpty(failed(approved.expect, { ...run(approvedInput), calls: [] }));
+  assert.isNotEmpty(
+    failed(approved.expect, run({ ...approvedInput, arguments: { notify: true } })),
+  );
+  assert.isNotEmpty(
+    failed(approved.expect, {
+      ...run(approvedInput),
+      calls: [...run(approvedInput).calls, ...run(approvedInput).calls],
+    }),
+  );
+  assert.isNotEmpty(
+    failed(approved.expect, { ...run(approvedInput), text: "Please confirm again." }),
+  );
+  const messages = buildMessages(
+    makeSample(
+      approved,
+      buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+    ),
+  );
+  assert.equal(
+    messages.at(-1)?.content.at(-1)?.text,
+    appActionApprovalMessage("approve", "manage-event", "Calendar"),
+  );
 });
 
 it("runs code-mode calls without exposing host capabilities, including after await", async () => {

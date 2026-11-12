@@ -967,16 +967,26 @@ describe("a write the app holds for review", () => {
             preCleared: true,
             expiresAt: approval.expiresAt,
           });
-          expect(first.message).toContain("nobody has to be asked");
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
           expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
         }),
       [],
       undefined,
-      { call: () => Effect.succeed(++calls === 1 ? held : { isError: false, text: "moved" }) },
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "moved" },
+          ),
+      },
     );
   });
 
-  it.effect("asks the person before sending, deleting or inviting", () =>
+  it.effect.each([undefined, false])("waits for the app review (pre-cleared: %s)", (preCleared) =>
     run(
       ["preview"],
       (call) =>
@@ -990,11 +1000,19 @@ describe("a write the app holds for review", () => {
           );
           expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
           expect(result.preCleared).toBeUndefined();
-          expect(result.message).toContain("Approve button");
+          expect(result.message).toContain("is holding manage-event for its own review");
+          expect(result.message).toContain("A review card is shown to the user in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("after they say the review is done");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
       undefined,
-      { call: () => Effect.succeed(held) },
+      {
+        call: () =>
+          Effect.succeed({ ...held, ...(preCleared === undefined ? {} : { preCleared }) }),
+      },
     ),
   );
 
@@ -1019,7 +1037,12 @@ describe("a write the app holds for review", () => {
             arguments: { attendees: "a@example.com" },
             expiresAt: 300000,
           });
-          expect(result.message).toContain("Stop here");
+          expect(result.message).toContain("is waiting for the user to approve manage-event");
+          expect(result.message).toContain("An Approve button is shown to them in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("when they say it is approved");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
         }),
       [],
       undefined,
@@ -1038,7 +1061,7 @@ describe("a write the app holds for review", () => {
     ),
   );
 
-  it.effect("never asks twice when an already approved call is also held by the app", () => {
+  it.effect("replays a pre-cleared app hold without requiring further user action", () => {
     let calls = 0;
     return run(
       ["preview"],
@@ -1047,7 +1070,12 @@ describe("a write the app holds for review", () => {
           const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
           const first = structured(yield* call("agent_native_app_call", args));
           expect(first.preCleared).toBe(true);
-          expect(first.message).toContain("nobody has to be asked");
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
           expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
         }),
       [],
@@ -1061,25 +1089,35 @@ describe("a write the app holds for review", () => {
     );
   });
 
-  it.effect("returns a retryable error when an approved app hold cannot be cleared", () =>
-    run(
-      ["preview"],
-      (call) =>
-        Effect.gen(function* () {
-          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
-          yield* call("agent_native_app_call", args);
-          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
-          yield* TestClock.adjust("10 seconds");
-          const result = (yield* Fiber.join(repeat)).structuredContent;
-          expect(result).toMatchObject({
-            status: "error",
-            text: expect.stringContaining("Retry the same call"),
-          });
-        }),
-      [],
-      undefined,
-      { call: () => Effect.succeed({ ...held, preCleared: true }) },
-    ),
+  it.effect.each([true, false])(
+    "returns the current review guidance after a held retry (pre-cleared: %s)",
+    (preCleared) => {
+      let calls = 0;
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+            yield* call("agent_native_app_call", args);
+            const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+            yield* TestClock.adjust("10 seconds");
+            const result = structured(yield* Fiber.join(repeat));
+            expect(calls).toBe(preCleared ? 5 : 2);
+            expect(result).toMatchObject({
+              status: "needs_approval",
+              message: expect.stringContaining(
+                preCleared ? "no further action from the user is needed" : "for its own review",
+              ),
+            });
+            expect(JSON.stringify(result)).not.toContain("http");
+          }),
+        [],
+        undefined,
+        {
+          call: () => Effect.sync(() => ({ ...held, preCleared: ++calls === 1 || preCleared })),
+        },
+      );
+    },
   );
 
   it.effect("surfaces a renewed gate if approval expires during an app-hold retry", () => {
@@ -1134,7 +1172,7 @@ describe("a write the app holds for review", () => {
         }),
       [],
       undefined,
-      { call: () => Effect.succeed(held) },
+      { call: () => Effect.succeed({ ...held, preCleared: true }) },
     ),
   );
 });

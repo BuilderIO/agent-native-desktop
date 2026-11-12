@@ -46,7 +46,8 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
-import { heldAppCall } from "./apps.ts";
+import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
+import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -165,6 +166,8 @@ const McpToolUseExpect = Schema.Struct({
   order: Schema.optional(Schema.Array(Schema.String)),
   minCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   maxCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** Requires a completed final answer, including cases that stop without calling a tool. */
+  endTurn: Schema.optional(Schema.Boolean),
   /** The last step with tool calls includes this tool, then the turn ends. */
   endsTurnAfter: Schema.optional(Schema.String),
   /** Regexes that no shell command may match. */
@@ -248,11 +251,19 @@ export const McpToolUseCase = Schema.Struct({
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
+    appApproval: Schema.optional(Schema.Literals(appApprovalScenarios)),
     priorTurns: Schema.optional(
       Schema.Array(
         Schema.Struct({
           role: Schema.Literals(["user", "assistant"]),
           text: Schema.optional(Schema.String),
+          appActionApproval: Schema.optional(
+            Schema.Struct({
+              decision: Schema.Literals(["approve", "deny"]),
+              tool: Schema.String,
+              app: Schema.String,
+            }),
+          ),
           toolCalls: Schema.optional(Schema.Array(PriorToolCall)),
         }),
       ),
@@ -800,9 +811,8 @@ const withAppApprovals = Effect.fn("evaluateMcpToolUse.withAppApprovals")(functi
   sample: Sample,
 ) {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || call.tool !== "agent_native_app_call" || !isRecord(call.input))
-      continue;
-    sample.priorResults.set(call, yield* heldAppCall(call.input));
+    if (!isAppApprovalScenario(call.result) || !isRecord(call.input)) continue;
+    sample.priorResults.set(call, yield* appToolResult(call.tool, call.input, call.result));
   }
 });
 
@@ -925,6 +935,10 @@ export const buildMessages = (sample: Sample) => {
       push("user", toolResult(id, replayed));
     }
     if (turn.text) push(turn.role, text(turn.text));
+    if (turn.appActionApproval) {
+      const { decision, tool, app } = turn.appActionApproval;
+      push(turn.role, text(appActionApprovalMessage(decision, tool, app)));
+    }
   }
   const userText =
     testCase.promptContext === undefined
@@ -1396,6 +1410,14 @@ const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* 
     const result = yield* sample.devices.call(name, input, failure);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
+  if (
+    testCase.setup.appApproval !== undefined &&
+    (name.startsWith("agent_native_app") || name === "agent_native_tool_search")
+  ) {
+    if (name === "agent_native_app_open")
+      return failed("Opening the app is unavailable in this fixture.");
+    return toolResult(call.id, yield* appToolResult(name, input, testCase.setup.appApproval));
+  }
   if (mock !== undefined && mock !== "default")
     return toolResult(
       call.id,
@@ -1490,6 +1512,8 @@ export const gradeSample = (expect: McpToolUseCase["expect"], run: SampleRun) =>
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
     add(`maxCalls ${t} <= ${n}`, count(t) <= n);
+  if (expect.endTurn !== undefined)
+    add("endTurn", (run.stopReason === "end_turn") === expect.endTurn);
   if (expect.endsTurnAfter !== undefined) {
     const lastStep = Math.max(-1, ...calls.map((call) => call.step));
     const last = calls.filter((call) => call.step === lastStep).map((call) => call.tool);
@@ -1750,7 +1774,9 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withAppApprovals(sample);
   yield* withDevices(sample);
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
+  const runPromise = Effect.runPromiseWith(
+    yield* Effect.context<HttpClient.HttpClient | FileSystem.FileSystem | Path.Path>(),
+  );
   const messages = buildMessages(sample);
   const input = base.codex ? codexMessages(messages) : undefined;
   const transcript: Array<unknown> = [];
