@@ -2095,6 +2095,8 @@ NodeTest.test("a note can be started from a notice without reopening the meeting
   notice.navigate(notice.action("note"));
   NodeAssert.deepEqual(f.joinOpens, []);
   NodeAssert.deepEqual(f.calls, ["start"]);
+  // The press itself is logged, so a later run can tell a note press from a join press without guessing.
+  NodeAssert.ok(f.logLines.includes("notice: press note (no meeting opened)"));
   f.surfaces.dispose();
 });
 

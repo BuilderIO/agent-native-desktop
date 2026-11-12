@@ -518,6 +518,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       const match = /^([a-z]+)\/?$/.exec(target);
       if (!match || !capability.actions.has(match[1]!) || !Object.hasOwn(actions, match[1]!))
         return;
+      // The note-only press is logged on its own: it never opens the meeting, and a later run needs to
+      // tell it apart from the primary press, whose own line already names the join host.
+      if (match[1] === "note") options.log?.("notice: press note (no meeting opened)");
       // Pressing the notice's primary control joins the meeting and starts the note, in that order.
       if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
         options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);

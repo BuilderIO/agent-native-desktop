@@ -92,6 +92,7 @@ export class MeetingChunkRecording {
   private readonly terminateCapture: (appId: string) => Promise<void>;
   private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
+  private readonly log: (line: string) => void;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -103,6 +104,7 @@ export class MeetingChunkRecording {
     },
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
     sources: { systemAudio: boolean } = { systemAudio: true },
+    log: (line: string) => void = () => {},
   ) {
     if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
     this.captureSystem = sources.systemAudio;
@@ -113,6 +115,7 @@ export class MeetingChunkRecording {
     this.report = report;
     this.terminateCapture = terminateCapture;
     this.bindSession = bindSession;
+    this.log = log;
   }
 
   private validate(context: Owned): void {
@@ -319,6 +322,14 @@ export class MeetingChunkRecording {
     }, delay);
   }
 
+  private logPending(active: Active, stage: string): void {
+    const chunks = active.store.manifest.chunks;
+    const uploaded = chunks.filter((chunk) => chunk.uploaded).length;
+    this.log(`capture: ${stage} uploaded=${uploaded} total=${chunks.length}`);
+    if (chunks.length > 0 && uploaded < chunks.length)
+      this.log(`capture: ${stage} incomplete; the audio that did not upload is still on disk`);
+  }
+
   private async uploadPending(active: Active): Promise<void> {
     this.validate(active.context);
     await active.store.discover();
@@ -414,6 +425,9 @@ export class MeetingChunkRecording {
         typeof detail.retryable === "boolean"
           ? detail.retryable
           : response.status === 408 || response.status === 429 || response.status >= 500;
+      this.log(
+        `capture: chunk upload rejected ${chunk.track}#${chunk.seq} ${message} retryable=${retryable}`,
+      );
       throw new ChunkUploadError(message, retryable);
     }
     await response.arrayBuffer();
@@ -503,7 +517,10 @@ export class MeetingChunkRecording {
     this.validate(active.context);
     if (!active.finalized) {
       const interrupted = await this.stopNative(active);
-      if (interrupted) active.store.manifest.interrupted = true;
+      if (interrupted) {
+        active.store.manifest.interrupted = true;
+        this.log("capture: helper did not stop; recording marked interrupted");
+      }
       active.finalized = true;
     }
     try {
@@ -513,6 +530,7 @@ export class MeetingChunkRecording {
       await active.store.save();
       active.fatal = null;
       await this.uploadPending(active);
+      this.logPending(active, "finalize");
       await this.finish(active);
     } finally {
       if (this.active === active) this.active = null;
