@@ -1,4 +1,5 @@
 import {
+  AppActionApprovalId,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -401,3 +402,44 @@ it.effect("denies manual cleanup before the handler without settings permission"
     expect(handled).toBe(false);
   }).pipe(Effect.scoped),
 );
+
+describe("app action approval authorization", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.appActionApprovalDecide
+      > => tag !== WS_METHODS.appActionApprovalDecide,
+    ),
+  );
+  it.effect.each([false, true])("requires operate before deciding (granted: %s)", (granted) =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.appActionApprovalDecide, () =>
+              Effect.sync(() => {
+                handled++;
+              }),
+            ),
+            RpcAuthorization.layer(
+              granted ? [AuthOrchestrationOperateScope] : [AuthOrchestrationReadScope],
+            ),
+          ),
+        ),
+      );
+      const result = yield* client[WS_METHODS.appActionApprovalDecide]({
+        threadId: ThreadId.make("thread"),
+        id: AppActionApprovalId.make("approval"),
+        decision: "approve",
+      }).pipe(Effect.result);
+      expect(result._tag).toBe(granted ? "Success" : "Failure");
+      expect(handled).toBe(granted ? 1 : 0);
+      if (result._tag === "Failure")
+        expect(result.failure).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+    }).pipe(Effect.scoped),
+  );
+});

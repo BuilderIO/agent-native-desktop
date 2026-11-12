@@ -5,6 +5,12 @@
  * call it a temporary error. The timeline renders it as a card from this shape.
  */
 export interface ToolApprovalRequest {
+  readonly desktopAction?: {
+    readonly id: string;
+    readonly app: string;
+    readonly tool: string;
+    readonly arguments: unknown;
+  };
   readonly url: string;
   readonly message: string | null;
   readonly appName: string | null;
@@ -66,6 +72,32 @@ export function approvalRequestFromToolData(toolData: unknown): ToolApprovalRequ
       : null;
   for (const candidate of resultCandidates(toolData)) {
     if (candidate.status !== "needs_approval") continue;
+    if (candidate.kind === "desktop_action") {
+      if (
+        typeof candidate.id !== "string" ||
+        candidate.id.length === 0 ||
+        typeof candidate.app !== "string" ||
+        typeof candidate.tool !== "string" ||
+        typeof candidate.expiresAt !== "number" ||
+        !Number.isFinite(candidate.expiresAt) ||
+        !isRecord(candidate.arguments)
+      )
+        continue;
+      return {
+        desktopAction: {
+          id: candidate.id,
+          app: candidate.app,
+          tool: candidate.tool,
+          arguments: candidate.arguments,
+        },
+        url: "",
+        message: typeof candidate.message === "string" ? candidate.message : null,
+        appName: typeof candidate.appName === "string" ? candidate.appName : candidate.app,
+        actionName: candidate.tool,
+        preCleared: false,
+        expiresAt: candidate.expiresAt,
+      };
+    }
     const url = httpUrl(candidate.verificationUrl) ?? httpUrl(candidate.url);
     if (url === null) continue;
     const actionName =

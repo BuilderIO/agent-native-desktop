@@ -712,7 +712,12 @@ export function refreshWorkspaceApps(): void {
 const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
 
 /** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
-export type WorkspaceAppApprovalOutcome = "approved" | "denied" | "expired" | "unavailable";
+export type WorkspaceAppApprovalOutcome =
+  | "approved"
+  | "denied"
+  | "expired"
+  | "unavailable"
+  | "already_decided";
 
 /**
  * Send an Approve or Deny for an action one of the person's apps held for review. The app only
@@ -743,7 +748,7 @@ export async function decideWorkspaceAppApproval(
     const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
     if (!read.ok) return "unavailable";
     const view = await read.json();
-    if (view.state !== "pending") return String(view.state);
+    if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
     const sent = await fetch(url, {
       method: "POST",
       credentials: "same-origin",
@@ -751,15 +756,17 @@ export async function decideWorkspaceAppApproval(
       body: JSON.stringify({ decision: ${JSON.stringify(decision)}, csrfToken: view.csrfToken }),
     });
     const body = await sent.json().catch(() => ({}));
-    return String(body.state || (sent.ok ? "" : "unavailable"));
+    if (!sent.ok) return sent.status === 409 ? "already_decided" : "unavailable";
+    return body.state === ${JSON.stringify(decision === "approve" ? "approved" : "denied")} ? String(body.state) : "already_decided";
   })()`;
   for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
     if (!guest.getURL || !guest.executeJavaScript) continue;
     try {
       if (new URL(guest.getURL()).origin !== review.origin) continue;
       const state = await guest.executeJavaScript(script);
-      if (state === "approved" || state === "used") return "approved";
-      if (state === "denied") return "denied";
+      if (state === "approved" && decision === "approve") return "approved";
+      if (state === "already_decided" || state === "used") return "already_decided";
+      if (state === "denied" && decision === "deny") return "denied";
       if (state === "expired" || state === "closed") return "expired";
     } catch {
       // A guest that is still loading cannot send the decision; try the next one.

@@ -560,3 +560,61 @@ describe("revealing the chat beside an app", () => {
     expect(app.revealWorkspaceAppChat()).toBe(false);
   });
 });
+
+describe("held app decisions", () => {
+  it.each(["used", "approved", "denied"])(
+    "does not turn stale %s into a continuation",
+    async (state) => {
+      const { entries, decideWorkspaceAppApproval } = await setup();
+      const origin = new URL(entries[0]!.url).origin;
+      const request = vi.fn(async () => ({ ok: true, json: async () => ({ state }) }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => origin,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", `return ${script}`)(request),
+          },
+        ],
+      });
+      expect(
+        await decideWorkspaceAppApproval(
+          `${origin}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          "deny",
+        ),
+      ).toBe("already_decided");
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["approve", "deny"] as const)(
+    "reports only this pending request's %s transition",
+    async (decision) => {
+      const { entries, decideWorkspaceAppApproval } = await setup();
+      const origin = new URL(entries[0]!.url).origin;
+      const request = vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        json: async () => ({
+          state:
+            init.method === "POST" ? (decision === "approve" ? "approved" : "denied") : "pending",
+        }),
+      }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => origin,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", `return ${script}`)(request),
+          },
+        ],
+      });
+      expect(
+        await decideWorkspaceAppApproval(
+          `${origin}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          decision,
+        ),
+      ).toBe(decision === "approve" ? "approved" : "denied");
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+});

@@ -1,5 +1,9 @@
 import { decideWorkspaceAppApproval, refreshWorkspaceApps } from "@agent-native/shell";
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import type {
+  ScopedThreadRef,
+  EnvironmentId,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
@@ -45,9 +49,11 @@ function PreClearedApproval({ url, expiresAt }: { url: string; expiresAt: number
 function PendingApproval({
   request,
   onSendAppMessage,
+  threadRef,
 }: {
   request: ToolApprovalRequest;
-  onSendAppMessage: (text: string) => Promise<void>;
+  onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
+  threadRef?: ScopedThreadRef | undefined;
 }) {
   const { expiresAt } = request;
   const [now, setNow] = useState(Date.now);
@@ -61,7 +67,11 @@ function PendingApproval({
   if (request.preCleared) return <PreClearedApproval url={request.url} expiresAt={expiresAt} />;
   return (
     <section className="rounded-lg border border-border bg-background px-3 py-2">
-      <TimelineAppApprovalCard request={request} onSendAppMessage={onSendAppMessage} />
+      <TimelineAppApprovalCard
+        request={request}
+        onSendAppMessage={onSendAppMessage}
+        threadRef={threadRef}
+      />
     </section>
   );
 }
@@ -75,10 +85,12 @@ export function PendingAppApprovals({
   entries,
   environmentId,
   onSendAppMessage,
+  threadRef,
 }: {
   entries: ReadonlyArray<TimelineEntry>;
   environmentId: EnvironmentId;
-  onSendAppMessage: (text: string) => Promise<void>;
+  onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
+  threadRef?: ScopedThreadRef | undefined;
 }) {
   const calls = answeredAppCalls(entries);
   const newestCallId = calls.at(-1)?.sourceItemId;
@@ -97,8 +109,9 @@ export function PendingAppApprovals({
         >
           {(request) => (
             <PendingApproval
-              key={`${request.url}:${request.expiresAt}`}
+              key={`${request.desktopAction?.id ?? request.url}:${request.expiresAt}`}
               request={request}
+              threadRef={threadRef}
               onSendAppMessage={onSendAppMessage}
             />
           )}

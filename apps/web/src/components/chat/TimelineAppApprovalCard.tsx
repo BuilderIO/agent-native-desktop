@@ -1,3 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AppActionApprovalId, type ScopedThreadRef } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { decideWorkspaceAppApproval, type WorkspaceAppApprovalOutcome } from "@agent-native/shell";
 import { ShieldCheckIcon, ShieldIcon } from "lucide-react";
 import { memo, use, useState } from "react";
@@ -12,6 +17,7 @@ const OUTCOME_TEXT: Record<WorkspaceAppApprovalOutcome, string> = {
   approved: "Approved",
   denied: "Denied",
   expired: "This request expired. Ask the agent to try again.",
+  already_decided: "This request was already decided or used.",
   unavailable: "Could not reach the app. Open it in the app pane, signed in, and try again.",
 };
 
@@ -24,15 +30,19 @@ const OUTCOME_TEXT: Record<WorkspaceAppApprovalOutcome, string> = {
 export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   request,
   onSendAppMessage,
+  threadRef,
 }: {
   request: ToolApprovalRequest;
   /** Where a decision is reported to the agent when the card sits outside the timeline. */
-  onSendAppMessage?: (text: string) => Promise<void>;
+  onSendAppMessage?: (text: string, target?: ScopedThreadRef) => Promise<void>;
+  threadRef?: ScopedThreadRef | undefined;
 }) {
   const app = request.appName?.trim() || "the app";
   // The card also renders outside a timeline (settings previews, tests), where no thread can be messaged.
-  const timelineSend = use(TimelineRowCtx)?.onSendAppMessage;
-  const sendAppMessage = onSendAppMessage ?? timelineSend;
+  const timeline = use(TimelineRowCtx);
+  const sendAppMessage = onSendAppMessage ?? timeline?.onSendAppMessage;
+  const target = threadRef ?? timeline?.threadRef ?? undefined;
+  const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<WorkspaceAppApprovalOutcome | "sending" | null>(null);
   const open = () => {
     void readLocalApi()
@@ -41,18 +51,31 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         // A refused or failed open leaves the URL visible below, so the person can still reach it.
       });
   };
+  const reportDecision = (
+    result: WorkspaceAppApprovalOutcome,
+    decision: "approve" | "deny",
+    send: typeof sendAppMessage,
+    destination: typeof target,
+  ) => {
+    setOutcome(result);
+    if (result === "approved" && decision === "approve")
+      void send?.(
+        `Approved ${request.actionName} in ${app}. Run it again now with the same arguments.`,
+        destination,
+      ).catch(() => setError("Could not tell the agent. Send it a message to continue."));
+    if (result === "denied" && decision === "deny")
+      void send?.(`Denied ${request.actionName} in ${app}. Do not run it.`, destination).catch(() =>
+        setError("Could not tell the agent about the denial."),
+      );
+  };
   const decide = (decision: "approve" | "deny") => {
+    const destination = target;
+    const send = sendAppMessage;
     setOutcome("sending");
-    void decideWorkspaceAppApproval(request.url, decision).then((result) => {
-      setOutcome(result);
-      // The app runs nothing on approval; the agent has to make the same call again.
-      if (result === "approved")
-        void sendAppMessage?.(
-          `Approved ${request.actionName} in ${app}. Run it again now with the same arguments.`,
-        );
-      if (result === "denied")
-        void sendAppMessage?.(`Denied ${request.actionName} in ${app}. Do not run it.`);
-    });
+    setError(null);
+    void decideWorkspaceAppApproval(request.url, decision).then((result) =>
+      reportDecision(result, decision, send, destination),
+    );
   };
   if (request.actionName !== null) {
     const decided = outcome !== null && outcome !== "sending" && outcome !== "unavailable";
@@ -70,7 +93,27 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         }
       >
         <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
-          {decided ? (
+          {request.desktopAction !== undefined ? (
+            <pre className="whitespace-pre-wrap break-all select-text">
+              {JSON.stringify(request.desktopAction.arguments)}
+            </pre>
+          ) : null}
+          {error !== null ? (
+            <span role="alert" className="text-warning">
+              {error}
+            </span>
+          ) : null}
+          {request.desktopAction !== undefined && target !== undefined ? (
+            <DesktopActionDecision
+              request={request}
+              target={target}
+              onDecided={(result, decision) =>
+                reportDecision(result, decision, sendAppMessage, target)
+              }
+            />
+          ) : request.desktopAction !== undefined ? (
+            <span>Open this request in its thread to decide.</span>
+          ) : decided ? (
             <span className="inline-flex items-center gap-1 text-muted-foreground">
               <ShieldCheckIcon aria-hidden className="size-3 shrink-0" />
               {OUTCOME_TEXT[outcome]}
@@ -137,3 +180,76 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
     </WorkLogRow>
   );
 });
+
+function DesktopActionDecision({
+  request,
+  target,
+  onDecided,
+}: {
+  request: ToolApprovalRequest;
+  target: ScopedThreadRef;
+  onDecided: (result: WorkspaceAppApprovalOutcome, decision: "approve" | "deny") => void;
+}) {
+  const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const allowed = useAtomValue(
+    serverEnvironment.decideAppActionApproval.permissionAtom(target.environmentId),
+  );
+  const [state, setState] = useState<"sending" | "done" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (decision: "approve" | "deny") => {
+    const destination = target;
+    const notify = onDecided;
+    const action = request.desktopAction;
+    if (action === undefined || state !== null) return;
+    setState("sending");
+    setError(null);
+    const result = await decide({
+      environmentId: destination.environmentId,
+      input: { threadId: destination.threadId, id: AppActionApprovalId.make(action.id), decision },
+    });
+    if (result._tag === "Failure") {
+      const failure = squashAtomCommandFailure(result);
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not decide this request. It may have expired or already been used.",
+      );
+      setState(null);
+      return;
+    }
+    setState("done");
+    notify(decision === "approve" ? "approved" : "denied", decision);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {state === "done" ? (
+        <span>Decision sent</span>
+      ) : (
+        <>
+          <InlineButton
+            disabled={!allowed || state === "sending"}
+            onClick={() => void submit("approve")}
+            aria-label={`Approve ${request.actionName} in ${request.appName}`}
+          >
+            Approve
+          </InlineButton>
+          <InlineButton
+            disabled={!allowed || state === "sending"}
+            onClick={() => void submit("deny")}
+            aria-label={`Deny ${request.actionName} in ${request.appName}`}
+          >
+            Deny
+          </InlineButton>
+        </>
+      )}
+      {error !== null ? (
+        <span role="alert" className="text-warning">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}

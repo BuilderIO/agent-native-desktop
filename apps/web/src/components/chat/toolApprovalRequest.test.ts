@@ -96,3 +96,29 @@ describe("approvalRequestFromToolData", () => {
     expect(approvalRequestFromToolData([pending])).toBeNull();
   });
 });
+
+it("parses a server-owned exact-call approval without a URL", () => {
+  const result = {
+    status: "needs_approval",
+    kind: "desktop_action",
+    id: "approval-1",
+    app: "calendar",
+    appName: "Calendar",
+    tool: "invite-event-participants",
+    arguments: { attendees: "a@example.com" },
+    expiresAt: 300000,
+    message: "Stop here",
+  };
+  expect(approvalRequestFromToolData({ structuredContent: result })).toMatchObject({
+    desktopAction: {
+      id: result.id,
+      app: result.app,
+      tool: result.tool,
+      arguments: result.arguments,
+    },
+    actionName: result.tool,
+    preCleared: false,
+    expiresAt: result.expiresAt,
+  });
+  expect(approvalRequestFromToolData({ ...result, expiresAt: "tomorrow" })).toBeNull();
+});
