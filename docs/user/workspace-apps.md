@@ -1,0 +1,47 @@
+# Workspace apps and the agent
+
+Your workspace apps, such as Mail, Calendar, Tasks and Meeting Notes, open inside the desktop
+app. The agent in any thread can read them and act in them for you, so you can ask for "archive
+the newsletters from this week" or "turn the action items in today's notes into tasks" from the
+chat.
+
+## Work beside an app
+
+With an app open, press `mod+.` to dock the chat beside it, and again to give the app the full
+width. The shortcut works from the app page too. Change it under **Settings → Keybindings**
+(**App: Toggle Chat Beside App**).
+
+A message you send while docked tells the agent which app, page and selection you have open. The
+message shows a chip naming what was shared.
+
+When you ask from a normal thread instead, an app the agent opens lands in a pane beside the
+conversation. Open app panes re-read their data after the agent acts, so its changes usually show
+without a reload.
+
+The first time the agent uses an app, it connects with the account you are already signed in to
+in that app.
+
+## What the agent asks before doing
+
+The agent asks you before an app action that reaches other people or cannot be undone:
+
+- sending, replying to or forwarding a message
+- deleting or trashing something
+- inviting people to an event, or changing an event in a way that notifies its guests
+- sharing, posting, commenting or publishing
+
+The request appears in the thread with the app, the action and exactly what will be sent. Choose
+**Approve** or **Deny**. An approval covers that one action with those exact details; if the
+agent changes anything, it has to ask again.
+
+Everything else runs without asking: reading, searching, drafting, archiving, labelling, and
+creating or editing your own notes and tasks.
+
+A few things to know:
+
+- This is separate from [permission modes](permission-modes.md). A thread on **Full access**
+  still asks before these app actions.
+- A request expires after five minutes. Ask the agent again to get a new one.
+- Restarting the server clears requests that are waiting.
+- Pending requests are kept by the machine that runs the thread, so the same request shows on
+  every web or desktop client connected to it.
