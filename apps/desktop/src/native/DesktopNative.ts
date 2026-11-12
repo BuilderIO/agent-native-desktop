@@ -63,6 +63,7 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
+import { installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
 import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
@@ -85,6 +86,7 @@ import {
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
+import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   FIRST_LAUNCH_MARKER_FILE,
@@ -121,6 +123,32 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
+  const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
+  // The hosted app is returned to the port this launch bound - never a default one. Read per request: the
+  // backend can come up after the first window and can restart on another port, and a header naming a port
+  // that is no longer ours sends a finished sign-in nowhere. Anything that is not this machine's plain-http
+  // loopback is not a gateway the app can come back to, so no header is sent at all.
+  const gatewayPort = (): number | null => {
+    try {
+      const runSync = Effect.runSyncWith(context);
+      const primary = runSync(backendPool.list).find(
+        (instance) => instance.id === DesktopBackendPool.PRIMARY_INSTANCE_ID,
+      );
+      if (!primary) return null;
+      const config = Option.getOrNull(runSync(primary.currentConfig));
+      if (!config) return null;
+      const { httpBaseUrl } = config;
+      const loopback =
+        httpBaseUrl.hostname === "127.0.0.1" ||
+        httpBaseUrl.hostname === "localhost" ||
+        httpBaseUrl.hostname === "::1";
+      if (httpBaseUrl.protocol !== "http:" || !loopback) return null;
+      // A URL with no explicit port means 80 here; that is not a port this process bound, so it is not ours.
+      return httpBaseUrl.port ? Number(httpBaseUrl.port) : null;
+    } catch {
+      return null;
+    }
+  };
   const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
   const lifecycleContext =
     yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
@@ -187,6 +215,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     })),
   );
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
+  const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const routes = createNativeAppRoutes(catalog, {
     createCookieFetch: (session, origin) =>
       createNativeCookieFetch({
@@ -353,6 +383,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       observeTranscribePosts(session, logMeetingAudio);
     } catch {
       // A session without webRequest still works; it just cannot name a transcribe status.
+    }
+    // Additive and narrow: one header on requests to the app host, so a sign-in that leaves the app can be
+    // returned to this desktop's own gateway. No other origin, and no other request, is touched.
+    try {
+      installGatewayOriginHeader(session, { origins: hostedOrigins, boundPort: gatewayPort });
+    } catch {
+      // Same as above: a session without webRequest still works, it just cannot name its gateway origin.
     }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
