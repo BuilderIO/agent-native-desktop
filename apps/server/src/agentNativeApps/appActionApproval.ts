@@ -99,23 +99,38 @@ const mentionsContact = (value: unknown): boolean => {
 };
 
 const rawRequestAsks = (record: Record<string, unknown>): boolean | undefined => {
-  const paths = [record.path, record.url, record.endpoint].filter(
-    (path): path is string => typeof path === "string",
-  );
-  if (typeof record.method !== "string" || paths.length === 0) return undefined;
-  const method = record.method.trim().toUpperCase();
-  if (method === "GET" || method === "HEAD") return false;
-  if (method !== "POST" || mentionsContact([paths, record.query, record.body])) return true;
-  return !paths.every((path) => {
-    let pathname = path.split(/[?#]/, 1)[0] ?? "";
-    try {
-      pathname = new URL(path, "https://request.invalid").pathname;
-    } catch {}
-    return (
-      /\/(?:search|query)$/.test(pathname) ||
-      /\/(?:threads|messages)\/[^/]+\/modify$/.test(pathname) ||
-      /\/batchModify$/.test(pathname)
-    );
+  const fields = Object.entries(record).map(([key, value]) => [key.toLowerCase(), value] as const);
+  const paths = fields
+    .filter(([key]) => ["path", "url", "endpoint"].includes(key))
+    .map(([, value]) => value)
+    .filter((path): path is string => typeof path === "string");
+  const methods = fields
+    .filter(([key]) => key === "method")
+    .map(([, value]) => value)
+    .filter((method): method is string => typeof method === "string");
+  if (methods.length === 0 || paths.length === 0) return undefined;
+  return methods.some((value) => {
+    const method = value.trim().toUpperCase();
+    if (method === "GET" || method === "HEAD") return false;
+    if (
+      method !== "POST" ||
+      mentionsContact([
+        paths,
+        fields.filter(([key]) => key === "query" || key === "body").map(([, child]) => child),
+      ])
+    )
+      return true;
+    return !paths.every((path) => {
+      let pathname = path.split(/[?#]/, 1)[0] ?? "";
+      try {
+        pathname = new URL(path, "https://request.invalid").pathname;
+      } catch {}
+      return (
+        /\/(?:search|query)$/.test(pathname) ||
+        /\/(?:threads|messages)\/[^/]+\/modify$/.test(pathname) ||
+        /\/batchModify$/.test(pathname)
+      );
+    });
   });
 };
 

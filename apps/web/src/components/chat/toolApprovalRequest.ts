@@ -23,6 +23,8 @@ export const createApprovalRefreshKey = (
     entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
 ) => {
   let previous: string | undefined;
+  let previousEntries: ReadonlyArray<TimelineEntry> | undefined;
+  const inFlight = new Map<string, number>();
   let result = "[]";
   return (entries: ReadonlyArray<TimelineEntry>, updatedAt?: string): string => {
     const last = entries.at(-1);
@@ -37,14 +39,39 @@ export const createApprovalRefreshKey = (
       item?.updatedAt,
       updatedAt,
     ]);
-    if (signature === previous) return result;
+    if (signature === previous && (inFlight.size === 0 || entries === previousEntries))
+      return result;
     const found: string[] = [];
-    for (let index = Math.max(0, entries.length - 30); index < entries.length; index++) {
-      const entry = entries[index]!;
+    const tailStart = Math.max(0, entries.length - 30);
+    const visit = (entry: TimelineEntry, index: number) => {
       const trigger = predicate(entry);
       if (trigger !== null) found.push(JSON.stringify([entry.id, trigger]));
+      const item =
+        entry.kind === "work"
+          ? (entry.entry.projectedItem?.item ?? entry.entry.structuredPayload)
+          : undefined;
+      const status =
+        item?.status ?? (entry.kind === "work" ? entry.entry.toolLifecycleStatus : undefined);
+      if (
+        trigger !== null &&
+        (status === "pending" ||
+          status === "running" ||
+          status === "waiting" ||
+          status === "inProgress")
+      ) {
+        if (inFlight.size < 20 || inFlight.has(entry.id)) inFlight.set(entry.id, index);
+      } else inFlight.delete(entry.id);
+    };
+    for (const [id, index] of inFlight) {
+      const entry = entries[index];
+      if (entry?.id !== id) inFlight.delete(id);
+      else if (index < tailStart) visit(entry, index);
+    }
+    for (let index = tailStart; index < entries.length; index++) {
+      visit(entries[index]!, index);
     }
     previous = signature;
+    previousEntries = inFlight.size > 0 ? entries : undefined;
     result = JSON.stringify(found);
     return result;
   };

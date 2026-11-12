@@ -6,7 +6,7 @@ import { appReviewClearer } from "./appReviewClearer";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import type { WorkspaceAppApprovalOutcome } from "@agent-native/shell";
-import { createApprovalRefreshKey } from "./toolApprovalRequest";
+import { appCallRefreshKey, createApprovalRefreshKey } from "./toolApprovalRequest";
 
 const entries = (
   toolName: string | null,
@@ -118,6 +118,51 @@ describe("approval refresh from projected tool identity", () => {
     const first = keyForTail([running, ordinary], "first");
     expect(keyForTail([completed, ordinary], "second")).not.toBe(first);
     expect(keyForTail([{ ...ordinary, id: "replacement" }, ordinary], "third")).toBe("[]");
+  });
+
+  it("refreshes a remembered call that completes outside the tail, then forgets it", () => {
+    const predicate = vi.fn((entry: TimelineEntry) =>
+      entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+    );
+    const keyForTail = createApprovalRefreshKey(predicate);
+    const running = entries("agent_native_app_call", null, "running")[0]!;
+    const completed = entries("agent_native_app_call")[0]!;
+    const ordinary = entries("unrelated")[0]!;
+    const tail = Array.from({ length: 30 }, (_, index) => ({ ...ordinary, id: String(index) }));
+    keyForTail([running], "first");
+    const rows = [running, ...tail];
+    const key = keyForTail(rows, "second");
+    predicate.mockClear();
+    expect(keyForTail(rows, "second")).toBe(key);
+    expect(predicate).not.toHaveBeenCalled();
+    expect(keyForTail([completed, ...tail], "second")).not.toBe(key);
+    predicate.mockClear();
+    expect(keyForTail([completed, ...tail], "fourth")).toBe("[]");
+    expect(predicate).toHaveBeenCalledTimes(30);
+  });
+
+  it("remembers at most 20 in-flight calls and drops moved or removed calls", () => {
+    const predicate = vi.fn((entry: TimelineEntry) =>
+      entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+    );
+    const keyForTail = createApprovalRefreshKey(predicate);
+    const running = entries("agent_native_app_call", null, "running")[0]!;
+    const ordinary = entries("unrelated")[0]!;
+    const calls = Array.from({ length: 30 }, (_, index) => ({ ...running, id: `call-${index}` }));
+    const tail = Array.from({ length: 30 }, (_, index) => ({ ...ordinary, id: String(index) }));
+    keyForTail(calls);
+    predicate.mockClear();
+    const rows = [...calls, ...tail];
+    const key = keyForTail(rows);
+    expect(predicate).toHaveBeenCalledTimes(50);
+    expect(JSON.parse(key)).toHaveLength(20);
+    predicate.mockClear();
+    expect(keyForTail(rows)).toBe(key);
+    expect(predicate).not.toHaveBeenCalled();
+    expect(keyForTail([ordinary, ...calls, ...tail])).toBe("[]");
+    expect(keyForTail([...calls, ...tail])).toBe("[]");
+    expect(keyForTail(tail)).toBe("[]");
+    expect(createApprovalRefreshKey()(rows)).toBe("[]");
   });
 });
 
