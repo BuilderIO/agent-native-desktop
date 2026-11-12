@@ -23,17 +23,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      # .repos/ holds git submodules whose URLs are not public; checking them out fails the job at the first step (fatal: No url found for submodule
-      # path '.repos/alchemy-effect/...'). The sparse checkout is the same shape ci.yml uses and keeps the submodules out of a type check that cannot
-      # use them.
-      - name: Check out source
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
+      # actions/checkout cannot be used here: the tree carries gitlinks under .repos/ (mode 160000, e.g. .repos/alchemy-effect/submodules/distilled) with no
+      # .gitmodules entry in this branch, and checkout's post-step `git submodule foreach --recursive` dies on them with 'fatal: No url found for submodule
+      # path'. That is also the shape ci.yml would hit, and part of why it was never usable here. A plain clone with a cone-excluding sparse checkout
+      # never looks at submodules, so the type check gets the source it needs and nothing else.
+      - name: Check out the PR head
+        run: |
+          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch --depth 1 origin "${{ github.event.pull_request.head.sha }}"
+          git checkout --detach "${{ github.event.pull_request.head.sha }}"
+          git log --oneline -1
 
       - name: Set up Node
         uses: actions/setup-node@v6
@@ -43,16 +45,20 @@ jobs:
       # pnpm comes from the repo's packageManager field; ELECTRON_SKIP_BINARY_DOWNLOAD keeps the install off a 100 MB Electron download that a
       # typecheck cannot use, and --ignore-scripts keeps unrelated native postinstalls out of a check that only needs type information.
       - name: Enable pnpm
+        working-directory: src
         run: |
           corepack enable
           corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
       - name: Install
+        working-directory: src
         run: pnpm install --frozen-lockfile --ignore-scripts
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - name: Typecheck the server
+        working-directory: src
         run: pnpm --filter t3 exec tsc --noEmit
 
       - name: Typecheck the web UI
+        working-directory: src
         run: pnpm --filter @t3tools/web exec tsc --noEmit
