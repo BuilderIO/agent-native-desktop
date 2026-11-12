@@ -32,6 +32,10 @@ export function ThreadAppApprovals({
   const [now, setNow] = useState(Date.now);
   const items = data.filter((item) => item.expiresAt > now);
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
+  const nextTick = items.reduce((earliest, item) => {
+    const minutes = Math.ceil((item.expiresAt - now) / 60_000);
+    return Math.min(earliest, item.expiresAt - (minutes - 1) * 60_000);
+  }, Infinity);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- app tool status changes invalidate the server's authoritative pending list
   useEffect(() => {
     if (refreshKey !== lastRefreshKey.current) {
@@ -40,20 +44,21 @@ export function ThreadAppApprovals({
     }
     if (docked && refreshKey !== "[]") refreshWorkspaceApps();
   }, [refreshKey, refresh, docked]);
-  const scheduleExpiry = useEffectEvent((expiresAt: number) => {
+  const scheduleExpiry = useEffectEvent((tickAt: number, expiresAt: number) => {
     const timer = setTimeout(
       () => {
-        setNow(expiresAt);
-        refresh();
+        const current = Math.max(tickAt, Date.now());
+        setNow(current);
+        if (current >= expiresAt) refresh();
       },
-      Math.max(0, expiresAt - Date.now()),
+      Math.max(0, tickAt - Date.now()),
     );
     return () => clearTimeout(timer);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expiry invalidates pending server records without polling
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer updates minute labels and invalidates expired server records
   useEffect(() => {
-    if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
-  }, [nextExpiry]);
+    if (Number.isFinite(nextTick)) return scheduleExpiry(nextTick, nextExpiry);
+  }, [nextTick, nextExpiry]);
   return (
     <div className={docked ? "mb-2 flex flex-col gap-2 empty:hidden" : "contents"}>
       {items.map((request) =>
@@ -66,6 +71,7 @@ export function ThreadAppApprovals({
               onRefresh={refresh}
               listRevision={listRevision}
               onSendAppMessage={onSendAppMessage}
+              now={now}
             />
           ) : null
         ) : (
@@ -75,6 +81,7 @@ export function ThreadAppApprovals({
             threadRef={threadRef}
             onRefresh={refresh}
             onSendAppMessage={onSendAppMessage}
+            now={now}
           />
         ),
       )}

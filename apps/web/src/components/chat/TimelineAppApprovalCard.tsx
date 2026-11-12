@@ -1,5 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { appActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
+import {
+  appActionApprovalMessage,
+  describeAppActionApproval,
+} from "@t3tools/client-runtime/app-action-approval";
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { decideWorkspaceAppApproval, type WorkspaceAppApprovalOutcome } from "@agent-native/shell";
@@ -9,6 +12,7 @@ import { memo, use, useEffectEvent, useEffect, useState } from "react";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { WorkLogRow } from "./WorkLog";
 import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -26,16 +30,21 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   onSendAppMessage,
   threadRef,
   onRefresh,
+  now,
 }: {
   request: PendingAppActionApproval;
   onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
   onRefresh: () => void;
+  now?: number | undefined;
 }) {
   const timeline = use(TimelineRowCtx);
   const send = onSendAppMessage ?? timeline?.onSendAppMessage;
   const target = threadRef ?? timeline?.threadRef ?? undefined;
+  const [openedAt] = useState(Date.now);
   if (request.kind === "app_review" && request.preCleared) return null;
+  const description = describeAppActionApproval(request);
+  const minutes = Math.max(0, Math.ceil((request.expiresAt - (now ?? openedAt)) / 60_000));
   const decision =
     target === undefined ? (
       <span>Open this request in its thread to decide.</span>
@@ -45,21 +54,45 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   return (
     <WorkLogRow
       role="group"
-      aria-label={`Approval needed for ${request.app}`}
+      aria-label={description.headline}
       data-app-approval={request.kind}
       wrapLabel
       icon={<ShieldIcon aria-hidden className="block size-4 shrink-0 stroke-2 text-icon-muted" />}
       label={
-        <span className="text-sm leading-relaxed text-foreground">
-          {request.app} wants to run <code className="text-xs">{request.tool}</code>
-        </span>
+        <span className="text-sm leading-relaxed text-foreground">{description.headline}</span>
       }
     >
       <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
-        <pre className="whitespace-pre-wrap break-all select-text">
-          {JSON.stringify(request.arguments)}
-        </pre>
+        <span className="text-muted-foreground wrap-anywhere">{description.appName}</span>
+        {description.details.length > 0 ? (
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 select-text">
+            {description.details.map((row) => (
+              <div key={row.label} className="contents">
+                <dt className="text-muted-foreground">{row.label}</dt>
+                <dd className="whitespace-pre-wrap wrap-anywhere">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        <span className="text-muted-foreground">
+          {minutes > 0 ? `Expires in ${minutes} min` : "Expired"}
+        </span>
         {decision}
+        <Collapsible>
+          <CollapsibleTrigger render={<InlineButton tone="muted" />}>Details</CollapsibleTrigger>
+          <CollapsiblePanel animate={false}>
+            <div className="flex max-h-64 flex-col gap-1 overflow-auto py-1 select-text">
+              <span className="text-muted-foreground">Tool</span>
+              <code className="whitespace-pre-wrap wrap-anywhere">
+                {description.technical.tool}
+              </code>
+              <span className="text-muted-foreground">Arguments</span>
+              <pre className="whitespace-pre-wrap wrap-anywhere">
+                {description.technical.arguments}
+              </pre>
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
       </div>
     </WorkLogRow>
   );
@@ -176,12 +209,14 @@ export function PreClearedAppReview({
   onRefresh,
   listRevision,
   onSendAppMessage,
+  now,
 }: {
   request: Extract<PendingAppActionApproval, { kind: "app_review" }>;
   target: ScopedThreadRef;
   onRefresh: () => void;
   listRevision: object | null;
   onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
+  now?: number | undefined;
 }) {
   const registry = use(RegistryContext);
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
@@ -243,6 +278,7 @@ export function PreClearedAppReview({
           threadRef={target}
           onRefresh={onRefresh}
           onSendAppMessage={onSendAppMessage}
+          now={now}
         />
       ) : null}
       {error !== null ? <span role="alert">{error}</span> : null}

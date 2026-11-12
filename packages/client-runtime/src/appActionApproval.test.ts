@@ -1,10 +1,257 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   appCallRefreshKey,
+  describeAppActionApproval,
   createApprovalRefreshKey as createSharedApprovalRefreshKey,
   approvalEntryFromProjectedItem,
   type ApprovalRefreshEntry as TimelineEntry,
 } from "./appActionApproval.ts";
+
+describe("app action descriptions", () => {
+  it.each([
+    [
+      "mail",
+      "send-email",
+      {
+        operation: {
+          type: "send",
+          to: [
+            { name: "Dana Lee", email: "dana@example.com" },
+            "sam@example.com",
+            "pat@example.com",
+          ],
+        },
+      },
+      "Send an email to Dana Lee and 2 others",
+    ],
+    ["mail", "reply-email", {}, "Reply to this email"],
+    ["mail", "forward-email", { to: "pat@example.com" }, "Forward this email to pat@example.com"],
+    [
+      "calendar",
+      "invite-event-participants",
+      { eventId: "event-123", emails: ["sam@example.com"], sendUpdates: "all" },
+      "Invite sam@example.com to this event",
+    ],
+    [
+      "calendar",
+      "manage-event",
+      { operation: { type: "update", attendees: [{ email: "sam@example.com" }] } },
+      "Invite sam@example.com to this event",
+    ],
+    [
+      "calendar",
+      "manage-event",
+      { operation: { type: "update", sendUpdates: "all" } },
+      "Update this event and notify its guests",
+    ],
+    [
+      "tasks",
+      "manage-issue-trash",
+      { issueId: "issue-123", operation: "trash" },
+      "Move this issue to the trash",
+    ],
+    ["meeting-notes", "delete-note", { id: "note-123" }, "Delete this note"],
+    ["mail", "delete-mail-snippet", { id: "snippet-123" }, "Delete this snippet"],
+    [
+      "mail",
+      "manage-gmail-draft",
+      { operation: "delete", accountEmail: "me@example.com", id: "draft-123" },
+      "Delete this draft",
+    ],
+    ["tasks", "remove-issue", {}, "Remove this issue"],
+    ["calendar", "cancel-event", {}, "Cancel this event"],
+    [
+      "mail",
+      "share-resource",
+      { emails: ["pat@example.com"] },
+      "Share this resource with pat@example.com",
+    ],
+    [
+      "documents",
+      "share-document",
+      { recipients: ["pat@example.com"] },
+      "Share this document with pat@example.com",
+    ],
+    ["mail", "create-review-comment", { body: "Looks good" }, "Post a comment"],
+    ["mail", "delete-review-comment", {}, "Delete this comment"],
+    ["calendar", "reply-review-comment", {}, "Reply to this comment"],
+    ["content", "publish-document", {}, "Publish this document"],
+    ["content", "post-message", {}, "Post this message"],
+    ["mail", "unshare-resource", {}, "Stop sharing this resource"],
+    ["mail", "create-reply-draft", {}, "Run create reply draft in Mail"],
+    ["tasks", "manage-issue-trash", { operation: "restore" }, "Run manage issue trash in Tasks"],
+    [
+      "calendar",
+      "manage-event",
+      { operation: { type: "delete", sendUpdates: "all" } },
+      "Delete this event",
+    ],
+    ["custom-app", "doSomething_unusual", {}, "Run do something unusual in Custom App"],
+    ["mail", "send-email", null, "Send an email"],
+    [
+      "calendar",
+      "manage-event",
+      { operation: "create", title: "Lunch", sendUpdates: "all" },
+      "Create this event and notify its guests",
+    ],
+    ["calendar", "get-event", { attendees: ["sam@example.com"] }, "Run get event in Calendar"],
+    [
+      "mail",
+      "send-email",
+      { to: "dana@example.com", attachments: [{ type: "application/pdf" }] },
+      "Send an email to dana@example.com",
+    ],
+    ["meeting-notes", "delete-note", { type: "meeting" }, "Delete this note"],
+    [
+      "calendar",
+      "manage-event",
+      { operation: { type: "cancel" }, eventId: "event-123" },
+      "Cancel this event",
+    ],
+  ])("describes %s / %s using only the call", (app, tool, args, headline) => {
+    for (const kind of ["desktop_action", "app_review"] as const) {
+      const view = describeAppActionApproval({ app, tool, arguments: args, kind });
+      expect(view.headline).toBe(headline);
+      expect(view.technical).toEqual({ tool, arguments: JSON.stringify(args, null, 2) });
+    }
+  });
+
+  it("orders and shortens readable details without changing the technical call", () => {
+    const args = {
+      operation: {
+        type: "send",
+        to: ["a@example.com", "b@example.com", "c@example.com", "d@example.com", "e@example.com"],
+        cc: [{ displayName: "Dana", email: "dana@example.com" }],
+        bcc: "pat@example.com, sam@example.com",
+        subject: " Hello\n team ",
+        bodyText: ` Hello\n\t${"x".repeat(300)}`,
+        id: "1234567890-abcdefghijklmnopqrstuvwxyz",
+        unknownOption: { secretMeaning: "kept verbatim" },
+      },
+    };
+    const before = JSON.stringify(args);
+    const view = describeAppActionApproval({
+      app: "mail",
+      tool: "manage-gmail-draft",
+      arguments: args,
+      kind: "desktop_action",
+    });
+    expect(view.details).toEqual([
+      { label: "To", value: "a@example.com, b@example.com, c@example.com, +2 more" },
+      { label: "Cc", value: "Dana <dana@example.com>" },
+      { label: "Bcc", value: "pat@example.com, sam@example.com" },
+      { label: "Subject", value: "Hello team" },
+      { label: "Message", value: `${`Hello ${"x".repeat(300)}`.slice(0, 200)}…` },
+      { label: "Item (id)", value: "12345678…uvwxyz" },
+    ]);
+    expect(JSON.parse(view.technical.arguments)).toEqual(args);
+    expect(JSON.stringify(args)).toBe(before);
+  });
+
+  it.each([
+    ["none", "No"],
+    ["all", "Yes"],
+    ["externalOnly", "Yes (external guests only)"],
+    [false, "No"],
+    [true, "Yes"],
+    ["unexpected", "unexpected"],
+  ])("shows sendUpdates %s honestly", (sendUpdates, value) => {
+    const view = describeAppActionApproval({
+      app: "calendar",
+      tool: "manage-event",
+      arguments: { sendUpdates },
+      kind: "desktop_action",
+    });
+    expect(view.details).toContainEqual({ label: "Notify guests", value });
+  });
+
+  it("formats dates in the viewer's locale and preserves invalid dates", () => {
+    const start = "2026-11-12T17:00:00Z";
+    const view = describeAppActionApproval({
+      app: "calendar",
+      tool: "manage-event",
+      arguments: { title: "Lunch", startAt: start, endAt: "not-a-date" },
+      kind: "desktop_action",
+    });
+    expect(view.details).toEqual([
+      { label: "Title", value: "Lunch" },
+      {
+        label: "When",
+        value: `${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(Date.parse(start))} – not-a-date`,
+      },
+    ]);
+  });
+
+  it.each([
+    null,
+    undefined,
+    42,
+    true,
+    "<script>alert(1)</script>",
+    ["a", { nested: [1, 2] }],
+    { to: [null, false, { other: "unknown" }], body: { nested: "not message text" } },
+  ])("handles nonstandard arguments %j", (args) => {
+    const view = describeAppActionApproval({
+      app: "meeting-notes",
+      tool: "unknown-tool",
+      arguments: args,
+      kind: "app_review",
+    });
+    expect(view.appName).toBe("Meeting Notes");
+    expect(view.headline).toBe("Run unknown tool in Meeting Notes");
+    expect(view.details).toEqual([]);
+    expect(typeof view.technical.arguments).toBe("string");
+  });
+
+  it("bounds summaries and tolerates cycles, deep nesting and throwing values", () => {
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    circular.dateTime = circular;
+    const hostile = Object.defineProperty({}, "to", {
+      enumerable: true,
+      get() {
+        throw new Error("untrusted getter");
+      },
+    });
+    let deep: unknown = { to: "sam@example.com" };
+    for (let depth = 0; depth < 10000; depth++) deep = { nested: deep };
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const hostileArray = Object.defineProperty([], "0", {
+      get() {
+        throw new Error("untrusted array");
+      },
+    });
+    for (const args of [
+      circular,
+      { start: circular, to: revoked.proxy },
+      { to: hostileArray },
+      hostile,
+      deep,
+      1n,
+      Symbol("value"),
+      { date: Infinity },
+    ]) {
+      expect(() =>
+        describeAppActionApproval({
+          app: "mail",
+          tool: "send-email",
+          arguments: args,
+          kind: "desktop_action",
+        }),
+      ).not.toThrow();
+    }
+    const body = "<img src=x onerror=alert(1)>".repeat(10000);
+    const view = describeAppActionApproval({
+      app: "mail",
+      tool: "send-email",
+      arguments: { body },
+      kind: "desktop_action",
+    });
+    expect(view.details[0]?.value.length).toBeLessThanOrEqual(201);
+    expect(JSON.parse(view.technical.arguments)).toEqual({ body });
+  });
+});
 
 const createApprovalRefreshKey = (predicate?: (entry: TimelineEntry) => string | null) =>
   createSharedApprovalRefreshKey((entry: TimelineEntry) => entry, predicate);

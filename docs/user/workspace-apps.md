@@ -33,6 +33,8 @@ The agent asks you before an app action that reaches other people or cannot be u
 The request appears in the thread with the app, the action and exactly what will be sent. Choose
 **Approve** or **Deny**. An approval covers that one action with those exact details; if the
 agent changes anything, it has to ask again.
+On web and desktop, requests summarize the action, its recipients and other supplied details, and
+the time left to decide; expand **Details** to inspect the exact tool and full arguments.
 
 Everything else runs without asking: reading, searching, drafting, archiving, labelling, and
 creating or editing your own notes and tasks.
