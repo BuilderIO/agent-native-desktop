@@ -204,6 +204,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // Server items and deferred link fills both read the snapshot and write it back; one at a
   // time, so neither can overwrite what the other wrote in between.
   const snapshotWriteLock = yield* Semaphore.make(1);
+  const appApprovalsByThread = new Map<
+    ThreadId,
+    NonNullable<OrchestrationV2ThreadShell["pendingAppActionApprovals"]>
+  >();
 
   const applyItems = Effect.fn("EnvironmentShellState.applyItems")(function* (
     items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
@@ -214,7 +218,34 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     /* oxlint-disable oxc/no-accumulating-spread -- This copies a fixed-shape state record, not a growing collection. */
     let next = initial;
     let receivedSnapshot = false;
-    for (const item of items) {
+    for (const received of items) {
+      let enriched = received;
+      if (enriched.kind === "app-approvals.snapshot") {
+        appApprovalsByThread.clear();
+        for (const row of enriched.threads) appApprovalsByThread.set(row.threadId, row.approvals);
+      } else if (enriched.kind === "thread.app-approvals") {
+        appApprovalsByThread.set(enriched.threadId, enriched.approvals);
+      } else if (
+        enriched.kind === "snapshot" &&
+        enriched.resolvedRepositoryIdentityRoots === undefined
+      ) {
+        appApprovalsByThread.clear();
+        for (const thread of enriched.snapshot.threads) {
+          if (thread.pendingAppActionApprovals !== undefined)
+            appApprovalsByThread.set(thread.id, thread.pendingAppActionApprovals);
+        }
+      } else if (enriched.kind === "thread.updated") {
+        const approvals = appApprovalsByThread.get(enriched.thread.id);
+        if (approvals !== undefined)
+          enriched = {
+            ...enriched,
+            thread: { ...enriched.thread, pendingAppActionApprovals: approvals },
+          };
+      } else if (enriched.kind === "thread.removed") {
+        appApprovalsByThread.delete(enriched.threadId);
+      }
+
+      const item = enriched;
       if (item.kind === "synchronized") {
         waiting = false;
         if (Option.isSome(next.snapshot)) {
@@ -238,7 +269,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           : Option.match(next.snapshot, {
               onNone: () => null,
               onSome: (snapshot) =>
-                item.sequence > snapshot.snapshotSequence
+                !("sequence" in item) || item.sequence > snapshot.snapshotSequence
                   ? applyShellStreamEvent(snapshot, item)
                   : snapshot,
             });
@@ -422,6 +453,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         }
 
         const omission = {
+          appActionApprovals: true as const,
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
         };

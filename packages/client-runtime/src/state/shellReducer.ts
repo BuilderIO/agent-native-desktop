@@ -135,6 +135,31 @@ export function applyShellStreamEvent(
     { readonly kind: "snapshot" } | { readonly kind: "synchronized" }
   >,
 ): OrchestrationV2ShellSnapshot {
+  if (event.kind === "thread.app-approvals" || event.kind === "app-approvals.snapshot") {
+    const updates = new Map(
+      event.kind === "app-approvals.snapshot"
+        ? event.threads.map(({ threadId, approvals }) => [threadId, approvals] as const)
+        : [[event.threadId, event.approvals]],
+    );
+    return {
+      ...snapshot,
+      threads: snapshot.threads.map((thread) => {
+        const approvals = updates.get(thread.id);
+        if (approvals === undefined && event.kind !== "app-approvals.snapshot") return thread;
+        const next = approvals ?? [];
+        const previous = thread.pendingAppActionApprovals ?? [];
+        return previous.length === next.length &&
+          previous.every(
+            (approval, index) =>
+              approval.id === next[index]!.id &&
+              approval.headline === next[index]!.headline &&
+              approval.preCleared === next[index]!.preCleared,
+          )
+          ? thread
+          : { ...thread, pendingAppActionApprovals: next };
+      }),
+    };
+  }
   if (event.sequence <= snapshot.snapshotSequence) return snapshot;
 
   switch (event.kind) {
@@ -162,7 +187,11 @@ export function applyShellStreamEvent(
         event.location === "active"
           ? snapshot.threads.find((thread) => thread.id === event.thread.id)
           : undefined;
-      if (existing !== undefined && sameThreadShell(existing, event.thread)) {
+      const thread =
+        existing?.pendingAppActionApprovals === undefined
+          ? event.thread
+          : { ...event.thread, pendingAppActionApprovals: existing.pendingAppActionApprovals };
+      if (existing !== undefined && sameThreadShell(existing, thread)) {
         return { ...snapshot, snapshotSequence: event.sequence };
       }
       const withoutThread = (threads: OrchestrationV2ShellSnapshot["threads"]) =>
@@ -171,7 +200,7 @@ export function applyShellStreamEvent(
         ...snapshot,
         threads:
           event.location === "active"
-            ? upsertById(snapshot.threads, event.thread)
+            ? upsertById(snapshot.threads, thread)
             : withoutThread(snapshot.threads),
         // The archive has its own bounded query/subscription. Older servers may
         // still send archive-located deltas here; remove them from the normal

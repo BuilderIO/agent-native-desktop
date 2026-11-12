@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./appActionApproval": {
+      "types": "./src/appActionApproval.ts",
+      "import": "./src/appActionApproval.ts"
+    },
     "./changedFileKind": {
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"

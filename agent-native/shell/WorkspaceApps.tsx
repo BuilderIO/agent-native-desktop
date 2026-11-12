@@ -21,7 +21,7 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { DesktopBridge, EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
@@ -378,10 +378,11 @@ let selectionRequest = 0;
 export function registerWorkspaceAppGuest(entry: ShellAppEntry, guestId: number) {
   const key = shellAppKey(entry);
   const current = cachedApps.find((app) => shellAppKey(app.entry) === key);
-  if (!current || current.guestId === guestId) return;
-  cachedApps = cachedApps.map((app) =>
-    shellAppKey(app.entry) === key ? { ...app, guestId } : app,
-  );
+  if (!current) return;
+  if (current.guestId !== guestId)
+    cachedApps = cachedApps.map((app) =>
+      shellAppKey(app.entry) === key ? { ...app, guestId } : app,
+    );
   notify();
 }
 
@@ -719,30 +720,91 @@ export type WorkspaceAppApprovalOutcome =
   | "unavailable"
   | "already_decided";
 
-/**
- * Send an Approve or Deny for an action one of the person's apps held for review. The app only
- * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
- * site. It runs on their click, or for a write the server marked as one they are never asked about.
- */
-export async function decideWorkspaceAppApproval(
-  reviewUrl: string,
-  decision: "approve" | "deny",
-): Promise<WorkspaceAppApprovalOutcome> {
+function workspaceAppApprovalGuests(reviewUrl: string, environmentId?: EnvironmentId) {
   let review: URL;
   try {
     review = new URL(reviewUrl);
   } catch {
-    return "unavailable";
+    return [];
   }
-  const knownOrigin = workspaceAppEntries().some((entry) => {
+  const appEntry = workspaceAppEntries().find((entry) => {
     try {
-      return new URL(entry.url).origin === review.origin;
+      const appUrl = new URL(entry.url);
+      return (
+        appUrl.origin === review.origin &&
+        review.pathname.startsWith(`${appUrl.pathname.replace(/\/$/, "")}/`)
+      );
     } catch {
       return false;
     }
   });
-  if (!knownOrigin || !APPROVAL_REVIEW_PATH.test(review.pathname)) return "unavailable";
-  if (typeof document === "undefined") return "unavailable";
+  if (!appEntry || !APPROVAL_REVIEW_PATH.test(review.pathname)) return [];
+  if (typeof document === "undefined") return [];
+  const guests: WorkspaceAppGuest[] = [];
+  for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
+    if (!guest.getURL || !guest.executeJavaScript) continue;
+    try {
+      if (environmentId !== undefined) {
+        const paneEnvironment =
+          guest.closest<HTMLElement>("[data-workspace-app]")?.dataset.workspaceAppEnvironment;
+        const previewEnvironment: unknown = guest.dataset.previewTab
+          ? JSON.parse(guest.dataset.previewTab)
+          : null;
+        if (
+          paneEnvironment !== environmentId &&
+          (!Array.isArray(previewEnvironment) || previewEnvironment[0] !== environmentId)
+        )
+          continue;
+      }
+      const guestUrl = new URL(guest.getURL());
+      const appPath = new URL(appEntry.url).pathname.replace(/\/$/, "");
+      if (
+        guestUrl.origin !== review.origin ||
+        (appPath && guestUrl.pathname !== appPath && !guestUrl.pathname.startsWith(`${appPath}/`))
+      )
+        continue;
+      guests.push(guest);
+    } catch {
+      // A guest that is still attaching cannot report its page yet.
+    }
+  }
+  return guests;
+}
+
+export function useWorkspaceAppApprovalAvailable(
+  reviewUrl: string | undefined,
+  environmentId?: EnvironmentId,
+) {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+        .desktopBridge?.preview;
+      const unsubscribePreview = preview?.onStateChange(listener);
+      return () => {
+        listeners.delete(listener);
+        unsubscribePreview?.();
+      };
+    },
+    () =>
+      reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0,
+    () => false,
+  );
+}
+
+/**
+ * Send an Approve or Deny for an action one of the person's apps held for review. The app only
+ * accepts the decision from its own signed-in pages, so it is sent from an open page of that app's
+ * site. Silent decisions are limited to exact calls already approved or exempted by server policy.
+ */
+export async function decideWorkspaceAppApproval(
+  reviewUrl: string,
+  decision: "approve" | "deny",
+  environmentId?: EnvironmentId,
+): Promise<WorkspaceAppApprovalOutcome> {
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId);
+  if (guests.length === 0) return "unavailable";
+  const review = new URL(reviewUrl);
   const script = `(async () => {
     const url = ${JSON.stringify(review.pathname)};
     const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
@@ -759,11 +821,9 @@ export async function decideWorkspaceAppApproval(
     if (!sent.ok) return sent.status === 409 ? "already_decided" : "unavailable";
     return body.state === ${JSON.stringify(decision === "approve" ? "approved" : "denied")} ? String(body.state) : "already_decided";
   })()`;
-  for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
-    if (!guest.getURL || !guest.executeJavaScript) continue;
+  for (const guest of guests) {
     try {
-      if (new URL(guest.getURL()).origin !== review.origin) continue;
-      const state = await guest.executeJavaScript(script);
+      const state = await guest.executeJavaScript?.(script);
       if (state === "approved" && decision === "approve") return "approved";
       if (state === "already_decided" || state === "used") return "already_decided";
       if (state === "denied" && decision === "deny") return "denied";
@@ -998,7 +1058,11 @@ function useRegisterGuest(
     };
     register();
     guest.addEventListener("dom-ready", register);
-    return () => guest.removeEventListener("dom-ready", register);
+    guest.addEventListener("did-navigate", register);
+    return () => {
+      guest.removeEventListener("dom-ready", register);
+      guest.removeEventListener("did-navigate", register);
+    };
   }, [entry, guestRef, partition]);
 }
 
@@ -1386,6 +1450,7 @@ export function WorkspaceAppSurface({
       inert={!active}
       aria-hidden={!active}
       data-workspace-app={shellAppKey(entry)}
+      data-workspace-app-environment={environmentId ?? undefined}
       data-app-mode={mode}
     >
       {active ? (

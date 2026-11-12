@@ -21,6 +21,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
+import * as AppActionApprovalState from "./AppActionApprovalState.ts";
+
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   AgentNativeAppError,
@@ -196,6 +199,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
+  const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
   const crypto = yield* Crypto.Crypto;
   const clock = yield* Clock.Clock;
   const overrides = parseOverrides(
@@ -237,6 +241,29 @@ const make = Effect.gen(function* () {
       if (approval.expiresAt <= now && approval.state !== "inFlight") actionApprovals.delete(key);
     }
   };
+
+  const refreshApprovalState = Effect.fn("AgentNativeApps.refreshApprovalState")(function* (
+    threadId: ThreadId | undefined,
+  ) {
+    if (threadId === undefined) return;
+    const holds: ReadonlyArray<PendingAppActionApproval> = [
+      ...[...actionApprovals.values()]
+        .filter((item) => item.threadId === threadId && item.state === "pending")
+        .map((item) => ({ ...item, kind: "desktop_action" as const })),
+      ...[...appReviews.values()]
+        .filter((review) => review.threadId === threadId)
+        .map((review) => review.item),
+    ];
+    yield* approvalState.set(
+      threadId,
+      holds.map((hold) => ({
+        id: hold.id,
+        headline: appActionApprovalHeadline(hold),
+        expiresAt: hold.expiresAt,
+        ...(hold.kind === "app_review" && hold.preCleared ? { preCleared: true } : {}),
+      })),
+    );
+  });
 
   const stored = Effect.fn("AgentNativeApps.stored")(function* (entry: AgentNativeAppEntry) {
     const bytes = yield* store.get(secretName(entry.app)).pipe(Effect.orElseSucceed(Option.none));
@@ -418,9 +445,23 @@ const make = Effect.gen(function* () {
             (input.reviewOutcome === "denied" && input.decision !== "deny")
           )
             return yield* new AppActionApprovalError({ reason: "call_mismatch" });
+          if (input.reviewOutcome === "unavailable") {
+            appReviews.set(key, {
+              ...reviewEntry[1],
+              item: { ...item, preCleared: false, clearanceFailed: true },
+            });
+            yield* refreshApprovalState(input.threadId);
+            return;
+          }
           appReviews.delete(key);
+          yield* refreshApprovalState(input.threadId);
           const grant = actionApprovals.get(key);
-          if (grant !== undefined && input.reviewOutcome !== "approved") grant.state = "used";
+          if (
+            grant !== undefined &&
+            input.reviewOutcome !== "approved" &&
+            input.reviewOutcome !== "already_decided"
+          )
+            grant.state = "used";
           return;
         }
         if (input.reviewOutcome !== undefined)
@@ -450,6 +491,7 @@ const make = Effect.gen(function* () {
         }
         if (input.decision === "approve")
           approval.expiresAt = Math.min(approval.expiresAt, now + 60_000);
+        yield* refreshApprovalState(input.threadId);
       },
     ),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
@@ -498,6 +540,7 @@ const make = Effect.gen(function* () {
             state: "pending",
           };
           actionApprovals.set(key, approval);
+          yield* refreshApprovalState(caller.threadId);
         }
         if (approval.state === "pending")
           return {
@@ -538,7 +581,9 @@ const make = Effect.gen(function* () {
                 grant?.holdUrl === undefined ? Infinity : grant.expiresAt,
                 result.approval.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
               );
-              const preCleared = !gated;
+              const clearanceFailed = existing?.item.clearanceFailed === true;
+              const preCleared =
+                (!gated || grant !== undefined) && !reviewChanged && !clearanceFailed;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,
@@ -554,11 +599,12 @@ const make = Effect.gen(function* () {
                   url: result.approval.url,
                   expiresAt,
                   preCleared,
+                  ...(clearanceFailed ? { clearanceFailed: true } : {}),
                 },
               });
               if (grant !== undefined) {
                 grant.holdUrl = result.approval.url;
-                grant.state = reviewChanged ? "used" : "appHeld";
+                grant.state = "appHeld";
                 grant.expiresAt = expiresAt;
               }
               return { ...result, preCleared };
@@ -573,6 +619,7 @@ const make = Effect.gen(function* () {
             if (grant?.state === "inFlight") grant.state = "used";
           }),
         ),
+        Effect.ensuring(refreshApprovalState(caller.threadId)),
       );
     }),
     markRead: (scope, entry, tool) => {
@@ -597,4 +644,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(AgentNativeApps, make);
+export const layer = Layer.effect(AgentNativeApps, make).pipe(
+  Layer.provide(AppActionApprovalState.layer),
+);

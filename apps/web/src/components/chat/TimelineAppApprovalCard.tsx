@@ -1,4 +1,4 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   appActionApprovalMessage,
   describeAppActionApproval,
@@ -8,11 +8,12 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   decideWorkspaceAppApproval,
   useWorkspaceAppEntries,
+  useWorkspaceAppApprovalAvailable,
   type WorkspaceAppApprovalOutcome,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import { ShieldIcon } from "lucide-react";
-import { memo, use, useEffectEvent, useEffect, useState } from "react";
+import { memo, use, useState } from "react";
 
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { serverEnvironment } from "../../state/server";
@@ -20,7 +21,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { WorkLogRow } from "./WorkLog";
-import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { useWorkspaceAppLauncher } from "./workspaceAppLauncher";
 
@@ -39,14 +39,12 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   threadRef,
   onRefresh,
   now,
-  appUnavailable = false,
 }: {
   request: PendingAppActionApproval;
   onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
   onRefresh: () => void;
   now?: number | undefined;
-  appUnavailable?: boolean;
 }) {
   const entries = useWorkspaceAppEntries();
   const app = resolveOriginAppLabel(entries, request.app);
@@ -66,7 +64,6 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         target={target}
         onRefresh={onRefresh}
         send={send}
-        appUnavailable={appUnavailable}
         app={app}
       />
     );
@@ -124,14 +121,12 @@ function ActionDecision({
   target,
   onRefresh,
   send,
-  appUnavailable,
   app,
 }: {
   request: PendingAppActionApproval;
   target: ScopedThreadRef;
   onRefresh: () => void;
   send: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
-  appUnavailable: boolean;
   app: ShellAppEntry | null;
 }) {
   const launcher = useWorkspaceAppLauncher();
@@ -142,16 +137,16 @@ function ActionDecision({
   const allowed = useAtomValue(
     serverEnvironment.decideAppActionApproval.permissionAtom(target.environmentId),
   );
-  const [state, setState] = useState<WorkspaceAppApprovalOutcome | "sending" | null>(
-    appUnavailable ? "unavailable" : null,
+  const [state, setState] = useState<WorkspaceAppApprovalOutcome | "sending" | "ready" | null>(
+    null,
   );
+  const appAvailable = useWorkspaceAppApprovalAvailable(
+    request.kind === "app_review" ? request.url : undefined,
+    target.environmentId,
+  );
+  const unavailable = state === "unavailable" || !appAvailable;
   const [error, setError] = useState<string | null>(null);
   const complete = async (outcome: WorkspaceAppApprovalOutcome, decision: "approve" | "deny") => {
-    if (outcome === "unavailable") {
-      setState(outcome);
-      onRefresh();
-      return;
-    }
     const result = await decide({
       environmentId: target.environmentId,
       input: {
@@ -191,7 +186,7 @@ function ActionDecision({
     const report = complete;
     const outcome =
       request.kind === "app_review"
-        ? await decideWorkspaceAppApproval(request.url, decision)
+        ? await decideWorkspaceAppApproval(request.url, decision, target.environmentId)
         : decision === "approve"
           ? "approved"
           : "denied";
@@ -199,7 +194,7 @@ function ActionDecision({
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {state === "unavailable" ? (
+      {unavailable ? (
         <>
           <span role="alert" className="text-warning">
             {OUTCOME_TEXT.unavailable}
@@ -209,13 +204,13 @@ function ActionDecision({
             onClick={() => {
               if (!app || !launcher) return;
               launcher.openApp(app);
-              setState(null);
+              setState("ready");
             }}
           >
             Open {app?.displayName ?? describeAppActionApproval(request).appName}
           </InlineButton>
         </>
-      ) : state !== null && state !== "sending" ? (
+      ) : state !== null && state !== "sending" && state !== "ready" ? (
         <span>{OUTCOME_TEXT[state]}</span>
       ) : (
         <>
@@ -241,91 +236,5 @@ function ActionDecision({
         </span>
       ) : null}
     </div>
-  );
-}
-
-export function PreClearedAppReview({
-  request,
-  target,
-  onRefresh,
-  listRevision,
-  onSendAppMessage,
-  now,
-}: {
-  request: Extract<PendingAppActionApproval, { kind: "app_review" }>;
-  target: ScopedThreadRef;
-  onRefresh: () => void;
-  listRevision: object | null;
-  onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
-  now?: number | undefined;
-}) {
-  const registry = use(RegistryContext);
-  const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const allowed = useAtomValue(
-    serverEnvironment.decideAppActionApproval.permissionAtom(target.environmentId),
-  );
-  const clearer = appReviewClearer(registry);
-  const key = JSON.stringify([target.environmentId, target.threadId, request.id]);
-  const [error, setError] = useState<string | null>(() => {
-    if (!clearer.needsDecision(key)) return null;
-    const failure = clearer.failure(key);
-    return failure instanceof Error ? failure.message : OUTCOME_TEXT.unavailable;
-  });
-  const clear = useEffectEvent(
-    (clearKey: string, id: PendingAppActionApproval["id"], revision: object) => {
-      void clearPreClearedAppReview(
-        clearer,
-        clearKey,
-        request.expiresAt,
-        () => decideWorkspaceAppApproval(request.url, "approve"),
-        (reviewOutcome) =>
-          decide({
-            environmentId: target.environmentId,
-            input: {
-              threadId: target.threadId,
-              id,
-              app: request.app,
-              tool: request.tool,
-              arguments: request.arguments,
-              decision: "approve",
-              reviewOutcome,
-            },
-          }),
-        onRefresh,
-        revision,
-      )?.then(
-        (outcome) => {
-          setError(outcome === "unavailable" ? OUTCOME_TEXT.unavailable : null);
-        },
-        (failure: unknown) => {
-          setError(failure instanceof Error ? failure.message : "Could not decide this request.");
-        },
-      );
-    },
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pre-approved app holds through the signed-in webview
-  useEffect(() => {
-    if (allowed && listRevision !== null && request.expiresAt > Date.now())
-      clear(key, request.id, listRevision);
-  }, [allowed, key, request.id, request.expiresAt, listRevision]);
-  return (
-    <>
-      {error !== null ? (
-        <TimelineAppApprovalCard
-          request={{ ...request, preCleared: false }}
-          threadRef={target}
-          onRefresh={onRefresh}
-          onSendAppMessage={onSendAppMessage}
-          now={now}
-          appUnavailable={error === OUTCOME_TEXT.unavailable}
-        />
-      ) : null}
-      {error !== null && error !== OUTCOME_TEXT.unavailable ? (
-        <span role="alert">{error}</span>
-      ) : null}
-    </>
   );
 }

@@ -1,3 +1,4 @@
+import { visibleAppActionApprovals } from "@t3tools/client-runtime/app-action-approval";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -59,17 +60,30 @@ export function startThreadNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const pending = new Map<string, { environmentId: EnvironmentId; notification: Notification }>();
+  const pending = new Map<
+    string,
+    { environmentId: EnvironmentId; notification: Notification; appApprovalId?: string | undefined }
+  >();
+  const approvalToasts = new Map<
+    string,
+    { approvalId: string; toastId: ReturnType<typeof toastManager.add> }
+  >();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
 
-  const trackNotification = (environmentId: EnvironmentId, notification: Notification) => {
+  const trackNotification = (
+    environmentId: EnvironmentId,
+    notification: Notification,
+    appApprovalId?: string,
+  ) => {
     pending.get(notification.tag)?.notification.close();
-    pending.set(notification.tag, { environmentId, notification });
+    pending.set(notification.tag, { environmentId, notification, appApprovalId });
     setNotificationBadge(pending.size);
   };
   const clearPending = () => {
     for (const { notification } of pending.values()) notification.close();
     pending.clear();
+    for (const { toastId } of approvalToasts.values()) toastManager.close(toastId);
+    approvalToasts.clear();
     setNotificationBadge(0);
   };
 
@@ -85,6 +99,11 @@ export function startThreadNotifications(
       environmentId?: string;
       threadId?: string;
     };
+    const description =
+      status === "approval"
+        ? (visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.headline ??
+          thread.title)
+        : thread.title;
     const title =
       kind === "completion"
         ? "Thread completed"
@@ -111,7 +130,7 @@ export function startThreadNotifications(
       const toastId = toastManager.add({
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -138,6 +157,16 @@ export function startThreadNotifications(
           },
         },
       });
+      const approvalId =
+        status === "approval"
+          ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.id
+          : undefined;
+      if (approvalId !== undefined) {
+        const tag = threadNotificationTag(environmentId, thread.id);
+        const previous = approvalToasts.get(tag);
+        if (previous !== undefined) toastManager.close(previous.toastId);
+        approvalToasts.set(tag, { approvalId, toastId });
+      }
       return;
     }
     if (
@@ -149,13 +178,19 @@ export function startThreadNotifications(
       return;
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: description,
         tag: threadNotificationTag(environmentId, thread.id),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
       });
-      trackNotification(environmentId, notification);
+      trackNotification(
+        environmentId,
+        notification,
+        status === "approval"
+          ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.id
+          : undefined,
+      );
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
@@ -206,13 +241,22 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveSidebarThreadStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+      const approvals = visibleAppActionApprovals(rawThread.pendingAppActionApprovals);
+      const addedApproval = approvals.findLast(
+        (approval) =>
+          !visibleAppActionApprovals(prior?.raw.pendingAppActionApprovals).some(
+            (previous) => previous.id === approval.id,
+          ),
+      );
       const attention =
         status === "input" ||
         status === "request" ||
         status === "approval" ||
         status === "failed" ||
         status === "limited"
-          ? `${thread.latestRun?.runId ?? ""}:${status}`
+          ? status === "approval" && approvals.length > 0
+            ? (addedApproval?.id ?? prior?.attention ?? approvals.at(-1)!.id)
+            : `${thread.latestRun?.runId ?? ""}:${status}`
           : null;
       const completedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const settled = status === "ready" && thread.latestRun?.status === "completed";
@@ -230,8 +274,39 @@ export function startThreadNotifications(
     }
     entry.reconnecting = false;
     entry.previous = next;
+    for (const threadId of previous.keys()) {
+      if (next.has(threadId)) continue;
+      const tag = threadNotificationTag(environmentId, threadId);
+      const notification = pending.get(tag);
+      if (notification?.appApprovalId !== undefined) {
+        notification.notification.close();
+        pending.delete(tag);
+        setNotificationBadge(pending.size);
+      }
+      const toast = approvalToasts.get(tag);
+      if (toast !== undefined) {
+        toastManager.close(toast.toastId);
+        approvalToasts.delete(tag);
+      }
+    }
     entry.gate.retain(new Set(next.keys()));
     for (const [prior, state] of changed) {
+      const tag = threadNotificationTag(environmentId, state.thread.id);
+      const approvals = visibleAppActionApprovals(state.raw.pendingAppActionApprovals);
+      const notification = pending.get(tag);
+      if (
+        notification?.appApprovalId !== undefined &&
+        !approvals.some((approval) => approval.id === notification.appApprovalId)
+      ) {
+        notification.notification.close();
+        pending.delete(tag);
+        setNotificationBadge(pending.size);
+      }
+      const toast = approvalToasts.get(tag);
+      if (toast !== undefined && !approvals.some((approval) => approval.id === toast.approvalId)) {
+        toastManager.close(toast.toastId);
+        approvalToasts.delete(tag);
+      }
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
         quiet: state.raw.latestRunStopRequested === true,

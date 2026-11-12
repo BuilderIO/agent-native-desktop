@@ -1,3 +1,4 @@
+import { visibleAppActionApprovals } from "../appActionApproval.ts";
 import type {
   EnvironmentId,
   OrchestrationV2ShellSnapshot,
@@ -71,6 +72,11 @@ export function isShownUnderParent(
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
+  if (
+    visibleAppActionApprovals(thread.pendingAppActionApprovals).length > 0 &&
+    (thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom !== undefined)
+  )
+    return "approval";
   const kind = thread.pendingRuntimeRequest?.kind;
   if (
     kind === undefined ||
@@ -86,6 +92,11 @@ function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
 
 /** A side chat asks its user directly, so questions roll up to the parent as well as approvals. */
 function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
+  if (
+    thread.lineage.sideChat === true &&
+    visibleAppActionApprovals(thread.pendingAppActionApprovals).length > 0
+  )
+    return "approval";
   const kind = thread.pendingRuntimeRequest?.kind;
   if (kind === undefined || kind === "auth_refresh" || thread.lineage.sideChat !== true) {
     return null;
