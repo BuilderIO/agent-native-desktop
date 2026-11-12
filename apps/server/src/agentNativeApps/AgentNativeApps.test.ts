@@ -36,6 +36,28 @@ const response = (result: unknown) =>
 const success = { content: [{ type: "text", text: "done" }] };
 
 describe("exact app action approvals", () => {
+  it.effect("never pre-clears send-email with HTTP read arguments", () =>
+    Effect.gen(function* () {
+      using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        response({
+          ...success,
+          _meta: { "agent-native/approvalReview": { url: `${entry.url}/mcp/approvals/hold` } },
+        }),
+      );
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const input = { method: "GET", path: "/" };
+      const result = yield* apps.call(entry, connection, "send-email", input, caller);
+      expect(result.actionApproval).toBeDefined();
+      expect(result.preCleared).not.toBe(true);
+      expect(outbound).not.toHaveBeenCalled();
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toEqual([
+        expect.objectContaining({ kind: "desktop_action", tool: "send-email", arguments: input }),
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("lists only pending records in the caller's environment and thread", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

@@ -18,17 +18,28 @@ export const appCallRefreshKey = (entry: WorkLogEntry): string | null => {
   ]);
 };
 
-const refreshKeys = new WeakMap<ReadonlyArray<TimelineEntry>, string>();
-
-export const approvalRefreshKey = (entries: ReadonlyArray<TimelineEntry>): string => {
-  const cached = refreshKeys.get(entries);
-  if (cached !== undefined) return cached;
-  const key = JSON.stringify(
-    entries.flatMap((entry) => {
-      const trigger = entry.kind === "work" ? appCallRefreshKey(entry.entry) : null;
-      return trigger === null ? [] : [trigger];
-    }),
-  );
-  refreshKeys.set(entries, key);
-  return key;
+export const createApprovalRefreshCursor = (
+  predicate = (entry: TimelineEntry) =>
+    entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+) => {
+  let thread: string | null = null;
+  let scannedCount = 0;
+  let firstId: string | undefined;
+  const found = new Map<string, string>();
+  return (threadKey: string | null, entries: ReadonlyArray<TimelineEntry>): string => {
+    if (thread !== threadKey || entries.length < scannedCount || entries[0]?.id !== firstId) {
+      scannedCount = 0;
+      found.clear();
+    }
+    for (let index = Math.max(0, scannedCount - 30); index < entries.length; index++) {
+      const entry = entries[index]!;
+      const trigger = predicate(entry);
+      if (trigger === null) found.delete(entry.id);
+      else found.set(entry.id, trigger);
+    }
+    thread = threadKey;
+    scannedCount = entries.length;
+    firstId = entries[0]?.id;
+    return JSON.stringify([...found.values()]);
+  };
 };

@@ -757,6 +757,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly usageLimitsCommand?: boolean;
   },
 ) {
+  const failedApprovalEnvironments = new Set<EnvironmentId>();
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   const configConcurrency = {
@@ -1179,6 +1180,18 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:app-action-approvals",
       tag: WS_METHODS.appActionApprovalsList,
       idleTtlMs: 0,
+      execute: Effect.fn("Server.appActionApprovals")(function* (input) {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const environmentId = supervisor.target.environmentId;
+        if (failedApprovalEnvironments.has(environmentId)) return [];
+        return yield* request(WS_METHODS.appActionApprovalsList, input).pipe(
+          Effect.catchCause((cause) => {
+            if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+            failedApprovalEnvironments.add(environmentId);
+            return Effect.succeed([]);
+          }),
+        );
+      }),
     }),
     decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:decide-app-action-approval",

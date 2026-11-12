@@ -123,13 +123,7 @@ const argumentsAsk = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   if (Array.isArray(value)) return value.some((item) => argumentsAsk(item));
   const record = value as Record<string, unknown>;
-  const method = typeof record.method === "string" ? record.method.toUpperCase() : "";
-  const raw = rawRequestAsks(record);
-  if (raw !== undefined) return raw;
-  if (HTTP_METHODS.has(method)) {
-    if (method === "GET" || method === "HEAD") return false;
-    if (method === "DELETE") return true;
-  }
+  const method = typeof record.method === "string" ? record.method.trim().toUpperCase() : "";
   return Object.entries(record).some(([key, child]) => {
     const name = key.toLowerCase();
     if (name === "method" && HTTP_METHODS.has(method)) return false;
@@ -148,10 +142,15 @@ const argumentsAsk = (value: unknown): boolean => {
   });
 };
 
-export const appActionAsksThePerson = (tool: string, args: unknown): boolean => {
-  if (typeof args === "object" && args !== null && !Array.isArray(args)) {
-    const raw = rawRequestAsks(args as Record<string, unknown>);
-    if (raw !== undefined) return raw;
-  }
-  return !READ_VERBS.has(words(tool)[0] ?? "") && (asks(tool) || argumentsAsk(args));
+const rawWriteAsks = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return false;
+  if (Array.isArray(value)) return value.some(rawWriteAsks);
+  return (
+    rawRequestAsks(value as Record<string, unknown>) === true ||
+    Object.values(value).some(rawWriteAsks)
+  );
 };
+
+export const appActionAsksThePerson = (tool: string, args: unknown): boolean =>
+  (!READ_VERBS.has(words(tool)[0] ?? "") && (asks(tool) || argumentsAsk(args))) ||
+  rawWriteAsks(args);

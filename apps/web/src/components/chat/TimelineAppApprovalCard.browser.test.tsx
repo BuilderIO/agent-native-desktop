@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import {
   AppActionApprovalId,
+  AppActionApprovalError,
   EnvironmentId,
   ThreadId,
   type PendingAppActionApproval,
@@ -29,7 +30,7 @@ vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const allowed = Atom.make(true);
   const list = Atom.family((key: string) =>
-    Atom.make(() => AsyncResult.success(listApprovals(JSON.parse(key)))),
+    Atom.make(() => AsyncResult.success(listApprovals(JSON.parse(key)))).pipe(Atom.setIdleTTL(0)),
   );
   return {
     serverEnvironment: {
@@ -114,9 +115,10 @@ function setup(items: ReadonlyArray<PendingAppActionApproval> = []) {
 const wrap = (context: ReturnType<typeof setup>, node: ReactNode) => (
   <RegistryContext value={context.registry}>{node}</RegistryContext>
 );
-const pending = (rows: ReadonlyArray<TimelineEntry> = entries()) => (
+const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: string) => (
   <PendingAppApprovals
     entries={rows}
+    updatedAt={updatedAt}
     environmentId={original.environmentId}
     threadRef={original}
     onSendAppMessage={async () => {}}
@@ -159,6 +161,23 @@ describe("server-owned approval cards", () => {
     await using _screen = await render(
       wrap(context, pending(entries("gate", "mcp__foreign__tool"))),
     );
+    expect(listApprovals).not.toHaveBeenCalled();
+  });
+
+  it("fetches once on a recent thread open with its app call in deferred history", async () => {
+    using context = setup([{ ...gate, expiresAt: 1_300_000 }]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await using screen = await render(wrap(context, pending([], new Date(999_000).toISOString())));
+    await expect.element(page.getByText(/a@example.com/)).toBeVisible();
+    expect(listApprovals).toHaveBeenCalledTimes(1);
+    await screen.rerender(wrap(context, pending([], new Date(999_500).toISOString())));
+    expect(listApprovals).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fetch on a thread open outside the approval lifetime", async () => {
+    using context = setup([gate]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await using _screen = await render(wrap(context, pending([], new Date(100_000).toISOString())));
     expect(listApprovals).not.toHaveBeenCalled();
   });
 
@@ -334,6 +353,48 @@ describe("server-owned approval cards", () => {
       }),
     );
     await expect.element(page.getByRole("group")).not.toBeInTheDocument();
+  });
+
+  it("clears once through StrictMode, refetches, and docked remounts alongside the timeline", async () => {
+    using context = setup();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    listApprovals.mockImplementation(() => [{ ...review, kind: "app_review", preCleared: true }]);
+    let resolveDecision!: (
+      outcome: import("@agent-native/shell").WorkspaceAppApprovalOutcome,
+    ) => void;
+    const decision = new Promise<import("@agent-native/shell").WorkspaceAppApprovalOutcome>(
+      (resolve) => {
+        resolveDecision = resolve;
+      },
+    );
+    decideApproval.mockReturnValue(decision);
+    serverDecision.mockResolvedValue(
+      AsyncResult.failure(Cause.fail(new AppActionApprovalError({ reason: "not_found" }))),
+    );
+    const view = (key: string) =>
+      wrap(
+        context,
+        <StrictMode>
+          <ThreadAppApprovals threadRef={original} refreshKey="timeline" />
+          <PendingAppApprovals
+            key={key}
+            entries={entries("id", "agent_native_app_call", key)}
+            environmentId={original.environmentId}
+            threadRef={original}
+            onSendAppMessage={async () => {}}
+          />
+        </StrictMode>,
+      );
+    await using screen = await render(view("running"));
+    await vi.waitFor(() => expect(decideApproval).toHaveBeenCalledTimes(1));
+    await screen.rerender(view("waiting"));
+    expect(decideApproval).toHaveBeenCalledTimes(1);
+    resolveDecision("approved");
+    await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(1));
+    await screen.rerender(view("completed"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    expect(decideApproval).toHaveBeenCalledTimes(1);
+    expect(serverDecision).toHaveBeenCalledTimes(1);
   });
 
   it.each([gate, review])("captures the destination while deciding $kind", async (request) => {

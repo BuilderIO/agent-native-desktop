@@ -1,5 +1,7 @@
 import {
   EnvironmentId,
+  ThreadId,
+  AppActionApprovalError,
   ServerSelfUpdateError,
   ProviderInstanceId,
   ServerObservability,
@@ -33,6 +35,7 @@ import {
   AVAILABLE_CONNECTION_STATE,
   PrimaryConnectionTarget,
   type PreparedConnection,
+  type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -62,6 +65,7 @@ import {
   waitForDesktopUpdateTarget,
   runDesktopCommitWithReconnectObserver,
 } from "./server.ts";
+import { executeAtomQuery } from "./runtime.ts";
 import { applyServerConfigProjection } from "./serverConfigProjection.ts";
 
 const CONFIG = {
@@ -99,6 +103,96 @@ function session(client: WsRpcProtocolClient): RpcSession {
     closed: Effect.never,
   };
 }
+
+describe("app approval queries", () => {
+  it.effect.each(["unknown RPC", "fetch failure"])(
+    "stops querying a failed environment for the session: %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        const otherId = EnvironmentId.make("other");
+        const supervisors = new Map<
+          EnvironmentId,
+          EnvironmentSupervisor.EnvironmentSupervisor["Service"]
+        >();
+        for (const environmentId of [TARGET.environmentId, otherId]) {
+          const client = {
+            [WS_METHODS.appActionApprovalsList]: ({ threadId }: { threadId: string }) => {
+              calls.push(`${environmentId}:${threadId}`);
+              return environmentId === otherId
+                ? Effect.succeed([])
+                : failure === "unknown RPC"
+                  ? Effect.die(new Error("Unknown request tag: appActionApprovals.list"))
+                  : Effect.fail(new AppActionApprovalError({ reason: "not_found" }));
+            },
+          } as unknown as WsRpcProtocolClient;
+          supervisors.set(
+            environmentId,
+            EnvironmentSupervisor.EnvironmentSupervisor.of({
+              target: new PrimaryConnectionTarget({ ...TARGET, environmentId }),
+              state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+                ...AVAILABLE_CONNECTION_STATE,
+                phase: "connected",
+              }),
+              session: yield* SubscriptionRef.make(Option.some(session(client))),
+              prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+              connect: Effect.void,
+              disconnect: Effect.void,
+              retryNow: Effect.void,
+            }),
+          );
+        }
+        const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (id, effect) =>
+          Effect.provideService(
+            effect,
+            EnvironmentSupervisor.EnvironmentSupervisor,
+            supervisors.get(id)!,
+          );
+        const runtime = Atom.runtime(
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+              run,
+              followStream: (id, stream) =>
+                Stream.provideService(
+                  stream,
+                  EnvironmentSupervisor.EnvironmentSupervisor,
+                  supervisors.get(id)!,
+                ),
+            } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+            Layer.succeed(
+              Persistence.EnvironmentCacheStore,
+              {} as Persistence.EnvironmentCacheStore["Service"],
+            ),
+          ),
+        );
+        const atoms = createServerEnvironmentAtoms(runtime, {
+          initialConfigValueAtom: () => Atom.make(CONFIG),
+        });
+        const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+          Effect.sync(() => value.dispose()),
+        );
+        for (const [environmentId, thread] of [
+          [TARGET.environmentId, "first"],
+          [TARGET.environmentId, "later"],
+          [TARGET.environmentId, "first"],
+          [otherId, "other"],
+        ] as const) {
+          const result = yield* Effect.promise(() =>
+            executeAtomQuery(
+              registry,
+              atoms.appActionApprovals({
+                environmentId,
+                input: { threadId: ThreadId.make(thread) },
+              }),
+              { refresh: true, reportFailure: false, reportDefect: false },
+            ),
+          );
+          expect(result).toMatchObject({ _tag: "Success", value: [] });
+        }
+        expect(calls).toEqual([`${TARGET.environmentId}:first`, `${otherId}:other`]);
+      }).pipe(Effect.scoped),
+  );
+});
 
 describe("update restart reconnect nudges", () => {
   it.effect("retries a desktop commit that was lost before delivery", () =>
