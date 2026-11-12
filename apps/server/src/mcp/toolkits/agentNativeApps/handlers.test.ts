@@ -100,7 +100,11 @@ const run = <A, E>(
         readonly isError: boolean;
         readonly text: string;
         readonly structured?: unknown;
-        readonly approval?: { readonly url: string; readonly actionName: string };
+        readonly approval?: {
+          readonly url: string;
+          readonly actionName: string;
+          readonly expiresAt?: number;
+        };
       },
       AgentNativeAppError
     >;
@@ -811,6 +815,7 @@ describe("a write the app holds for review", () => {
   const approval = {
     url: "https://calendar.example.invalid/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
     actionName: "manage-event",
+    expiresAt: 1_800_000_000_000,
   };
   const held = { isError: true, text: "needs approval", approval };
   const structured = (result: McpSchema.CallToolResult) =>
@@ -824,7 +829,11 @@ describe("a write the app holds for review", () => {
         Effect.gen(function* () {
           const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
           const first = structured(yield* call("agent_native_app_call", args));
-          expect(first).toMatchObject({ status: "needs_approval", preCleared: true });
+          expect(first).toMatchObject({
+            status: "needs_approval",
+            preCleared: true,
+            expiresAt: approval.expiresAt,
+          });
           expect(first.message).toContain("nobody has to be asked");
           expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
         }),
@@ -846,7 +855,7 @@ describe("a write the app holds for review", () => {
               arguments: { type: "delete" },
             }),
           );
-          expect(result.status).toBe("needs_approval");
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
           expect(result.preCleared).toBeUndefined();
           expect(result.message).toContain("Approve button");
         }),
@@ -866,7 +875,7 @@ describe("a write the app holds for review", () => {
           const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
           yield* TestClock.adjust("10 seconds");
           const result = structured(yield* Fiber.join(repeat));
-          expect(result.status).toBe("needs_approval");
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
           expect(result.preCleared).toBeUndefined();
         }),
       [],

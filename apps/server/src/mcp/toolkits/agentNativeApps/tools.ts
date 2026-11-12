@@ -39,6 +39,7 @@ const NeedsActionApproval = Schema.Struct({
   kind: Schema.Literal("action"),
   url: Schema.String,
   actionName: Schema.String,
+  expiresAt: Schema.optional(Schema.Number),
   appName: Schema.String,
   /** The chat approves this one for the person; no button is shown. */
   preCleared: Schema.optional(Schema.Literal(true)),

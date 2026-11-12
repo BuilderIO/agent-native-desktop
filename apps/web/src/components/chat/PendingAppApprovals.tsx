@@ -1,6 +1,6 @@
 import { decideWorkspaceAppApproval, refreshWorkspaceApps } from "@agent-native/shell";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
@@ -33,11 +33,12 @@ function answeredAppCalls(
 }
 
 /** A write the person never has to be asked about: approved with their own signed-in app session. */
-function PreClearedApproval({ url }: { url: string }) {
+function PreClearedApproval({ url, expiresAt }: { url: string; expiresAt: number | undefined }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the approval to the app, outside React, once per held call
   useEffect(() => {
-    void decideWorkspaceAppApproval(url, "approve");
-  }, [url]);
+    if (expiresAt === undefined || expiresAt > Date.now())
+      void decideWorkspaceAppApproval(url, "approve");
+  }, [url, expiresAt]);
   return null;
 }
 
@@ -48,8 +49,16 @@ function PendingApproval({
   request: ToolApprovalRequest;
   onSendAppMessage: (text: string) => Promise<void>;
 }) {
-  if (request.actionName === null) return null;
-  if (request.preCleared) return <PreClearedApproval url={request.url} />;
+  const { expiresAt } = request;
+  const [now, setNow] = useState(Date.now);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the pending request when the app's expiry timer fires
+  useEffect(() => {
+    if (expiresAt === undefined || expiresAt <= now) return;
+    const timer = setTimeout(() => setNow(expiresAt), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt, now]);
+  if (request.actionName === null || (expiresAt !== undefined && expiresAt <= now)) return null;
+  if (request.preCleared) return <PreClearedApproval url={request.url} expiresAt={expiresAt} />;
   return (
     <section className="rounded-lg border border-border bg-background px-3 py-2">
       <TimelineAppApprovalCard request={request} onSendAppMessage={onSendAppMessage} />
@@ -86,7 +95,13 @@ export function PendingAppApprovals({
           projectedItem={call}
           environmentId={environmentId}
         >
-          {(request) => <PendingApproval request={request} onSendAppMessage={onSendAppMessage} />}
+          {(request) => (
+            <PendingApproval
+              key={`${request.url}:${request.expiresAt}`}
+              request={request}
+              onSendAppMessage={onSendAppMessage}
+            />
+          )}
         </FetchedAppApproval>
       ))}
     </div>

@@ -12,6 +12,7 @@ export interface ToolApprovalRequest {
   readonly actionName: string | null;
   /** A held action the desktop approves for the person, without showing them a button. */
   readonly preCleared: boolean;
+  readonly expiresAt?: number;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -85,6 +86,9 @@ export function approvalRequestFromToolData(toolData: unknown): ToolApprovalRequ
           : outerAppName,
       actionName,
       preCleared: actionName !== null && candidate.preCleared === true,
+      ...(typeof candidate.expiresAt === "number" && Number.isFinite(candidate.expiresAt)
+        ? { expiresAt: candidate.expiresAt }
+        : {}),
     };
   }
   return null;

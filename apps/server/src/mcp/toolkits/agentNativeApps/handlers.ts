@@ -415,6 +415,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           kind: "action" as const,
           url: result.approval.url,
           actionName: result.approval.actionName,
+          ...(result.approval.expiresAt === undefined
+            ? {}
+            : { expiresAt: result.approval.expiresAt }),
           appName: state.entry.name,
           ...(asksThePerson
             ? {

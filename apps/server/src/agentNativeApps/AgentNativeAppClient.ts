@@ -290,6 +290,7 @@ export async function describeApp(
 export interface AppActionApproval {
   readonly url: string;
   readonly actionName: string;
+  readonly expiresAt?: number;
 }
 
 export interface AppToolCallResult {
@@ -306,7 +307,11 @@ function approvalFromMeta(meta: unknown, mcpUrl: string): AppActionApproval | un
   if (typeof meta !== "object" || meta === null) return undefined;
   const review = (meta as Record<string, unknown>)[APPROVAL_REVIEW_META];
   if (typeof review !== "object" || review === null) return undefined;
-  const { url, actionName } = review as { url?: unknown; actionName?: unknown };
+  const { url, actionName, expiresAt } = review as {
+    url?: unknown;
+    actionName?: unknown;
+    expiresAt?: unknown;
+  };
   if (typeof url !== "string" || typeof actionName !== "string") return undefined;
   try {
     // An approval page on another site is not this app's to ask for.
@@ -314,7 +319,11 @@ function approvalFromMeta(meta: unknown, mcpUrl: string): AppActionApproval | un
   } catch {
     return undefined;
   }
-  return { url, actionName };
+  return {
+    url,
+    actionName,
+    ...(typeof expiresAt === "number" && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+  };
 }
 
 export async function callAppTool(
