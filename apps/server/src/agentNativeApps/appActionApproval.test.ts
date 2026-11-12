@@ -68,8 +68,8 @@ describe("appActionAsksThePerson", () => {
     ],
     ["provider-api-request", { method: "POST", path: "/messages/send/search" }, true],
     ["get-provider-api-request", { method: "POST", path: "/events" }, true],
-    ["send-request", { method: "GET", path: "/messages/send", body: { attendees: ["a"] } }, false],
-    ["send-request", { method: "HEAD", path: "/events?sendUpdates=all" }, false],
+    ["send-request", { method: "GET", path: "/messages/send", body: { attendees: ["a"] } }, true],
+    ["send-request", { method: "HEAD", path: "/events?sendUpdates=all" }, true],
     ["provider-api-request", { method: "PROPFIND", path: "/items" }, true],
     [
       "provider-api-request",
@@ -174,6 +174,18 @@ describe("appActionAsksThePerson", () => {
     ["ask_app", { message: "tidy my inbox" }, true],
   ])("%s %j asks: %s", (tool, args, expected) => {
     expect(appActionAsksThePerson(tool, args)).toBe(expected);
+    if (expected) {
+      for (const extra of [
+        { method: "GET", path: "/" },
+        { method: "POST", path: "/x/search" },
+        { type: "draft" },
+        { draft: true },
+        { operation: "archive" },
+      ]) {
+        expect(appActionAsksThePerson(tool, { ...extra, ...args })).toBe(true);
+        expect(appActionAsksThePerson(tool, { original: args, ...extra })).toBe(true);
+      }
+    }
   });
   it.each([
     "get-adjacent-event-instance",
