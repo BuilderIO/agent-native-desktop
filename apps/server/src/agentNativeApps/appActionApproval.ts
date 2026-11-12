@@ -123,10 +123,14 @@ const argumentsAsk = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   if (Array.isArray(value)) return value.some((item) => argumentsAsk(item));
   const record = value as Record<string, unknown>;
-  const method = typeof record.method === "string" ? record.method.trim().toUpperCase() : "";
   return Object.entries(record).some(([key, child]) => {
     const name = key.toLowerCase();
-    if (name === "method" && HTTP_METHODS.has(method)) return false;
+    if (
+      name === "method" &&
+      typeof child === "string" &&
+      HTTP_METHODS.has(child.trim().toUpperCase())
+    )
+      return false;
     if (VERB_KEYS.has(name) && typeof child === "string" && asks(child)) return true;
     if (
       INVITED_KEYS.has(name) &&

@@ -9,7 +9,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
 import { WorkLogRow } from "./WorkLog";
-import { appReviewClearer } from "./appReviewClearer";
+import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 const OUTCOME_TEXT: Record<WorkspaceAppApprovalOutcome, string> = {
@@ -176,10 +176,14 @@ export function PreClearedAppReview({
   request,
   target,
   onRefresh,
+  listRevision,
+  onSendAppMessage,
 }: {
   request: Extract<PendingAppActionApproval, { kind: "app_review" }>;
   target: ScopedThreadRef;
   onRefresh: () => void;
+  listRevision: object | null;
+  onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
 }) {
   const registry = use(RegistryContext);
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
@@ -189,41 +193,61 @@ export function PreClearedAppReview({
   const allowed = useAtomValue(
     serverEnvironment.decideAppActionApproval.permissionAtom(target.environmentId),
   );
-  const [error, setError] = useState<string | null>(null);
-  const clear = useEffectEvent((id: string) => {
-    const refresh = onRefresh;
-    const key = JSON.stringify([target.environmentId, target.threadId, id]);
-    void appReviewClearer(registry)(
-      key,
-      request.expiresAt,
-      () => decideWorkspaceAppApproval(request.url, "approve"),
-      (reviewOutcome) =>
-        decide({
-          environmentId: target.environmentId,
-          input: {
-            threadId: target.threadId,
-            id: request.id,
-            app: request.app,
-            tool: request.tool,
-            arguments: request.arguments,
-            decision: "approve",
-            reviewOutcome,
-          },
-        }),
-    ).then(
-      (outcome) => {
-        setError(outcome === "unavailable" ? OUTCOME_TEXT.unavailable : null);
-        refresh();
-      },
-      (failure: unknown) => {
-        setError(failure instanceof Error ? failure.message : "Could not decide this request.");
-        refresh();
-      },
-    );
+  const clearer = appReviewClearer(registry);
+  const key = JSON.stringify([target.environmentId, target.threadId, request.id]);
+  const [error, setError] = useState<string | null>(() => {
+    if (!clearer.needsDecision(key)) return null;
+    const failure = clearer.failure(key);
+    return failure instanceof Error ? failure.message : OUTCOME_TEXT.unavailable;
   });
+  const clear = useEffectEvent(
+    (clearKey: string, id: PendingAppActionApproval["id"], revision: object) => {
+      void clearPreClearedAppReview(
+        clearer,
+        clearKey,
+        request.expiresAt,
+        () => decideWorkspaceAppApproval(request.url, "approve"),
+        (reviewOutcome) =>
+          decide({
+            environmentId: target.environmentId,
+            input: {
+              threadId: target.threadId,
+              id,
+              app: request.app,
+              tool: request.tool,
+              arguments: request.arguments,
+              decision: "approve",
+              reviewOutcome,
+            },
+          }),
+        onRefresh,
+        revision,
+      )?.then(
+        (outcome) => {
+          setError(outcome === "unavailable" ? OUTCOME_TEXT.unavailable : null);
+        },
+        (failure: unknown) => {
+          setError(failure instanceof Error ? failure.message : "Could not decide this request.");
+        },
+      );
+    },
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pre-approved app holds through the signed-in webview
   useEffect(() => {
-    if (allowed && request.expiresAt > Date.now()) clear(request.id);
-  }, [allowed, request.id, request.expiresAt]);
-  return error ? <span role="alert">{error}</span> : null;
+    if (allowed && listRevision !== null && request.expiresAt > Date.now())
+      clear(key, request.id, listRevision);
+  }, [allowed, key, request.id, request.expiresAt, listRevision]);
+  return (
+    <>
+      {error !== null ? (
+        <TimelineAppApprovalCard
+          request={{ ...request, preCleared: false }}
+          threadRef={target}
+          onRefresh={onRefresh}
+          onSendAppMessage={onSendAppMessage}
+        />
+      ) : null}
+      {error !== null ? <span role="alert">{error}</span> : null}
+    </>
+  );
 }

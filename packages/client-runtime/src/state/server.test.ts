@@ -1,7 +1,6 @@
 import {
   EnvironmentId,
   ThreadId,
-  AppActionApprovalError,
   ServerSelfUpdateError,
   ProviderInstanceId,
   ServerObservability,
@@ -105,92 +104,136 @@ function session(client: WsRpcProtocolClient): RpcSession {
 }
 
 describe("app approval queries", () => {
-  it.effect.each(["unknown RPC", "fetch failure"])(
-    "stops querying a failed environment for the session: %s",
-    (failure) =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-        const otherId = EnvironmentId.make("other");
-        const supervisors = new Map<
-          EnvironmentId,
-          EnvironmentSupervisor.EnvironmentSupervisor["Service"]
-        >();
-        for (const environmentId of [TARGET.environmentId, otherId]) {
-          const client = {
-            [WS_METHODS.appActionApprovalsList]: ({ threadId }: { threadId: string }) => {
-              calls.push(`${environmentId}:${threadId}`);
-              return environmentId === otherId
-                ? Effect.succeed([])
-                : failure === "unknown RPC"
-                  ? Effect.die(new Error("Unknown request tag: appActionApprovals.list"))
-                  : Effect.fail(new AppActionApprovalError({ reason: "not_found" }));
-            },
-          } as unknown as WsRpcProtocolClient;
-          supervisors.set(
-            environmentId,
-            EnvironmentSupervisor.EnvironmentSupervisor.of({
-              target: new PrimaryConnectionTarget({ ...TARGET, environmentId }),
-              state: yield* SubscriptionRef.make<SupervisorConnectionState>({
-                ...AVAILABLE_CONNECTION_STATE,
-                phase: "connected",
-              }),
-              session: yield* SubscriptionRef.make(Option.some(session(client))),
-              prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
-              connect: Effect.void,
-              disconnect: Effect.void,
-              retryNow: Effect.void,
+  it.effect.each([
+    "unknown RPC",
+    "unknown string RPC",
+    "socket error",
+    "timeout",
+    "disconnect",
+    "unrelated RPC",
+  ])("only remembers an unsupported RPC until reconnect: %s", (failure) =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const otherId = EnvironmentId.make("other");
+      let recovered = false;
+      const supervisors = new Map<
+        EnvironmentId,
+        EnvironmentSupervisor.EnvironmentSupervisor["Service"]
+      >();
+      for (const environmentId of [TARGET.environmentId, otherId]) {
+        const client = {
+          [WS_METHODS.appActionApprovalsList]: ({ threadId }: { threadId: string }) => {
+            calls.push(`${environmentId}:${threadId}`);
+            return environmentId === otherId || recovered
+              ? Effect.succeed([])
+              : failure === "unknown RPC"
+                ? Effect.die(new Error(`Unknown request tag: ${WS_METHODS.appActionApprovalsList}`))
+                : failure === "unknown string RPC"
+                  ? Effect.die(`Unknown request tag: ${WS_METHODS.appActionApprovalsList}`)
+                  : failure === "socket error"
+                    ? Effect.fail(
+                        new RpcClientError.RpcClientError({
+                          reason: new Socket.SocketCloseError({ code: 1006 }),
+                        }),
+                      )
+                    : Effect.die(
+                        new Error(
+                          failure === "unrelated RPC"
+                            ? "Unknown request tag: another.method"
+                            : failure,
+                        ),
+                      );
+          },
+        } as unknown as WsRpcProtocolClient;
+        supervisors.set(
+          environmentId,
+          EnvironmentSupervisor.EnvironmentSupervisor.of({
+            target: new PrimaryConnectionTarget({ ...TARGET, environmentId }),
+            state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+              ...AVAILABLE_CONNECTION_STATE,
+              phase: "connected",
             }),
-          );
-        }
-        const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (id, effect) =>
-          Effect.provideService(
-            effect,
-            EnvironmentSupervisor.EnvironmentSupervisor,
-            supervisors.get(id)!,
-          );
-        const runtime = Atom.runtime(
-          Layer.mergeAll(
-            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
-              run,
-              followStream: (id, stream) =>
-                Stream.provideService(
-                  stream,
-                  EnvironmentSupervisor.EnvironmentSupervisor,
-                  supervisors.get(id)!,
-                ),
-            } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
-            Layer.succeed(
-              Persistence.EnvironmentCacheStore,
-              {} as Persistence.EnvironmentCacheStore["Service"],
-            ),
+            session: yield* SubscriptionRef.make(Option.some(session(client))),
+            prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          }),
+        );
+      }
+      const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (id, effect) =>
+        Effect.provideService(
+          effect,
+          EnvironmentSupervisor.EnvironmentSupervisor,
+          supervisors.get(id)!,
+        );
+      const runtime = Atom.runtime(
+        Layer.mergeAll(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+            run,
+            followStream: (id, stream) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisors.get(id)!,
+              ),
+          } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+          Layer.succeed(
+            Persistence.EnvironmentCacheStore,
+            {} as Persistence.EnvironmentCacheStore["Service"],
+          ),
+        ),
+      );
+      const atoms = createServerEnvironmentAtoms(runtime, {
+        initialConfigValueAtom: () => Atom.make(CONFIG),
+      });
+      const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+        Effect.sync(() => value.dispose()),
+      );
+      for (const [environmentId, thread] of [
+        [TARGET.environmentId, "first"],
+        [TARGET.environmentId, "later"],
+        [TARGET.environmentId, "first"],
+        [otherId, "other"],
+      ] as const) {
+        const before = calls.length;
+        const result = yield* Effect.promise(() =>
+          executeAtomQuery(
+            registry,
+            atoms.appActionApprovals({
+              environmentId,
+              input: { threadId: ThreadId.make(thread) },
+            }),
+            { refresh: true, reportFailure: false, reportDefect: false },
           ),
         );
-        const atoms = createServerEnvironmentAtoms(runtime, {
-          initialConfigValueAtom: () => Atom.make(CONFIG),
-        });
-        const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
-          Effect.sync(() => value.dispose()),
-        );
-        for (const [environmentId, thread] of [
-          [TARGET.environmentId, "first"],
-          [TARGET.environmentId, "later"],
-          [TARGET.environmentId, "first"],
-          [otherId, "other"],
-        ] as const) {
-          const result = yield* Effect.promise(() =>
-            executeAtomQuery(
-              registry,
-              atoms.appActionApprovals({
-                environmentId,
-                input: { threadId: ThreadId.make(thread) },
-              }),
-              { refresh: true, reportFailure: false, reportDefect: false },
-            ),
-          );
-          expect(result).toMatchObject({ _tag: "Success", value: [] });
-        }
-        expect(calls).toEqual([`${TARGET.environmentId}:first`, `${otherId}:other`]);
-      }).pipe(Effect.scoped),
+        expect(result).toMatchObject({ _tag: "Success", value: [] });
+        if (failure.startsWith("unknown") && recovered && environmentId !== otherId)
+          expect(calls.length).toBe(before);
+        else expect(calls.length).toBeGreaterThan(before);
+        recovered = true;
+      }
+      expect([...new Set(calls)]).toEqual(
+        failure.startsWith("unknown")
+          ? [`${TARGET.environmentId}:first`, `${otherId}:other`]
+          : [`${TARGET.environmentId}:first`, `${TARGET.environmentId}:later`, `${otherId}:other`],
+      );
+      const supervisor = supervisors.get(TARGET.environmentId)!;
+      const current = yield* SubscriptionRef.get(supervisor.session);
+      if (Option.isNone(current)) throw new Error("Expected session");
+      yield* SubscriptionRef.set(supervisor.session, Option.some(session(current.value.client)));
+      yield* Effect.promise(() =>
+        executeAtomQuery(
+          registry,
+          atoms.appActionApprovals({
+            environmentId: TARGET.environmentId,
+            input: { threadId: ThreadId.make("reconnected") },
+          }),
+          { refresh: true },
+        ),
+      );
+      expect(calls.at(-1)).toBe(`${TARGET.environmentId}:reconnected`);
+    }).pipe(Effect.scoped),
   );
 });
 
