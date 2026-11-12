@@ -94,9 +94,11 @@ type Active = {
 
 class ChunkUploadError extends Error {
   readonly retryable: boolean;
-  constructor(message: string, retryable: boolean) {
+  readonly status: number | undefined;
+  constructor(message: string, retryable: boolean, status?: number) {
     super(message);
     this.retryable = retryable;
+    this.status = status;
   }
 }
 
@@ -375,6 +377,14 @@ export class MeetingChunkRecording {
     }, delay);
   }
 
+  private logPending(active: Active, stage: string): void {
+    const chunks = active.store.manifest.chunks;
+    const uploaded = chunks.filter((chunk) => chunk.uploaded).length;
+    this.log(`capture: ${stage} uploaded=${uploaded} total=${chunks.length}`);
+    if (chunks.length > 0 && uploaded < chunks.length)
+      this.log(`capture: ${stage} incomplete; the audio that did not upload is still on disk`);
+  }
+
   private async uploadPending(active: Active): Promise<void> {
     this.validate(active.context);
     await active.store.discover();
@@ -385,17 +395,54 @@ export class MeetingChunkRecording {
   }
 
   private async upload(active: Active, chunk: StoredChunk): Promise<void> {
+    let rebound = false;
     for (let attempt = 0; ; attempt++) {
       try {
         await this.uploadOnce(active, chunk);
         return;
       } catch (error) {
+        // A rejected session is recoverable: bind a fresh one the same way start does, retry this
+        // chunk once, and never loop. The bound session keeps the ownership check it enforces on its
+        // own context, so a rebind cannot attach another account.
+        const rejected =
+          error instanceof ChunkUploadError && (error.status === 401 || error.status === 403);
+        if (
+          rejected &&
+          !rebound &&
+          this.bindSession !== undefined &&
+          !active.abort.signal.aborted
+        ) {
+          rebound = true;
+          this.log("capture: upload rejected by auth; rebinding once");
+          try {
+            const fresh = await this.bindSession({
+              app: active.context.app,
+              scope: active.context.scope,
+              baseUrl: active.context.baseUrl,
+            });
+            fresh.assertValid();
+            active.context.session = fresh;
+            continue;
+          } catch {
+            this.log(
+              "capture: upload failed after rebinding; the app session could not be renewed",
+            );
+            throw error;
+          }
+        }
+        if (rejected && rebound)
+          this.log("capture: upload failed after rebinding; the app session is still rejected");
         if (
           active.abort.signal.aborted ||
           (error instanceof ChunkUploadError && !error.retryable) ||
           attempt >= 3
-        )
+        ) {
+          if (error instanceof ChunkUploadError)
+            this.log(
+              `capture: chunk upload rejected ${chunk.track}#${chunk.seq} ${error.message} retryable=${error.retryable}`,
+            );
           throw error;
+        }
         await retryPause(250 * 2 ** attempt, active.abort.signal);
       }
     }
@@ -468,7 +515,7 @@ export class MeetingChunkRecording {
         typeof detail.retryable === "boolean"
           ? detail.retryable
           : response.status === 408 || response.status === 429 || response.status >= 500;
-      throw new ChunkUploadError(message, retryable);
+      throw new ChunkUploadError(message, retryable, response.status);
     }
     await response.arrayBuffer();
     this.validate(active.context);
@@ -557,7 +604,10 @@ export class MeetingChunkRecording {
     this.validate(active.context);
     if (!active.finalized) {
       const interrupted = await this.stopNative(active);
-      if (interrupted) active.store.manifest.interrupted = true;
+      if (interrupted) {
+        active.store.manifest.interrupted = true;
+        this.log("capture: helper did not stop; recording marked interrupted");
+      }
       active.finalized = true;
     }
     try {
@@ -566,7 +616,15 @@ export class MeetingChunkRecording {
       active.store.manifest.finalized = true;
       await active.store.save();
       active.fatal = null;
-      await this.uploadPending(active);
+      try {
+        await this.uploadPending(active);
+      } catch (error) {
+        // Say it before rethrowing: a recording whose audio never reached the server must never read as
+        // finished, and the log is what the next run can be read from.
+        this.logPending(active, "finalize failed");
+        throw error;
+      }
+      this.logPending(active, "finalize");
       await this.finish(active);
     } finally {
       if (this.active === active) this.active = null;
@@ -747,7 +805,15 @@ export class MeetingChunkRecording {
         if (!store.manifest.finalized) store.manifest.interrupted = true;
         store.manifest.finalized = true;
         await store.save();
-        await this.uploadPending(active);
+        try {
+          await this.uploadPending(active);
+        } catch (error) {
+          // Recovery is where a failed recording is retried after a relaunch; if it fails again the log
+          // must say so, never a silent done.
+          this.logPending(active, "recovery failed");
+          throw error;
+        }
+        this.logPending(active, "recovery");
         await this.finish(active);
       })();
       active.worker = work;
