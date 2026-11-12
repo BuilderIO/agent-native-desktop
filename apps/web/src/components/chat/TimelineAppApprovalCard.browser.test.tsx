@@ -16,6 +16,7 @@ import "~/index.css";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { WorkspaceAppLauncherProvider } from "./workspaceAppLauncher";
 
 const listApprovals = vi.hoisted(() =>
   vi.fn<(_target: unknown) => ReadonlyArray<PendingAppActionApproval>>(() => []),
@@ -26,6 +27,29 @@ const decideApproval = vi.hoisted(() =>
   ),
 );
 const serverDecision = vi.hoisted(() => vi.fn());
+const openApp = vi.hoisted(() => vi.fn());
+const calendarApp = vi.hoisted(() => ({
+  workspaceId: "personal",
+  workspaceName: "Personal",
+  appId: "calendar",
+  displayName: "Calendar",
+  source: "workspace-app" as const,
+  capabilities: ["preview" as const],
+  profileId: "calendar-profile",
+  url: "https://calendar.example.invalid",
+}));
+const mailApp = vi.hoisted(() => ({
+  ...calendarApp,
+  appId: "mail",
+  displayName: "Mail",
+  url: "https://labs.example.invalid/mail-2",
+}));
+const tasksApp = vi.hoisted(() => ({
+  ...calendarApp,
+  appId: "tasks",
+  displayName: "Tasks",
+  url: "https://labs.example.invalid/tasks-2",
+}));
 vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const allowed = Atom.make(true);
@@ -43,6 +67,9 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => serverDec
 vi.mock("@agent-native/shell", () => ({
   decideWorkspaceAppApproval: decideApproval,
   refreshWorkspaceApps: vi.fn(),
+  useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  shellAppKey: (entry: { workspaceId: string; appId: string }) =>
+    JSON.stringify([entry.workspaceId, entry.appId]),
 }));
 
 const original = {
@@ -109,11 +136,14 @@ function setup(items: ReadonlyArray<PendingAppActionApproval> = []) {
   listApprovals.mockReset().mockReturnValue(items);
   decideApproval.mockReset().mockResolvedValue("approved");
   serverDecision.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  openApp.mockReset();
   const registry = AtomRegistry.make();
   return { registry, [Symbol.dispose]: () => registry.dispose() };
 }
 const wrap = (context: ReturnType<typeof setup>, node: ReactNode) => (
-  <RegistryContext value={context.registry}>{node}</RegistryContext>
+  <RegistryContext value={context.registry}>
+    <WorkspaceAppLauncherProvider value={{ openApp }}>{node}</WorkspaceAppLauncherProvider>
+  </RegistryContext>
 );
 const pending = (rows: ReadonlyArray<TimelineEntry> = entries(), updatedAt?: string) => (
   <PendingAppApprovals
@@ -432,7 +462,16 @@ describe("server-owned approval cards", () => {
   it.each(["unavailable", "clear rejection", "report rejection"])(
     "falls back to Approve / Deny after a failed silent clear: %s",
     async (failure) => {
-      using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
+      const tasksReview: PendingAppActionApproval = {
+        ...review,
+        kind: "app_review",
+        app: "tasks",
+        tool: "manage-issue-trash",
+        arguments: { issueId: "test-issue", operation: "trash" },
+        url: "https://labs.example.invalid/tasks-2/mcp/approvals/real",
+        preCleared: true,
+      };
+      using context = setup([tasksReview]);
       using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
       const realSetTimeout = globalThis.setTimeout;
       using _expiry = vi
@@ -449,17 +488,34 @@ describe("server-owned approval cards", () => {
       const view = (status: string) =>
         wrap(
           context,
-          <StrictMode>{pending(entries("id", "agent_native_app_call", status))}</StrictMode>,
+          <div data-chat-origin-app='["personal","mail"]'>
+            <StrictMode>{pending(entries("id", "agent_native_app_call", status))}</StrictMode>
+          </div>,
         );
       await using screen = await render(view("running"));
       const approve = page.getByRole("button", {
-        name: "Approve invite-event-participants in calendar",
+        name: "Approve manage-issue-trash in tasks",
       });
       const deny = page.getByRole("button", {
-        name: "Deny invite-event-participants in calendar",
+        name: "Deny manage-issue-trash in tasks",
       });
-      await expect.element(approve).toBeVisible();
-      await expect.element(deny).toBeVisible();
+      const expectFallback = async () => {
+        if (failure === "unavailable") {
+          await expect.element(page.getByRole("button", { name: "Open Tasks" })).toBeVisible();
+          await expect
+            .element(page.getByRole("button", { name: "Open Mail" }))
+            .not.toBeInTheDocument();
+          await expect.element(approve).not.toBeInTheDocument();
+          await expect.element(deny).not.toBeInTheDocument();
+          await expect
+            .element(page.getByText(/The app needs to be open and signed in/))
+            .toBeVisible();
+        } else {
+          await expect.element(approve).toBeVisible();
+          await expect.element(deny).toBeVisible();
+        }
+      };
+      await expectFallback();
       await expect.element(page.getByRole("alert")).toBeVisible();
       expect(decideApproval).toHaveBeenCalledTimes(1);
       expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 1 : 0);
@@ -468,11 +524,10 @@ describe("server-owned approval cards", () => {
       await vi.waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(2));
       if (failure === "report rejection")
         await vi.waitFor(() => expect(serverDecision).toHaveBeenCalledTimes(2));
-      await expect.element(approve).toBeVisible();
+      await expectFallback();
       await screen.rerender(view("completed"));
       await vi.waitFor(() => expect(listApprovals).toHaveBeenCalledTimes(3));
-      await expect.element(approve).toBeVisible();
-      await expect.element(deny).toBeVisible();
+      await expectFallback();
       await expect.element(page.getByRole("alert")).toBeVisible();
       expect(decideApproval).toHaveBeenCalledTimes(1);
       expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 2 : 0);
@@ -484,13 +539,22 @@ describe("server-owned approval cards", () => {
           </div>,
         ),
       );
-      await expect
-        .element(
-          page.getByRole("button", { name: "Approve invite-event-participants in calendar" }),
-        )
-        .toBeVisible();
+      await expectFallback();
       expect(decideApproval).toHaveBeenCalledTimes(1);
       expect(serverDecision).toHaveBeenCalledTimes(failure === "report rejection" ? 2 : 0);
+      if (failure === "unavailable") {
+        await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
+        expect(openApp).toHaveBeenCalledExactlyOnceWith(tasksApp);
+        expect(decideApproval).toHaveBeenCalledTimes(1);
+        expect(serverDecision).not.toHaveBeenCalled();
+        await expect.element(approve).toBeVisible();
+        await userEvent.click(approve);
+        await expectFallback();
+        expect(decideApproval).toHaveBeenCalledTimes(2);
+        expect(serverDecision).not.toHaveBeenCalled();
+        await userEvent.click(page.getByRole("button", { name: "Open Tasks" }));
+        expect(decideApproval).toHaveBeenCalledTimes(2);
+      }
       const decision = failure === "unavailable" ? "approve" : "deny";
       const outcome = decision === "approve" ? "approved" : "denied";
       decideApproval.mockResolvedValue(outcome);
@@ -499,11 +563,8 @@ describe("server-owned approval cards", () => {
       await expect
         .element(page.getByText(decision === "approve" ? "Approved" : "Denied", { exact: true }))
         .toBeVisible();
-      expect(decideApproval).toHaveBeenLastCalledWith(
-        review.kind === "app_review" ? review.url : "",
-        decision,
-      );
-      expect(decideApproval).toHaveBeenCalledTimes(2);
+      expect(decideApproval).toHaveBeenLastCalledWith(tasksReview.url, decision);
+      expect(decideApproval).toHaveBeenCalledTimes(failure === "unavailable" ? 3 : 2);
       expect(serverDecision).toHaveBeenLastCalledWith(
         expect.objectContaining({
           input: expect.objectContaining({ decision, reviewOutcome: outcome }),

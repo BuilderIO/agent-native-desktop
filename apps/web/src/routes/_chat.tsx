@@ -17,13 +17,16 @@ import {
   takeAgentOpenedWorkspaceApp,
   workspaceAppEntries,
   shellAppKey,
+  effectiveWorkspaceAppMode,
+  showWorkspaceAppBesideChat,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AppMenuBarToggle } from "../components/settings/native/AppMenuBarToggle";
 import { ClipsNativeSettings } from "../components/settings/native/ClipsNativeSettings";
 import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSettings";
-import { usePrimaryEnvironmentId } from "../state/environments";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
+import { resolveThreadAppSelection } from "../lib/originAppLabel";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -336,18 +339,51 @@ export const Route = createFileRoute("/_chat")({
   },
   component: ChatRouteLayout,
   // Every match carries the whole location's params, so this layout sees the thread route's too.
-  onEnter: ({ context, params }) => retainThreadFindForRouteMatch(context.appModalPage, params),
-  onStay: ({ context, params }) => retainThreadFindForRouteMatch(context.appModalPage, params),
-  onLeave: () => retainThreadFindForRoute({ modalPage: false, threadRef: null }),
+  onEnter: ({ context, params }) => handleThreadRouteSelection(context.appModalPage, params),
+  onStay: ({ context, params }) => handleThreadRouteSelection(context.appModalPage, params),
+  onLeave: () => {
+    selectedThreadRouteKey = null;
+    retainThreadFindForRoute({ modalPage: false, threadRef: null });
+  },
 });
 
-function retainThreadFindForRouteMatch(
+let selectedThreadRouteKey: string | null = null;
+
+function handleThreadRouteSelection(
   modalPage: boolean,
-  params: Partial<Record<"environmentId" | "threadId", string>>,
+  params: Partial<Record<"environmentId" | "threadId" | "draftId", string>>,
 ) {
   const target = resolveThreadRouteTarget(params);
   retainThreadFindForRoute({
     modalPage,
     threadRef: target?.kind === "server" ? target.threadRef : null,
   });
+  if (modalPage) return;
+  const key = threadRouteTargetKey(target);
+  if (selectedThreadRouteKey === key) return;
+  selectedThreadRouteKey = key;
+  const thread =
+    target?.kind === "server"
+      ? readThreadShell(target.threadRef)
+      : target?.kind === "draft"
+        ? useComposerDraftStore.getState().getDraftSession(target.draftId)
+        : null;
+  if (!thread) return;
+  const entries = workspaceAppEntries();
+  const currentApp =
+    entries.find((entry) => shellAppKey(entry) === selectedWorkspaceAppKey()) ?? null;
+  const nextApp = resolveThreadAppSelection({
+    currentApp,
+    panelOpen: effectiveWorkspaceAppMode() === "panel",
+    entries,
+    originApp: thread.originApp,
+    threadEnvironmentId: thread.environmentId,
+    paneEnvironmentId: readPrimaryEnvironmentId(),
+  });
+  if (nextApp && nextApp !== currentApp)
+    void showWorkspaceAppBesideChat(nextApp).catch((cause: unknown) => {
+      reportWorkspaceAppError(
+        cause instanceof Error ? cause.message : `Could not open ${nextApp.displayName}.`,
+      );
+    });
 }
