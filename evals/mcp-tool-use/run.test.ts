@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { assert, expect, it } from "@effect/vitest";
 import { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 
 import {
@@ -359,6 +360,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
   assert.include(t3SystemAppend("claude-sonnet-5-5"), "## Agent-Native devices");
+  assert.equal(system.join("\n").split(T3_CODE_BROWSER_TOOL_INSTRUCTIONS).length - 1, 1);
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];

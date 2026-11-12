@@ -440,8 +440,9 @@ const visibleT3Tools = (options: { readonly subagent?: boolean; readonly links?:
  * whether the thread holds the `device` capability, as agent device access decides.
  */
 const claudeQueryOptions = (model: Model, device = true) => {
-  // Refs whose device text follows the capability read deviceToolsAvailable; older ones ignore it.
+  // Older product refs ignore availability flags they do not support.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
+    readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
@@ -449,6 +450,7 @@ const claudeQueryOptions = (model: Model, device = true) => {
     resume: false,
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    browserToolsAvailable: true,
     deviceToolsAvailable: device,
   };
   return makeClaudeQueryOptions(input);
