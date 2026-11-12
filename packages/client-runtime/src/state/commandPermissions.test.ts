@@ -533,7 +533,19 @@ it.effect("requires operate in the destination environment to decide an app acti
     Effect.gen(function* () {
       const registry = yield* setup;
       const command = createCommandPermissions(runtime, WS_METHODS.appActionApprovalDecide);
-      registry.set(sessions(env), AsyncResult.success(grant(false)));
+      const list = createCommandPermissions(runtime, WS_METHODS.appActionApprovalsList);
+      expect(list.requiredScopes()).toEqual([]);
+      expect(command.requiredScopes({ reviewOutcome: "approved" })).toEqual([
+        AuthOrchestrationOperateScope,
+      ]);
+      registry.set(
+        sessions(env),
+        AsyncResult.success({
+          ...grant(false),
+          scopes: [AuthOrchestrationReadScope],
+          permissions: [AuthOrchestrationReadScope],
+        }),
+      );
       expect(registry.get(command.permissionAtom(env))).toBe(false);
       expect((yield* command.authorize(registry, env).pipe(Effect.flip)).requiredPermission).toBe(
         AuthOrchestrationOperateScope,

@@ -53,6 +53,18 @@ const INVITED_KEYS = new Set([
   "sendnotification",
   "notifyattendees",
 ]);
+const HTTP_METHODS = new Set([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "CONNECT",
+  "TRACE",
+]);
+const PATH_ASKS = new Set(["send", "trash", "delete", "invite", "share", "forward"]);
 const READ_VERBS = new Set(["list", "get", "search", "view", "read", "find", "count"]);
 
 const words = (text: string): ReadonlyArray<string> =>
@@ -75,8 +87,28 @@ const asks = (text: string): boolean => {
 const argumentsAsk = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null) return false;
   if (Array.isArray(value)) return value.some((item) => argumentsAsk(item));
-  return Object.entries(value).some(([key, child]) => {
+  const record = value as Record<string, unknown>;
+  const method = typeof record.method === "string" ? record.method.toUpperCase() : "";
+  if (HTTP_METHODS.has(method)) {
+    if (method === "GET" || method === "HEAD") return false;
+    if (method === "DELETE") return true;
+    if (
+      [record.path, record.url, record.endpoint].some((path) => {
+        if (typeof path !== "string") return false;
+        let pathname = path.split(/[?#]/, 1)[0] ?? "";
+        try {
+          pathname = new URL(path).pathname;
+        } catch {
+          /* Relative request path. */
+        }
+        return words(pathname).some((word) => PATH_ASKS.has(word));
+      })
+    )
+      return true;
+  }
+  return Object.entries(record).some(([key, child]) => {
     const name = key.toLowerCase();
+    if (name === "method" && HTTP_METHODS.has(method)) return false;
     if (VERB_KEYS.has(name) && typeof child === "string" && asks(child)) return true;
     if (
       INVITED_KEYS.has(name) &&

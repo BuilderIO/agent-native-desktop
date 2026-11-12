@@ -4,6 +4,27 @@ import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;
 
+export const AppActionApprovalListInput = Schema.Struct({ threadId: ThreadId });
+export type AppActionApprovalListInput = typeof AppActionApprovalListInput.Type;
+
+const approvalFields = {
+  id: AppActionApprovalId,
+  app: TrimmedNonEmptyString,
+  tool: TrimmedNonEmptyString,
+  arguments: Schema.Unknown,
+  expiresAt: Schema.Number,
+};
+export const PendingAppActionApproval = Schema.Union([
+  Schema.Struct({ ...approvalFields, kind: Schema.Literal("desktop_action") }),
+  Schema.Struct({
+    ...approvalFields,
+    kind: Schema.Literal("app_review"),
+    url: Schema.String,
+    preCleared: Schema.optional(Schema.Boolean),
+  }),
+]);
+export type PendingAppActionApproval = typeof PendingAppActionApproval.Type;
+
 export const AppActionApprovalDecisionInput = Schema.Struct({
   threadId: ThreadId,
   id: AppActionApprovalId,
@@ -11,6 +32,9 @@ export const AppActionApprovalDecisionInput = Schema.Struct({
   tool: TrimmedNonEmptyString,
   arguments: Schema.Unknown,
   decision: Schema.Literals(["approve", "deny"]),
+  reviewOutcome: Schema.optional(
+    Schema.Literals(["approved", "denied", "expired", "already_decided"]),
+  ),
 });
 export type AppActionApprovalDecisionInput = typeof AppActionApprovalDecisionInput.Type;
 

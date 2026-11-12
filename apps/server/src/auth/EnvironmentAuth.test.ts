@@ -669,25 +669,27 @@ it.layer(NodeServices.layer)("EnvironmentAuth.layer", (it) => {
     }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
   );
 
-  it.effect("rejects full-access MCP-client credentials on the approval WebSocket boundary", () =>
-    Effect.gen(function* () {
-      const auth = yield* EnvironmentAuth.EnvironmentAuth;
-      const session = yield* auth.issueMcpClientSession({
-        label: "test client",
-        access: "full-access",
-        peerLink: false,
-        client: { deviceType: "bot" },
-      });
-      const request = {
-        url: "/ws",
-        cookies: {},
-        headers: { authorization: `Bearer ${session.token}`, host: "localhost:3773" },
-      } as never;
-      expect((yield* auth.authenticateMcpClient(request)).access).toBe("full-access");
-      expect(
-        (yield* auth.authenticateWebSocketUpgrade(request, "rpc").pipe(Effect.flip))._tag,
-      ).toBe("ServerAuthInvalidCredentialError");
-    }).pipe(Effect.provide(layerEnvironmentAuth({}))),
+  it.effect.each(["read-only", "full-access"] as const)(
+    "rejects %s MCP credentials before listing or deciding approvals",
+    (access) =>
+      Effect.gen(function* () {
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const session = yield* auth.issueMcpClientSession({
+          label: "test client",
+          access,
+          peerLink: false,
+          client: { deviceType: "bot" },
+        });
+        const request = {
+          url: "/ws",
+          cookies: {},
+          headers: { authorization: `Bearer ${session.token}`, host: "localhost:3773" },
+        } as never;
+        expect((yield* auth.authenticateMcpClient(request)).access).toBe(access);
+        expect(
+          (yield* auth.authenticateWebSocketUpgrade(request, "rpc").pipe(Effect.flip))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuth({}))),
   );
 
   it.effect("keeps bearer socket upgrades independent of the page origin", () =>

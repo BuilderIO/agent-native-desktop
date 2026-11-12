@@ -61,6 +61,24 @@ describe("compactDynamicToolOutput", () => {
     expect(compactDynamicToolOutput({ result: { body: "Private result" } })).toBeUndefined();
   });
 
+  it("retains only the refresh marker from approval results", () => {
+    const payload = {
+      status: "needs_approval",
+      id: "foreign-id",
+      app: "mail",
+      tool: "create-draft",
+      arguments: { body: "untrusted" },
+      url: "https://foreign.invalid/review",
+      preCleared: true,
+    };
+    expect(
+      compactDynamicToolOutput({ content: [{ type: "text", text: JSON.stringify(payload) }] }),
+    ).toEqual({ status: "needs_approval" });
+    expect(compactDynamicToolOutput({ structuredContent: payload })).toEqual({
+      status: "needs_approval",
+    });
+  });
+
   it("uses the first result data but combines explicit failure flags across content blocks", () => {
     expect(
       compactDynamicToolOutput([
