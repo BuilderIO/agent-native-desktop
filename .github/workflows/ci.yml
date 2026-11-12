@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+      # Team PRs target team-dmg, not main, and for a pull_request GitHub runs the workflow from the BASE branch - so with a push filter of main only
+      # and the workflow switched off in the repo settings, every team PR merged with an empty statusCheckRollup (desktop #354-#360, 11-12). Both halves
+      # of that are fixed: the workflow is enabled again, and a push to team-dmg is verified by the same jobs the PR ran.
+      - team-dmg
 
 permissions:
   contents: read
