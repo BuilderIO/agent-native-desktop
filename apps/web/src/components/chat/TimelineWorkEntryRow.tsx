@@ -1,4 +1,4 @@
-import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
+import { ThreadAppApprovals } from "./PendingAppApprovals";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { approvalRequestFromToolData } from "./toolApprovalRequest";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
@@ -296,16 +296,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? getQuestionAnswerPreview(workEntry.questionAnswer)
       : null;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
-  // An app connection the person still has to approve: the tools answer needs_approval with a link.
   const appApproval =
-    workEntry.itemType === "dynamic_tool"
-      ? approvalRequestFromToolData(
-          workEntry.toolData,
-          workEntry.structuredPayload?.type === "dynamic_tool"
-            ? workEntry.structuredPayload.toolName
-            : undefined,
-        )
-      : null;
+    workEntry.itemType === "dynamic_tool" && approvalRequestFromToolData(workEntry.toolData);
   const payload = workEntry.structuredPayload;
   const skill =
     payload?.type === "dynamic_tool"
@@ -423,8 +415,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </span>
       }
       label={
-        appApproval ? (
-          <TimelineAppApprovalCard request={appApproval} />
+        appApproval && threadRef ? (
+          <ThreadAppApprovals
+            threadRef={{
+              environmentId: ctx.activeThreadEnvironmentId,
+              threadId: workEntry.projectedItem?.sourceThreadId ?? threadRef.threadId,
+            }}
+            refreshKey={workEntry.id}
+          />
         ) : (
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">

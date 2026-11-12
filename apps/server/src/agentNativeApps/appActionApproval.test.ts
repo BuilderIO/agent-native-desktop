@@ -4,6 +4,20 @@ import { appActionAsksThePerson } from "./appActionApproval.ts";
 
 describe("appActionAsksThePerson", () => {
   it.each([
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/threads/123/modify" },
+      false,
+    ],
+    ["provider-api-request", { method: "POST", path: "/gmail/v1/users/me/messages/send" }, true],
+    ["provider-api-request", { method: "DELETE", path: "/gmail/v1/users/me/messages/123" }, true],
+    ["provider-api-request", { method: "POST", path: "/crm/v3/objects/contacts/search" }, false],
+    ["provider-api-request", { method: "GET", path: "/messages/send" }, false],
+    ["provider-api-request", { method: "HEAD", url: "https://example.com/messages/delete" }, false],
+    ["provider-api-request", { method: "PATCH", endpoint: "/messages/batchDelete" }, true],
+    ["provider-api-request", { method: "PUT", path: "/items/123" }, false],
+    ["provider-api-request", { method: "POST" }, false],
+    ["post-comment", {}, true],
     ["add-comment", { issueId: "i1", body: "Hello" }, true],
     ["add-comment", { documentId: "d1", content: "Hello", mentions: ["a@example.com"] }, true],
     ["cancel-event", {}, true],

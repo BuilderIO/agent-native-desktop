@@ -441,7 +441,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             status: "error" as const,
             text: "The approved app action could not be cleared yet. Retry the same call with exactly the same arguments; do not ask for approval again.",
           };
-        asksThePerson = true;
+        asksThePerson = !(reversible || result.preCleared === true);
       }
       // The app held this action for review. Sending, deleting and inviting wait for the person's
       // Approve in the chat; anything else the chat approves for them, so the same call then runs.

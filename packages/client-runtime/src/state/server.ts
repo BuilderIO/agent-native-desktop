@@ -1175,6 +1175,11 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    appActionApprovals: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:app-action-approvals",
+      tag: WS_METHODS.appActionApprovalsList,
+      idleTtlMs: 0,
+    }),
     decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:decide-app-action-approval",
       tag: WS_METHODS.appActionApprovalDecide,

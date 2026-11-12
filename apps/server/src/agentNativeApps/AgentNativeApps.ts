@@ -8,6 +8,8 @@ import {
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
+  type AppActionApprovalListInput,
+  type PendingAppActionApproval,
   type ThreadId,
 } from "@t3tools/contracts";
 import { appActionAsksThePerson } from "./appActionApproval.ts";
@@ -50,6 +52,7 @@ export interface AppActionCaller {
 }
 
 interface ActionApproval {
+  readonly environmentId: string;
   readonly app: string;
   readonly tool: string;
   readonly id: AppActionApprovalId;
@@ -58,6 +61,12 @@ interface ActionApproval {
   expiresAt: number;
   state: "pending" | "approved" | "inFlight" | "used" | "appHeld";
   holdUrl?: string;
+}
+
+interface AppReview {
+  readonly environmentId: string;
+  readonly threadId: ThreadId | undefined;
+  readonly item: Extract<PendingAppActionApproval, { kind: "app_review" }>;
 }
 
 export type GatedAppToolCallResult = AppToolCallResult & {
@@ -154,8 +163,13 @@ export class AgentNativeApps extends Context.Service<
       args: unknown,
       caller: AppActionCaller,
     ) => Effect.Effect<GatedAppToolCallResult, AgentNativeAppError>;
+    readonly listActionApprovals: (
+      input: AppActionApprovalListInput,
+      environmentId: string,
+    ) => Effect.Effect<ReadonlyArray<PendingAppActionApproval>>;
     readonly decideActionApproval: (
       input: AppActionApprovalDecisionInput,
+      environmentId: string,
     ) => Effect.Effect<void, AppActionApprovalError>;
     /** Records that `scope` has read `tool`'s full description; true when it already had. */
     readonly markRead: (scope: string, entry: AgentNativeAppEntry, tool: string) => boolean;
@@ -211,7 +225,11 @@ const make = Effect.gen(function* () {
   const read = new Set<string>();
   const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
+  const appReviews = new Map<string, AppReview>();
   const prune = (now: number) => {
+    for (const [key, review] of appReviews) {
+      if (review.item.expiresAt <= now) appReviews.delete(key);
+    }
     for (const [key, expiresAt] of heldCalls) {
       if (expiresAt <= now) heldCalls.delete(key);
     }
@@ -343,32 +361,97 @@ const make = Effect.gen(function* () {
       descriptions.set(entry.app, { at: now, value });
       return value;
     }),
-    decideActionApproval: Effect.fn("AgentNativeApps.decideActionApproval")(function* (input) {
-      const now = yield* Clock.currentTimeMillis;
-      const approval = [...actionApprovals.values()].find(
-        (item) => item.id === input.id && item.threadId === input.threadId,
-      );
-      prune(now);
-      if (approval === undefined) return yield* new AppActionApprovalError({ reason: "not_found" });
-      if (approval.expiresAt <= now)
-        return yield* new AppActionApprovalError({ reason: "expired" });
-      if (
-        approval.state !== "pending" &&
-        !(
-          input.decision === "deny" &&
-          (approval.state === "approved" || approval.state === "appHeld")
+    listActionApprovals: Effect.fn("AgentNativeApps.listActionApprovals")(
+      function* (input, environmentId) {
+        prune(yield* Clock.currentTimeMillis);
+        const actions: ReadonlyArray<PendingAppActionApproval> = [...actionApprovals.values()]
+          .filter(
+            (item) =>
+              item.environmentId === environmentId &&
+              item.threadId === input.threadId &&
+              item.state === "pending",
+          )
+          .map((item) => ({
+            id: item.id,
+            kind: "desktop_action",
+            app: item.app,
+            tool: item.tool,
+            arguments: item.arguments,
+            expiresAt: item.expiresAt,
+          }));
+        return structuredClone([
+          ...actions,
+          ...[...appReviews.values()]
+            .filter(
+              (review) =>
+                review.environmentId === environmentId && review.threadId === input.threadId,
+            )
+            .map((review) => review.item),
+        ]);
+      },
+    ),
+    decideActionApproval: Effect.fn("AgentNativeApps.decideActionApproval")(
+      function* (input, environmentId) {
+        const now = yield* Clock.currentTimeMillis;
+        const reviewEntry = [...appReviews.entries()].find(
+          ([, review]) =>
+            review.environmentId === environmentId &&
+            review.threadId === input.threadId &&
+            review.item.id === input.id,
+        );
+        const approval = [...actionApprovals.values()].find(
+          (item) =>
+            item.environmentId === environmentId &&
+            item.id === input.id &&
+            item.threadId === input.threadId,
+        );
+        prune(now);
+        if (reviewEntry !== undefined) {
+          const [key, { item }] = reviewEntry;
+          if (item.expiresAt <= now)
+            return yield* new AppActionApprovalError({ reason: "expired" });
+          if (
+            canonicalJson([input.app, input.tool, input.arguments]) !==
+              canonicalJson([item.app, item.tool, item.arguments]) ||
+            input.reviewOutcome === undefined ||
+            (input.reviewOutcome === "approved" && input.decision !== "approve") ||
+            (input.reviewOutcome === "denied" && input.decision !== "deny")
+          )
+            return yield* new AppActionApprovalError({ reason: "call_mismatch" });
+          appReviews.delete(key);
+          const grant = actionApprovals.get(key);
+          if (grant !== undefined && input.reviewOutcome !== "approved") grant.state = "used";
+          return;
+        }
+        if (input.reviewOutcome !== undefined)
+          return yield* new AppActionApprovalError({ reason: "not_found" });
+        if (approval === undefined)
+          return yield* new AppActionApprovalError({ reason: "not_found" });
+        if (approval.expiresAt <= now)
+          return yield* new AppActionApprovalError({ reason: "expired" });
+        if (
+          approval.state !== "pending" &&
+          !(
+            input.decision === "deny" &&
+            (approval.state === "approved" || approval.state === "appHeld")
+          )
         )
-      )
-        return yield* new AppActionApprovalError({ reason: "already_decided" });
-      if (
-        canonicalJson([input.app, input.tool, input.arguments]) !==
-        canonicalJson([approval.app, approval.tool, approval.arguments])
-      )
-        return yield* new AppActionApprovalError({ reason: "call_mismatch" });
-      approval.state = input.decision === "approve" ? "approved" : "used";
-      if (input.decision === "approve")
-        approval.expiresAt = Math.min(approval.expiresAt, now + 60_000);
-    }),
+          return yield* new AppActionApprovalError({ reason: "already_decided" });
+        if (
+          canonicalJson([input.app, input.tool, input.arguments]) !==
+          canonicalJson([approval.app, approval.tool, approval.arguments])
+        )
+          return yield* new AppActionApprovalError({ reason: "call_mismatch" });
+        approval.state = input.decision === "approve" ? "approved" : "used";
+        if (input.decision === "deny") {
+          for (const [key, grant] of actionApprovals) {
+            if (grant === approval) appReviews.delete(key);
+          }
+        }
+        if (input.decision === "approve")
+          approval.expiresAt = Math.min(approval.expiresAt, now + 60_000);
+      },
+    ),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
       const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
@@ -405,6 +488,7 @@ const make = Effect.gen(function* () {
               message: "Too many app approvals. Try again after pending requests expire.",
             });
           approval = {
+            environmentId: caller.environmentId,
             id: AppActionApprovalId.make(nextId),
             app: entry.app,
             tool,
@@ -431,29 +515,66 @@ const make = Effect.gen(function* () {
       return yield* withConnection(entry, (signal) =>
         callAppTool(connection, tool, snapshot, fetch, signal),
       ).pipe(
-        Effect.flatMap((result) => {
-          if (grant !== undefined && result.approval !== undefined) {
-            if (grant.holdUrl !== undefined && grant.holdUrl !== result.approval.url) {
-              grant.state = "used";
-              return Effect.fail(
-                new AgentNativeAppError({
+        Effect.flatMap((result) =>
+          Effect.gen(function* () {
+            if (result.approval !== undefined) {
+              if (grant?.holdUrl !== undefined && grant.holdUrl !== result.approval.url) {
+                grant.state = "used";
+                appReviews.delete(key);
+                return yield* new AgentNativeAppError({
                   kind: "unavailable",
                   message:
                     "The app's approval review changed. Retry the exact call to request a new approval.",
-                }),
+                });
+              }
+              const receivedAt = yield* Clock.currentTimeMillis;
+              prune(receivedAt);
+              const existing = appReviews.get(key);
+              if (
+                encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES ||
+                (existing === undefined && appReviews.size >= MAX_APPROVALS)
+              ) {
+                if (grant !== undefined) grant.state = "used";
+                return yield* new AgentNativeAppError({
+                  kind: "unavailable",
+                  message: "Too many app approvals or approval arguments exceed 64 KiB.",
+                });
+              }
+              const expiresAt = Math.min(
+                existing?.item.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
+                grant?.expiresAt ?? Infinity,
+                result.approval.expiresAt ?? Infinity,
               );
+              const preCleared = !gated || grant !== undefined;
+              appReviews.set(key, {
+                environmentId: caller.environmentId,
+                threadId: caller.threadId,
+                item: {
+                  id:
+                    existing?.item.url === result.approval.url
+                      ? existing.item.id
+                      : AppActionApprovalId.make(nextId),
+                  kind: "app_review",
+                  app: entry.app,
+                  tool,
+                  arguments: snapshot,
+                  url: result.approval.url,
+                  expiresAt,
+                  preCleared,
+                },
+              });
+              if (grant !== undefined) {
+                grant.holdUrl = result.approval.url;
+                grant.state = "appHeld";
+                grant.expiresAt = expiresAt;
+              }
+              return { ...result, preCleared };
             }
-            grant.holdUrl = result.approval.url;
-            grant.state = "appHeld";
-            grant.expiresAt = Math.min(
-              grant.expiresAt,
-              result.approval.expiresAt ?? grant.expiresAt,
-            );
-            return Effect.succeed({ ...result, preCleared: true });
-          }
-          if (grant !== undefined) grant.state = "used";
-          return Effect.succeed(result);
-        }),
+            appReviews.delete(key);
+            if (grant !== undefined) grant.state = "used";
+            return result;
+          }),
+        ),
         Effect.onExit(() =>
           Effect.sync(() => {
             if (grant?.state === "inFlight") grant.state = "used";
