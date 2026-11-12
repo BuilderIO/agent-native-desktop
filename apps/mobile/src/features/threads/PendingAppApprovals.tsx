@@ -3,6 +3,7 @@ import {
   appActionApprovalMessage,
   approvalEntryFromProjectedItem,
   createApprovalRefreshKey,
+  describeAppActionApproval,
 } from "@t3tools/client-runtime/app-action-approval";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
@@ -76,6 +77,14 @@ function ThreadAppApprovals({
   };
   const items = data.filter((item) => item.expiresAt > now);
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
+  const nextUpdate = items.reduce(
+    (earliest, item) =>
+      Math.min(
+        earliest,
+        item.expiresAt - (Math.ceil((item.expiresAt - now) / 60_000) - 1) * 60_000,
+      ),
+    Infinity,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tool status changes invalidate the server's pending approval list
   useEffect(() => {
     if (refreshKey !== lastRefreshKey.current) {
@@ -83,20 +92,21 @@ function ThreadAppApprovals({
       if (refreshKey !== "[]") refresh();
     }
   }, [refreshKey, refresh]);
-  const scheduleExpiry = useEffectEvent((expiresAt: number) => {
+  const scheduleExpiry = useEffectEvent((updateAt: number) => {
     const timer = setTimeout(
       () => {
-        setNow(expiresAt);
-        refresh();
+        const current = Date.now();
+        setNow(current);
+        if (current >= nextExpiry) refresh();
       },
-      Math.max(0, expiresAt - Date.now()),
+      Math.max(0, updateAt - Date.now()),
     );
     return () => clearTimeout(timer);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expiry invalidates server records and hides expired cards without polling
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expiry updates minute labels and hides expired cards without polling
   useEffect(() => {
-    if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
-  }, [nextExpiry]);
+    if (Number.isFinite(nextUpdate)) return scheduleExpiry(nextUpdate);
+  }, [nextUpdate]);
   if (items.length === 0 && sendError === null) return null;
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
@@ -109,6 +119,7 @@ function ThreadAppApprovals({
               threadRef={threadRef}
               onRefresh={refresh}
               onSendAppMessage={send}
+              now={now}
             />
           ))}
           {sendError !== null ? (
@@ -127,11 +138,13 @@ function AppApprovalCard({
   threadRef,
   onRefresh,
   onSendAppMessage,
+  now,
 }: {
   request: PendingAppActionApproval;
   threadRef: ScopedThreadRef;
   onRefresh: () => void;
   onSendAppMessage: (text: string, target: ScopedThreadRef) => Promise<void>;
+  now: number;
 }) {
   const decide = useAtomCommand(serverEnvironment.decideAppActionApproval, {
     reportFailure: false,
@@ -143,6 +156,9 @@ function AppApprovalCard({
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const description = describeAppActionApproval(request);
+  const minutes = Math.max(0, Math.ceil((request.expiresAt - now) / 60_000));
   const submit = async (decision: "approve" | "deny") => {
     if (sending.current || !allowed) return;
     if (request.expiresAt <= Date.now()) {
@@ -182,12 +198,23 @@ function AppApprovalCard({
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
         {request.kind === "app_review" ? "Review needed" : "Approval needed"}
       </Text>
-      <Text className="font-t3-bold text-lg text-foreground">{request.app}</Text>
+      <Text className="font-t3-bold text-lg text-foreground">{description.headline}</Text>
+      <Text className="font-sans text-sm text-foreground-secondary">
+        {description.appName} · Expires in {minutes} min
+      </Text>
+      {description.details.map((detail) => (
+        <View key={detail.label} className="gap-0.5">
+          <Text className="font-t3-bold text-xs text-foreground-secondary">{detail.label}</Text>
+          <Text selectable className="font-sans text-sm text-foreground">
+            {detail.value}
+          </Text>
+        </View>
+      ))}
       {request.kind === "app_review" ? (
         <>
           <Text className="font-sans text-sm leading-normal text-foreground-secondary">
-            {request.app} is holding this for review. Open it in the desktop app, or open the review
-            page.
+            {description.appName} is holding this for review. Open it in the desktop app, or open
+            the review page.
           </Text>
           {request.url?.startsWith("https://") ? (
             <Button
@@ -203,18 +230,6 @@ function AppApprovalCard({
         </>
       ) : (
         <>
-          <Text selectable className="font-mono text-xs text-foreground-secondary">
-            {request.tool}
-          </Text>
-          <ScrollView
-            style={{ maxHeight: 120 }}
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
-          >
-            <Text selectable className="font-sans text-sm leading-normal text-foreground-secondary">
-              {JSON.stringify(request.arguments)}
-            </Text>
-          </ScrollView>
           <View className="flex-row flex-wrap gap-2.5">
             <Button
               label="Approve"
@@ -236,6 +251,24 @@ function AppApprovalCard({
           ) : null}
         </>
       )}
+      <Button
+        label={detailsOpen ? "Hide details" : "Details"}
+        tone="text"
+        onPress={() => setDetailsOpen(!detailsOpen)}
+      />
+      {detailsOpen ? (
+        <ScrollView
+          style={{ maxHeight: 120 }}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+        >
+          <Text selectable className="font-mono text-xs text-foreground-secondary">
+            {description.technical.tool}
+            {"\n"}
+            {description.technical.arguments}
+          </Text>
+        </ScrollView>
+      ) : null}
       {error !== null ? (
         <Text accessibilityRole="alert" className="font-sans text-xs text-warning-foreground">
           {error}
