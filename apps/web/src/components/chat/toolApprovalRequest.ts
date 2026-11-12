@@ -18,28 +18,34 @@ export const appCallRefreshKey = (entry: WorkLogEntry): string | null => {
   ]);
 };
 
-export const createApprovalRefreshCursor = (
+export const createApprovalRefreshKey = (
   predicate = (entry: TimelineEntry) =>
     entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
 ) => {
-  let thread: string | null = null;
-  let scannedCount = 0;
-  let firstId: string | undefined;
-  const found = new Map<string, string>();
-  return (threadKey: string | null, entries: ReadonlyArray<TimelineEntry>): string => {
-    if (thread !== threadKey || entries.length < scannedCount || entries[0]?.id !== firstId) {
-      scannedCount = 0;
-      found.clear();
-    }
-    for (let index = Math.max(0, scannedCount - 30); index < entries.length; index++) {
+  let previous: string | undefined;
+  let result = "[]";
+  return (entries: ReadonlyArray<TimelineEntry>, updatedAt?: string): string => {
+    const last = entries.at(-1);
+    const item =
+      last?.kind === "work"
+        ? (last.entry.projectedItem?.item ?? last.entry.structuredPayload)
+        : undefined;
+    const signature = JSON.stringify([
+      entries.length,
+      last?.id,
+      item?.status ?? (last?.kind === "work" ? last.entry.toolLifecycleStatus : undefined),
+      item?.updatedAt,
+      updatedAt,
+    ]);
+    if (signature === previous) return result;
+    const found: string[] = [];
+    for (let index = Math.max(0, entries.length - 30); index < entries.length; index++) {
       const entry = entries[index]!;
       const trigger = predicate(entry);
-      if (trigger === null) found.delete(entry.id);
-      else found.set(entry.id, trigger);
+      if (trigger !== null) found.push(JSON.stringify([entry.id, trigger]));
     }
-    thread = threadKey;
-    scannedCount = entries.length;
-    firstId = entries[0]?.id;
-    return JSON.stringify([...found.values()]);
+    previous = signature;
+    result = JSON.stringify(found);
+    return result;
   };
 };

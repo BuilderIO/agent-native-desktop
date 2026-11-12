@@ -1,12 +1,13 @@
 import { refreshWorkspaceApps } from "@agent-native/shell";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import type { ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentQuery } from "../../state/query";
 import { TimelineAppApprovalCard, PreClearedAppReview } from "./TimelineAppApprovalCard";
-import { createApprovalRefreshCursor } from "./toolApprovalRequest";
+import { createApprovalRefreshKey } from "./toolApprovalRequest";
 
 export function ThreadAppApprovals({
   threadRef,
@@ -19,16 +20,17 @@ export function ThreadAppApprovals({
   onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
   docked?: boolean;
 }) {
-  const query = useEnvironmentQuery(
-    serverEnvironment.appActionApprovals({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
-    }),
-  );
-  const refresh = query.refresh;
+  const atom = serverEnvironment.appActionApprovals({
+    environmentId: threadRef.environmentId,
+    input: { threadId: threadRef.threadId },
+  });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(result, () => []);
+  const listRevision = result._tag === "Success" && !result.waiting ? result : null;
   const lastRefreshKey = useRef(refreshKey);
   const [now, setNow] = useState(Date.now);
-  const items = query.data?.filter((item) => item.expiresAt > now) ?? [];
+  const items = data.filter((item) => item.expiresAt > now);
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- app tool status changes invalidate the server's authoritative pending list
   useEffect(() => {
@@ -62,6 +64,8 @@ export function ThreadAppApprovals({
               request={request}
               target={threadRef}
               onRefresh={refresh}
+              listRevision={listRevision}
+              onSendAppMessage={onSendAppMessage}
             />
           ) : null
         ) : (
@@ -115,8 +119,8 @@ function ThreadPendingAppApprovals({
   onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
 }) {
   const [openedAt] = useState(Date.now);
-  const [scan] = useState(createApprovalRefreshCursor);
-  const refreshKey = scan(`${threadRef.environmentId}:${threadRef.threadId}`, entries);
+  const [keyForTail] = useState(createApprovalRefreshKey);
+  const refreshKey = keyForTail(entries, updatedAt);
   const recent = updatedAt !== undefined && Date.parse(updatedAt) > openedAt - 15 * 60_000;
   const [activated, setActivated] = useState(false);
   const active = activated || recent || refreshKey !== "[]";

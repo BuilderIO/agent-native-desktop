@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { appActionAsksThePerson } from "./appActionApproval.ts";
 
 describe("appActionAsksThePerson", () => {
-  it.each([
+  it.each<[string, Record<string, unknown>, boolean]>([
     [
       "provider-api-request",
       {
@@ -151,6 +151,14 @@ describe("appActionAsksThePerson", () => {
     ["manage-event", { operation: { notify: true } }, true],
     ["manage-event", { type: "move", sendUpdates: "none", notify: false }, false],
     ["manage-event", { type: "delete" }, true],
+    ["manage-event", { Method: "send" }, true],
+    ["manage-event", { Method: "send", method: "GET" }, true],
+    ["manage-event", { method: "GET", Method: "send" }, true],
+    ...["type", "action", "operation", "op", "command", "method"].flatMap((key) =>
+      [key, key.toUpperCase(), key[0]!.toUpperCase() + key.slice(1)].map<
+        [string, Record<string, unknown>, boolean]
+      >((name) => ["manage-event", { [name]: "send" }, true]),
+    ),
     ["manage-gmail-thread", { operation: { type: "trash" } }, true],
     ["manage-gmail-thread", { operation: { type: "delete" } }, true],
     ["manage-gmail-thread", { operation: { type: "set-starred" } }, false],

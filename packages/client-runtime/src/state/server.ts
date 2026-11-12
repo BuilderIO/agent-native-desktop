@@ -757,7 +757,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly usageLimitsCommand?: boolean;
   },
 ) {
-  const failedApprovalEnvironments = new Set<EnvironmentId>();
+  const unsupportedApprovalSessions = new WeakSet<RpcSession>();
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   const configConcurrency = {
@@ -1182,12 +1182,15 @@ export function createServerEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
       execute: Effect.fn("Server.appActionApprovals")(function* (input) {
         const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        const environmentId = supervisor.target.environmentId;
-        if (failedApprovalEnvironments.has(environmentId)) return [];
+        const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
+        if (session && unsupportedApprovalSessions.has(session)) return [];
         return yield* request(WS_METHODS.appActionApprovalsList, input).pipe(
           Effect.catchCause((cause) => {
             if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
-            failedApprovalEnvironments.add(environmentId);
+            const error = Cause.squash(cause);
+            const message = error instanceof Error ? error.message : error;
+            if (session && message === `Unknown request tag: ${WS_METHODS.appActionApprovalsList}`)
+              unsupportedApprovalSessions.add(session);
             return Effect.succeed([]);
           }),
         );
