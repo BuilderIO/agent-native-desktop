@@ -49,7 +49,6 @@ const NeedsDesktopActionApproval = Schema.Struct({
 const NeedsActionApproval = Schema.Struct({
   status: Schema.Literal("needs_approval"),
   kind: Schema.Literal("action"),
-  url: Schema.String,
   actionName: Schema.String,
   expiresAt: Schema.optional(Schema.Number),
   appName: Schema.String,

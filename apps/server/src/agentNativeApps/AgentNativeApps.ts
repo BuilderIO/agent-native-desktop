@@ -518,15 +518,8 @@ const make = Effect.gen(function* () {
         Effect.flatMap((result) =>
           Effect.gen(function* () {
             if (result.approval !== undefined) {
-              if (grant?.holdUrl !== undefined && grant.holdUrl !== result.approval.url) {
-                grant.state = "used";
-                appReviews.delete(key);
-                return yield* new AgentNativeAppError({
-                  kind: "unavailable",
-                  message:
-                    "The app's approval review changed. Retry the exact call to request a new approval.",
-                });
-              }
+              const reviewChanged =
+                grant?.holdUrl !== undefined && grant.holdUrl !== result.approval.url;
               const receivedAt = yield* Clock.currentTimeMillis;
               prune(receivedAt);
               const existing = appReviews.get(key);
@@ -545,7 +538,7 @@ const make = Effect.gen(function* () {
                 grant?.expiresAt ?? Infinity,
                 result.approval.expiresAt ?? Infinity,
               );
-              const preCleared = !gated || grant !== undefined;
+              const preCleared = (!gated || grant !== undefined) && !reviewChanged;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,
@@ -565,7 +558,7 @@ const make = Effect.gen(function* () {
               });
               if (grant !== undefined) {
                 grant.holdUrl = result.approval.url;
-                grant.state = "appHeld";
+                grant.state = reviewChanged ? "used" : "appHeld";
                 grant.expiresAt = expiresAt;
               }
               return { ...result, preCleared };

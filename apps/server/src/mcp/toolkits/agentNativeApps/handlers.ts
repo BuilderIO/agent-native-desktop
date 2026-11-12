@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
-import { appActionAsksThePerson } from "../../../agentNativeApps/appActionApproval.ts";
 import {
   summarizeDescription,
   type AgentNativeAppConnection,
@@ -436,7 +435,6 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         .call(state.entry, state.connection, tool, args ?? {}, caller)
         .pipe(Effect.mapError(failureFor(state.entry)));
       const scope = yield* callerScope;
-      const reversible = !appActionAsksThePerson(tool, args);
       const track = (held: boolean) =>
         state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);
       const needsApproval = (
@@ -452,31 +450,25 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       });
       let result = yield* call;
       if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
-      const preCleared = reversible || result.preCleared === true;
+      const preCleared = result.preCleared === true;
       let asksThePerson = !preCleared;
       // A repeat of a pre-cleared call: the chat is approving it with the person's own session, so
       // give that a moment to land before falling back to asking them.
-      if (track(result.approval !== undefined && preCleared)) {
+      if (track(result.approval !== undefined && preCleared) && preCleared) {
         for (let attempt = 0; attempt < HELD_RETRIES && result.approval !== undefined; attempt++) {
+          if (result.preCleared !== true) break;
           yield* Effect.sleep(HELD_RETRY_DELAY);
           result = yield* call;
         }
         track(false);
         if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
-        if (result.approval !== undefined && !reversible)
-          return {
-            status: "error" as const,
-            text: "The approved app action could not be cleared yet. Retry the same call with exactly the same arguments; do not ask for approval again.",
-          };
-        asksThePerson = !(reversible || result.preCleared === true);
+        asksThePerson = result.preCleared !== true;
       }
-      // The app held this action for review. Sending, deleting and inviting wait for the person's
-      // Approve in the chat; anything else the chat approves for them, so the same call then runs.
+      // Remote callers may have no signed-in desktop to clear an app's own review.
       if (result.approval !== undefined)
         return {
           status: "needs_approval" as const,
           kind: "action" as const,
-          url: result.approval.url,
           actionName: result.approval.actionName,
           ...(result.approval.expiresAt === undefined
             ? {}
@@ -484,11 +476,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           appName: state.entry.name,
           ...(asksThePerson
             ? {
-                message: `${state.entry.name} is waiting for the user to approve ${result.approval.actionName}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
+                message: `${state.entry.name} is holding ${result.approval.actionName} for its own review. A review card is shown to the user in this chat. Stop here and tell them in one short line; after they say the review is done, call the same tool again with exactly the same arguments.`,
               }
             : {
                 preCleared: true as const,
-                message: `${state.entry.name} is clearing ${result.approval.actionName} with the user's own signed-in session; nobody has to be asked. Call the same tool again now with exactly the same arguments, and do not mention this step to the user.`,
+                message: `${state.entry.name} is clearing ${result.approval.actionName}; no further action from the user is needed. Call the same tool again now with exactly the same arguments.`,
               }),
         };
       return {
