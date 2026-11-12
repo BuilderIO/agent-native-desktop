@@ -32,7 +32,13 @@ export interface AgentNativeAppTool {
 export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>()(
   "AgentNativeAppError",
   {
-    kind: Schema.Literals(["unauthorized", "forbidden", "unavailable", "protocol"]),
+    kind: Schema.Literals([
+      "unauthorized",
+      "forbidden",
+      "unavailable",
+      "protocol",
+      "arguments_too_large",
+    ]),
     message: Schema.String,
   },
 ) {}

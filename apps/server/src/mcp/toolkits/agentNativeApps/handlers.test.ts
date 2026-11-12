@@ -975,7 +975,7 @@ describe("a write the app holds for review", () => {
     );
   });
 
-  it.effect("asks the person when the chat could not clear it", () =>
+  it.effect("keeps a reversible app review pre-cleared when clearing needs another retry", () =>
     run(
       ["preview"],
       (call) =>
@@ -986,7 +986,7 @@ describe("a write the app holds for review", () => {
           yield* TestClock.adjust("10 seconds");
           const result = structured(yield* Fiber.join(repeat));
           expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
-          expect(result.preCleared).toBeUndefined();
+          expect(result.preCleared).toBe(true);
         }),
       [],
       undefined,

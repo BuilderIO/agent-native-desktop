@@ -27,7 +27,6 @@ import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import type { TurnItemSource } from "./timelineRowContext";
-import { approvalRequestFromToolData, type ToolApprovalRequest } from "./toolApprovalRequest";
 
 interface V2ItemInspectorProps {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
@@ -177,20 +176,6 @@ function ToolOutput(props: ToolOutputState) {
       {text}
     </>
   );
-}
-
-/**
- * The approval an app tool call is waiting on, if any. The list carries tool rows without their
- * output, so the call's answer is fetched.
- */
-export function FetchedAppApproval(props: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
-  readonly environmentId: EnvironmentId;
-  readonly children: (request: ToolApprovalRequest) => ReactNode;
-}) {
-  const { item } = useFetchedTurnItem(props.projectedItem, props.environmentId, undefined);
-  const request = item.type === "dynamic_tool" ? approvalRequestFromToolData(item.output) : null;
-  return request ? props.children(request) : null;
 }
 
 export function FetchedToolOutput(props: {

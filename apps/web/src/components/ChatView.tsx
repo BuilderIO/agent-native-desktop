@@ -3572,6 +3572,7 @@ export default function ChatView(props: ChatViewProps) {
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <PendingAppApprovals
+                      updatedAt={activeThreadShell?.updatedAt ?? activeThread.updatedAt}
                       threadRef={
                         activeThreadId === null
                           ? undefined

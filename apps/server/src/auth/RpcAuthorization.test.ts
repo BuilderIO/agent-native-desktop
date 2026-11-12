@@ -414,6 +414,45 @@ describe("app action approval authorization", () => {
       > => tag !== WS_METHODS.appActionApprovalDecide,
     ),
   );
+  const listGroup = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.appActionApprovalsList
+      > => tag !== WS_METHODS.appActionApprovalsList,
+    ),
+  );
+  it.effect.each([false, true])(
+    "requires read before listing pending calls (granted: %s)",
+    (granted) =>
+      Effect.gen(function* () {
+        let handled = 0;
+        const client = yield* RpcTest.makeClient(listGroup).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              listGroup.toLayerHandler(WS_METHODS.appActionApprovalsList, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return [];
+                }),
+              ),
+              RpcAuthorization.layer(
+                granted ? [AuthOrchestrationReadScope] : [AuthTerminalReadScope],
+              ),
+            ),
+          ),
+        );
+        const result = yield* client[WS_METHODS.appActionApprovalsList]({
+          threadId: ThreadId.make("thread"),
+        }).pipe(Effect.result);
+        expect(result._tag).toBe(granted ? "Success" : "Failure");
+        expect(handled).toBe(granted ? 1 : 0);
+        if (result._tag === "Failure")
+          expect(result.failure).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
+      }).pipe(Effect.scoped),
+  );
   it.effect.each([false, true])("requires operate before deciding (granted: %s)", (granted) =>
     Effect.gen(function* () {
       let handled = 0;
@@ -434,6 +473,9 @@ describe("app action approval authorization", () => {
       const result = yield* client[WS_METHODS.appActionApprovalDecide]({
         threadId: ThreadId.make("thread"),
         id: AppActionApprovalId.make("approval"),
+        app: "calendar",
+        tool: "cancel-event",
+        arguments: { eventId: "event" },
         decision: "approve",
       }).pipe(Effect.result);
       expect(result._tag).toBe(granted ? "Success" : "Failure");

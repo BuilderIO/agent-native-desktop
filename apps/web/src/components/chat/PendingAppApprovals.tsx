@@ -1,122 +1,137 @@
-import { decideWorkspaceAppApproval, refreshWorkspaceApps } from "@agent-native/shell";
-import type {
-  ScopedThreadRef,
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
-import { useEffect, useState } from "react";
+import { refreshWorkspaceApps } from "@agent-native/shell";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import type { ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
-import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
-import type { ToolApprovalRequest } from "./toolApprovalRequest";
-import { FetchedAppApproval } from "./V2ItemInspector";
+import { serverEnvironment } from "../../state/server";
+import { TimelineAppApprovalCard, PreClearedAppReview } from "./TimelineAppApprovalCard";
+import { createApprovalRefreshKey } from "./toolApprovalRequest";
 
-const APP_CALL = /agent_native_app_call$/;
-/** Only the newest calls can still be waiting; this bounds what a long turn fetches. */
-const NEWEST_CALLS = 4;
-
-/** The app calls that answered since the person last spoke: the only ones that can be waiting. */
-function answeredAppCalls(
-  entries: ReadonlyArray<TimelineEntry>,
-): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
-  const calls: Array<OrchestrationV2ProjectedTurnItem> = [];
-  for (let index = entries.length - 1; index >= 0 && calls.length < NEWEST_CALLS; index--) {
-    const entry = entries[index];
-    if (entry === undefined) continue;
-    if (entry.kind === "message" && entry.message.role === "user") break;
-    if (entry.kind !== "work") continue;
-    const projected = entry.entry.projectedItem;
-    if (
-      projected?.item.type === "dynamic_tool" &&
-      projected.item.status === "completed" &&
-      APP_CALL.test(projected.item.toolName ?? "")
-    )
-      calls.unshift(projected);
-  }
-  return calls;
-}
-
-/** A write the person never has to be asked about: approved with their own signed-in app session. */
-function PreClearedApproval({ url, expiresAt }: { url: string; expiresAt: number | undefined }) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the approval to the app, outside React, once per held call
-  useEffect(() => {
-    if (expiresAt === undefined || expiresAt > Date.now())
-      void decideWorkspaceAppApproval(url, "approve");
-  }, [url, expiresAt]);
-  return null;
-}
-
-function PendingApproval({
-  request,
-  onSendAppMessage,
+export function ThreadAppApprovals({
   threadRef,
+  refreshKey,
+  onSendAppMessage,
+  docked = false,
 }: {
-  request: ToolApprovalRequest;
-  onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
-  threadRef?: ScopedThreadRef | undefined;
+  threadRef: ScopedThreadRef;
+  refreshKey: string;
+  onSendAppMessage?: ((text: string, target?: ScopedThreadRef) => Promise<void>) | undefined;
+  docked?: boolean;
 }) {
-  const { expiresAt } = request;
+  const atom = serverEnvironment.appActionApprovals({
+    environmentId: threadRef.environmentId,
+    input: { threadId: threadRef.threadId },
+  });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(result, () => []);
+  const listRevision = result._tag === "Success" && !result.waiting ? result : null;
+  const lastRefreshKey = useRef(refreshKey);
   const [now, setNow] = useState(Date.now);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes the pending request when the app's expiry timer fires
+  const items = data.filter((item) => item.expiresAt > now);
+  const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- app tool status changes invalidate the server's authoritative pending list
   useEffect(() => {
-    if (expiresAt === undefined || expiresAt <= now) return;
-    const timer = setTimeout(() => setNow(expiresAt), Math.max(0, expiresAt - Date.now()));
+    if (refreshKey !== lastRefreshKey.current) {
+      lastRefreshKey.current = refreshKey;
+      if (refreshKey !== "[]") refresh();
+    }
+    if (docked && refreshKey !== "[]") refreshWorkspaceApps();
+  }, [refreshKey, refresh, docked]);
+  const scheduleExpiry = useEffectEvent((expiresAt: number) => {
+    const timer = setTimeout(
+      () => {
+        setNow(expiresAt);
+        refresh();
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
     return () => clearTimeout(timer);
-  }, [expiresAt, now]);
-  if (request.actionName === null || (expiresAt !== undefined && expiresAt <= now)) return null;
-  if (request.preCleared) return <PreClearedApproval url={request.url} expiresAt={expiresAt} />;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expiry invalidates pending server records without polling
+  useEffect(() => {
+    if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
+  }, [nextExpiry]);
   return (
-    <section className="rounded-lg border border-border bg-background px-3 py-2">
-      <TimelineAppApprovalCard
-        request={request}
-        onSendAppMessage={onSendAppMessage}
-        threadRef={threadRef}
-      />
-    </section>
+    <div className={docked ? "mb-2 flex flex-col gap-2 empty:hidden" : "contents"}>
+      {items.map((request) =>
+        request.kind === "app_review" && request.preCleared ? (
+          docked ? (
+            <PreClearedAppReview
+              key={request.id}
+              request={request}
+              target={threadRef}
+              onRefresh={refresh}
+              listRevision={listRevision}
+              onSendAppMessage={onSendAppMessage}
+            />
+          ) : null
+        ) : (
+          <TimelineAppApprovalCard
+            key={request.id}
+            request={request}
+            threadRef={threadRef}
+            onRefresh={refresh}
+            onSendAppMessage={onSendAppMessage}
+          />
+        ),
+      )}
+    </div>
   );
 }
 
-/**
- * What the agent's app calls are waiting on, docked on the composer so it is never folded away with
- * the turn's work log. The list carries tool rows without their answers, so each is fetched. Each
- * answered call also tells the open app panes to re-read, so they show what the agent just did.
- */
 export function PendingAppApprovals({
   entries,
   environmentId,
   onSendAppMessage,
   threadRef,
+  updatedAt,
 }: {
   entries: ReadonlyArray<TimelineEntry>;
   environmentId: EnvironmentId;
   onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
   threadRef?: ScopedThreadRef | undefined;
+  updatedAt?: string | undefined;
 }) {
-  const calls = answeredAppCalls(entries);
-  const newestCallId = calls.at(-1)?.sourceItemId;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app pages, outside React, that an app call just answered
-  useEffect(() => {
-    if (newestCallId !== undefined) refreshWorkspaceApps();
-  }, [newestCallId]);
-  if (calls.length === 0) return null;
+  if (threadRef === undefined) return null;
   return (
-    <div className="mb-2 flex flex-col gap-2 empty:hidden">
-      {calls.map((call) => (
-        <FetchedAppApproval
-          key={call.sourceItemId}
-          projectedItem={call}
-          environmentId={environmentId}
-        >
-          {(request) => (
-            <PendingApproval
-              key={`${request.desktopAction?.id ?? request.url}:${request.expiresAt}`}
-              request={request}
-              threadRef={threadRef}
-              onSendAppMessage={onSendAppMessage}
-            />
-          )}
-        </FetchedAppApproval>
-      ))}
-    </div>
+    <ThreadPendingAppApprovals
+      key={`${environmentId}:${threadRef.threadId}`}
+      entries={entries}
+      threadRef={{ environmentId, threadId: threadRef.threadId }}
+      updatedAt={updatedAt}
+      onSendAppMessage={onSendAppMessage}
+    />
+  );
+}
+
+function ThreadPendingAppApprovals({
+  entries,
+  threadRef,
+  updatedAt,
+  onSendAppMessage,
+}: {
+  entries: ReadonlyArray<TimelineEntry>;
+  threadRef: ScopedThreadRef;
+  updatedAt: string | undefined;
+  onSendAppMessage: (text: string, target?: ScopedThreadRef) => Promise<void>;
+}) {
+  const [openedAt] = useState(Date.now);
+  const [keyForTail] = useState(createApprovalRefreshKey);
+  const refreshKey = keyForTail(entries, updatedAt);
+  const recent = updatedAt !== undefined && Date.parse(updatedAt) > openedAt - 15 * 60_000;
+  const [activated, setActivated] = useState(false);
+  const active = activated || recent || refreshKey !== "[]";
+  if (active && !activated) setActivated(true);
+  if (!active) return null;
+  return (
+    <ThreadAppApprovals
+      threadRef={threadRef}
+      refreshKey={refreshKey}
+      onSendAppMessage={onSendAppMessage}
+      docked
+    />
   );
 }

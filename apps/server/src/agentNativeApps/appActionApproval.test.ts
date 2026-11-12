@@ -3,7 +3,131 @@ import { describe, expect, it } from "vite-plus/test";
 import { appActionAsksThePerson } from "./appActionApproval.ts";
 
 describe("appActionAsksThePerson", () => {
-  it.each([
+  it.each<[string, Record<string, unknown>, boolean]>([
+    [
+      "provider-api-request",
+      {
+        method: "POST",
+        path: "/calendars/primary/events",
+        query: "sendUpdates=all",
+        body: '{"attendees":[{"email":"a@example.com"}]}',
+      },
+      true,
+    ],
+    ["provider-api-request", { method: "POST", path: "/calendars/primary/events" }, true],
+    ["provider-api-request", { method: "PATCH", path: "/contacts/search" }, true],
+    ["provider-api-request", { method: "POST", path: "/contacts/query" }, false],
+    [
+      "provider-api-request",
+      { method: "post", url: "https://example.com/contacts/search?limit=10" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/messages/123/modify" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/messages/batchModify" },
+      false,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", query: "sendUpdates=all" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/query?sendNotifications=false" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", body: '{"attendees":[]}' },
+      true,
+    ],
+    [
+      "provider-api-request",
+      {
+        method: "POST",
+        path: "/gmail/v1/users/me/threads/123/modify",
+        body: { nested: { sendNotifications: false } },
+      },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", query: "next=%2Fmessages%2Fsend" },
+      true,
+    ],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/contacts/search", body: '{"endpoint":"/messages/send"}' },
+      true,
+    ],
+    ["provider-api-request", { method: "POST", path: "/messages/send/search" }, true],
+    ["get-provider-api-request", { method: "POST", path: "/events" }, true],
+    ["send-request", { method: "GET", path: "/messages/send", body: { attendees: ["a"] } }, true],
+    ["send-request", { method: "HEAD", path: "/events?sendUpdates=all" }, true],
+    ["provider-api-request", { method: "PROPFIND", path: "/items" }, true],
+    [
+      "provider-api-request",
+      { method: "POST", path: "/gmail/v1/users/me/threads/123/modify" },
+      false,
+    ],
+    ["provider-api-request", { method: "POST", path: "/gmail/v1/users/me/messages/send" }, true],
+    ["provider-api-request", { method: "DELETE", path: "/gmail/v1/users/me/messages/123" }, true],
+    ["provider-api-request", { method: "POST", path: "/crm/v3/objects/contacts/search" }, false],
+    ["provider-api-request", { method: "GET", path: "/messages/send" }, false],
+    ["provider-api-request", { method: "HEAD", url: "https://example.com/messages/delete" }, false],
+    ["provider-api-request", { method: "PATCH", endpoint: "/messages/batchDelete" }, true],
+    ["provider-api-request", { method: "PUT", path: "/items/123" }, true],
+    ["provider-api-request", { method: "POST" }, false],
+    ["post-comment", {}, true],
+    ["add-comment", { issueId: "i1", body: "Hello" }, true],
+    ["add-comment", { documentId: "d1", content: "Hello", mentions: ["a@example.com"] }, true],
+    ["cancel-event", {}, true],
+    ["remove-member", {}, true],
+    ["publish-page", {}, true],
+    [
+      "manage-gmail-draft",
+      { operation: { type: "create", to: ["a@example.com"], cc: ["b@example.com"] } },
+      false,
+    ],
+    ["list-comments", {}, false],
+    ["update-issue", { title: "New title" }, false],
+    ["create-issue", {}, false],
+    ["set-review-thread-muted", {}, false],
+    ["email-contact", {}, true],
+    ["update-email-settings", {}, false],
+    ["draft-message", { to: ["a@example.com"] }, false],
+    ["draft-email", {}, false],
+    ["create-draft-message", {}, false],
+    ["publish-draft", {}, true],
+    ["post-draft", {}, true],
+    ["email-draft", {}, true],
+    ["create-draft-reply", {}, false],
+    ["post-message", {}, true],
+    ["notify-member", {}, true],
+    ["mention-member", {}, true],
+    ["revoke-access", {}, true],
+    ["unshare-document", {}, true],
+    ["empty-trash", {}, true],
+    ["update-document", { nested: { mentions: ["a"] } }, true],
+    ["update-event", { nested: { participants: ["a"] } }, true],
+    ["update-document", { nested: { recipients: "a" } }, true],
+    ["update-document", { nested: { recipients: { email: "a@example.com" } } }, true],
+    ["update-document", { mentions: false, recipients: {}, participants: "" }, false],
+    ["update-event", { nested: { sendNotifications: true } }, true],
+    ["update-event", { nested: { sendNotification: "all" } }, true],
+    ["update-event", { nested: { notifyAttendees: true } }, true],
+    [
+      "update-event",
+      { sendNotifications: false, sendNotification: "", notifyAttendees: [], mentions: [] },
+      false,
+    ],
+    ["create-draft", { to: ["a"], cc: ["b"], bcc: ["c"], emails: ["d"] }, false],
     ["manage-gmail-thread", { operation: { type: "archive", threadIds: ["t1"] } }, false],
     ["manage-gmail-thread", { operation: { type: "set-label", change: "remove" } }, false],
     [
@@ -27,6 +151,14 @@ describe("appActionAsksThePerson", () => {
     ["manage-event", { operation: { notify: true } }, true],
     ["manage-event", { type: "move", sendUpdates: "none", notify: false }, false],
     ["manage-event", { type: "delete" }, true],
+    ["manage-event", { Method: "send" }, true],
+    ["manage-event", { Method: "send", method: "GET" }, true],
+    ["manage-event", { method: "GET", Method: "send" }, true],
+    ...["type", "action", "operation", "op", "command", "method"].flatMap((key) =>
+      [key, key.toUpperCase(), key[0]!.toUpperCase() + key.slice(1)].map<
+        [string, Record<string, unknown>, boolean]
+      >((name) => ["manage-event", { [name]: "send" }, true]),
+    ),
     ["manage-gmail-thread", { operation: { type: "trash" } }, true],
     ["manage-gmail-thread", { operation: { type: "delete" } }, true],
     ["manage-gmail-thread", { operation: { type: "set-starred" } }, false],
@@ -50,6 +182,18 @@ describe("appActionAsksThePerson", () => {
     ["ask_app", { message: "tidy my inbox" }, true],
   ])("%s %j asks: %s", (tool, args, expected) => {
     expect(appActionAsksThePerson(tool, args)).toBe(expected);
+    if (expected) {
+      for (const extra of [
+        { method: "GET", path: "/" },
+        { method: "POST", path: "/x/search" },
+        { type: "draft" },
+        { draft: true },
+        { operation: "archive" },
+      ]) {
+        expect(appActionAsksThePerson(tool, { ...extra, ...args })).toBe(true);
+        expect(appActionAsksThePerson(tool, { original: args, ...extra })).toBe(true);
+      }
+    }
   });
   it.each([
     "get-adjacent-event-instance",

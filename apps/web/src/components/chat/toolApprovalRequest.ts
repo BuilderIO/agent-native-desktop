@@ -1,127 +1,51 @@
-/**
- * An app connection that is waiting on the user. The Agent-Native app tools answer
- * `needs_approval` with the link the person has to open, and the agent is told to show it; if the
- * thread only prints that as tool text, the request is easy to miss and the agent has been known to
- * call it a temporary error. The timeline renders it as a card from this shape.
- */
-export interface ToolApprovalRequest {
-  readonly desktopAction?: {
-    readonly id: string;
-    readonly app: string;
-    readonly tool: string;
-    readonly arguments: unknown;
-  };
-  readonly url: string;
-  readonly message: string | null;
-  readonly appName: string | null;
-  /** Set when an app held one action for review, rather than asking to be connected. */
-  readonly actionName: string | null;
-  /** A held action the desktop approves for the person, without showing them a button. */
-  readonly preCleared: boolean;
-  readonly expiresAt?: number;
-}
+import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const httpUrl = (value: unknown): string | null => {
-  if (typeof value !== "string") return null;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
-  } catch {
-    return null;
-  }
+export const appCallRefreshKey = (entry: WorkLogEntry): string | null => {
+  if (entry.itemType !== "dynamic_tool") return null;
+  const row = entry.projectedItem;
+  const item = row?.item ?? entry.structuredPayload;
+  const names = [
+    item?.type === "dynamic_tool" ? item.toolName : null,
+    item?.title,
+    entry.toolTitle,
+  ];
+  if (!names.some((name) => name?.toLowerCase().includes("agent_native_app_call"))) return null;
+  return JSON.stringify([
+    row?.sourceThreadId,
+    row?.sourceItemId ?? entry.id,
+    item?.status ?? entry.toolLifecycleStatus,
+    item?.updatedAt,
+  ]);
 };
 
-/**
- * Every place a tool result has been seen to carry its payload: the value itself, a tool row's
- * `output`, an MCP result's `structuredContent`, and JSON delivered as a text block or a string.
- */
-function* resultCandidates(value: unknown, depth = 0): Generator<Record<string, unknown>> {
-  if (depth > 4) return;
-  if (typeof value === "string") {
-    try {
-      yield* resultCandidates(JSON.parse(value), depth + 1);
-    } catch {
-      // Plain text is not a result payload.
+export const createApprovalRefreshKey = (
+  predicate = (entry: TimelineEntry) =>
+    entry.kind === "work" ? appCallRefreshKey(entry.entry) : null,
+) => {
+  let previous: string | undefined;
+  let result = "[]";
+  return (entries: ReadonlyArray<TimelineEntry>, updatedAt?: string): string => {
+    const last = entries.at(-1);
+    const item =
+      last?.kind === "work"
+        ? (last.entry.projectedItem?.item ?? last.entry.structuredPayload)
+        : undefined;
+    const signature = JSON.stringify([
+      entries.length,
+      last?.id,
+      item?.status ?? (last?.kind === "work" ? last.entry.toolLifecycleStatus : undefined),
+      item?.updatedAt,
+      updatedAt,
+    ]);
+    if (signature === previous) return result;
+    const found: string[] = [];
+    for (let index = Math.max(0, entries.length - 30); index < entries.length; index++) {
+      const entry = entries[index]!;
+      const trigger = predicate(entry);
+      if (trigger !== null) found.push(JSON.stringify([entry.id, trigger]));
     }
-    return;
-  }
-  if (!isRecord(value)) return;
-  yield value;
-  for (const key of ["approval", "output", "result", "structuredContent"]) {
-    if (key in value) yield* resultCandidates(value[key], depth + 1);
-  }
-  if (Array.isArray(value.content)) {
-    for (const part of value.content) {
-      if (isRecord(part) && typeof part.text === "string")
-        yield* resultCandidates(part.text, depth + 1);
-    }
-  }
-}
-
-/**
- * Reads a needs-approval request out of a tool result, wherever the provider put the tool's answer.
- * Anything that is not a pending approval with a real http(s) link returns null.
- */
-export function approvalRequestFromToolData(toolData: unknown): ToolApprovalRequest | null {
-  const outerAppName =
-    isRecord(toolData) && typeof toolData.appName === "string" && toolData.appName.length > 0
-      ? toolData.appName
-      : null;
-  for (const candidate of resultCandidates(toolData)) {
-    if (candidate.status !== "needs_approval") continue;
-    if (candidate.kind === "desktop_action") {
-      if (
-        typeof candidate.id !== "string" ||
-        candidate.id.length === 0 ||
-        typeof candidate.app !== "string" ||
-        typeof candidate.tool !== "string" ||
-        typeof candidate.expiresAt !== "number" ||
-        !Number.isFinite(candidate.expiresAt) ||
-        !isRecord(candidate.arguments)
-      )
-        continue;
-      return {
-        desktopAction: {
-          id: candidate.id,
-          app: candidate.app,
-          tool: candidate.tool,
-          arguments: candidate.arguments,
-        },
-        url: "",
-        message: typeof candidate.message === "string" ? candidate.message : null,
-        appName: typeof candidate.appName === "string" ? candidate.appName : candidate.app,
-        actionName: candidate.tool,
-        preCleared: false,
-        expiresAt: candidate.expiresAt,
-      };
-    }
-    const url = httpUrl(candidate.verificationUrl) ?? httpUrl(candidate.url);
-    if (url === null) continue;
-    const actionName =
-      candidate.kind === "action" &&
-      typeof candidate.actionName === "string" &&
-      candidate.actionName.length > 0
-        ? candidate.actionName
-        : null;
-    return {
-      url,
-      message:
-        typeof candidate.message === "string" && candidate.message.length > 0
-          ? candidate.message
-          : null,
-      appName:
-        typeof candidate.appName === "string" && candidate.appName.length > 0
-          ? candidate.appName
-          : outerAppName,
-      actionName,
-      preCleared: actionName !== null && candidate.preCleared === true,
-      ...(typeof candidate.expiresAt === "number" && Number.isFinite(candidate.expiresAt)
-        ? { expiresAt: candidate.expiresAt }
-        : {}),
-    };
-  }
-  return null;
-}
+    previous = signature;
+    result = JSON.stringify(found);
+    return result;
+  };
+};
