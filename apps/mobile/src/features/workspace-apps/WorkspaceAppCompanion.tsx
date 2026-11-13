@@ -1,0 +1,197 @@
+import { useIsFocused } from "@react-navigation/native";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { useEffect, useState } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
+import { WebView } from "react-native-webview";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { ControlPill } from "../../components/ui/ControlPill";
+import { Menu } from "../../components/ui/Menu";
+import { useAppForeground } from "../../lib/appState";
+import {
+  closeCompanion,
+  companionKey,
+  setCompanionMode,
+  showCompanion,
+  useCompanion,
+  type Companion,
+} from "./companionStore";
+import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
+import { phoneApps } from "./mobileApps";
+import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
+import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
+import { createWebViewEvaluator } from "./webViewEvaluator";
+
+const PEEK_FRACTION = 0.42;
+
+/**
+ * The phone's version of the desktop's app pane: the thread's app docked under the header so the
+ * answer and the composer stay on screen. The agent opens it by asking the server for the app;
+ * the person can also open it from the Apps button, collapse it to a bar, or take it full screen.
+ */
+export function WorkspaceAppCompanion(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly top: number;
+}) {
+  const { environmentId, threadId, top } = props;
+  const key = companionKey(environmentId, threadId);
+  const companion = useCompanion(key);
+  const focused = useIsFocused();
+  const foreground = useAppForeground();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this visible thread as the target of pane requests for it
+  useEffect(() => registerThreadPaneHost(key, createThreadPaneHost(key)), [key]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- joins the server's pane-host list only while a thread is showing in the foreground
+  useEffect(
+    () => (focused && foreground ? acquireWorkspaceAppHost(environmentId) : undefined),
+    [environmentId, focused, foreground],
+  );
+
+  if (!focused) return null;
+  if (!companion)
+    return (
+      <View pointerEvents="box-none" className="absolute right-3 z-20" style={{ top }}>
+        <Menu
+          accessible
+          accessibilityLabel="Apps"
+          accessibilityRole="button"
+          actions={phoneApps.map((app) => ({ id: app.app, title: app.name }))}
+          onPressAction={({ nativeEvent }) => {
+            const app = phoneApps.find((candidate) => candidate.app === nativeEvent.event);
+            if (app) showCompanion(key, { ...app, url: app.baseUrl });
+          }}
+        >
+          <ControlPill icon="square.grid.2x2" accessibilityLabel="Apps" />
+        </Menu>
+      </View>
+    );
+  return <CompanionPanel companionKey={key} companion={companion} top={top} />;
+}
+
+function CompanionPanel(props: {
+  readonly companionKey: string;
+  readonly companion: Companion;
+  readonly top: number;
+}) {
+  const { companionKey: key, companion, top } = props;
+  const { height: windowHeight } = useWindowDimensions();
+  const [evaluator] = useState(() => createWebViewEvaluator());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
+  useEffect(() => {
+    const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
+    return () => {
+      unregister();
+      evaluator.dispose();
+    };
+  }, [key, evaluator]);
+
+  const peekHeight = Math.round(windowHeight * PEEK_FRACTION);
+  const expanded = companion.mode === "full";
+  const bar = companion.mode === "bar";
+  const height = expanded ? windowHeight - top - 56 : peekHeight;
+  const origin = new URL(companion.baseUrl).origin;
+  return (
+    <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
+      {bar ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Show ${companion.name}`}
+          onPress={() => setCompanionMode(key, "peek")}
+          className="mx-3 h-9 flex-row items-center gap-2 self-start rounded-full border border-border bg-sheet px-3.5"
+        >
+          <SymbolView
+            name="square.grid.2x2"
+            size={14}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+          <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
+          <SymbolView
+            name="chevron.down"
+            size={12}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+        </Pressable>
+      ) : (
+        <View
+          className="mx-2 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20"
+          style={{ height }}
+        >
+          <View className="h-10 flex-row items-center gap-1 border-b border-border px-3">
+            <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
+              {companion.name}
+            </Text>
+            <HeaderButton
+              label="Reload"
+              symbol="arrow.clockwise"
+              onPress={() => showCompanion(key, companion, { reload: true })}
+            />
+            <HeaderButton
+              label={expanded ? "Shrink" : "Expand"}
+              symbol="arrow.up.left.and.arrow.down.right"
+              onPress={() => setCompanionMode(key, expanded ? "peek" : "full")}
+            />
+            <HeaderButton
+              label="Collapse"
+              symbol="chevron.up"
+              onPress={() => setCompanionMode(key, "bar")}
+            />
+            <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
+          </View>
+          <View className="flex-1" />
+        </View>
+      )}
+      <View
+        pointerEvents={bar ? "none" : "auto"}
+        className="absolute inset-x-2"
+        style={{ top: 40 + 1, height: (bar ? peekHeight : height) - 41, opacity: bar ? 0 : 1 }}
+      >
+        <WebView<object>
+          key={companion.loadId}
+          ref={(node) => evaluator.attach(node ? (script) => node.injectJavaScript(script) : null)}
+          source={{ uri: companion.url }}
+          injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
+          onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
+          onLoadEnd={() => reportLoaded(key, companion.loadId)}
+          onShouldStartLoadWithRequest={(request) =>
+            request.url === "about:blank" || request.url.startsWith(origin)
+          }
+          originWhitelist={["https://*", "http://*"]}
+          setSupportMultipleWindows={false}
+          sharedCookiesEnabled
+          style={{ flex: 1, backgroundColor: "transparent" }}
+        />
+      </View>
+    </View>
+  );
+}
+
+function HeaderButton(props: {
+  readonly label: string;
+  readonly symbol:
+    | "arrow.clockwise"
+    | "arrow.up.left.and.arrow.down.right"
+    | "chevron.up"
+    | "xmark";
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      hitSlop={6}
+      onPress={props.onPress}
+      className="size-8 items-center justify-center rounded-full"
+    >
+      <SymbolView
+        name={props.symbol}
+        size={14}
+        tintColorClassName="accent-icon"
+        type="monochrome"
+      />
+    </Pressable>
+  );
+}
