@@ -1,6 +1,6 @@
 import { randomUUID } from "~/lib/utils";
 import { RegistryContext } from "@effect/atom-react";
-import { mintWorkspaceAppPaneTurnGrant, readWorkspaceAppPane } from "@agent-native/shell";
+import { readWorkspaceAppPane } from "@agent-native/shell";
 import { WorkspaceAppPaneInput, type EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
@@ -33,9 +33,7 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
             const route = location.hash;
             response =
               (input.toolDone && input.path === undefined) || route.includes(request.threadId)
-                ? input.operation === "mintTurnGrant"
-                  ? await mintWorkspaceAppPaneTurnGrant(input)
-                  : await readWorkspaceAppPane(input)
+                ? await readWorkspaceAppPane(input)
                 : {
                     app: input.app,
                     status: "error" as const,

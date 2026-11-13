@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
-import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -13,7 +12,6 @@ const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [
-    TurnGrants.TurnGrants,
     AgentNativeApps.AgentNativeApps,
     McpInvocationContext.McpInvocationContext,
     PreviewAutomationBroker.PreviewAutomationBroker,

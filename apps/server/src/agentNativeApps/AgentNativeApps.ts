@@ -51,7 +51,6 @@ export interface AgentNativeAppEntry {
 }
 
 export interface AppActionCaller {
-  readonly turnGrant?: Effect.Effect<string | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -603,9 +602,8 @@ const make = Effect.gen(function* () {
         approval.state = "inFlight";
       }
       const grant = gated ? approval : undefined;
-      const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, snapshot, fetch, signal, turnGrant),
+        callAppTool(connection, tool, snapshot, fetch, signal),
       ).pipe(
         Effect.flatMap((result) =>
           Effect.gen(function* () {

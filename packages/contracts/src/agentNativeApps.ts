@@ -71,7 +71,6 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literal("mintTurnGrant")),
   toolDone: Schema.optional(Schema.String),
   app: Schema.String,
   baseUrl: Schema.String,
@@ -80,18 +79,6 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   type: Schema.optional(Schema.String),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
-
-export const WorkspaceAppTurnGrantResult = Schema.Union([
-  Schema.Struct({
-    grantId: TrimmedNonEmptyString.check(Schema.isMaxLength(4096), Schema.isPattern(/^[^\r\n]+$/)),
-  }),
-  Schema.Struct({ code: Schema.Literals(["pane_not_available", "sign_in_required"]) }),
-  Schema.Struct({
-    code: Schema.Literal("mint_refused"),
-    httpStatus: Schema.optionalKey(Schema.Number),
-  }),
-]);
-export type WorkspaceAppTurnGrantResult = typeof WorkspaceAppTurnGrantResult.Type;
 
 export const WorkspaceAppPaneContext = Schema.Struct({
   calendarId: Schema.optionalKey(Schema.String),

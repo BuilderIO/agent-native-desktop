@@ -1,8 +1,6 @@
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
-import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
-import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
   IconArrowLeft,
@@ -874,29 +872,6 @@ export async function showWorkspaceAppBesideChat(
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
-
-export async function mintWorkspaceAppPaneTurnGrant(
-  input: WorkspaceAppPaneInput,
-): Promise<WorkspaceAppTurnGrantResult> {
-  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
-  if (!entry || !desktopNative()) return { code: "pane_not_available" };
-  try {
-    if (!guestFor(entry)) {
-      const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl });
-      if ("status" in opened)
-        return {
-          code: opened.code === "sign_in_required" ? "sign_in_required" : "pane_not_available",
-        };
-    }
-    const guest = guestFor(entry);
-    if (!guest?.executeJavaScript) return { code: "pane_not_available" };
-    return (await guest.executeJavaScript(
-      `(${mintWorkspaceAppTurnGrant.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify({ ...TURN_GRANT_MINT, body: TURN_GRANT_MINT.body() })})`,
-    )) as WorkspaceAppTurnGrantResult;
-  } catch {
-    return { code: "pane_not_available" };
-  }
-}
 
 /** Uses only the foreground workspace guest, never the preview browser's cookie jar. */
 export async function readWorkspaceAppPane(
