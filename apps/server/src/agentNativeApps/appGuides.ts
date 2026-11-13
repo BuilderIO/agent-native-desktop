@@ -1,5 +1,7 @@
 import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
+export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
+
 const guides = {
   mail: {
     text: `mail: /home inbox; /search/<encoded query>; /thread/<id>. Missing reply headers? app_open click:"Reply",type:body; follow-ups type replace SAME focused draft, never send.
@@ -43,8 +45,13 @@ export function buildAppGuideContext(
       sections.push(guide.text);
       deliveredTools.push({ app, tools: guide.tools });
     }
-    if (context && Object.keys(context).length)
-      identities.push(`${app} cached pane identity: ${JSON.stringify(context)}`);
+    if (context && Object.keys(context).length) {
+      const identity =
+        app === "calendar" && context.calendarId
+          ? { ...context, calendarId: WORKSPACE_OWN_CALENDAR }
+          : context;
+      identities.push(`${app} cached pane identity: ${JSON.stringify(identity)}`);
+    }
   }
   for (const identity of identities) {
     if (

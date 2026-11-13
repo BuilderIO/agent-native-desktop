@@ -47,10 +47,11 @@ describe("workspace app guides", () => {
         },
       },
     ]);
-    expect(withIdentity.text).toContain("cached pane identity");
+    expect(withIdentity.text).toContain('"calendarId":"workspace-own-calendar"');
+    expect(withIdentity.text).not.toContain("gcal_calendar_");
     expect(new TextEncoder().encode(withIdentity.text).byteLength).toBeLessThanOrEqual(2048);
     const oversized = buildAppGuideContext([
-      { app: "calendar", name: "Calendar", context: { calendarId: "x".repeat(3000) } },
+      { app: "calendar", name: "Calendar", context: { accountEmail: "x".repeat(3000) } },
     ]);
     expect(oversized.text).not.toContain("cached pane identity");
     expect(oversized.deliveredTools).toEqual([

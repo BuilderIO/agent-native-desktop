@@ -152,6 +152,8 @@ const PriorToolCall = Schema.Struct({
  */
 const McpToolUseCall = Schema.Struct({
   tool: Schema.String,
+  /** Zero-based model step, including discovery-only code cells. */
+  step: Schema.optional(Schema.Number),
   args: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   exact: Schema.optional(Schema.Boolean),
   success: Schema.optional(Schema.Boolean),
@@ -812,11 +814,15 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
               ...base.codex,
               input: [
                 ...base.codex.input,
-                {
-                  type: "message",
-                  role: "developer",
-                  content: [{ type: "input_text", text: guide }],
-                },
+                ...Object.entries(
+                  buildCodexAdditionalContext({ model: base.model, workspaceApps: guide }),
+                )
+                  .filter(([key]) => key.startsWith("t3_code_workspace_"))
+                  .map(([key, entry]) => ({
+                    type: "message",
+                    role: "developer",
+                    content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+                  })),
               ],
             },
           }
@@ -1573,10 +1579,11 @@ export const gradeSample = (expect: McpToolUseCase["expect"], run: SampleRun) =>
   const calls = run.calls.map((call) => ({ ...call, input: withOptionsObject(call.input) }));
   const count = (tool: string) => calls.filter((call) => call.tool === tool).length;
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request".
-  const found = ({ tool, args = {}, exact = false, success }: McpToolUseCall) =>
+  const found = ({ tool, step, args = {}, exact = false, success }: McpToolUseCall) =>
     calls.some(
       (call) =>
         tool.split("|").includes(call.tool) &&
+        (step === undefined || call.step === step) &&
         (success === undefined || call.failed === !success) &&
         (exact ? NodeUtil.isDeepStrictEqual(args, call.input) : matches(args, call.input)),
     );
