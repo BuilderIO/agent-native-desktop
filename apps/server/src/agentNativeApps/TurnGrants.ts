@@ -4,8 +4,10 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 
 import type { AgentNativeAppEntry } from "./AgentNativeApps.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -19,6 +21,17 @@ const active = (status: string) =>
   status === "running" || status === "waiting" || status === "starting";
 const decode = Schema.decodeUnknownOption(WorkspaceAppTurnGrantResult);
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeCall = Schema.decodeUnknownOption(
+  Schema.Struct({
+    callId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+    threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+  }),
+);
+
+export interface HostedAppInvocation {
+  readonly metadata: unknown;
+  readonly arguments: unknown;
+}
 
 export interface TurnGrant {
   readonly id: string;
@@ -31,6 +44,7 @@ export class TurnGrants extends Context.Service<
     readonly prepare: (
       invocation: McpInvocationScope,
       entry: AgentNativeAppEntry,
+      toolCall?: HostedAppInvocation,
     ) => Effect.Effect<Effect.Effect<TurnGrant | undefined> | undefined>;
   }
 >()("t3/agentNativeApps/TurnGrants") {}
@@ -50,6 +64,7 @@ const make = Effect.gen(function* () {
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const events = yield* EventSink.EventSinkV2;
   const entries = new Map<string, Entry>();
+  const consumed = new Map<string, RunId>();
   let available = true;
   const close = (entry: Entry) => {
     entry.closed = true;
@@ -59,6 +74,7 @@ const make = Effect.gen(function* () {
     available = false;
     entries.forEach(close);
     entries.clear();
+    consumed.clear();
   };
   yield* Effect.addFinalizer(() => Effect.sync(clear));
   const afterSequence = yield* events.latestSequence().pipe(Effect.orElseSucceed(() => undefined));
@@ -73,6 +89,9 @@ const make = Effect.gen(function* () {
               close(entry);
               entries.delete(key);
             }
+          }
+          for (const [key, runId] of consumed) {
+            if (runId === event.payload.id) consumed.delete(key);
           }
         }),
       ),
@@ -114,6 +133,92 @@ const make = Effect.gen(function* () {
       : undefined;
   });
 
+  const originatingInvocation = Effect.fn("TurnGrants.originatingInvocation")(
+    function* (invocation: McpInvocationScope, toolCall: HostedAppInvocation) {
+      const decoded = decodeCall(toolCall.metadata);
+      if (
+        !invocation.thread ||
+        !invocation.capabilities.has("preview") ||
+        !available ||
+        Option.isNone(decoded)
+      )
+        return;
+      const caller = invocation.thread;
+      const identity = decoded.value;
+      const key = encodeKey([
+        invocation.environmentId,
+        caller.threadId,
+        identity.threadId,
+        identity.callId,
+      ]);
+      if (consumed.has(key) || consumed.size >= MAX_ENTRIES) return;
+      const expectedInput = stableStringify(toolCall.arguments);
+      const find = Effect.fn("TurnGrants.findOriginatingItem")(function* () {
+        const records = yield* store.getThreadRecords(
+          caller.threadId,
+          ["turnItems", "providerThreads"],
+          {
+            turnItemTypes: ["dynamic_tool"],
+            turnItemStatuses: ["running"],
+          },
+        );
+        const matches = records.turnItems.filter(
+          (item) =>
+            item.nativeItemRef?.driver === "codex" &&
+            item.nativeItemRef.strength === "strong" &&
+            item.nativeItemRef.nativeId === identity.callId &&
+            records.providerThreads.some(
+              (thread) =>
+                thread.id === item.providerThreadId &&
+                thread.driver === "codex" &&
+                thread.providerInstanceId === caller.providerInstanceId &&
+                thread.appThreadId === caller.threadId &&
+                thread.nativeThreadRef?.driver === "codex" &&
+                thread.nativeThreadRef?.nativeId === identity.threadId &&
+                thread.nativeThreadRef.strength === "strong",
+            ),
+        );
+        if (matches.length === 0) return;
+        const item = matches[0]!;
+        if (
+          matches.length !== 1 ||
+          item.threadId !== caller.threadId ||
+          item.type !== "dynamic_tool" ||
+          item.status !== "running" ||
+          item.runId === null ||
+          item.toolName !== "t3-code.agent_native_app_call" ||
+          stableStringify(item.input) !== expectedInput
+        )
+          return false;
+        return item.runId;
+      });
+      // Codex sends _meta.callId for the same native item it starts before the MCP request.
+      const afterSequence = yield* events.latestSequence({ threadId: caller.threadId });
+      let runId = yield* find();
+      if (runId === undefined) {
+        const matched = yield* events
+          .stream({ threadId: caller.threadId, afterSequence, eventType: "turn-item.updated" })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "turn-item.updated" &&
+                event.payload.nativeItemRef?.nativeId === identity.callId,
+            ),
+            Stream.mapEffect(find),
+            Stream.filter((result) => result !== undefined),
+            Stream.runHead,
+          );
+        runId = Option.getOrUndefined(matched);
+      }
+      if (!runId || consumed.has(key) || consumed.size >= MAX_ENTRIES) return;
+      consumed.set(key, runId);
+      return { ...invocation, thread: { ...caller, originatingRunId: runId } };
+    },
+    Effect.timeoutOption(500),
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const isValid = Effect.fn("TurnGrants.isValid")(function* (
     invocation: McpInvocationScope,
     entry: Entry,
@@ -129,7 +234,13 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("TurnGrants.prepare")(function* (
     invocation: McpInvocationScope,
     app: AgentNativeAppEntry,
+    toolCall?: HostedAppInvocation,
   ) {
+    if (toolCall !== undefined) {
+      const proven = yield* originatingInvocation(invocation, toolCall);
+      if (proven === undefined) return;
+      invocation = proven;
+    }
     const turnId = yield* currentTurn(invocation);
     if (!turnId || !invocation.thread) return;
     const threadId = invocation.thread.threadId;

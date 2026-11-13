@@ -213,10 +213,16 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
 
 const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
+  toolArguments?: unknown,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const grants = yield* TurnGrants.TurnGrants;
-  const turnGrant = yield* grants.prepare(invocation, entry);
+  const metadata = yield* McpInvocationContext.toolRequestMetadata;
+  const turnGrant = yield* grants.prepare(
+    invocation,
+    entry,
+    toolArguments === undefined ? undefined : { metadata, arguments: toolArguments },
+  );
   return {
     environmentId: invocation.environmentId,
     threadId: invocation.thread?.threadId,
@@ -268,9 +274,10 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
 
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
+  toolArguments?: unknown,
 ) {
   const { apps, entry } = yield* findApp(app);
-  const caller = yield* actionCaller(entry);
+  const caller = yield* actionCaller(entry, toolArguments);
   const outcome = yield* apps
     .connect(entry, openApprovalInPane)
     .pipe(Effect.mapError(failureFor(entry)));
@@ -482,7 +489,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     Effect.gen(function* () {
       const { app, tool, arguments: args, show } = input;
       const handlerStarted = yield* Clock.currentTimeMillis;
-      const state = yield* connected(app);
+      const state = yield* connected(app, input);
       if (show !== undefined) {
         const valid = yield* Effect.try(() =>
           resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
