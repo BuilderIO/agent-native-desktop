@@ -141,7 +141,7 @@ function CompanionPanel(props: {
           onShouldStartLoadWithRequest={(request) => {
             if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
             // Providers such as Google refuse sign-in inside an embedded page.
-            setBlockedHost(new URL(request.url).host);
+            setBlockedHost(request.url.match(/^[a-z]+:\/\/([^/?#]+)/i)?.[1] ?? "That site");
             return false;
           }}
           originWhitelist={["https://*", "http://*"]}
