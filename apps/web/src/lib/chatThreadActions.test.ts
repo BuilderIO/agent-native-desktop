@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   RECENT_APP_THREAD_WINDOW_MS,
   startNewThreadFromContext,
+  startNewChatFromContext,
   resolveAppChatTarget,
   resolveAppChatThread,
   resolveConfiguredDefaultModelSelection,
@@ -176,4 +177,54 @@ describe("resolveAppChatThread", () => {
   it("returns nothing when the app has no qualifying thread, so a new one is created", () => {
     expect(resolveAppChatThread({ appId: "calendar-2", threads, nowMs: now })).toBeNull();
   });
+});
+
+describe("plain new chat project selection", () => {
+  it.each([
+    [
+      "current thread",
+      { environmentId: "remote", projectId: "current" },
+      { environmentId: "local", projectId: "draft" },
+      { environmentId: "local", projectId: "default" },
+      { environmentId: "remote", projectId: "current" },
+    ],
+    [
+      "current draft",
+      undefined,
+      { environmentId: "remote", projectId: "draft" },
+      { environmentId: "local", projectId: "default" },
+      { environmentId: "remote", projectId: "draft" },
+    ],
+    [
+      "default project",
+      undefined,
+      null,
+      { environmentId: "local", projectId: "default" },
+      { environmentId: "local", projectId: "default" },
+    ],
+    ["scratch", undefined, null, null, null],
+  ] as const)(
+    "uses %s without a picker or app origin",
+    async (_, activeThread, activeDraftThread, defaultProjectRef, expected) => {
+      const handleNewThread = vi.fn(async () => ({}));
+      const startScratch = vi.fn(async () => undefined);
+      await startNewChatFromContext(
+        {
+          activeThread,
+          activeDraftThread,
+          defaultProjectRef,
+          originApp: "mail",
+          handleNewThread,
+        } as unknown as Parameters<typeof startNewChatFromContext>[0],
+        startScratch,
+      );
+      if (expected) {
+        expect(handleNewThread).toHaveBeenCalledExactlyOnceWith(expected, { fresh: true });
+        expect(startScratch).not.toHaveBeenCalled();
+      } else {
+        expect(handleNewThread).not.toHaveBeenCalled();
+        expect(startScratch).toHaveBeenCalledOnce();
+      }
+    },
+  );
 });

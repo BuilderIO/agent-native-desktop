@@ -660,3 +660,21 @@ it("uses only the requested app page in the destination environment, even when h
   expect(signedOut).toHaveBeenCalledTimes(1);
   expect(signedIn).toHaveBeenCalledTimes(1);
 });
+
+it("hides an app without closing its guest, then supports full-page sidebar and docked agent opens", async () => {
+  const close = vi.fn(async () => true);
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: close });
+  const entry = app.entries[0]!;
+  await app.openWorkspaceApp(entry, "panel");
+  const cached = app.useWorkspaceAppCache();
+  app.hideWorkspaceApp();
+  expect(app.useWorkspaceApp()).toBeNull();
+  expect(app.useWorkspaceAppCache()).toBe(cached);
+  expect(close).not.toHaveBeenCalled();
+  await app.openWorkspaceApp(entry, "fullPage");
+  expect(app.useWorkspaceApp()).toEqual(entry);
+  expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  app.hideWorkspaceApp();
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
+  expect(app.currentWorkspaceAppMode()).toBe("panel");
+});
