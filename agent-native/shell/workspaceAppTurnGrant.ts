@@ -58,9 +58,8 @@ export async function mintWorkspaceAppTurnGrant(
         : undefined);
     if (
       typeof grantId !== "string" ||
-      !grantId.trim() ||
-      /[\r\n]/.test(grantId) ||
-      grantId.length > 4096
+      !/^[\x21-\x7E]{1,512}$/.test(grantId) ||
+      grantId !== grantId.trim()
     )
       return { code: "mint_refused", httpStatus: response.status };
     return { grantId };

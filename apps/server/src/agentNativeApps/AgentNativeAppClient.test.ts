@@ -466,7 +466,7 @@ describe("turn grants", () => {
       return json({ result: method === "tools/list" ? { tools: [] } : { content: [] } });
     };
     await describeApp(connection, fetch);
-    await callAppTool(connection, "read", {}, fetch, undefined, "private-grant");
+    await callAppTool(connection, "read", {}, fetch, undefined, "private-grant", async () => true);
     await callAppTool(connection, "read", {}, fetch);
     expect(requests.map(({ headers }) => headers.get("x-agent-native-turn-grant"))).toEqual([
       null,
@@ -475,6 +475,79 @@ describe("turn grants", () => {
       null,
     ]);
     expect(connection.headers).toEqual({ Authorization: "Bearer device" });
+  });
+
+  it.each([301, 302, 303, 307, 308])(
+    "rejects granted redirects without following or retrying (%s)",
+    async (status) => {
+      const grant = "private-grant";
+      const connection = { mcpUrl: MCP, headers: {} };
+      const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        expect(init?.redirect).toBe("error");
+        throw new TypeError(`redirect refused ${grant}`);
+      });
+      const failure = await callAppTool(
+        connection,
+        "read",
+        {},
+        fetch,
+        undefined,
+        grant,
+        async () => true,
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        kind: "unavailable",
+        message: "redirect refused [redacted]",
+      });
+      expect(JSON.stringify(failure)).not.toContain(grant);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const manual = vi.fn(
+        async () =>
+          new Response(null, {
+            status,
+            headers: { location: `https://other.example/${grant}` },
+          }),
+      );
+      await expect(
+        callAppTool(connection, "read", {}, manual, undefined, grant, async () => true),
+      ).rejects.toMatchObject({ kind: "unavailable", message: `The app returned HTTP ${status}.` });
+      expect(manual).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("revalidates before the first request and every edge retry without reminting", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const initiallyValid of [true, false]) {
+        let valid = initiallyValid;
+        const isValid = vi.fn(async () => valid);
+        const headers: Array<string | null> = [];
+        const pending = callAppTool(
+          { mcpUrl: MCP, headers: {} },
+          "read",
+          {},
+          async (_url, init) => {
+            headers.push(new Headers(init?.headers).get("x-agent-native-turn-grant"));
+            valid = false;
+            return headers.length === 1
+              ? new Response("edge", {
+                  status: 403,
+                  headers: { server: "Netlify", "content-type": "text/html" },
+                })
+              : json({ result: { content: [{ type: "text", text: "private-grant" }] } });
+          },
+          undefined,
+          "private-grant",
+          isValid,
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await pending).toEqual({ isError: false, text: "[redacted]" });
+        expect(headers).toEqual([initiallyValid ? "private-grant" : null, null]);
+        expect(isValid).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never surfaces a reflected grant in errors or successful tool output", async () => {
@@ -491,6 +564,7 @@ describe("turn grants", () => {
       ),
       undefined,
       grant,
+      async () => true,
     ).catch((error: unknown) => error);
     expect(protocolFailure).toMatchObject({
       message: "paused [redacted]",
@@ -505,6 +579,7 @@ describe("turn grants", () => {
       },
       undefined,
       grant,
+      async () => true,
     ).catch((error: unknown) => error);
     expect(transportFailure).toMatchObject({ message: "failed [redacted]" });
     expect(JSON.stringify(transportFailure)).not.toContain(grant);
@@ -523,6 +598,7 @@ describe("turn grants", () => {
       ),
       undefined,
       grant,
+      async () => true,
     );
     expect(JSON.stringify(result)).not.toContain(grant);
     expect(result.text).toBe("google_calendar_paused [redacted]");

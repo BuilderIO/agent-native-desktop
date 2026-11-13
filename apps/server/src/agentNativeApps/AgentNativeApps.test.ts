@@ -1241,7 +1241,7 @@ it.effect("keeps mint failures headerless and redacts grants before app results 
       {},
       {
         ...caller,
-        turnGrant: Effect.succeed(grantId),
+        turnGrant: Effect.succeed({ id: grantId, isValid: Effect.succeed(true) }),
       },
     );
     expect(headers.map((header) => header.get("x-agent-native-turn-grant"))).toEqual([

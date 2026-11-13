@@ -83,7 +83,7 @@ export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
 
 export const WorkspaceAppTurnGrantResult = Schema.Union([
   Schema.Struct({
-    grantId: TrimmedNonEmptyString.check(Schema.isMaxLength(4096), Schema.isPattern(/^[^\r\n]+$/)),
+    grantId: Schema.String.check(Schema.isTrimmed(), Schema.isPattern(/^[\x21-\x7E]{1,512}$/)),
   }),
   Schema.Struct({ code: Schema.Literals(["pane_not_available", "sign_in_required"]) }),
   Schema.Struct({

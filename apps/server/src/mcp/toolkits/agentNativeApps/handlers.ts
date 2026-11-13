@@ -523,23 +523,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
-      const call = state.apps
-        .call(state.entry, state.connection, tool, args ?? {}, state.caller)
-        .pipe(
-          Effect.catchTags({
-            AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
-              const uncertainWrite =
-                error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
-              if (uncertainWrite && show !== undefined && !show.includes("{id}"))
-                yield* openInPane(state.entry, show).pipe(Effect.ignore);
-              const failure = failureFor(state.entry)(error);
-              return yield* new OrchestratorMcpFailure({
-                ...failure,
-                message: `${failure.message}${uncertainWrite ? " The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind." : ""}`,
-              });
-            }),
+      const caller = state.caller;
+      const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
+        Effect.catchTags({
+          AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
+            const uncertainWrite =
+              error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
+            if (uncertainWrite && show !== undefined && !show.includes("{id}"))
+              yield* openInPane(state.entry, show).pipe(Effect.ignore);
+            const failure = failureFor(state.entry)(error);
+            return yield* new OrchestratorMcpFailure({
+              ...failure,
+              message: `${failure.message}${uncertainWrite ? " The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind." : ""}`,
+            });
           }),
-        );
+        }),
+      );
       const scope = yield* callerScope;
       const track = (held: boolean) =>
         state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);

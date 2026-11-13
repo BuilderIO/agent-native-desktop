@@ -4,6 +4,7 @@ import {
   EventId,
   OrchestrationV2Run,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
@@ -36,12 +37,17 @@ const invocation: McpInvocationScope = {
   thread: {
     threadId: ThreadId.make("thread"),
     providerSessionId: "session",
+    originatingRunId: RunId.make("turn-1"),
     providerInstanceId: ProviderInstanceId.make("provider"),
   },
   client: undefined,
   issuedAt: 0,
   capabilities: new Set(["preview"]),
 };
+const forRun = (id: string): McpInvocationScope => ({
+  ...invocation,
+  thread: { ...invocation.thread!, originatingRunId: RunId.make(id) },
+});
 const decodeRun = Schema.decodeUnknownSync(OrchestrationV2Run);
 const run = (id: string, status = "running") =>
   decodeRun({
@@ -118,7 +124,9 @@ const fixture = Effect.gen(function* () {
       Effect.provide(context),
     );
   const get = (scope = invocation, entry = app) =>
-    prepare(scope, entry).pipe(Effect.flatMap((prepared) => prepared ?? Effect.void));
+    prepare(scope, entry).pipe(
+      Effect.flatMap((prepared) => prepared?.pipe(Effect.map((grant) => grant?.id)) ?? Effect.void),
+    );
   return {
     prepare,
     get,
@@ -167,12 +175,29 @@ describe("per-turn app grants", () => {
       yield* Queue.take(f.started);
       f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
       f.setMint(Effect.succeed({ grantId: "grant-2" }));
-      expect(yield* f.get()).toBe("grant-2");
+      expect(yield* f.get(forRun("turn-2"))).toBe("grant-2");
       yield* Deferred.succeed(release, { grantId: "grant-1" });
       expect(yield* Fiber.join(old)).toBeUndefined();
       expect(yield* oldPrepared!).toBeUndefined();
-      expect(yield* f.get()).toBe("grant-2");
+      expect(yield* f.get(forRun("turn-2"))).toBe("grant-2");
       expect(f.mints).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never authorizes unknown or late originating runs with the current run's grant", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const unknown = {
+        ...invocation,
+        thread: { ...invocation.thread!, originatingRunId: undefined },
+      };
+      expect(yield* f.get(unknown)).toBeUndefined();
+      f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
+      expect(yield* f.get()).toBeUndefined();
+      expect(f.mints).toBe(0);
+      expect(yield* f.get(forRun("turn-2"))).toBe("grant-1");
+      expect(yield* f.get()).toBeUndefined();
+      expect(f.mints).toBe(1);
     }).pipe(Effect.scoped),
   );
 
@@ -180,7 +205,7 @@ describe("per-turn app grants", () => {
     Effect.gen(function* () {
       const f = yield* fixture;
       const prepared = yield* f.prepare();
-      expect(yield* prepared!).toBe("grant-1");
+      expect((yield* prepared!)?.id).toBe("grant-1");
       const processed = yield* Deferred.make<void>();
       f.setRuns([run("turn-1", "completed")]);
       yield* Queue.offer(f.lifecycle, {
@@ -203,6 +228,29 @@ describe("per-turn app grants", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "rechecks lifetime and active ownership on a resolved grant without minting again",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const prepared = yield* f.prepare();
+        const grant = yield* prepared!;
+        expect(yield* grant!.isValid).toBe(true);
+        yield* TestClock.adjust("9 minutes");
+        expect(yield* grant!.isValid).toBe(false);
+        expect(f.mints).toBe(1);
+        const next = yield* f.prepare(forRun("turn-2"));
+        expect(next).toBeUndefined();
+        f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
+        const nextPrepared = yield* f.prepare(forRun("turn-2"));
+        const nextGrant = yield* nextPrepared!;
+        expect(yield* nextGrant!.isValid).toBe(true);
+        f.setRuns([run("turn-2", "interrupted"), run("turn-3")]);
+        expect(yield* nextGrant!.isValid).toBe(false);
+        expect(f.mints).toBe(2);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("expires at nine minutes without reminting in the same turn", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -222,21 +270,24 @@ describe("per-turn app grants", () => {
         { code: "pane_not_available" },
         {},
         { grantId: "bad\nheader" },
+        ...["☃", "a\u0000b", "a b", "a\tb", "\x7f", "x".repeat(513), " padded ", "a\n"].map(
+          (grantId) => ({ grantId }),
+        ),
       ]) {
+        const scope = forRun(`turn-${f.mints}`);
         f.setRuns([run(`turn-${f.mints}`)]);
         f.setMint(Effect.succeed(result));
-        expect(yield* Effect.all([f.get(), f.get()], { concurrency: "unbounded" })).toEqual([
-          undefined,
-          undefined,
-        ]);
-        expect(yield* f.get()).toBeUndefined();
+        expect(
+          yield* Effect.all([f.get(scope), f.get(scope)], { concurrency: "unbounded" }),
+        ).toEqual([undefined, undefined]);
+        expect(yield* f.get(scope)).toBeUndefined();
       }
-      expect(f.mints).toBe(5);
+      expect(f.mints).toBe(13);
       f.setRuns([run("broker-failure")]);
       f.setMint(Effect.die("disconnected"));
-      expect(yield* f.get()).toBeUndefined();
-      expect(yield* f.get()).toBeUndefined();
-      expect(f.mints).toBe(6);
+      expect(yield* f.get(forRun("broker-failure"))).toBeUndefined();
+      expect(yield* f.get(forRun("broker-failure"))).toBeUndefined();
+      expect(f.mints).toBe(14);
     }).pipe(Effect.scoped),
   );
 
