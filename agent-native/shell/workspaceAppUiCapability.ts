@@ -1,0 +1,87 @@
+// @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
+// @effect-diagnostics globalTimers:off - The refresh timer drives a guest webview call, not an Effect program.
+import { useEffect, type RefObject } from "react";
+
+// Hosted foreground-only Mail and Calendar admit a page read only with the app's short-lived UI
+// capability cookie, which the app itself mints only before writes. The pane mints it on load.
+const FOREGROUND_CAPABILITY_PATHS = ["/calendar-2", "/mail-2"];
+const CAPABILITY_PATH = "_agent-native/ui-capability";
+const REFRESH_MS = 8 * 60 * 1000;
+
+export function needsForegroundUiCapability(baseUrl: string): boolean {
+  if (!URL.canParse(baseUrl)) return false;
+  const path = new URL(baseUrl).pathname.replace(/\/+$/, "");
+  return FOREGROUND_CAPABILITY_PATHS.some((suffix) => path.endsWith(suffix));
+}
+
+// Serialized into the guest; it must use only its arguments and browser globals.
+export async function mintWorkspaceAppUiCapability(
+  baseUrl: string,
+  capabilityPath: string,
+): Promise<boolean> {
+  try {
+    const base = new URL(baseUrl);
+    const page = new URL(location.href);
+    const basePath = base.pathname.replace(/\/+$/, "");
+    if (
+      page.origin !== base.origin ||
+      !(page.pathname === basePath || page.pathname.startsWith(`${basePath}/`))
+    )
+      return false;
+    base.pathname = `${basePath}/`;
+    base.search = "";
+    base.hash = "";
+    const target = new URL(capabilityPath, base);
+    if (target.origin !== page.origin) return false;
+    const response = await fetch(target.href, {
+      credentials: "include",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    void response.arrayBuffer().catch(() => {});
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+type CapabilityGuest = HTMLElement & {
+  executeJavaScript?: (code: string) => Promise<unknown>;
+  reload?: () => void;
+};
+
+/** Mints on each load, reloads once after the first mint so the page's first reads carry it. */
+export function useWorkspaceAppUiCapability(
+  baseUrl: string,
+  guestRef: RefObject<HTMLElement | null>,
+  partition: string | undefined,
+) {
+  useEffect(() => {
+    const guest = guestRef.current as CapabilityGuest | null;
+    if (!guest || !partition || !needsForegroundUiCapability(baseUrl)) return;
+    const code = `(${mintWorkspaceAppUiCapability.toString()})(${JSON.stringify(baseUrl)}, ${JSON.stringify(CAPABILITY_PATH)})`;
+    let reloaded = false;
+    const mint = async () => {
+      try {
+        const ok = (await guest.executeJavaScript?.(code)) === true;
+        if (ok && !reloaded) {
+          reloaded = true;
+          guest.reload?.();
+        }
+      } catch {
+        // The guest is not attached yet; the next dom-ready mints again.
+      }
+    };
+    guest.addEventListener("dom-ready", mint);
+    const timer = setInterval(
+      () => void guest.executeJavaScript?.(code).catch(() => {}),
+      REFRESH_MS,
+    );
+    return () => {
+      guest.removeEventListener("dom-ready", mint);
+      clearInterval(timer);
+    };
+  }, [baseUrl, guestRef, partition]);
+}

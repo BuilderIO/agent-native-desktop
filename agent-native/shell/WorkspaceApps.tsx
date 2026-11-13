@@ -45,6 +45,7 @@ import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chat
 import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
+import { useWorkspaceAppUiCapability } from "./workspaceAppUiCapability";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
@@ -1413,6 +1414,7 @@ export function WorkspaceAppSurface({
   useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
   useRegisterGuest(entry, guestRef, current?.partition);
+  useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition);
   useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
