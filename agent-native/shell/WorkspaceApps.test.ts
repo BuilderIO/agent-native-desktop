@@ -749,7 +749,10 @@ it("keeps rendered screen readiness separate from background requests", async ()
   vi.stubGlobal("Element", Element);
   for (const name of ["HTMLAnchorElement", "HTMLInputElement", "HTMLTextAreaElement"])
     vi.stubGlobal(name, function StubElement() {});
-  vi.stubGlobal("Node", { TEXT_NODE: 3 });
+  vi.stubGlobal(
+    "Node",
+    Object.assign(function StubNode() {}, { TEXT_NODE: 3 }),
+  );
   vi.stubGlobal("getComputedStyle", () => ({
     display: "block",
     visibility: "visible",
