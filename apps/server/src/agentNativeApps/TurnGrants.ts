@@ -15,10 +15,14 @@ import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 
+export const TURN_GRANT_ALLOWLIST = [
+  { app: "calendar", basePath: "/calendar-2", tools: ["list-events", "manage-event"] },
+] as const;
+
 const LIFETIME_MS = 9 * 60_000;
 const MAX_ENTRIES = 1000;
-const active = (status: string) =>
-  status === "running" || status === "waiting" || status === "starting";
+// Waiting runs have received the provider's terminal event and only drain trailing work.
+const active = (status: string) => status === "running" || status === "starting";
 const decode = Schema.decodeUnknownOption(WorkspaceAppTurnGrantResult);
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeCall = Schema.decodeUnknownOption(
@@ -44,6 +48,7 @@ export class TurnGrants extends Context.Service<
     readonly prepare: (
       invocation: McpInvocationScope,
       entry: AgentNativeAppEntry,
+      tool: string | undefined,
       toolCall?: HostedAppInvocation,
     ) => Effect.Effect<Effect.Effect<TurnGrant | undefined> | undefined>;
   }
@@ -52,6 +57,7 @@ export class TurnGrants extends Context.Service<
 interface Entry {
   readonly threadId: ThreadId;
   readonly turnId: RunId;
+  readonly providerSessionId: string;
   readonly ready: Deferred.Deferred<void>;
   readonly expiresAt: number;
   closed: boolean;
@@ -80,18 +86,43 @@ const make = Effect.gen(function* () {
   const afterSequence = yield* events.latestSequence().pipe(Effect.orElseSucceed(() => undefined));
   if (afterSequence === undefined) available = false;
   else
-    yield* events.stream({ afterSequence, eventType: "run.updated" }).pipe(
+    yield* events.stream({ afterSequence }).pipe(
       Stream.runForEach(({ event }) =>
-        Effect.sync(() => {
-          if (event.type !== "run.updated" || active(event.payload.status)) return;
+        Effect.gen(function* () {
+          const endedRun = event.type === "run.updated" && !active(event.payload.status);
+          const deletedThread = event.type === "thread.deleted";
+          const changedRun =
+            (event.type === "run.created" || event.type === "run.updated") &&
+            active(event.payload.status);
+          const endedSessionId =
+            event.type === "provider-session.detached"
+              ? event.payload.providerSessionId
+              : event.type === "provider-session.updated" &&
+                  (event.payload.status === "stopped" || event.payload.status === "error")
+                ? event.payload.id
+                : undefined;
+          if (!endedRun && !deletedThread && !changedRun && endedSessionId === undefined) return;
+          const activeRunId = changedRun
+            ? (yield* store.getThreadShell(event.threadId).pipe(Effect.orElseSucceed(() => null)))
+                ?.activeRunId
+            : undefined;
           for (const [key, entry] of entries) {
-            if (entry.threadId === event.threadId && entry.turnId === event.payload.id) {
+            if (
+              (endedRun &&
+                entry.threadId === event.threadId &&
+                entry.turnId === event.payload.id) ||
+              (deletedThread && entry.threadId === event.threadId) ||
+              (changedRun && entry.threadId === event.threadId && entry.turnId !== activeRunId) ||
+              (endedSessionId !== undefined && entry.providerSessionId === endedSessionId)
+            ) {
               close(entry);
               entries.delete(key);
             }
           }
-          for (const [key, runId] of consumed) {
-            if (runId === event.payload.id) consumed.delete(key);
+          if (endedRun) {
+            for (const [key, runId] of consumed) {
+              if (runId === event.payload.id) consumed.delete(key);
+            }
           }
         }),
       ),
@@ -107,6 +138,7 @@ const make = Effect.gen(function* () {
     if (
       !originatingRunId ||
       !invocation.thread ||
+      invocation.thread.subagent === true ||
       !invocation.capabilities.has("preview") ||
       !available
     )
@@ -114,21 +146,60 @@ const make = Effect.gen(function* () {
     const shell = yield* store
       .getThreadShell(invocation.thread.threadId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (shell?.activeRunId !== originatingRunId) return;
+    if (
+      shell?.activeRunId !== originatingRunId ||
+      shell.deletedAt !== null ||
+      shell.lineage.relationshipToParent === "subagent"
+    )
+      return;
     const records = yield* store
-      .getThreadRecords(invocation.thread.threadId, ["runs"], { runIds: [originatingRunId] })
+      .getThreadRecords(invocation.thread.threadId, ["runs", "messages", "providerSessions"], {
+        runIds: [originatingRunId],
+        messageRunIds: [originatingRunId],
+      })
       .pipe(Effect.orElseSucceed(() => undefined));
-    const runs = records?.runs.filter(
+    if (
+      !records?.providerSessions.some(
+        (session) =>
+          session.id === invocation.thread?.providerSessionId &&
+          session.providerInstanceId === invocation.thread?.providerInstanceId &&
+          session.driver === "codex" &&
+          (session.status === "ready" || session.status === "waiting" || active(session.status)),
+      )
+    )
+      return;
+    const runs = records.runs.filter(
       (run) =>
         run.id === originatingRunId &&
         run.threadId === invocation.thread?.threadId &&
         run.providerInstanceId === invocation.thread?.providerInstanceId &&
-        active(run.status),
+        active(run.status) &&
+        run.completedAt === null &&
+        run.restartContinuationOfRunId === undefined &&
+        run.delegatedTaskId === undefined &&
+        records.messages.some(
+          (message) =>
+            message.id === run.userMessageId &&
+            message.threadId === run.threadId &&
+            message.runId === run.id &&
+            message.role === "user" &&
+            message.createdBy === "user" &&
+            (message.creationSource === "web" || message.creationSource === "mobile") &&
+            message.scheduledTaskId === undefined &&
+            message.senderThreadId === undefined &&
+            message.idleCompaction === undefined &&
+            message.delegatedCompletion === undefined &&
+            message.notification === undefined &&
+            message.workflowScript !== true,
+        ),
     );
     const currentShell = yield* store
       .getThreadShell(invocation.thread.threadId)
       .pipe(Effect.orElseSucceed(() => null));
-    return currentShell?.activeRunId === originatingRunId && runs?.length === 1
+    return currentShell?.activeRunId === originatingRunId &&
+      currentShell.deletedAt === null &&
+      currentShell.lineage.relationshipToParent !== "subagent" &&
+      runs.length === 1
       ? originatingRunId
       : undefined;
   });
@@ -171,6 +242,9 @@ const make = Effect.gen(function* () {
               (thread) =>
                 thread.id === item.providerThreadId &&
                 thread.driver === "codex" &&
+                thread.ownerNodeId === null &&
+                thread.providerSessionId === caller.providerSessionId &&
+                (thread.status === "active" || thread.status === "idle") &&
                 thread.providerInstanceId === caller.providerInstanceId &&
                 thread.appThreadId === caller.threadId &&
                 thread.nativeThreadRef?.driver === "codex" &&
@@ -234,8 +308,12 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("TurnGrants.prepare")(function* (
     invocation: McpInvocationScope,
     app: AgentNativeAppEntry,
+    tool: string | undefined,
     toolCall?: HostedAppInvocation,
   ) {
+    const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app.app);
+    if (!policy || !policy.tools.some((allowed) => allowed === tool)) return;
+    if (!URL.canParse(app.url) || !new URL(app.url).pathname.endsWith(policy.basePath)) return;
     if (toolCall !== undefined) {
       const proven = yield* originatingInvocation(invocation, toolCall);
       if (proven === undefined) return;
@@ -258,7 +336,14 @@ const make = Effect.gen(function* () {
           // Another caller may have installed the mint while these effects yielded.
           entry = entries.get(key);
           if (!entry) {
-            entry = { threadId, turnId, ready, expiresAt: now + LIFETIME_MS, closed: false };
+            entry = {
+              threadId,
+              turnId,
+              providerSessionId: paneScope.thread.providerSessionId,
+              ready,
+              expiresAt: now + LIFETIME_MS,
+              closed: false,
+            };
             entries.set(key, entry);
             const pending = entry;
             yield* Effect.sleep(LIFETIME_MS).pipe(

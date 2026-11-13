@@ -3,10 +3,14 @@ import {
   EnvironmentId,
   EventId,
   OrchestrationV2Run,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ProviderSession,
   OrchestrationV2TurnItem,
   OrchestrationV2ProviderThread,
   ProviderInstanceId,
   RunId,
+  NodeId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2StoredEvent,
@@ -21,18 +25,20 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as Store from "../orchestration-v2/ProjectionStore.ts";
 import * as Events from "../orchestration-v2/EventSink.ts";
 import * as TurnGrants from "./TurnGrants.ts";
+import { callAppTool } from "./AgentNativeAppClient.ts";
+import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 
 const app = {
   app: "calendar",
   name: "Calendar",
   profileId: "calendar",
-  url: "https://apps.example/calendar",
-  mcpUrl: "https://apps.example/calendar/mcp",
+  url: "https://apps.example/calendar-2",
+  mcpUrl: "https://apps.example/calendar-2/mcp",
 };
 const invocation: McpInvocationScope = {
   environmentId: EnvironmentId.make("environment"),
@@ -57,11 +63,31 @@ const unbound: McpInvocationScope = {
 };
 const call = (
   callId = "call-1",
-  args: unknown = { tool: "create", arguments: { a: 1, b: 2 } },
+  args: unknown = { tool: "list-events", arguments: { a: 1, b: 2 } },
 ) => ({
   metadata: { callId, threadId: "native-thread" },
   arguments: args,
 });
+const sentHeader = (grant?: TurnGrants.TurnGrant, tool = "list-events") =>
+  Effect.gen(function* () {
+    const isValid = grant === undefined ? undefined : yield* grant.isValid;
+    return yield* Effect.promise(async () => {
+      let header: string | null = null;
+      await callAppTool(
+        { mcpUrl: app.mcpUrl, headers: {} },
+        tool,
+        {},
+        async (_url, init) => {
+          header = new Headers(init?.headers).get("x-agent-native-turn-grant");
+          return Response.json({ result: { content: [] } });
+        },
+        undefined,
+        grant?.id,
+        isValid === undefined ? undefined : async () => isValid,
+      );
+      return header;
+    });
+  });
 const decodeTurnItem = Schema.decodeSync(OrchestrationV2TurnItem);
 const item = (callId = "call-1", runId = "turn-1", args = call().arguments) =>
   decodeTurnItem({
@@ -102,9 +128,40 @@ const run = (id: string, status = "running") =>
     checkpointId: null,
     contextHandoffId: null,
   });
+const decodeMessage = Schema.decodeSync(OrchestrationV2ConversationMessage);
+const message = (runId = "turn-1") =>
+  decodeMessage({
+    id: `message-${runId}`,
+    threadId: "thread",
+    runId,
+    nodeId: null,
+    role: "user",
+    createdBy: "user",
+    creationSource: "web",
+    text: "Check my calendar",
+    attachments: [],
+    streaming: false,
+    createdAt: DateTime.makeUnsafe(0),
+    updatedAt: DateTime.makeUnsafe(0),
+  });
+const session = Schema.decodeSync(OrchestrationV2ProviderSession)({
+  id: "session",
+  driver: "codex",
+  providerInstanceId: "provider",
+  status: "running",
+  cwd: "/workspace",
+  model: "test",
+  capabilities: CodexProviderCapabilitiesV2,
+  createdAt: DateTime.makeUnsafe(0),
+  updatedAt: DateTime.makeUnsafe(0),
+  lastError: null,
+});
 const decodeProviderThread = Schema.decodeEffect(OrchestrationV2ProviderThread);
 const fixture = Effect.gen(function* () {
   let runs = [run("turn-1")];
+  let messages = [message()];
+  let providerSessions = [session];
+  let shellOverrides: Partial<ReturnType<typeof liveThreadShell>> = {};
   let items: Array<OrchestrationV2TurnItem> = [];
   const providerThreads = [
     yield* decodeProviderThread({
@@ -112,7 +169,7 @@ const fixture = Effect.gen(function* () {
       driver: "codex",
       providerInstanceId: "provider",
       nativeThreadRef: { driver: "codex", nativeId: "native-thread", strength: "strong" },
-      providerSessionId: null,
+      providerSessionId: "session",
       appThreadId: "thread",
       ownerNodeId: null,
       nativeConversationHeadRef: null,
@@ -147,13 +204,18 @@ const fixture = Effect.gen(function* () {
                 const active = runs.filter((run) =>
                   ["running", "waiting", "starting"].includes(run.status),
                 );
-                return liveThreadShell(invocation.thread!.threadId, {
-                  activeRunId: active.length === 1 ? active[0]!.id : null,
-                });
+                return {
+                  ...liveThreadShell(invocation.thread!.threadId, {
+                    activeRunId: active.length === 1 ? active[0]!.id : null,
+                  }),
+                  ...shellOverrides,
+                };
               }),
             getThreadRecords: (() =>
               Effect.sync(() => ({
                 runs,
+                messages,
+                providerSessions,
                 turnItems: items,
                 providerThreads,
               }))) as Store.ProjectionStoreV2["Service"]["getThreadRecords"],
@@ -190,7 +252,14 @@ const fixture = Effect.gen(function* () {
   );
   const prepare = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
     TurnGrants.TurnGrants.pipe(
-      Effect.flatMap((service) => service.prepare(scope, entry, toolCall)),
+      Effect.flatMap((service) =>
+        service.prepare(
+          scope,
+          entry,
+          toolCall === undefined ? "list-events" : (toolCall.arguments as { tool?: string }).tool,
+          toolCall,
+        ),
+      ),
       Effect.provide(context),
     );
   const get = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
@@ -212,6 +281,16 @@ const fixture = Effect.gen(function* () {
     },
     setRuns: (value: typeof runs) => {
       runs = value;
+      messages = value.map((run) => message(run.id));
+    },
+    setMessages: (value: typeof messages) => {
+      messages = value;
+    },
+    setSessions: (value: typeof providerSessions) => {
+      providerSessions = value;
+    },
+    setShell: (value: typeof shellOverrides) => {
+      shellOverrides = value;
     },
     setMint: (value: typeof mint) => {
       mint = value;
@@ -220,6 +299,146 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("per-turn app grants", () => {
+  it("never includes any Mail tool in the grant allowlist", () => {
+    expect(TurnGrants.TURN_GRANT_ALLOWLIST.map(({ app }) => app)).not.toContain("mail");
+  });
+  it.effect.each(
+    (
+      [
+        ["calendar", "list-events", "/calendar-2", true],
+        ["calendar", "manage-event", "/calendar-2", true],
+        ["calendar", "list-calendars", "/calendar-2", false],
+        ["calendar", "list-events", "/calendar", false],
+        ["calendar", "list-events", "/calendar-2/other", false],
+        ["calendar", "list-events", "/not-calendar-2", false],
+        ["calendar", "list-events", "invalid-url", false],
+        ["tasks", "list-tasks", "/tasks-2", false],
+        ["tasks", "list-events", "/calendar-2", false],
+        ...[
+          "list-events",
+          "manage-event",
+          "manage-gmail-thread",
+          "manage-gmail-draft",
+          "list-gmail-labels",
+          "anything",
+        ].map((tool) => ["mail", tool, "/calendar-2", false] as const),
+      ] satisfies ReadonlyArray<readonly [string, string, string, boolean]>
+    ).map(([appId, tool, path, allowed]) => ({ appId, tool, path, allowed })),
+  )("gates $appId $tool at $path before minting", ({ appId, tool, path, allowed }) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      if (tool === "manage-event") f.setMessages([{ ...message(), creationSource: "mobile" }]);
+      const proof = call("call-1", { tool, arguments: {} });
+      f.setItems([item("call-1", "turn-1", proof.arguments)]);
+      const prepared = yield* f.prepare(
+        unbound,
+        { ...app, app: appId, url: path === "invalid-url" ? path : `https://apps.example${path}` },
+        proof,
+      );
+      const grant = prepared === undefined ? undefined : yield* prepared;
+      expect(grant?.id).toBe(allowed ? "grant-1" : undefined);
+      expect(yield* sentHeader(grant, tool)).toBe(allowed ? "grant-1" : null);
+      expect(f.mints).toBe(allowed ? 1 : 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    "automation",
+    "schedule",
+    "a2a",
+    "subagent",
+    "restart",
+    "background",
+    "missing message",
+    "wrong thread",
+    "wrong run",
+    "wrong role",
+    "provider",
+    "mcp",
+    "subagent caller",
+    "subagent thread",
+  ] as const)("refuses a proven call from %s work without minting", (kind) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setRuns([
+        {
+          ...run("turn-1"),
+          ...(kind === "restart" ? { restartContinuationOfRunId: RunId.make("old") } : {}),
+          ...(kind === "subagent" ? { delegatedTaskId: NodeId.make("task") } : {}),
+        },
+      ]);
+      f.setMessages(
+        kind === "missing message"
+          ? []
+          : [
+              {
+                ...message(),
+                ...(kind === "automation"
+                  ? { createdBy: "system" as const, creationSource: "server" as const }
+                  : {}),
+                ...(kind === "schedule"
+                  ? { scheduledTaskId: ScheduledTaskId.make("schedule") }
+                  : {}),
+                ...(kind === "a2a" ? { senderThreadId: ThreadId.make("sender") } : {}),
+                ...(kind === "background" ? { createdBy: "agent" as const } : {}),
+                ...(kind === "wrong thread" ? { threadId: ThreadId.make("other") } : {}),
+                ...(kind === "wrong run" ? { runId: RunId.make("other") } : {}),
+                ...(kind === "wrong role" ? { role: "assistant" as const } : {}),
+                ...(kind === "provider" || kind === "mcp" ? { creationSource: kind } : {}),
+              },
+            ],
+      );
+      if (kind === "subagent thread")
+        f.setShell({
+          lineage: {
+            rootThreadId: ThreadId.make("parent"),
+            parentThreadId: ThreadId.make("parent"),
+            relationshipToParent: "subagent",
+          },
+        });
+      f.setItems([item()]);
+      const scope =
+        kind === "subagent caller"
+          ? { ...unbound, thread: { ...unbound.thread!, subagent: true } }
+          : unbound;
+      expect(yield* f.get(scope, app, call())).toBeUndefined();
+      expect(f.mints).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    "completed",
+    "waiting",
+    "failed",
+    "interrupted",
+    "cancelled",
+    "rolled_back",
+    "superseded",
+    "thread deleted",
+    "session stopped",
+    "session error",
+    "session detached",
+    "9 minutes",
+  ] as const)("drops a captured grant before the next attempt after %s", (exit) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const prepared = yield* f.prepare();
+      const grant = yield* prepared!;
+      expect(yield* sentHeader(grant)).toBe("grant-1");
+      if (exit === "thread deleted") f.setShell({ deletedAt: DateTime.makeUnsafe(0) });
+      else if (exit === "session stopped" || exit === "session error")
+        f.setSessions([{ ...session, status: exit === "session stopped" ? "stopped" : "error" }]);
+      else if (exit === "session detached") f.setSessions([]);
+      else if (exit === "9 minutes") yield* TestClock.adjust("9 minutes");
+      else if (exit === "superseded") f.setRuns([run("turn-2")]);
+      else f.setRuns([run("turn-1", exit)]);
+      expect(yield* sentHeader(grant)).toBeNull();
+      expect(yield* grant!.isValid).toBe(false);
+      expect(yield* prepared!).toBeUndefined();
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each(["wrong tool", "completed", "duplicate", "missing metadata"])(
     "omits a grant for %s proof",
     (reason) =>
@@ -256,7 +475,7 @@ describe("per-turn app grants", () => {
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
-      const proof = call("call-1", { arguments: { b: 2, a: 1 }, tool: "create" });
+      const proof = call("call-1", { arguments: { b: 2, a: 1 }, tool: "list-events" });
       const prepared = yield* f.prepare(unbound, app, proof);
       const grant = yield* prepared!;
       expect(grant?.id).toBe("grant-1");
@@ -361,8 +580,8 @@ describe("per-turn app grants", () => {
       expect(f.mints).toBe(1);
       expect(
         yield* f.get(invocation, { ...app, app: "mail", url: "https://apps.example/mail" }),
-      ).toBe("shared");
-      expect(f.mints).toBe(2);
+      ).toBeUndefined();
+      expect(f.mints).toBe(1);
     }).pipe(Effect.scoped),
   );
 
@@ -402,29 +621,63 @@ describe("per-turn app grants", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("drops a grant on the committed turn-end event before another call", () =>
+  it.effect.each([
+    "run end",
+    "provider terminal",
+    "supersession",
+    "thread deletion",
+    "session detach",
+    "session stop",
+    "session error",
+  ] as const)("permanently closes a captured grant on committed %s", (kind) =>
     Effect.gen(function* () {
       const f = yield* fixture;
       const prepared = yield* f.prepare();
-      expect((yield* prepared!)?.id).toBe("grant-1");
+      const grant = yield* prepared!;
+      expect(grant?.id).toBe("grant-1");
       const processed = yield* Deferred.make<void>();
-      f.setRuns([run("turn-1", "completed")]);
+      const base = {
+        id: EventId.make("exit"),
+        threadId: invocation.thread!.threadId,
+        occurredAt: DateTime.makeUnsafe(0),
+      };
+      if (kind === "supersession") f.setRuns([run("turn-2")]);
+      const event =
+        kind === "supersession"
+          ? { ...base, type: "run.created" as const, payload: run("turn-2") }
+          : kind === "run end" || kind === "provider terminal"
+            ? {
+                ...base,
+                type: "run.updated" as const,
+                payload: run("turn-1", kind === "run end" ? "completed" : "waiting"),
+              }
+            : kind === "thread deletion"
+              ? {
+                  ...base,
+                  type: "thread.deleted" as const,
+                  payload: idleThreadProjection(liveThreadShell(base.threadId)).thread,
+                }
+              : kind === "session detach"
+                ? {
+                    ...base,
+                    type: "provider-session.detached" as const,
+                    payload: { providerSessionId: session.id, detachedAt: base.occurredAt },
+                  }
+                : {
+                    ...base,
+                    type: "provider-session.updated" as const,
+                    payload: {
+                      ...session,
+                      status: kind === "session stop" ? ("stopped" as const) : ("error" as const),
+                    },
+                  };
       yield* Queue.offer(f.lifecycle, {
-        stored: {
-          sequence: 1,
-          commandId: null,
-          event: {
-            id: EventId.make("turn-completed"),
-            threadId: invocation.thread!.threadId,
-            type: "run.updated",
-            occurredAt: DateTime.makeUnsafe(0),
-            payload: run("turn-1", "completed"),
-          },
-        },
+        stored: { sequence: 1, commandId: null, event },
         processed,
       });
       yield* Deferred.await(processed);
-      expect(yield* prepared!).toBeUndefined();
+      f.setRuns([run("turn-1")]);
+      expect(yield* sentHeader(grant)).toBeNull();
       expect(f.mints).toBe(1);
     }).pipe(Effect.scoped),
   );

@@ -213,7 +213,7 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
 
 const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
-  toolArguments?: unknown,
+  toolArguments?: { readonly tool: string },
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const grants = yield* TurnGrants.TurnGrants;
@@ -221,6 +221,7 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
   const turnGrant = yield* grants.prepare(
     invocation,
     entry,
+    toolArguments?.tool,
     toolArguments === undefined ? undefined : { metadata, arguments: toolArguments },
   );
   return {
@@ -274,7 +275,7 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
 
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
-  toolArguments?: unknown,
+  toolArguments?: { readonly tool: string },
 ) {
   const { apps, entry } = yield* findApp(app);
   const caller = yield* actionCaller(entry, toolArguments);
