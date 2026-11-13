@@ -6,8 +6,7 @@ import { WebView } from "react-native-webview";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { ControlPill } from "../../components/ui/ControlPill";
-import { Menu } from "../../components/ui/Menu";
+import { cn } from "../../lib/cn";
 import { useAppForeground } from "../../lib/appState";
 import {
   closeCompanion,
@@ -24,6 +23,8 @@ import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppH
 import { createWebViewEvaluator } from "./webViewEvaluator";
 
 const PEEK_FRACTION = 0.42;
+// The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
+const HEADER_CLEARANCE = 56;
 
 /**
  * The phone's version of the desktop's app pane: the thread's app docked under the header so the
@@ -50,24 +51,8 @@ export function WorkspaceAppCompanion(props: {
   );
 
   if (!focused) return null;
-  if (!companion)
-    return (
-      <View pointerEvents="box-none" className="absolute right-3 z-20" style={{ top }}>
-        <Menu
-          accessible
-          accessibilityLabel="Apps"
-          accessibilityRole="button"
-          actions={phoneApps.map((app) => ({ id: app.app, title: app.name }))}
-          onPressAction={({ nativeEvent }) => {
-            const app = phoneApps.find((candidate) => candidate.app === nativeEvent.event);
-            if (app) showCompanion(key, { ...app, url: app.baseUrl });
-          }}
-        >
-          <ControlPill icon="square.grid.2x2" accessibilityLabel="Apps" />
-        </Menu>
-      </View>
-    );
-  return <CompanionPanel companionKey={key} companion={companion} top={top} />;
+  if (!companion) return <AppPicker companionKey={key} top={top + HEADER_CLEARANCE} />;
+  return <CompanionPanel companionKey={key} companion={companion} top={top + HEADER_CLEARANCE} />;
 }
 
 function CompanionPanel(props: {
@@ -90,7 +75,7 @@ function CompanionPanel(props: {
   const peekHeight = Math.round(windowHeight * PEEK_FRACTION);
   const expanded = companion.mode === "full";
   const bar = companion.mode === "bar";
-  const height = expanded ? windowHeight - top - 56 : peekHeight;
+  const height = expanded ? windowHeight - top - 120 : peekHeight;
   const origin = new URL(companion.baseUrl).origin;
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
@@ -115,40 +100,36 @@ function CompanionPanel(props: {
             type="monochrome"
           />
         </Pressable>
-      ) : (
-        <View
-          className="mx-2 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20"
-          style={{ height }}
-        >
-          <View className="h-10 flex-row items-center gap-1 border-b border-border px-3">
-            <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
-              {companion.name}
-            </Text>
-            <HeaderButton
-              label="Reload"
-              symbol="arrow.clockwise"
-              onPress={() => showCompanion(key, companion, { reload: true })}
-            />
-            <HeaderButton
-              label={expanded ? "Shrink" : "Expand"}
-              symbol="arrow.up.left.and.arrow.down.right"
-              onPress={() => setCompanionMode(key, expanded ? "peek" : "full")}
-            />
-            <HeaderButton
-              label="Collapse"
-              symbol="chevron.up"
-              onPress={() => setCompanionMode(key, "bar")}
-            />
-            <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
-          </View>
-          <View className="flex-1" />
-        </View>
-      )}
+      ) : null}
       <View
         pointerEvents={bar ? "none" : "auto"}
-        className="absolute inset-x-2"
-        style={{ top: 40 + 1, height: (bar ? peekHeight : height) - 41, opacity: bar ? 0 : 1 }}
+        className={cn(
+          "mx-2 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20",
+          bar && "absolute inset-x-0 top-0 opacity-0",
+        )}
+        style={{ height }}
       >
+        <View className="h-10 flex-row items-center gap-1 border-b border-border px-3">
+          <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
+            {companion.name}
+          </Text>
+          <HeaderButton
+            label="Reload"
+            symbol="arrow.clockwise"
+            onPress={() => showCompanion(key, companion, { reload: true })}
+          />
+          <HeaderButton
+            label={expanded ? "Shrink" : "Expand"}
+            symbol="arrow.up.left.and.arrow.down.right"
+            onPress={() => setCompanionMode(key, expanded ? "peek" : "full")}
+          />
+          <HeaderButton
+            label="Collapse"
+            symbol="chevron.up"
+            onPress={() => setCompanionMode(key, "bar")}
+          />
+          <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
+        </View>
         <WebView<object>
           key={companion.loadId}
           ref={(node) => evaluator.attach(node ? (script) => node.injectJavaScript(script) : null)}
@@ -193,5 +174,48 @@ function HeaderButton(props: {
         type="monochrome"
       />
     </Pressable>
+  );
+}
+
+function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View
+      pointerEvents="box-none"
+      className="absolute right-3 z-20 items-end"
+      style={{ top: props.top }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Apps"
+        onPress={() => setOpen((value) => !value)}
+        className="size-11 items-center justify-center rounded-full bg-subtle"
+      >
+        <SymbolView
+          name="square.grid.2x2"
+          size={18}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+      </Pressable>
+      {open ? (
+        <View className="mt-2 min-w-36 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20">
+          {phoneApps.map((app) => (
+            <Pressable
+              key={app.app}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${app.name}`}
+              onPress={() => {
+                setOpen(false);
+                showCompanion(props.companionKey, { ...app, url: app.baseUrl });
+              }}
+              className="h-11 justify-center px-4"
+            >
+              <Text className="text-sm font-t3-bold text-foreground">{app.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }
