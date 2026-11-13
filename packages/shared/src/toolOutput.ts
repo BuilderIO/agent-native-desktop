@@ -1,7 +1,9 @@
 import {
+  AppUpdateSuggestion,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 
 import {
@@ -32,7 +34,10 @@ interface ResultEnvelope {
   failed: boolean;
 }
 
+const isAppUpdateSuggestion = Schema.is(AppUpdateSuggestion);
+
 interface CompactToolOutput {
+  suggest?: AppUpdateSuggestion;
   isError?: true;
   threadId?: string;
   messageId?: string;
@@ -120,6 +125,7 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
+    if (isAppUpdateSuggestion(data.suggest)) output.suggest = data.suggest;
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;

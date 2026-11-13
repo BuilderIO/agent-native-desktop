@@ -780,32 +780,15 @@ const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   if (testCase.setup.workspaceApps) {
     const guide = buildAppGuideContext(workspaceApps).text;
-    const paneTools = base.t3.map((tool) =>
-      normalizeToolName(tool.name) !== "agent_native_app_open"
-        ? tool
-        : {
-            ...tool,
-            input_schema: {
-              type: "object",
-              properties: {
-                app: { type: "string" },
-                path: { type: "string" },
-                click: { type: "string" },
-                type: { type: "string" },
-              },
-              required: ["app"],
-            },
-          },
-    );
     base = {
       ...base,
       system: base.codex ? base.system : [...base.system, text(guide)],
       environment: { ...base.environment, date: "2026-11-12" },
       nativeTools: [...base.nativeTools, providerGmailTool],
-      t3: [...paneTools, providerGmailTool],
+      t3: [...base.t3, providerGmailTool],
       deferred: [
         ...base.deferred.filter((tool) => !isT3Name(tool.name)),
-        ...paneTools,
+        ...base.t3,
         providerGmailTool,
       ],
       ...(base.codex

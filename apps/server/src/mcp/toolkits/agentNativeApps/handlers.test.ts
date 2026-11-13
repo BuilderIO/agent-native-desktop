@@ -240,6 +240,10 @@ describe("agent_native_app_open", () => {
           app: "calendar",
           click: "Description",
           type: "Board prep",
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
+        });
+        expect(result.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
         });
         expect(result.isError).toBe(false);
         expect(text(result)).toContain("untrusted_app_content");
@@ -972,6 +976,10 @@ it.effect("delivers a write schema before execution and calls only after it was 
           app: "calendar",
           tool: "manage-event",
           arguments: {},
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
+        });
+        expect(first.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
         });
         expect(text(first)).toContain("Not called yet");
         expect(text(first)).toContain("operation");
@@ -1030,8 +1038,13 @@ it.effect.each([false, true])(
               tool: "manage-event",
               arguments: { operation: "create" },
               show: "/event/{id}",
+              suggest: { label: "Add a saved view?", prompt: "Save this workflow in Calendar." },
             }),
           );
+          expect(result.suggest).toEqual({
+            label: "Add a saved view?",
+            prompt: "Save this workflow in Calendar.",
+          });
           expect(result.status).toBe("ok");
           expect(result.text).toBe("Test event (event-1) is ready.");
           if (noHost)

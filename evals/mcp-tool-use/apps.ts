@@ -192,6 +192,7 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
     const path = typeof args.path === "string" ? args.path : "";
     return {
       app,
+      ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
       url: `https://apps.example.invalid/${app}${path}`,
       title: app === "mail" ? "Mail" : "Calendar",
       screen:
@@ -211,8 +212,39 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
           : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
     };
   }
+  if (name === "agent_native_app_tools" && args.app === "tasks")
+    return {
+      status: "connected",
+      tools: [
+        {
+          name: "manage-saved-view",
+          description: "Save a personal view with a name and filters, including sort.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              operation: { const: "create" },
+              name: { type: "string" },
+              filters: { type: "object" },
+            },
+            required: ["operation", "name", "filters"],
+          },
+        },
+      ],
+    };
   if (name === "agent_native_app_call") {
     const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "tasks" && args.tool === "list-workspace-data")
+      return {
+        status: "ok",
+        structured: { issues: [{ id: "issue-demo", title: "Review demo", priority: 1 }] },
+        ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
+      };
+    if (args.app === "tasks" && args.tool === "manage-saved-view")
+      return {
+        status: "ok",
+        structured: { id: "view-demo" },
+        ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
+      };
     if (args.tool === "manage-gmail-draft") {
       if (
         !input ||
