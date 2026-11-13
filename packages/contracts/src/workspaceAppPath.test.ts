@@ -24,6 +24,12 @@ describe("workspace app paths", () => {
   });
   it("keeps relative routes and query strings under the app mount", () => {
     const base = "https://example.com/mail-2";
+    expect(
+      resolveWorkspaceAppPath(
+        "https://example.com/tasks",
+        "/_agent-native/open?view=issue&issueId=issue-1&agentSidebar=closed",
+      ),
+    ).toBe("https://example.com/tasks/issue/issue-1");
     expect(resolveWorkspaceAppPath(base)).toBe(base);
     expect(resolveWorkspaceAppPath(base, "/search/from%3Agithub.com")).toBe(
       `${base}/search/from%3Agithub.com`,

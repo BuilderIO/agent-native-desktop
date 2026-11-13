@@ -1,3 +1,4 @@
+import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -142,6 +143,10 @@ const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
 export class AgentNativeApps extends Context.Service<
   AgentNativeApps,
   {
+    readonly rememberPaneContext: (
+      entry: AgentNativeAppEntry,
+      context: WorkspaceAppPaneContext | undefined,
+    ) => Effect.Effect<void>;
     readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
@@ -230,6 +235,7 @@ const make = Effect.gen(function* () {
     }
   >();
   const read = new Set<string>();
+  const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
   const appReviews = new Map<string, AppReview>();
@@ -356,11 +362,21 @@ const make = Effect.gen(function* () {
   });
 
   return AgentNativeApps.of({
+    rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
+      function (entry, context) {
+        return Effect.sync(() => {
+          if (context === undefined) paneContexts.delete(entry.app);
+          else paneContexts.set(entry.app, context);
+        });
+      },
+    ),
     runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
       const connected = yield* Effect.filter(entries, (entry) =>
         stored(entry).pipe(Effect.map(Option.isSome)),
       );
-      const context = buildAppGuideContext(connected);
+      const context = buildAppGuideContext(
+        connected.map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
+      );
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
       }

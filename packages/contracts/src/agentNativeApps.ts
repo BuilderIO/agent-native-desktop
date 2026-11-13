@@ -70,8 +70,17 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   baseUrl: Schema.String,
   path: Schema.optional(Schema.String),
   click: Schema.optional(Schema.String),
+  type: Schema.optional(Schema.String),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
+
+export const WorkspaceAppPaneContext = Schema.Struct({
+  calendarId: Schema.optionalKey(Schema.String),
+  accountEmail: Schema.optionalKey(Schema.String),
+  timeZone: Schema.optionalKey(Schema.String),
+  teamId: Schema.optionalKey(Schema.String),
+});
+export type WorkspaceAppPaneContext = typeof WorkspaceAppPaneContext.Type;
 
 export const WorkspaceAppPaneResult = Schema.Union([
   Schema.Struct({
@@ -79,6 +88,7 @@ export const WorkspaceAppPaneResult = Schema.Union([
     url: Schema.String,
     title: Schema.String,
     screen: Schema.String,
+    context: Schema.optionalKey(WorkspaceAppPaneContext),
   }),
   Schema.Struct({
     app: Schema.String,

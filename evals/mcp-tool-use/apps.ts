@@ -196,16 +196,18 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
       title: app === "mail" ? "Mail" : "Calendar",
       screen:
         app === "mail"
-          ? path.includes("draftId=")
-            ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
-            : path.startsWith("/thread/")
-              ? threadScreen
-              : path.startsWith("/search/")
-                ? inboxScreen
-                    .split("\n")
-                    .filter((line) => !line.startsWith("2."))
-                    .join("\n")
-                : inboxScreen
+          ? typeof args.type === "string"
+            ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
+            : path.includes("draftId=")
+              ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
+              : path.startsWith("/thread/")
+                ? threadScreen
+                : path.startsWith("/search/")
+                  ? inboxScreen
+                      .split("\n")
+                      .filter((line) => !line.startsWith("2."))
+                      .join("\n")
+                  : inboxScreen
           : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
     };
   }

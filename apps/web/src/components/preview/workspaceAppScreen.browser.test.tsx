@@ -1,6 +1,11 @@
-import { expect, it } from "vite-plus/test";
-import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "@agent-native/shell";
-import { render } from "../../../test/render";
+import { expect, it, vi } from "vite-plus/test";
+import {
+  workspaceAppScreen,
+  workspaceAppContext,
+  waitForWorkspaceAppScreen,
+  WORKSPACE_APP_SCREEN_LIMIT,
+} from "@agent-native/shell";
+import { fakeTimers, render } from "../../../test/render";
 
 it("reads visible rows and selections, keeps navigable ids, and caps untrusted content", async () => {
   await using screen = await render(
@@ -42,4 +47,51 @@ it("reads visible rows and selections, keeps navigable ids, and caps untrusted c
   expect(workspaceAppScreen(`${location.origin}/mail-2`, WORKSPACE_APP_SCREEN_LIMIT).busy).toBe(
     true,
   );
+  await screen.rerender(<div role="status">Loading calendar</div>);
+  expect(workspaceAppScreen(`${location.origin}/calendar-2`, WORKSPACE_APP_SCREEN_LIMIT).busy).toBe(
+    true,
+  );
+});
+
+it("reads only the owner's primary calendar id and rendered timezone without app requests", async () => {
+  const encoded = (calendarId: string) =>
+    `gcal_calendar_${btoa(JSON.stringify({ accountId: "user@example.com", calendarId })).replace(/=+$/, "")}`;
+  await using screen = await render(
+    <main>
+      <button id={`calendar-agenda-toggle-${encoded("team@example.com")}`}>Team</button>
+      <button id={`calendar-agenda-toggle-${encoded("user@example.com")}`}>Mine</button>
+      <div data-time-zone-role="primary" data-time-zone-track="America/Los_Angeles" />
+    </main>,
+  );
+  expect(workspaceAppContext()).toEqual({
+    calendarId: encoded("user@example.com"),
+    accountEmail: "user@example.com",
+    timeZone: "America/Los_Angeles",
+  });
+  await screen.rerender(<button id="calendar-agenda-toggle-invalid">Unknown</button>);
+  expect(workspaceAppContext()).toEqual({});
+});
+
+it("returns a ready page while decorative attributes keep changing", async () => {
+  await using screen = await render(
+    <main>
+      <h1>Requested page is ready with enough content for the screen outline</h1>
+    </main>,
+  );
+  using _timers = fakeTimers();
+  let settled = false;
+  const result = waitForWorkspaceAppScreen(
+    () => workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT),
+    "Old page",
+  ).then(() => {
+    settled = true;
+  });
+  let frame = 0;
+  const timer = setInterval(() => {
+    screen.container.style.transform = `translateX(${++frame}px)`;
+  }, 20);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(settled).toBe(true);
+  clearInterval(timer);
+  await result;
 });

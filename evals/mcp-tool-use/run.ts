@@ -789,6 +789,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
                 app: { type: "string" },
                 path: { type: "string" },
                 click: { type: "string" },
+                type: { type: "string" },
               },
               required: ["app"],
             },

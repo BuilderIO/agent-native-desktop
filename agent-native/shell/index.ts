@@ -12,3 +12,7 @@ export * from "./useWorkspaceAppEntries";
 export { WorkspaceAppRail } from "./AppRail";
 
 export { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
+
+export { workspaceAppInteract } from "./workspaceAppInteraction";
+export { workspaceAppContext } from "./workspaceAppContext";
+export { waitForWorkspaceAppScreen } from "./workspaceAppSettle";

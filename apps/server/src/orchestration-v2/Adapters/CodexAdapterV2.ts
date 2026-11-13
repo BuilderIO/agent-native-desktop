@@ -1,3 +1,5 @@
+import * as Predicate from "effect/Predicate";
+import * as Clock from "effect/Clock";
 import {
   makeWorkspaceConnectorPreference,
   codexConnectorOverrides,
@@ -1437,9 +1439,67 @@ export function makeCodexAppServerProtocolLogger(input: {
     return undefined;
   }
 
-  return (event) => {
-    if (!shouldPersistProviderEvent("native", event)) return Effect.void;
-    return nativeEventLogger
+  const tokens = new Map<
+    string,
+    { threadId: string; turnId: string; firstAtMs: number; lastAtMs: number }
+  >();
+  // Streaming callbacks share the protocol span; persist two timestamps, never token contents.
+  return Effect.fnUntraced(function* (
+    event: Parameters<NonNullable<CodexClient.CodexAppServerClientOptions["logger"]>>[0],
+  ) {
+    if (
+      event.direction === "incoming" &&
+      event.stage === "decoded" &&
+      Predicate.isObject(event.payload)
+    ) {
+      const { method, params } = event.payload;
+      if (Predicate.isObject(params) && typeof params.threadId === "string") {
+        const turnId =
+          typeof params.turnId === "string"
+            ? params.turnId
+            : Predicate.isObject(params.turn) && typeof params.turn.id === "string"
+              ? params.turn.id
+              : undefined;
+        if (turnId !== undefined) {
+          const key = `${params.threadId}:${turnId}`;
+          let timing;
+          if (
+            [
+              "item/agentMessage/delta",
+              "item/reasoning/summaryTextDelta",
+              "item/reasoning/textDelta",
+            ].includes(String(method))
+          ) {
+            const now = yield* Clock.currentTimeMillis;
+            const current = tokens.get(key);
+            if (current) current.lastAtMs = now;
+            else {
+              const first = { threadId: params.threadId, turnId, firstAtMs: now, lastAtMs: now };
+              tokens.set(key, first);
+              timing = { phase: "first_content", ...first };
+            }
+          } else if (method === "turn/completed") {
+            const current = tokens.get(key);
+            tokens.delete(key);
+            if (current) timing = { phase: "last_content", ...current };
+          }
+          if (timing)
+            yield* nativeEventLogger
+              .write(
+                {
+                  provider: CODEX_PROVIDER,
+                  kind: "timing",
+                  providerSessionId: input.providerSessionId,
+                  event: timing,
+                },
+                input.threadId,
+              )
+              .pipe(Effect.ignore);
+        }
+      }
+    }
+    if (!shouldPersistProviderEvent("native", event)) return;
+    yield* nativeEventLogger
       .write(
         {
           provider: CODEX_PROVIDER,
@@ -1451,7 +1511,7 @@ export function makeCodexAppServerProtocolLogger(input: {
         input.threadId,
       )
       .pipe(Effect.ignore);
-  };
+  });
 }
 
 function redactCodexProtocolValue(value: unknown): unknown {
@@ -1686,6 +1746,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
+        const connectorCatalog =
+          yield* Deferred.make<ReadonlyArray<{ readonly id: string; readonly name: string }>>();
+        yield* client.handleServerNotification("app/list/updated", (payload) =>
+          Effect.sync(() => {
+            connectorApps = payload.data;
+          }).pipe(Effect.andThen(Deferred.succeed(connectorCatalog, payload.data))),
+        );
         const additionalContextByThread = yield* Ref.make(
           new Map<
             string,
@@ -1734,22 +1801,24 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const apps = yield* connectorListPermit.withPermit(
               Effect.gen(function* () {
                 if (connectorApps !== undefined) return connectorApps;
-                const listed = yield* ensureInitialized.pipe(
-                  Effect.andThen(
-                    Effect.gen(function* () {
-                      const apps: Array<{ readonly id: string; readonly name: string }> = [];
-                      let cursor: string | undefined;
-                      do {
-                        const page = yield* client.request(
-                          "app/list",
-                          cursor === undefined ? {} : { cursor },
-                        );
-                        apps.push(...page.data);
-                        cursor = page.nextCursor ?? undefined;
-                      } while (cursor !== undefined);
-                      return apps;
-                    }),
-                  ),
+                yield* ensureInitialized;
+                if (connectorApps !== undefined) return connectorApps;
+                const listed = yield* Effect.raceFirst(
+                  Deferred.await(connectorCatalog),
+                  Effect.gen(function* () {
+                    const apps: Array<{ readonly id: string; readonly name: string }> = [];
+                    let cursor: string | undefined;
+                    do {
+                      const page = yield* client.request(
+                        "app/list",
+                        cursor === undefined ? {} : { cursor },
+                      );
+                      apps.push(...page.data);
+                      cursor = page.nextCursor ?? undefined;
+                    } while (cursor !== undefined);
+                    return apps;
+                  }),
+                ).pipe(
                   Effect.catch(() =>
                     Effect.logWarning(
                       "Could not list Codex connectors; workspace Mail and Calendar preference was not applied.",
