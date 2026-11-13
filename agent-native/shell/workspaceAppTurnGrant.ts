@@ -3,6 +3,8 @@ import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 
 // Provisional hosted contract: keep every endpoint-specific choice here.
 export const TURN_GRANT_MINT = {
+  // The host mints only for a page holding its short-lived UI capability cookie.
+  capabilityPath: "_agent-native/ui-capability",
   path: "_agent-native/actions/mint-turn-grant",
   method: "POST",
   query: { frontend: "1" },
@@ -34,8 +36,21 @@ export async function mintWorkspaceAppTurnGrant(
     base.pathname = `${basePath}/`;
     base.search = "";
     base.hash = "";
+    const capability = new URL(protocol.capabilityPath, base);
     const target = new URL(protocol.path, base);
-    if (target.origin !== page.origin) return { code: "mint_refused" };
+    if (target.origin !== page.origin || capability.origin !== page.origin)
+      return { code: "mint_refused" };
+    const capabilityResponse = await fetch(capability.href, {
+      credentials: "include",
+      mode: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    void capabilityResponse.arrayBuffer().catch(() => {});
+    if (capabilityResponse.status === 401) return { code: "sign_in_required" };
+    if (!capabilityResponse.ok)
+      return { code: "mint_refused", httpStatus: capabilityResponse.status };
     target.search = new URLSearchParams(protocol.query).toString();
     const response = await fetch(target.href, {
       method: protocol.method,

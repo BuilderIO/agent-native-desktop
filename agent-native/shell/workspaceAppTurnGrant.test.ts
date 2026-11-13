@@ -32,8 +32,17 @@ describe("guest turn grant mint", () => {
         `return (${mintWorkspaceAppTurnGrant.toString()})`,
       )() as typeof mintWorkspaceAppTurnGrant;
       expect(await serialized(baseUrl, protocol)).toEqual({ grantId: "opaque" });
-      expect(fetch).toHaveBeenCalledTimes(1);
-      const [url, init] = fetch.mock.calls[0]!;
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const [capabilityUrl, capabilityInit] = fetch.mock.calls[0]!;
+      expect(capabilityUrl).toBe(`${baseUrl}/_agent-native/ui-capability`);
+      expect(capabilityInit).toMatchObject({
+        credentials: "include",
+        mode: "same-origin",
+        redirect: "error",
+      });
+      expect(capabilityInit?.method).toBeUndefined();
+      expect(capabilityInit?.headers).toBeUndefined();
+      const [url, init] = fetch.mock.calls[1]!;
       expect(url).toBe(`${baseUrl}/_agent-native/actions/mint-turn-grant?frontend=1`);
       expect(init).toMatchObject({
         method: "POST",
@@ -70,6 +79,16 @@ describe("guest turn grant mint", () => {
   ] as const)("rejects refused or malformed responses (%s, %j)", async (status, body, expected) => {
     using _guest = guestGlobals(async () => Response.json(body, { status }));
     expect(await mintWorkspaceAppTurnGrant(baseUrl, protocol)).toEqual(expected);
+  });
+
+  it.each([
+    [401, { code: "sign_in_required" }],
+    [403, { code: "mint_refused", httpStatus: 403 }],
+  ] as const)("does not mint when the UI capability is refused (%s)", async (status, expected) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({}, { status }));
+    using _guest = guestGlobals(fetch);
+    expect(await mintWorkspaceAppTurnGrant(baseUrl, protocol)).toEqual(expected);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("does not fetch from another app mount, origin, sign-in page, or embedded bearer session", async () => {
