@@ -36,5 +36,12 @@ export function parseOAuthCallback(url: string, expectedState: string | null): s
   return token && expectedState !== null && state === expectedState ? token : null;
 }
 
-export const sessionUrl = (baseUrl: string, token: string) =>
-  `${baseUrl}?_session=${encodeURIComponent(token)}`;
+/**
+ * The app's own session endpoint, asked with the token. The app is a cached page that reads its
+ * sign-in from a cookie, so the token has to reach a server route that turns it into one first.
+ */
+export const sessionPromoteUrl = (baseUrl: string, token: string) =>
+  `${baseUrl.replace(/\/$/, "")}/_agent-native/auth/session?_session=${encodeURIComponent(token)}`;
+
+export const isSessionPromoteUrl = (url: string) =>
+  /\/_agent-native\/auth\/session\?_session=/.test(url);
