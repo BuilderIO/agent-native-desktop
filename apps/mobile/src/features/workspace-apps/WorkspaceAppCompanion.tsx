@@ -43,6 +43,8 @@ export function WorkspaceAppCompanion(props: {
   readonly top: number;
   /** Height the composer takes at the bottom; the app stops above it. */
   readonly bottomReserve: number;
+  /** While typing, the app tucks into its bar so the composer and the thread stay visible. */
+  readonly keyboardVisible: boolean;
   /** The agent's newest reply, shown as a bubble over the app. */
   readonly latestReply: string | null;
 }) {
@@ -73,6 +75,7 @@ export function WorkspaceAppCompanion(props: {
       companion={companion}
       top={top + HEADER_CLEARANCE}
       bottomReserve={props.bottomReserve}
+      keyboardVisible={props.keyboardVisible}
       latestReply={props.latestReply}
     />
   );
@@ -83,6 +86,7 @@ function CompanionPanel(props: {
   readonly companion: Companion;
   readonly top: number;
   readonly bottomReserve: number;
+  readonly keyboardVisible: boolean;
   readonly latestReply: string | null;
 }) {
   const { companionKey: key, companion, top } = props;
@@ -124,7 +128,7 @@ function CompanionPanel(props: {
   // The app takes everything between the header and the composer; full also covers the composer.
   const peekHeight = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
   const expanded = companion.mode === "full";
-  const bar = companion.mode === "bar";
+  const bar = companion.mode === "bar" || props.keyboardVisible;
   const height = expanded ? windowHeight - top - 40 : peekHeight;
   const origin = new URL(companion.baseUrl).origin;
   return (
