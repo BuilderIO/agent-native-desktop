@@ -3,9 +3,12 @@ import {
   EnvironmentId,
   EventId,
   OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+  OrchestrationV2ProviderThread,
   ProviderInstanceId,
   RunId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -48,6 +51,38 @@ const forRun = (id: string): McpInvocationScope => ({
   ...invocation,
   thread: { ...invocation.thread!, originatingRunId: RunId.make(id) },
 });
+const unbound: McpInvocationScope = {
+  ...invocation,
+  thread: { ...invocation.thread!, originatingRunId: undefined },
+};
+const call = (
+  callId = "call-1",
+  args: unknown = { tool: "create", arguments: { a: 1, b: 2 } },
+) => ({
+  metadata: { callId, threadId: "native-thread" },
+  arguments: args,
+});
+const decodeTurnItem = Schema.decodeSync(OrchestrationV2TurnItem);
+const item = (callId = "call-1", runId = "turn-1", args = call().arguments) =>
+  decodeTurnItem({
+    id: `item-${callId}`,
+    threadId: "thread",
+    runId,
+    nodeId: null,
+    providerThreadId: "provider-thread",
+    providerTurnId: null,
+    nativeItemRef: { driver: "codex", nativeId: callId, strength: "strong" },
+    parentItemId: null,
+    ordinal: 1,
+    title: null,
+    startedAt: DateTime.makeUnsafe(0),
+    completedAt: null,
+    updatedAt: DateTime.makeUnsafe(0),
+    type: "dynamic_tool",
+    toolName: "t3-code.agent_native_app_call",
+    input: args,
+    status: "running",
+  });
 const decodeRun = Schema.decodeUnknownSync(OrchestrationV2Run);
 const run = (id: string, status = "running") =>
   decodeRun({
@@ -67,12 +102,38 @@ const run = (id: string, status = "running") =>
     checkpointId: null,
     contextHandoffId: null,
   });
+const decodeProviderThread = Schema.decodeEffect(OrchestrationV2ProviderThread);
 const fixture = Effect.gen(function* () {
   let runs = [run("turn-1")];
+  let items: Array<OrchestrationV2TurnItem> = [];
+  const providerThreads = [
+    yield* decodeProviderThread({
+      id: "provider-thread",
+      driver: "codex",
+      providerInstanceId: "provider",
+      nativeThreadRef: { driver: "codex", nativeId: "native-thread", strength: "strong" },
+      providerSessionId: null,
+      appThreadId: "thread",
+      ownerNodeId: null,
+      nativeConversationHeadRef: null,
+      status: "active",
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      createdAt: DateTime.makeUnsafe(0),
+      updatedAt: DateTime.makeUnsafe(0),
+    }),
+  ];
   let mints = 0;
   let mint: Effect.Effect<unknown> = Effect.succeed({ grantId: "grant-1" });
   const started = yield* Queue.unbounded<number>();
   const lifecycle = yield* Queue.unbounded<{
+    stored: OrchestrationV2StoredEvent;
+    processed: Deferred.Deferred<void>;
+  }>();
+  const observing = yield* Deferred.make<void>();
+  const itemLifecycle = yield* Queue.unbounded<{
     stored: OrchestrationV2StoredEvent;
     processed: Deferred.Deferred<void>;
   }>();
@@ -93,6 +154,8 @@ const fixture = Effect.gen(function* () {
             getThreadRecords: (() =>
               Effect.sync(() => ({
                 runs,
+                turnItems: items,
+                providerThreads,
               }))) as Store.ProjectionStoreV2["Service"]["getThreadRecords"],
           }),
           Layer.mock(Broker.PreviewAutomationBroker)({
@@ -104,8 +167,15 @@ const fixture = Effect.gen(function* () {
           }),
           Layer.mock(Events.EventSinkV2)({
             latestSequence: () => Effect.succeed(0),
-            stream: () =>
-              Stream.fromQueue(lifecycle).pipe(
+            stream: (input) =>
+              Stream.fromQueue(
+                input?.eventType === "turn-item.updated" ? itemLifecycle : lifecycle,
+              ).pipe(
+                Stream.onStart(
+                  input?.eventType === "turn-item.updated"
+                    ? Deferred.succeed(observing, undefined)
+                    : Effect.void,
+                ),
                 Stream.flatMap(({ stored, processed }) =>
                   Stream.concat(
                     Stream.succeed(stored),
@@ -118,13 +188,13 @@ const fixture = Effect.gen(function* () {
       ),
     ),
   );
-  const prepare = (scope = invocation, entry = app) =>
+  const prepare = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
     TurnGrants.TurnGrants.pipe(
-      Effect.flatMap((service) => service.prepare(scope, entry)),
+      Effect.flatMap((service) => service.prepare(scope, entry, toolCall)),
       Effect.provide(context),
     );
-  const get = (scope = invocation, entry = app) =>
-    prepare(scope, entry).pipe(
+  const get = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
+    prepare(scope, entry, toolCall).pipe(
       Effect.flatMap((prepared) => prepared?.pipe(Effect.map((grant) => grant?.id)) ?? Effect.void),
     );
   return {
@@ -132,6 +202,11 @@ const fixture = Effect.gen(function* () {
     get,
     started,
     lifecycle,
+    itemLifecycle,
+    observing,
+    setItems: (value: typeof items) => {
+      items = value;
+    },
     get mints() {
       return mints;
     },
@@ -145,6 +220,132 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("per-turn app grants", () => {
+  it.effect.each(["wrong tool", "completed", "duplicate", "missing metadata"])(
+    "omits a grant for %s proof",
+    (reason) =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const recorded = item();
+        f.setItems(
+          reason === "duplicate"
+            ? [recorded, { ...recorded, id: TurnItemId.make(recorded.id + "-duplicate") }]
+            : [
+                {
+                  ...recorded,
+                  ...(reason === "wrong tool" ? { toolName: "other.agent_native_app_call" } : {}),
+                  ...(reason === "completed" ? { status: "completed" as const } : {}),
+                },
+              ],
+        );
+        expect(
+          yield* f.get(
+            unbound,
+            app,
+            reason === "missing metadata"
+              ? { ...call(), metadata: { callId: "", threadId: "" } }
+              : call(),
+          ),
+        ).toBeUndefined();
+        expect(f.mints).toBe(0);
+        f.setItems([recorded]);
+        expect(yield* f.get(unbound, app, call())).toBe("grant-1");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("binds the provider call id to its active run and canonical arguments once", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item()]);
+      const proof = call("call-1", { arguments: { b: 2, a: 1 }, tool: "create" });
+      const prepared = yield* f.prepare(unbound, app, proof);
+      const grant = yield* prepared!;
+      expect(grant?.id).toBe("grant-1");
+      expect(yield* grant!.isValid).toBe(true);
+      expect(yield* f.get(unbound, app, proof)).toBeUndefined();
+      expect(f.mints).toBe(1);
+      f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
+      expect(yield* grant!.isValid).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("never lends a new run's grant to an old call with identical arguments", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
+      f.setItems([item("old"), item("new", "turn-2")]);
+      expect(yield* f.get(unbound, app, call("new"))).toBe("grant-1");
+      expect(yield* f.get(unbound, app, call("old"))).toBeUndefined();
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("matches identical concurrent calls to distinct provider items", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item("one"), item("two")]);
+      expect(
+        yield* Effect.all(
+          [
+            f.get(unbound, app, call("one")),
+            f.get(unbound, app, call("two")),
+            f.get(unbound, app, call("one")),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      ).toEqual(["grant-1", "grant-1", undefined]);
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for a committed matching item, bounded at 500 ms", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const pending = yield* f.get(unbound, app, call()).pipe(Effect.forkChild);
+      yield* Deferred.await(f.observing);
+      const recorded = item();
+      f.setItems([recorded]);
+      const processed = yield* Deferred.make<void>();
+      yield* Queue.offer(f.itemLifecycle, {
+        stored: {
+          sequence: 1,
+          commandId: null,
+          event: {
+            id: EventId.make("item-started"),
+            threadId: ThreadId.make("thread"),
+            type: "turn-item.updated",
+            occurredAt: DateTime.makeUnsafe(0),
+            payload: recorded,
+          },
+        },
+        processed,
+      });
+      expect(yield* Fiber.join(pending)).toBe("grant-1");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("omits grants without a matching item within the bound", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const pending = yield* f.get(unbound, app, call()).pipe(Effect.forkChild);
+      yield* Deferred.await(f.observing);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Fiber.join(pending)).toBeUndefined();
+      expect(f.mints).toBe(0);
+      f.setItems([item("later")]);
+      expect(yield* f.get(unbound, app, call("later"))).toBe("grant-1");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects different arguments for an existing provider call id", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item()]);
+      expect(yield* f.get(unbound, app, call("call-1", { tool: "delete" }))).toBeUndefined();
+      expect(f.mints).toBe(0);
+      expect(yield* f.get(unbound, app, call())).toBe("grant-1");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("single-flights concurrent calls per turn and app", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
