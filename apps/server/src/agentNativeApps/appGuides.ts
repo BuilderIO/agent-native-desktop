@@ -11,7 +11,7 @@ get-mail-split-config/update-mail-split-config; keep settings+revision; query sp
     tools: ["manage-gmail-thread", "manage-gmail-draft"],
   },
   calendar: {
-    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read matching pane; never list-events for view reads. Own calendarId: cache/open day once. manage-event {operation:"create",calendarId,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times. list-events {from,to}: no pane/full inventory asked.
+    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read pane; truncated → list-events {from,to}. List by day+time. Own calendarId: cache/open day once. manage-event {operation:"create",calendarId,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times. list-events: no pane/full inventory.
 update-calendar-view-settings; existing prefs; no saved filters/groups.`,
     tools: ["list-events", "manage-event"],
   },
