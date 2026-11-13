@@ -4,6 +4,9 @@ const state = { appSelected: false, mode: "fullPage" as "fullPage" | "panel" };
 const focusDispatches: string[] = [];
 
 vi.mock("@agent-native/shell", () => ({
+  hideWorkspaceApp: () => {
+    state.appSelected = false;
+  },
   revealWorkspaceAppChat: () => {
     if (!state.appSelected || state.mode !== "fullPage") return false;
     state.mode = "panel";
@@ -15,7 +18,7 @@ vi.mock("./desktopSnapShot", () => ({
   dispatchSnapShotComposerFocus: () => focusDispatches.push("focus"),
 }));
 
-const { revealChatPaneForNewThread } = await import("./revealChatPane");
+const { revealChatPaneForNewThread, revealPlainChat } = await import("./revealChatPane");
 
 type FakeTimers = { frames: (() => void)[] };
 
@@ -90,3 +93,16 @@ it("does nothing when no app is open, leaving plain chat to its own focus handli
   drain(timers);
   expect(focusDispatches.length).toBe(0);
 });
+
+it.each(["fullPage", "panel", "plain"] as const)(
+  "focuses a full-width plain chat from %s",
+  (mode) => {
+    state.appSelected = mode !== "plain";
+    state.mode = mode === "panel" ? "panel" : "fullPage";
+    const timers = installWindow(2);
+    revealPlainChat();
+    expect(state.appSelected).toBe(false);
+    drain(timers);
+    expect(focusDispatches).toHaveLength(2);
+  },
+);

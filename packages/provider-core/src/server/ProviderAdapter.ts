@@ -452,6 +452,7 @@ export interface ProviderAdapterV2TurnInput {
   readonly message: ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly workspaceApps?: string | undefined;
   readonly appContext?: ReadonlyArray<{ readonly key: string; readonly text: string }>;
 }
 

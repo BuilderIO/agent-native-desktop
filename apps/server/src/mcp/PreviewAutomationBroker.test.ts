@@ -1045,3 +1045,40 @@ it.effect("keeps each thread's current tab when threads share a provider session
     }),
   ),
 );
+
+it.effect("routes workspace panes to the desktop without moving the preview lease", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const seen: string[] = [];
+      for (const host of [
+        makeHost({ clientId: "browser", supportedOperations: ["open", "snapshot"] }),
+        makeHost({ clientId: "desktop", supportedOperations: ["workspaceApp"] }),
+      ]) {
+        const ready = yield* Deferred.make<void>();
+        const stream = yield* broker.connect(host, { preferred: host.clientId === "browser" });
+        yield* Stream.runForEach(stream, (event) => {
+          if (event.type === "connected") return Deferred.succeed(ready, undefined);
+          seen.push(`${host.clientId}:${event.request.operation}`);
+          return broker.respond({
+            clientId: host.clientId,
+            connectionId: event.connectionId,
+            requestId: event.request.requestId,
+            ok: true,
+            result: { url: "https://example.com" },
+          });
+        }).pipe(Effect.forkScoped);
+        yield* Deferred.await(ready);
+      }
+      for (const operation of ["open", "workspaceApp", "snapshot"] as const) {
+        yield* broker.invoke({
+          scope,
+          operation,
+          input: {},
+          updateCurrentTab: operation !== "workspaceApp",
+        });
+      }
+      expect(seen).toEqual(["browser:open", "desktop:workspaceApp", "browser:snapshot"]);
+    }),
+  ),
+);

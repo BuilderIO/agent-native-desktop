@@ -21,7 +21,14 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
-import type { DesktopBridge, EnvironmentId } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
+import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
+import type {
+  WorkspaceAppPaneInput,
+  WorkspaceAppPaneResult,
+  DesktopBridge,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
@@ -609,10 +616,10 @@ const VIEW_SELECTION_SCRIPT = `(() => {
   const clean = (value) => String(value || "").replace(/\\s+/g, " ").trim();
   const highlighted = clean(window.getSelection && window.getSelection());
   if (highlighted) return highlighted.slice(0, ${VIEW_SELECTION_LIMIT});
-  const marked = document.querySelector(
-    '[aria-selected="true"], [aria-current="true"], [aria-current="page"], [data-selected="true"], [data-state="selected"]'
+  const marked = document.querySelector('[data-mail-thread-id][data-highlighted="true"]') || document.querySelector(
+    '[aria-selected="true"], [data-selected="true"], [data-state="selected"], [aria-current="page"]'
   );
-  return clean(marked && marked.innerText).slice(0, ${VIEW_SELECTION_LIMIT});
+  return clean(marked && (["data-mail-thread-id", "data-thread-id", "data-event-id"].map(attr => marked.hasAttribute(attr) ? attr + "=" + marked.getAttribute(attr) : "").filter(Boolean).join(" ") + " " + marked.innerText)).slice(0, ${VIEW_SELECTION_LIMIT});
 })()`;
 
 /** The open app and its page, without asking the page anything. Null when no app is open or attached. */
@@ -858,7 +865,6 @@ export async function showWorkspaceAppBesideChat(
   entry: ShellAppEntry,
   url?: string,
 ): Promise<boolean> {
-  if (selected && appMode === "fullPage") return false;
   const key = shellAppKey(entry);
   if (selectedWorkspaceAppKey() !== key) agentOpenedAppKey = key;
   if ((await openWorkspaceApp(entry, "panel")) === null) {
@@ -895,6 +901,212 @@ export async function showWorkspaceAppBesideChat(
   observer.observe(document.body, { childList: true, subtree: true });
   window.setTimeout(() => observer.disconnect(), 10_000);
   return true;
+}
+
+let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
+
+/** Uses only the foreground workspace guest, never the preview browser's cookie jar. */
+export async function readWorkspaceAppPane(
+  input: WorkspaceAppPaneInput,
+): Promise<WorkspaceAppPaneResult> {
+  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  const fail = (
+    code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
+    message: string,
+  ): WorkspaceAppPaneResult => ({ app: input.app, status: "error", code, message });
+  if (!entry || !desktopNative())
+    return fail(
+      "pane_not_available",
+      "This client cannot show a signed-in workspace pane. Use the app's tools.",
+    );
+  if (input.toolDone) {
+    const guest = guestFor(entry);
+    if (guest?.executeJavaScript) {
+      await guest.executeJavaScript(
+        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
+      );
+    }
+    return {
+      app: input.app,
+      url: guest?.getURL?.() ?? entry.url,
+      title: guest?.getTitle?.() ?? entry.displayName,
+      screen: "",
+    };
+  }
+  let target: string;
+  try {
+    target = resolveWorkspaceAppPath(entry.url, input.path);
+  } catch {
+    return fail("invalid_request", "That path is outside this app.");
+  }
+  retryPaneRead = () => readWorkspaceAppPane(input);
+  reportWorkspaceAppError(null);
+  agentOpenedAppKey = shellAppKey(entry);
+  if ((await openWorkspaceApp(entry, "panel")) === null)
+    return fail("navigation_failed", "The app could not be shown. Retry opening it.");
+  const deadline = performance.now() + 4000;
+  const waitForGuest = () =>
+    new Promise<WorkspaceAppGuest | null>((resolve) => {
+      const ready = () => {
+        const guest = guestFor(entry);
+        if (
+          guest?.executeJavaScript &&
+          guest.getBoundingClientRect().width > 0 &&
+          !guest.closest('[aria-hidden="true"], [inert]') &&
+          guest.getURL?.()
+        ) {
+          finish(guest);
+          return true;
+        }
+        return false;
+      };
+      let observer: MutationObserver | undefined;
+      const timer = window.setTimeout(
+        () => finish(null),
+        Math.max(0, deadline - performance.now()),
+      );
+      const onReady = () => {
+        try {
+          ready();
+        } catch {}
+      };
+      const finish = (guest: WorkspaceAppGuest | null) => {
+        clearTimeout(timer);
+        observer?.disconnect();
+        document.removeEventListener("dom-ready", onReady, true);
+        resolve(guest);
+      };
+      try {
+        if (ready()) return;
+      } catch {
+        /* A mounting Electron guest has no URL yet. */
+      }
+      observer = new MutationObserver(() => {
+        try {
+          ready();
+        } catch {}
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      document.addEventListener("dom-ready", onReady, { capture: true });
+    });
+  const guest = await waitForGuest();
+  if (!guest?.executeJavaScript)
+    return fail("navigation_failed", "The visible app did not mount. Use Retry in the pane.");
+  const snapshot = () =>
+    guest.executeJavaScript!(
+      `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
+    ) as Promise<ReturnType<typeof workspaceAppScreen>>;
+  const settle = (previousContent?: string) =>
+    guest.executeJavaScript!(`new Promise(resolve => {
+    let quiet;
+    const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+    const finish = () => { clearTimeout(quiet); clearTimeout(deadline); observer.disconnect(); resolve(true); };
+    const ready = () => {
+      clearTimeout(quiet);
+      const current = snapshot();
+      if (current.busy || current.screen.length < 60 || current.contentKey === ${JSON.stringify(previousContent)}) return;
+      quiet = setTimeout(finish, 80);
+    };
+    const observer = new MutationObserver(ready);
+    const deadline = setTimeout(finish, 2500);
+    observer.observe(document.documentElement, {subtree:true, childList:true, characterData:true, attributes:true});
+    ready();
+  })`);
+  try {
+    let current = await snapshot();
+    const account = new URL(current.url).searchParams.get("account");
+    if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
+      const scoped = new URL(target);
+      scoped.searchParams.set("account", account);
+      target = scoped.href;
+    }
+    if (current.signIn)
+      return fail(
+        "sign_in_required",
+        "The visible app requires sign-in. No credentials were entered.",
+      );
+    if (input.click) {
+      const clicked = await guest.executeJavaScript(`(() => {
+        const clean = value => String(value || "").replace(/\\s+/g, " ").trim();
+        const text = ${JSON.stringify(input.click)};
+        const candidates = [...document.querySelectorAll('a[href], [role="listitem"], [role="row"], [role="option"]')].filter(el => {
+          const box = el.getBoundingClientRect();
+          return box.width && box.height && !el.closest('[hidden], [aria-hidden="true"]') && clean(el.innerText) === clean(text);
+        });
+        if (candidates.length !== 1) return false;
+        const el = candidates[0];
+        if (el.tagName === "A") { const url = new URL(el.href); const base = new URL(${JSON.stringify(entry.url)}); if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname.replace(/\\/$/, "") + "/")) return false; }
+        el.click(); return true;
+      })()`);
+      if (!clicked)
+        return fail(
+          "navigation_failed",
+          "No unique visible row or app link matched. Read the screen and retry with its id or exact text.",
+        );
+      await settle();
+      current = await snapshot();
+    } else if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
+      const previous = current;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt === 0) {
+          await guest.executeJavaScript(
+            `(() => { history.pushState(null, "", ${JSON.stringify(target)}); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
+          );
+        } else {
+          await guest.loadURL?.(target);
+        }
+        await settle(previous.contentKey);
+        current = await snapshot();
+        if (
+          workspaceAppLocationMatches(target, current.url) &&
+          !current.busy &&
+          current.contentKey !== previous.contentKey
+        )
+          break;
+        if (attempt === 1 && current.contentKey === previous.contentKey) {
+          reportWorkspaceAppError("The app kept showing the previous page. Retry opening it.");
+          return fail(
+            "navigation_failed",
+            "The route changed but the requested content did not render. Retry opening it.",
+          );
+        }
+      }
+    }
+    if (current.signIn)
+      return fail(
+        "sign_in_required",
+        "The visible app requires sign-in. No credentials were entered.",
+      );
+    if (current.screen.length < 60) {
+      await settle();
+      current = await snapshot();
+    }
+    if (input.path !== undefined && current.conversationUnavailable) {
+      reportWorkspaceAppError(
+        "The app could not load the selected conversation. Retry when its provider is available.",
+      );
+      return fail(
+        "navigation_failed",
+        "The selected conversation did not load. The visible pane shows the app's provider error; retry when available.",
+      );
+    }
+    if (
+      current.screen.length < 60 ||
+      selectedWorkspaceAppKey() !== shellAppKey(entry) ||
+      (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) ||
+      current.busy
+    ) {
+      reportWorkspaceAppError("The requested app page did not finish rendering. Retry opening it.");
+      return fail(
+        "navigation_failed",
+        "The requested page did not render in the visible pane. Retry opening it.",
+      );
+    }
+    return { app: input.app, url: current.url, title: current.title, screen: current.screen };
+  } catch {
+    reportWorkspaceAppError("The app could not be read. Retry opening it.");
+    return fail("navigation_failed", "The visible app could not be read. Retry opening it.");
+  }
 }
 
 /** Opens an app and its own settings for a native request (first-run Voice setup). The
@@ -945,6 +1157,13 @@ export function useWorkspaceAppSettingsRequest() {
     () => settingsRequest,
     () => null,
   );
+}
+
+/** Hide the app pane while retaining cached guests and their page state. */
+export function hideWorkspaceApp() {
+  pendingRestoredSelectionKey = null;
+  nextSelectionRequest();
+  setSelected(null);
 }
 
 export async function closeWorkspaceApp() {
@@ -1668,6 +1887,17 @@ export function WorkspaceAppHost({
           className="absolute inset-x-3 top-14 z-10 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
         >
           {error}
+          {retryPaneRead ? (
+            <button
+              type="button"
+              className={retryButton}
+              onClick={() => {
+                void retryPaneRead?.();
+              }}
+            >
+              Retry
+            </button>
+          ) : null}
         </div>
       ) : null}
       {orderedApps.map((app) => {

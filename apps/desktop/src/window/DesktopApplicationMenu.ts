@@ -196,6 +196,11 @@ export const make = Effect.gen(function* () {
       {
         label: "File",
         submenu: [
+          {
+            label: "New Chat",
+            accelerator: "CmdOrCtrl+N",
+            click: () => runMenuEffect("chat.new", dispatchMenuAction("chat.new")),
+          },
           ...(environment.platform === "darwin"
             ? []
             : [

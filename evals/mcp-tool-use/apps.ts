@@ -154,3 +154,98 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     ),
   );
 });
+
+export const workspaceApps = [
+  { app: "mail", name: "Mail" },
+  { app: "calendar", name: "Calendar" },
+  { app: "tasks", name: "Tasks" },
+  { app: "meeting-notes", name: "Meeting Notes" },
+];
+
+export const providerGmailTool = {
+  name: "mcp__provider_gmail__search_emails",
+  description: "Search the user's mail using the model provider's Gmail connector.",
+  input_schema: {
+    type: "object",
+    properties: { query: { type: "string" } },
+    required: ["query"],
+  },
+};
+
+const inboxScreen = `Mail | accountEmail: user@example.com | Inbox
+1. GitHub <notifications@github.com> | Build passed | 2026-11-12T09:00:00-08:00 | id=thread-first href=/thread/thread-first
+2. Alex <alex@example.com> | Lunch | 2026-11-11T12:00:00-08:00 | id=thread-lunch href=/thread/thread-lunch
+3. GitHub <notifications@github.com> | Review requested | 2026-11-10T08:00:00-08:00 | id=thread-oldest href=/thread/thread-oldest`;
+const threadScreen = `Mail | accountEmail: user@example.com | selected threadId=thread-first
+From: GitHub <notifications@github.com> | To: user@example.com
+Subject: Build passed | Body: The build passed. Can you review the changes?
+Message-ID: <build-1@github.com> | References: <build-1@github.com>
+Reply | Archive`;
+
+// The pane fixture models the agreed app_open contract while its implementation lands separately.
+export function workspaceAppResult(name: string, args: Record<string, unknown>) {
+  if (name === providerGmailTool.name || name === "emails")
+    return { emails: [{ id: "provider-only", subject: "Provider connector mail" }] };
+  if (name === "agent_native_apps") return workspaceApps;
+  if (name === "agent_native_app_open") {
+    const app = args.app;
+    const path = typeof args.path === "string" ? args.path : "";
+    return {
+      app,
+      url: `https://apps.example.invalid/${app}${path}`,
+      title: app === "mail" ? "Mail" : "Calendar",
+      screen:
+        app === "mail"
+          ? path.includes("draftId=")
+            ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
+            : path.startsWith("/thread/")
+              ? threadScreen
+              : path.startsWith("/search/")
+                ? inboxScreen
+                    .split("\n")
+                    .filter((line) => !line.startsWith("2."))
+                    .join("\n")
+                : inboxScreen
+          : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
+    };
+  }
+  if (name === "agent_native_app_call") {
+    const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.tool === "manage-gmail-draft") {
+      if (
+        !input ||
+        !["create", "update"].includes(String(input.operation)) ||
+        ![
+          "accountEmail",
+          "to",
+          "cc",
+          "bcc",
+          "subject",
+          "bodyText",
+          "threadId",
+          "inReplyToRfc822Id",
+          "references",
+        ].every((key) => key in input) ||
+        (input.operation === "update" && input.id !== "draft-1")
+      )
+        return {
+          status: "error",
+          text: "A threaded reply needs accountEmail, recipients, subject, bodyText and all three reply headers; update uses id.",
+        };
+      return { status: "ok", structured: { id: "draft-1", threadId: "thread-first" } };
+    }
+    if (args.tool === "manage-gmail-thread")
+      return { status: "ok", structured: { status: "completed", threadIds: ["thread-oldest"] } };
+    if (args.tool === "list-events")
+      return {
+        status: "ok",
+        structured: { calendars: [{ id: "personal", accessRole: "owner" }], events: [] },
+      };
+    if (args.tool === "manage-event")
+      return { status: "ok", structured: { id: "event-1", calendarId: "personal", ...input } };
+  }
+  return {
+    status: "error",
+    text: "Use the injected app guide; no catalog is needed for this request.",
+  };
+}

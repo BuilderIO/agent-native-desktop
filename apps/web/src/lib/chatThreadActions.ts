@@ -26,6 +26,7 @@ interface NewThreadHandler {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       originApp?: string | null;
+      fresh?: boolean;
     },
   ): Promise<unknown>;
 }
@@ -56,6 +57,15 @@ export function resolveNewThreadModelSelectionOverride(input: {
     input.projectDefaultSelection ??
     (input.carrySourceDraftId === input.destinationDraftId ? null : input.carrySelection)
   );
+}
+
+export async function startNewChatFromContext(
+  context: ChatThreadActionContext,
+  startScratch: () => Promise<unknown>,
+): Promise<void> {
+  const projectRef = resolveThreadActionProjectRef(context);
+  if (projectRef) await context.handleNewThread(projectRef, { fresh: true });
+  else await startScratch();
 }
 
 /**

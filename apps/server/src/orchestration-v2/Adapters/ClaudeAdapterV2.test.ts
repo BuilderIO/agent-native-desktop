@@ -1,3 +1,4 @@
+import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -249,7 +250,9 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       resume: false,
       cwd: "/workspace",
       settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
+      disallowedTools: ["Bash", "mcp__claude_ai_Gmail__*"],
     });
+    assert.deepEqual(options.disallowedTools, ["Bash", "mcp__claude_ai_Gmail__*"]);
     assert.deepEqual(options.thinking, { type: "adaptive", display: "summarized" });
     assert.equal(options.extraArgs?.["thinking-display"], "summarized");
   });
@@ -545,7 +548,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
 
-  it("invalidates live-query reuse when MCP credentials rotate", () => {
+  it("invalidates live-query reuse when MCP credentials or workspace denies change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = mcpSessionFor(threadId);
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
@@ -568,6 +571,12 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
+    const workspaceKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+      ["mcp__claude_ai_Gmail__*"],
+    );
+    assert.notEqual(workspaceKey, initialKey);
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
@@ -899,8 +908,8 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
         let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-          settings: DEFAULT_CLAUDE_SETTINGS,
-          environment: {},
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--disallowedTools Bash" },
+          environment: { WORKSPACE_CONNECTOR_TEST: "kept" },
           attachmentsDir,
           fileSystem,
           path: yield* Path.Path,
@@ -957,6 +966,13 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
             runtimePolicy,
           }),
         );
+        assert.equal(openedOptions?.env?.WORKSPACE_CONNECTOR_TEST, "kept");
+        assert.isUndefined(openedOptions?.extraArgs?.disallowedTools);
+        assert.deepEqual(openedOptions?.disallowedTools, [
+          "Bash",
+          "mcp__claude_ai_Gmail__*",
+          "mcp__claude_ai_Google_Calendar__*",
+        ]);
         assert.equal(openedOptions?.permissionMode, "acceptEdits");
         const canUseTool = openedOptions?.canUseTool;
         assert.isFunction(canUseTool);
@@ -1003,7 +1019,24 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
         assert.equal((yield* Fiber.join(decision))?.behavior, "allow");
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            Layer.mock(AgentNativeApps.AgentNativeApps)({
+              find: () => undefined,
+              markRead: () => false,
+              trackHeld: () => false,
+              list: () =>
+                ["mail", "calendar"].map((app) => ({
+                  app,
+                  name: "Renamed",
+                  url: "https://example.invalid",
+                  profileId: app,
+                  mcpUrl: "https://example.invalid/mcp",
+                })),
+            }),
+          ),
         ),
       ),
     ),

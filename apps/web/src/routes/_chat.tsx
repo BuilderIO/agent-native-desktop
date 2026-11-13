@@ -1,3 +1,4 @@
+import { WorkspaceAppAutomation } from "../components/preview/WorkspaceAppAutomation";
 import {
   WorkspaceAppHost,
   WorkspaceAppLayout,
@@ -246,6 +247,7 @@ function ChatRouteLayout() {
   return (
     <WorkspaceAppLauncherProvider value={workspaceAppLauncher}>
       <>
+        <WorkspaceAppAutomation environmentId={primaryEnvironmentId} />
         {shownTarget?.kind === "server" && !modalOpen ? (
           <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
         ) : null}
