@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Random from "effect/Random";
+import { redactTurnGrant } from "./turnGrantRedaction.ts";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -203,16 +204,21 @@ async function rpc(
   fetchImpl: FetchLike,
   callerSignal?: AbortSignal,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  turnGrant?: string,
 ): Promise<unknown> {
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
   const transportError = (cause: unknown, requestSent = true) =>
     isAgentNativeAppError(cause)
-      ? cause
+      ? new AgentNativeAppError({
+          kind: cause.kind,
+          message: String(redactTurnGrant(cause.message, turnGrant)),
+          ...(cause.outcomeUnknown === undefined ? {} : { outcomeUnknown: cause.outcomeUnknown }),
+        })
       : new AgentNativeAppError({
           kind: "unavailable",
-          message: unreachableMessage(cause, timeoutMs),
+          message: String(redactTurnGrant(unreachableMessage(cause, timeoutMs), turnGrant)),
           outcomeUnknown: requestSent && !callerSignal?.aborted && !(cause instanceof SyntaxError),
         });
   let response: Response;
@@ -229,6 +235,9 @@ async function rpc(
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+          ...(method === "tools/call" && turnGrant
+            ? { "x-agent-native-turn-grant": turnGrant }
+            : {}),
         },
         body,
         signal,
@@ -262,9 +271,12 @@ async function rpc(
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
   if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
   if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
-  const reply = (await readJson(response).catch((error: unknown) => {
-    throw transportError(error);
-  })) as {
+  const reply = redactTurnGrant(
+    await readJson(response).catch((error: unknown) => {
+      throw transportError(error);
+    }),
+    turnGrant,
+  ) as {
     result?: unknown;
     error?: { message?: unknown };
   } | null;
@@ -353,6 +365,7 @@ export async function callAppTool(
   args: unknown,
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
+  turnGrant?: string,
 ): Promise<AppToolCallResult> {
   const result = (await rpc(
     connection,
@@ -361,6 +374,7 @@ export async function callAppTool(
     fetchImpl,
     signal,
     TOOL_CALL_TIMEOUT_MS,
+    turnGrant,
   )) as {
     content?: unknown;
     isError?: unknown;
