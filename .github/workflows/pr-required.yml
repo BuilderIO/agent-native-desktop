@@ -28,8 +28,12 @@ jobs:
       # path'. That is also the shape ci.yml would hit, and part of why it was never usable here. A plain clone with a cone-excluding sparse checkout
       # never looks at submodules, so the type check gets the source it needs and nothing else.
       - name: Check out the PR head
+        # The repository is private, so the clone authenticates with the workflow token. GitHub masks it in the log; it is scoped to this repo and this
+        # run, and it never reaches a step beyond the checkout.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          git clone --no-checkout --filter=blob:none "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" src
           cd src
           git sparse-checkout init --no-cone
           git sparse-checkout set '/*' '!/.repos/'
