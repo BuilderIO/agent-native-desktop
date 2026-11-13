@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+export const AppUpdateSuggestion = Schema.Struct({
+  label: Schema.String.check(Schema.isMaxLength(60), Schema.isPattern(/^Add [^\r\n]+\?$/)),
+  prompt: Schema.String.check(Schema.isMaxLength(300), Schema.isPattern(/\S/)),
+});
+export type AppUpdateSuggestion = typeof AppUpdateSuggestion.Type;
+
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;
 

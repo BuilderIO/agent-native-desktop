@@ -468,8 +468,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_call: McpToolAccess.actsAsCaller(({ app, tool, arguments: args, show }) =>
+  agent_native_app_call: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, tool, arguments: args, show } = input;
       const handlerStarted = yield* Clock.currentTimeMillis;
       const state = yield* connected(app);
       if (show !== undefined) {
@@ -634,10 +635,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };
-    }),
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
-  agent_native_app_open: McpToolAccess.actsAsCaller(({ app, path, click, type }) =>
+  agent_native_app_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, path, click, type } = input;
       const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
       const valid = yield* Effect.try(() => resolveWorkspaceAppPath(entry.url, path)).pipe(
@@ -666,6 +673,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         success: !("status" in result),
       });
       return result;
-    }),
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
 });
