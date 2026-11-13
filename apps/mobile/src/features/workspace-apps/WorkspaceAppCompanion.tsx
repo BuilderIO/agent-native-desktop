@@ -158,12 +158,23 @@ function CompanionPanel(props: {
       <View
         pointerEvents={bar ? "none" : "auto"}
         className={cn(
-          "overflow-hidden border-y border-border bg-sheet-solid",
+          "overflow-hidden rounded-t-[22px] border border-b-0 border-border bg-sheet-solid shadow-lg shadow-black/20",
           bar && "absolute inset-x-0 top-0 opacity-0",
         )}
         style={{ height }}
       >
-        <View className="h-10 flex-row items-center gap-1 border-b border-border px-3">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Collapse ${companion.name}`}
+          onPress={() => setCompanionMode(key, "bar")}
+          className="h-5 items-center justify-center"
+        >
+          <View className="h-1 w-9 rounded-full bg-border" />
+        </Pressable>
+        <View className="h-10 flex-row items-center gap-2 border-b border-border px-3">
+          <View className="size-6 items-center justify-center rounded-md bg-subtle">
+            <Text className="text-xs font-t3-bold text-foreground">{companion.name.charAt(0)}</Text>
+          </View>
           <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
             {companion.name}
           </Text>
@@ -233,7 +244,7 @@ function CompanionPanel(props: {
         {loadedId !== companion.loadId && notice === null ? (
           <View
             pointerEvents="none"
-            className="absolute inset-x-0 bottom-0 top-10 items-center justify-center bg-sheet-solid"
+            className="absolute inset-x-0 bottom-0 top-[60px] items-center justify-center bg-sheet-solid"
           >
             <Text className="text-xs text-foreground-muted">Loading {companion.name}…</Text>
           </View>
