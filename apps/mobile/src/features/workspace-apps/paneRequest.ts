@@ -97,7 +97,11 @@ export async function runPaneRequest(
       url,
       wholeApp: input.path === undefined,
     });
-    if (!guest) return fail("navigation_failed", "The app did not load. Retry opening it.");
+    if (!guest)
+      return fail(
+        "navigation_failed",
+        "The app is still loading in the pane. Retry opening it now.",
+      );
     let current = await snapshotOf(guest, input.baseUrl);
     if (current.signIn)
       return fail(
