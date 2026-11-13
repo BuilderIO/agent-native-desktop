@@ -39,6 +39,69 @@ const success = { content: [{ type: "text", text: "done" }] };
 
 describe("injected app schemas", () => {
   it.effect(
+    "resolves the own-calendar handle across threads without changing explicit targets",
+    () =>
+      Effect.gen(function* () {
+        const sent: unknown[] = [];
+        using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)).params.arguments);
+          return response(success);
+        });
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const input = {
+          operation: "create",
+          calendarId: "workspace-own-calendar",
+          attendees: [],
+          sendUpdates: "none",
+        };
+        const missing = yield* Effect.exit(
+          apps.call(entry, connection, "manage-event", input, caller),
+        );
+        expect(missing._tag).toBe("Failure");
+        expect(outbound).not.toHaveBeenCalled();
+        yield* apps.rememberPaneContext(entry, { calendarId: "opaque-own-id" });
+        yield* apps.call(entry, connection, "manage-event", input, caller);
+        yield* apps.call(entry, connection, "manage-event", input, {
+          ...caller,
+          threadId: ThreadId.make("new-chat"),
+        });
+        yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, calendarId: "explicit" },
+          caller,
+        );
+        yield* apps.rememberPaneContext(entry, { calendarId: "new-own-id" });
+        yield* apps.call(entry, connection, "manage-event", input, caller);
+        expect(sent).toEqual([
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "explicit" },
+          { ...input, calendarId: "new-own-id" },
+        ]);
+        const held = yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, attendees: ["guest@example.com"] },
+          caller,
+        );
+        expect(held.actionApproval?.arguments).toEqual({
+          ...input,
+          calendarId: "new-own-id",
+          attendees: ["guest@example.com"],
+        });
+        expect(outbound).toHaveBeenCalledTimes(4);
+        yield* apps.rememberPaneContext(entry, undefined);
+        expect(
+          (yield* Effect.exit(apps.call(entry, connection, "manage-event", input, caller)))._tag,
+        ).toBe("Failure");
+        expect(outbound).toHaveBeenCalledTimes(4);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
     "credits only connected apps delivered to this thread and preserves discovery for other tools",
     () =>
       Effect.gen(function* () {

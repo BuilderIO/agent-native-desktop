@@ -31,6 +31,11 @@ const toolInstructions = (availability: boolean | T3CodeToolAvailability): strin
     .join("\n\n");
 };
 
+const WORKSPACE_APP_BINDINGS = `Workspace app functions are already callable in exec. Use these bindings directly with the workspace guide; do not spend a separate exec on ALL_TOOLS or schema discovery first.
+tools.mcp__t3_code__agent_native_app_open({app: string, path?: string, click?: string, type?: string})
+tools.mcp__t3_code__agent_native_app_call({app: string, tool: string, arguments: object, show?: string})
+Await the call and text(result.structuredContent ?? result). Read status and pane before answering. If a binding is unavailable, discover it once.`;
+
 export interface CodexRuntimeInfo {
   readonly model: string;
   readonly workspaceApps?: string | undefined;
@@ -57,7 +62,13 @@ export function buildCodexAdditionalContext(
       value: buildRuntimeInstructions({ harness: "Codex", ...runtime, workspaceApps: undefined }),
     },
     ...(runtime.workspaceApps
-      ? { t3_code_workspace_apps: { kind: "application" as const, value: runtime.workspaceApps } }
+      ? {
+          t3_code_workspace_app_bindings: {
+            kind: "application" as const,
+            value: WORKSPACE_APP_BINDINGS,
+          },
+          t3_code_workspace_apps: { kind: "application" as const, value: runtime.workspaceApps },
+        }
       : {}),
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };

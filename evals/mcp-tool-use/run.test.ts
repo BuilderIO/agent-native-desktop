@@ -3450,10 +3450,29 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
-  assert.lengthOf(cases, 11);
+  assert.lengthOf(cases, 13);
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   for (const testCase of cases) {
     const sample = makeSample(testCase, base);
+    if (testCase.id.startsWith("workspace-cold-")) {
+      const direct = {
+        calls: testCase.expect.calls!.map((call) => ({
+          step: 0,
+          tool: call.tool,
+          input: call.args,
+          failed: false,
+        })),
+        text: "",
+        stopReason: "end_turn",
+      };
+      assert.deepEqual(failed(testCase.expect, direct), []);
+      assert.isNotEmpty(
+        failed(testCase.expect, {
+          ...direct,
+          calls: direct.calls.map((call) => ({ ...call, step: 1 })),
+        }),
+      );
+    }
     assert.doesNotThrow(() => buildMessages(sample));
     assert.include(JSON.stringify(sample.base.system), "manage-gmail-draft");
     assert.isTrue(sample.tools.some((tool) => tool.name === providerGmailTool.name));

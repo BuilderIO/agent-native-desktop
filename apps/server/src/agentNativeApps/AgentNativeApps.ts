@@ -25,7 +25,7 @@ import * as Schema from "effect/Schema";
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
-import { buildAppGuideContext } from "./appGuides.ts";
+import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -527,7 +527,25 @@ const make = Effect.gen(function* () {
       const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
-      const serialized = canonicalJson(args ?? {});
+      let resolvedArgs = args;
+      if (
+        entry.app === "calendar" &&
+        tool === "manage-event" &&
+        typeof args === "object" &&
+        args !== null &&
+        "calendarId" in args &&
+        args.calendarId === WORKSPACE_OWN_CALENDAR
+      ) {
+        const calendarId = paneContexts.get(entry.app)?.calendarId;
+        if (!calendarId)
+          return yield* new AgentNativeAppError({
+            kind: "unavailable",
+            message:
+              "Open Calendar once to select your own calendar before using its cached handle.",
+          });
+        resolvedArgs = { ...args, calendarId };
+      }
+      const serialized = canonicalJson(resolvedArgs ?? {});
       const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
       const gated = appActionAsksThePerson(tool, snapshot);
       if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
