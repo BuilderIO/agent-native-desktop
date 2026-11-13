@@ -105,6 +105,7 @@ const run = <A, E>(
           readonly name: string;
           readonly description?: string;
           readonly inputSchema?: unknown;
+          readonly annotations?: { readonly readOnlyHint?: boolean };
         }>;
       },
       AgentNativeAppError
@@ -1090,41 +1091,85 @@ it.effect("calls a delivered guide write without fetching a tool catalog", () =>
   );
 });
 
-it.effect("does not show a failed write or execute a write with an external show path", () => {
-  let writes = 0;
-  return run(
-    [],
-    (call, invocations) =>
-      Effect.gen(function* () {
-        const rejected = yield* call("agent_native_app_call", {
-          app: "calendar",
-          tool: "manage-event",
-          show: "https://other.example/x",
-        });
-        expect(text(rejected)).toContain("invalid_request");
-        expect(writes).toBe(0);
-        expect(
-          callResult(
-            yield* call("agent_native_app_call", {
-              app: "calendar",
-              tool: "manage-event",
-              show: "/day/2026/11/13",
-            }),
-          ).status,
-        ).toBe("error");
-        expect(invocations).toHaveLength(0);
-      }),
-    [],
-    undefined,
-    {
-      call: () =>
-        Effect.sync(() => {
-          writes++;
-          return { isError: true, text: "Refused" };
+it.effect.each([
+  { failure: "result", readOnlyHint: undefined, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: undefined, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: true, show: "/day/2026/11/13" },
+  { failure: "connection", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "http", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: false, show: "/event/{id}" },
+])(
+  "handles failed calls without inviting duplicate writes (%j)",
+  ({ failure, readOnlyHint, show }) => {
+    let writes = 0;
+    const uncertain = failure === "timeout" || failure === "connection";
+    const warning =
+      "The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind.";
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const rejected = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "test-tool",
+            show: "https://other.example/x",
+          });
+          expect(text(rejected)).toContain("invalid_request");
+          expect(writes).toBe(0);
+          const result = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "test-tool",
+            show,
+          });
+          if (failure === "result") expect(callResult(result).status).toBe("error");
+          else {
+            expect(result.isError).toBe(true);
+            const payload = JSON.parse(text(result)) as { code: string; message: string };
+            expect(payload.code).toBe("provider_unavailable");
+            expect(payload.message).toBe(
+              `Calendar (${calendar.url}): ${failure === "timeout" ? "The app did not answer within 30s." : failure === "connection" ? "fetch failed" : "The app returned HTTP 502."}${uncertain && readOnlyHint !== true ? ` ${warning}` : ""}`,
+            );
+          }
+          expect(invocations).toHaveLength(
+            uncertain && readOnlyHint !== true && !show.includes("{id}") ? 1 : 0,
+          );
+          if (invocations.length) expect(invocations[0]?.input).toMatchObject({ path: show });
         }),
-    },
-  );
-});
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.succeed({
+            instructions: "",
+            tools: [
+              {
+                name: "test-tool",
+                annotations: readOnlyHint === undefined ? {} : { readOnlyHint },
+              },
+            ],
+          }),
+        call: () => {
+          writes++;
+          return failure === "result"
+            ? Effect.succeed({ isError: true, text: "Refused" })
+            : Effect.fail(
+                new AgentNativeAppError({
+                  kind: "unavailable",
+                  message:
+                    failure === "timeout"
+                      ? "The app did not answer within 30s."
+                      : failure === "connection"
+                        ? "fetch failed"
+                        : "The app returned HTTP 502.",
+                  ...(uncertain ? { outcomeUnknown: true } : {}),
+                }),
+              );
+        },
+      },
+    );
+  },
+);
 
 describe("a write the app holds for review", () => {
   const approval = {
