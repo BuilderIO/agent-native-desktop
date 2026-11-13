@@ -25,7 +25,7 @@ import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistr
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 
-const PEEK_FRACTION = 0.55;
+const BOTTOM_GAP = 6;
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
 const OTHER_SITE = "That link opens another site, which this panel does not open.";
 const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
@@ -41,6 +41,10 @@ export function WorkspaceAppCompanion(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly top: number;
+  /** Height the composer takes at the bottom; the app stops above it. */
+  readonly bottomReserve: number;
+  /** The agent's newest reply, shown as a bubble over the app. */
+  readonly latestReply: string | null;
 }) {
   const { environmentId, threadId, top } = props;
   const key = companionKey(environmentId, threadId);
@@ -63,13 +67,23 @@ export function WorkspaceAppCompanion(props: {
 
   if (!focused) return null;
   if (!companion) return <AppPicker companionKey={key} top={top + HEADER_CLEARANCE} />;
-  return <CompanionPanel companionKey={key} companion={companion} top={top + HEADER_CLEARANCE} />;
+  return (
+    <CompanionPanel
+      companionKey={key}
+      companion={companion}
+      top={top + HEADER_CLEARANCE}
+      bottomReserve={props.bottomReserve}
+      latestReply={props.latestReply}
+    />
+  );
 }
 
 function CompanionPanel(props: {
   readonly companionKey: string;
   readonly companion: Companion;
   readonly top: number;
+  readonly bottomReserve: number;
+  readonly latestReply: string | null;
 }) {
   const { companionKey: key, companion, top } = props;
   const { height: windowHeight } = useWindowDimensions();
@@ -77,6 +91,7 @@ function CompanionPanel(props: {
   const [notice, setNotice] = useState<string | null>(null);
   const googleInFlight = useRef(false);
   const [loadedId, setLoadedId] = useState(0);
+  const [replyOpen, setReplyOpen] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
   useEffect(() => {
     const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
@@ -106,10 +121,11 @@ function CompanionPanel(props: {
       });
   };
 
-  const peekHeight = Math.round(windowHeight * PEEK_FRACTION);
+  // The app takes everything between the header and the composer; full also covers the composer.
+  const peekHeight = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
   const expanded = companion.mode === "full";
   const bar = companion.mode === "bar";
-  const height = expanded ? windowHeight - top - 120 : peekHeight;
+  const height = expanded ? windowHeight - top - 40 : peekHeight;
   const origin = new URL(companion.baseUrl).origin;
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
@@ -138,7 +154,7 @@ function CompanionPanel(props: {
       <View
         pointerEvents={bar ? "none" : "auto"}
         className={cn(
-          "mx-2 overflow-hidden rounded-2xl border border-border bg-sheet-solid shadow-md shadow-black/20",
+          "overflow-hidden border-y border-border bg-sheet-solid",
           bar && "absolute inset-x-0 top-0 opacity-0",
         )}
         style={{ height }}
@@ -198,6 +214,18 @@ function CompanionPanel(props: {
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
+        {props.latestReply !== null && notice === null && !expanded ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Latest reply"
+            onPress={() => setReplyOpen((value) => !value)}
+            className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5 shadow-md shadow-black/20"
+          >
+            <Text className="text-sm text-foreground" numberOfLines={replyOpen ? 12 : 3}>
+              {props.latestReply}
+            </Text>
+          </Pressable>
+        ) : null}
         {loadedId !== companion.loadId && notice === null ? (
           <View
             pointerEvents="none"
