@@ -66,7 +66,6 @@ vi.mock("../../state/server", async () => {
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => serverDecision }));
 vi.mock("@agent-native/shell", () => ({
   decideWorkspaceAppApproval: decideApproval,
-  refreshWorkspaceApps: vi.fn(),
   useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
   useWorkspaceAppApprovalAvailable: appAvailable,
   shellAppKey: (entry: { workspaceId: string; appId: string }) =>

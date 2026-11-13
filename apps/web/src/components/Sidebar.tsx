@@ -3325,15 +3325,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
-                        const isCard =
-                          section === "active" || section === "pinned" || section === "working";
                         const rowVariant = folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                          : "slim";
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3649,7 +3645,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
         <AppCatalog
           entries={shellAppEntries}
-          onOpen={openWorkspaceApp}
+          onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
           selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         />
       </SidebarContent>

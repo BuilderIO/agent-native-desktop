@@ -1,9 +1,13 @@
+import type { WorkspaceAppPaneResult } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import { appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
 import {
   summarizeDescription,
   type AgentNativeAppConnection,
@@ -76,25 +80,77 @@ const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (app: stri
   return { apps, entry };
 });
 
-const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
+const openApprovalInPane = Effect.fn("AgentNativeAppsToolkit.openApprovalInPane")(function* (
   url: string,
-  profileId: string,
 ) {
-  // Opening an app's own pane is a thread-scoped UI action, not browser automation: it needs a
-  // calling thread, not the browser/preview capability that a thread without a project does not
-  // carry. Driving that pane afterwards still needs the capability, so nothing is widened there.
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Connecting an app");
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  yield* broker.invoke({
+    scope,
+    operation: "open",
+    input: { url, open: true, show: true, reuseExistingTab: true },
+  });
+  return true;
+});
+
+const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  path?: string,
+  click?: string,
+  type?: string,
+  toolDone?: string,
+) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
-  const open = (input: { readonly profileId?: string }) =>
-    broker.invoke({
+  return yield* broker
+    .invoke<WorkspaceAppPaneResult>({
       scope,
-      operation: "open",
-      input: { url, ...input, open: true, show: true, reuseExistingTab: true },
-    });
-  // The browser pane lists only its own profiles, never app sessions; the user signs in there instead.
-  yield* open({ profileId }).pipe(Effect.catch(() => open({})));
-  return true;
+      operation: "workspaceApp",
+      timeoutMs: 6000,
+      updateCurrentTab: false,
+      input: {
+        app: entry.app,
+        baseUrl: entry.url,
+        ...(toolDone === undefined ? {} : { toolDone }),
+        ...(path === undefined ? {} : { path }),
+        ...(click === undefined ? {} : { click }),
+        ...(type === undefined ? {} : { type }),
+      },
+    })
+    .pipe(
+      Effect.catchTags({
+        PreviewAutomationNoAvailableHostError: () =>
+          Effect.succeed({
+            app: entry.app,
+            status: "error" as const,
+            code: "pane_not_available" as const,
+            message:
+              "The workspace app pane is not available here. Use this app's tools instead (web and mobile cannot read desktop panes).",
+          }),
+      }),
+    );
+});
+
+const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  tool: string,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.thread) return;
+  const scope = yield* McpInvocationContext.requireThreadScope(
+    invocation,
+    "Refreshing an app pane",
+  );
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  return yield* broker.invoke<WorkspaceAppPaneResult>({
+    scope,
+    operation: "workspaceApp",
+    input: { app: entry.app, baseUrl: entry.url, toolDone: tool },
+    updateCurrentTab: false,
+    timeoutMs: 3500,
+  });
 });
 
 const parseJson = (text: string): unknown => {
@@ -212,7 +268,9 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
 ) {
   const { apps, entry } = yield* findApp(app);
-  const outcome = yield* apps.connect(entry, openInPane).pipe(Effect.mapError(failureFor(entry)));
+  const outcome = yield* apps
+    .connect(entry, openApprovalInPane)
+    .pipe(Effect.mapError(failureFor(entry)));
   if (outcome.status === "needs_approval")
     return {
       apps,
@@ -410,20 +468,45 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_call: McpToolAccess.actsAsCaller(({ app, tool, arguments: args }) =>
+  agent_native_app_call: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, tool, arguments: args, show } = input;
+      const handlerStarted = yield* Clock.currentTimeMillis;
       const state = yield* connected(app);
+      if (show !== undefined) {
+        const valid = yield* Effect.try(() =>
+          resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
+        ).pipe(Effect.option);
+        if (Option.isNone(valid))
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Use a show path within this app's own origin and base path.",
+          });
+      }
       if (state.approval) return state.approval;
-      const described = yield* state.apps
-        .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failureFor(state.entry)));
-      const definition = described.tools.find((candidate) => candidate.name === tool);
+      const guideReadonly = appGuideToolReadonly(state.entry.app, tool);
+      const guideDelivered =
+        guideReadonly === undefined
+          ? undefined
+          : state.apps.markRead(yield* callerScope, state.entry, tool);
+      const definition = guideDelivered
+        ? {
+            name: tool,
+            annotations: { readOnlyHint: guideReadonly },
+            description: undefined,
+            inputSchema: undefined,
+          }
+        : (yield* state.apps
+            .describe(state.entry, state.connection)
+            .pipe(Effect.mapError(failureFor(state.entry)))).tools.find(
+            (candidate) => candidate.name === tool,
+          );
       // Write tools carry the app's authoring rules (canvas size, required markup) in their
       // descriptions; a model that guesses arguments from the summary never sees them.
       if (
         definition !== undefined &&
         definition.annotations?.readOnlyHint !== true &&
-        !state.apps.markRead(yield* callerScope, state.entry, tool)
+        !(guideDelivered ?? state.apps.markRead(yield* callerScope, state.entry, tool))
       )
         return {
           status: "error" as const,
@@ -431,9 +514,21 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
       const caller = yield* actionCaller;
-      const call = state.apps
-        .call(state.entry, state.connection, tool, args ?? {}, caller)
-        .pipe(Effect.mapError(failureFor(state.entry)));
+      const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
+        Effect.catchTags({
+          AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
+            const uncertainWrite =
+              error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
+            if (uncertainWrite && show !== undefined && !show.includes("{id}"))
+              yield* openInPane(state.entry, show).pipe(Effect.ignore);
+            const failure = failureFor(state.entry)(error);
+            return yield* new OrchestratorMcpFailure({
+              ...failure,
+              message: `${failure.message}${uncertainWrite ? " The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind." : ""}`,
+            });
+          }),
+        }),
+      );
       const scope = yield* callerScope;
       const track = (held: boolean) =>
         state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);
@@ -448,6 +543,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         tool,
         message: `${state.entry.name} is waiting for the user to approve ${tool}. An Approve button is shown to them in this chat. Stop here and tell them in one short line; when they say it is approved, call the same tool again with exactly the same arguments.`,
       });
+      const callStarted = yield* Clock.currentTimeMillis;
       let result = yield* call;
       if (result.actionApproval !== undefined) return needsApproval(result.actionApproval);
       const preCleared = result.preCleared === true;
@@ -483,26 +579,105 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 message: `${state.entry.name} is clearing ${result.approval.actionName}; no further action from the user is needed. Call the same tool again now with exactly the same arguments.`,
               }),
         };
+      const writeFinished = yield* Clock.currentTimeMillis;
+      let pane: WorkspaceAppPaneResult | undefined;
+      if (
+        !result.isError &&
+        (show !== undefined || definition?.annotations?.readOnlyHint !== true)
+      ) {
+        const showResult = Effect.gen(function* () {
+          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool);
+          const data = result.structured ?? parseJson(result.text);
+          const id =
+            typeof data === "object" && data !== null && "id" in data && typeof data.id === "string"
+              ? data.id
+              : result.text.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
+          if (show.includes("{id}") && !id)
+            return {
+              app: state.entry.app,
+              status: "error" as const,
+              code: "invalid_request" as const,
+              message:
+                "The write succeeded but its receipt has no result id for show. Do not repeat the write.",
+            };
+          return yield* openInPane(
+            state.entry,
+            show.replaceAll("{id}", encodeURIComponent(id ?? "")),
+            undefined,
+            undefined,
+            definition?.annotations?.readOnlyHint === true ? undefined : tool,
+          );
+        });
+        pane = yield* showResult.pipe(
+          Effect.orElseSucceed(() => ({
+            app: state.entry.app,
+            status: "error" as const,
+            code: "pane_not_available" as const,
+            message:
+              "The write succeeded but its pane could not be refreshed here. Do not repeat the write.",
+          })),
+        );
+        if (pane && !("status" in pane) && pane.context !== undefined)
+          yield* state.apps.rememberPaneContext(state.entry, pane.context);
+      }
+      const paneFinished = yield* Clock.currentTimeMillis;
+      yield* Effect.logInfo("workspace app call timing", {
+        app: state.entry.app,
+        tool,
+        preflightMs: callStarted - handlerStarted,
+        remoteMs: writeFinished - callStarted,
+        paneMs: paneFinished - writeFinished,
+        success: !result.isError,
+      });
       return {
         status: result.isError ? ("error" as const) : ("ok" as const),
         text: result.text,
+        ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };
-    }),
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
-  agent_native_app_open: McpToolAccess.actsAsCaller(({ app, url }) =>
+  agent_native_app_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, path, click, type } = input;
+      const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
-      const target = url ?? entry.url;
-      if (new URL(target).origin !== new URL(entry.url).origin)
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: `That link is not on ${entry.name} (${new URL(entry.url).origin}).`,
-        });
-      // No silent coercion: a failure to open the pane maps to a typed failure the caller can
-      // read (missing preview capability, broker error, unknown profile), never "unavailable".
-      yield* openInPane(target, entry.profileId).pipe(Effect.mapError(openFailure(entry)));
-      return { status: "opened" as const, url: target };
-    }),
+      const valid = yield* Effect.try(() => resolveWorkspaceAppPath(entry.url, path)).pipe(
+        Effect.option,
+      );
+      if (Option.isNone(valid)) {
+        return {
+          app: entry.app,
+          status: "error" as const,
+          code: "invalid_request" as const,
+          message: "Use a path within this app's own origin and base path.",
+        };
+      }
+      const result = yield* openInPane(entry, path, click, type).pipe(
+        Effect.mapError(openFailure(entry)),
+      );
+      if (!("status" in result)) {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        yield* apps.rememberPaneContext(entry, result.context);
+      }
+      const finished = yield* Clock.currentTimeMillis;
+      yield* Effect.logInfo("workspace app pane", {
+        app: entry.app,
+        durationMs: finished - started,
+        navigated: path !== undefined,
+        success: !("status" in result),
+      });
+      return result;
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
 });

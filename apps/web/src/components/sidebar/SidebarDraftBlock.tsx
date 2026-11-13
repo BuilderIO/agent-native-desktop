@@ -105,7 +105,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     onDiscard(draftId);
   };
   return (
-    <li className="list-none py-0.5">
+    <li className="list-none">
       <div
         role="treeitem"
         tabIndex={-1}
@@ -121,13 +121,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
-        <span className="sr-only">{preview}</span>
-        <div className="relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
-          <div className="flex h-5 min-w-0 items-center gap-1.5">
+        <span className="sr-only">{metaLabel ?? preview}</span>
+        <div className="relative z-10 flex h-9 items-center px-2.5">
+          <div className="flex h-5 min-w-0 flex-1 items-center gap-2.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
             {metaIcon}
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label">
-              {metaLabel}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">
+              {preview}
             </span>
             <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end">
               <Tooltip>
@@ -146,9 +146,6 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                 <TooltipPopup side="top">Discard draft</TooltipPopup>
               </Tooltip>
             </span>
-          </div>
-          <div aria-hidden className="mt-0.5 truncate text-sm font-medium text-foreground/90">
-            {preview}
           </div>
         </div>
       </div>

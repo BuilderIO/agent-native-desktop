@@ -1,3 +1,4 @@
+import { SidebarThreadLeadingIcon } from "./SidebarThreadLeadingIcon";
 import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
@@ -1257,18 +1258,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
               {accessibleTitle}
-              {inFolder ? null : (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center transition-opacity",
-                    (!props.isActive || variantAction === "unsettle") &&
-                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                  )}
-                >
-                  {props.project ? (
-                    <ProjectFavicon project={props.project} className="size-4" />
-                  ) : null}
-                </span>
+              {multiline ? null : (
+                <SidebarThreadLeadingIcon
+                  thread={thread}
+                  providerEntryByInstanceId={props.providerEntryByInstanceId}
+                />
               )}
               {draftIndicator}
               {title}

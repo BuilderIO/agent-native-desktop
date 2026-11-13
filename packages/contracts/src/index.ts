@@ -73,3 +73,5 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./agentNativeApps.ts";
+
+export * from "./workspaceAppPath.ts";

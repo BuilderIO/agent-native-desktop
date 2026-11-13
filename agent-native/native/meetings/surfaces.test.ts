@@ -27,6 +27,7 @@ function fixture(
     documentlessJavaScriptNeverSettles?: boolean;
   } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
+  clientInCall?: () => Promise<boolean>,
 ) {
   let owner = true,
     destroyed = 0,
@@ -178,6 +179,7 @@ function fixture(
       joinOpens.push(url);
       return launchMeeting?.(url);
     },
+    ...(clientInCall ? { meetingClientInCall: clientInCall } : {}),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -2785,5 +2787,178 @@ NodeTest.test("an idle state without a warning still clears the pill", async () 
   const before = pill.hidden;
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.ok(pill.hidden > before, "no warning and no recording still hides it");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a notice with no join link says it takes the note without a meeting app",
+  async () => {
+    // The reported three call states: the log has to distinguish "opened the meeting link" from
+    // "started the note and touched no meeting app", or a readback cannot tell which control fired.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA no link", "started");
+    const notice = f.windows[0]!;
+    NodeAssert.deepEqual(f.joinOpens, [], "no link to open");
+    notice.navigate(notice.action("start"));
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.deepEqual(f.logLines, ["notice: starting the note without a meeting link"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "a meeting launch that lands after the notice went away says the note did not start",
+  async () => {
+    // The half-applied press is the reported failure: the meeting client comes up, the note never
+    // starts, and nothing says so. The line is the only way a readback can see it.
+    let finish!: () => void;
+    const launched = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
+    await f.surfaces.showAskToRecord(
+      "QA stale launch",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    f.surfaces.dispose();
+    finish();
+    await launched;
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    NodeAssert.deepEqual(f.calls, [], "the note never starts once the surface is gone");
+    NodeAssert.ok(
+      f.logLines.includes(
+        "notice: the press did not start the note; the launch settled after the notice went away",
+      ),
+      `expected the stale-launch line, got ${JSON.stringify(f.logLines)}`,
+    );
+  },
+);
+
+NodeTest.test("a launch that settles while the notice is still up logs no stop line", async () => {
+  // The stop line must mean "this press did not start the note". The desktop host resolves its launch
+  // promise whether or not a link opened, so a successful press must not emit it.
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => Promise.resolve());
+  await f.surfaces.showAskToRecord(
+    "QA settling launch",
+    "started",
+    undefined,
+    "Call",
+    true,
+    undefined,
+    "Call",
+    "https://meeting.example/test",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts");
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("the press did not start the note")),
+    false,
+    `a successful press must not log a stop line: ${JSON.stringify(f.logLines)}`,
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the call offer's Take notes press names its own surface in the log", async () => {
+  // The offer card is the other place a "Take notes" press can happen with no meeting link. Its line
+  // must not read as the notice window's, and it must not be silent.
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA offer", "started", undefined, undefined, false);
+  const offer = f.windows[0]!;
+  offer.navigate(offer.action("start"));
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts from the card");
+  NodeAssert.ok(
+    f.logLines.includes("offer: starting the note without a meeting link"),
+    `expected the offer line, got ${JSON.stringify(f.logLines)}`,
+  );
+  NodeAssert.equal(
+    f.logLines.some((line) => line.startsWith("notice: starting the note")),
+    false,
+    "the card's line must not read as the notice window's",
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a press on the notice does not reopen a client that is already in a call",
+  async () => {
+    // Steve's report (row 280): pressing the notice's control opened the meeting app again even when he was
+    // already in the call. When the host says the client is in a call, the note starts and the link is not
+    // reopened; the log says which of the two happened.
+    const f = fixture(
+      false,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      {},
+      undefined,
+      async () => true,
+    );
+    await f.surfaces.showAskToRecord(
+      "QA in call",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      "https://us02web.zoom.us/j/1234567890?pwd=private-join-token",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.deepEqual(f.joinOpens, [], "the meeting link is NOT reopened");
+    NodeAssert.deepEqual(f.calls, ["start"], "and the note still starts exactly once");
+    NodeAssert.ok(
+      f.logLines.includes(
+        "notice: us02web.zoom.us is already in a call; starting the note without reopening it",
+      ),
+      `expected the in-call line, got ${JSON.stringify(f.logLines)}`,
+    );
+    NodeAssert.equal(
+      f.logLines.some((line) => line.includes("private-join-token")),
+      false,
+      "the join token never reaches the log",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("when the client is not in a call the press opens the link, as before", async () => {
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {},
+    undefined,
+    async () => false,
+  );
+  await f.surfaces.showAskToRecord(
+    "QA not in call",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://us02web.zoom.us/j/1234567890",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.equal(f.joinOpens.length, 1, "the link is opened once");
+  NodeAssert.deepEqual(f.calls, ["start"], "the note starts");
   f.surfaces.dispose();
 });

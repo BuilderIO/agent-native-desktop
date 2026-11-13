@@ -1,3 +1,4 @@
+import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
@@ -23,6 +24,8 @@ import * as Schema from "effect/Schema";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
+
+import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -140,6 +143,11 @@ const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
 export class AgentNativeApps extends Context.Service<
   AgentNativeApps,
   {
+    readonly rememberPaneContext: (
+      entry: AgentNativeAppEntry,
+      context: WorkspaceAppPaneContext | undefined,
+    ) => Effect.Effect<void>;
+    readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
@@ -227,6 +235,7 @@ const make = Effect.gen(function* () {
     }
   >();
   const read = new Set<string>();
+  const paneContexts = new Map<string, WorkspaceAppPaneContext>();
   const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
   const appReviews = new Map<string, AppReview>();
@@ -353,6 +362,26 @@ const make = Effect.gen(function* () {
   });
 
   return AgentNativeApps.of({
+    rememberPaneContext: Effect.fn("AgentNativeApps.rememberPaneContext")(
+      function (entry, context) {
+        return Effect.sync(() => {
+          if (context === undefined) paneContexts.delete(entry.app);
+          else paneContexts.set(entry.app, context);
+        });
+      },
+    ),
+    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
+      const connected = yield* Effect.filter(entries, (entry) =>
+        stored(entry).pipe(Effect.map(Option.isSome)),
+      );
+      const context = buildAppGuideContext(
+        connected.map((entry) => ({ ...entry, context: paneContexts.get(entry.app) })),
+      );
+      for (const { app, tools } of context.deliveredTools) {
+        for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
+      }
+      return context.text;
+    }),
     list: () => entries,
     find: (app) => {
       const key = app.trim().toLowerCase();
@@ -498,7 +527,25 @@ const make = Effect.gen(function* () {
       const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
-      const serialized = canonicalJson(args ?? {});
+      let resolvedArgs = args;
+      if (
+        entry.app === "calendar" &&
+        tool === "manage-event" &&
+        typeof args === "object" &&
+        args !== null &&
+        "calendarId" in args &&
+        args.calendarId === WORKSPACE_OWN_CALENDAR
+      ) {
+        const calendarId = paneContexts.get(entry.app)?.calendarId;
+        if (!calendarId)
+          return yield* new AgentNativeAppError({
+            kind: "unavailable",
+            message:
+              "Open Calendar once to select your own calendar before using its cached handle.",
+          });
+        resolvedArgs = { ...args, calendarId };
+      }
+      const serialized = canonicalJson(resolvedArgs ?? {});
       const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
       const gated = appActionAsksThePerson(tool, snapshot);
       if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)

@@ -1,4 +1,3 @@
-import { refreshWorkspaceApps } from "@agent-native/shell";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
@@ -41,8 +40,7 @@ export function ThreadAppApprovals({
       lastRefreshKey.current = refreshKey;
       if (refreshKey !== "[]") refresh();
     }
-    if (docked && refreshKey !== "[]") refreshWorkspaceApps();
-  }, [refreshKey, refresh, docked]);
+  }, [refreshKey, refresh]);
   const scheduleExpiry = useEffectEvent((tickAt: number, expiresAt: number) => {
     const timer = setTimeout(
       () => {

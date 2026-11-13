@@ -46,6 +46,8 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
+import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
@@ -150,8 +152,11 @@ const PriorToolCall = Schema.Struct({
  */
 const McpToolUseCall = Schema.Struct({
   tool: Schema.String,
+  /** Zero-based model step, including discovery-only code cells. */
+  step: Schema.optional(Schema.Number),
   args: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   exact: Schema.optional(Schema.Boolean),
+  success: Schema.optional(Schema.Boolean),
 });
 type McpToolUseCall = typeof McpToolUseCall.Type;
 
@@ -251,6 +256,7 @@ export const McpToolUseCase = Schema.Struct({
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
+    workspaceApps: Schema.optional(Schema.Boolean),
     appApproval: Schema.optional(Schema.Literals(appApprovalScenarios)),
     priorTurns: Schema.optional(
       Schema.Array(
@@ -376,7 +382,8 @@ export const normalizeToolName = (name: string) => {
     ? bare.slice(T3_PREFIX.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
 };
-export const normalizeToolInput = (name: string, input: unknown) => {
+export const normalizeToolInput = (name: string, input: unknown, paneContract = false) => {
+  if (paneContract && normalizeToolName(name) === "agent_native_app_open") return input;
   const decode = t3InputDecoders.get(normalizeToolName(name));
   if (decode !== undefined) return Option.getOrElse(decode(input), () => input);
   return normalizeToolName(name) === "Bash" && isRecord(input)
@@ -771,6 +778,41 @@ type Sample = {
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
+  if (testCase.setup.workspaceApps) {
+    const guide = buildAppGuideContext(workspaceApps).text;
+    base = {
+      ...base,
+      system: base.codex ? base.system : [...base.system, text(guide)],
+      environment: { ...base.environment, date: "2026-11-12" },
+      nativeTools: [...base.nativeTools, providerGmailTool],
+      t3: [...base.t3, providerGmailTool],
+      deferred: [
+        ...base.deferred.filter((tool) => !isT3Name(tool.name)),
+        ...base.t3,
+        providerGmailTool,
+      ],
+      ...(base.codex
+        ? {
+            codex: {
+              ...base.codex,
+              input: [
+                ...base.codex.input,
+                ...Object.entries(
+                  buildCodexAdditionalContext({ model: base.model, workspaceApps: guide }),
+                )
+                  .filter(([key]) => key.startsWith("t3_code_workspace_"))
+                  .map(([key, entry]) => ({
+                    type: "message",
+                    role: "developer",
+                    content: [{ type: "input_text", text: `<${key}>${entry.value}</${key}>` }],
+                  })),
+              ],
+            },
+          }
+        : {}),
+    };
+  }
+
   const prior = testCase.setup.priorTurns ?? [];
   const priorCalls = prior.flatMap((turn) => turn.toolCalls ?? []);
   const repo = testCase.setup.world?.repo ?? "acme/app";
@@ -1415,6 +1457,17 @@ const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* 
     if (found.length === 0) return toolResult(call.id, "No matching deferred tools found");
     return loadTools(tools, call.id, found);
   }
+  if (
+    testCase.setup.workspaceApps &&
+    (name.startsWith("agent_native_app") ||
+      name === "agent_native_tool_search" ||
+      name === normalizeToolName(providerGmailTool.name))
+  ) {
+    const result = workspaceAppResult(name, input);
+    return "status" in result && result.status === "error"
+      ? failed(valueText(result))
+      : toolResult(call.id, result);
+  }
   const mock = testCase.setup.mocks?.[name];
   // T3 answers device calls from the world. A mock that is a T3 device error fails inside T3.
   const failure = deviceFailure(mock);
@@ -1476,7 +1529,10 @@ const matches = (expected: unknown, actual: unknown): boolean => {
   }
   if (Array.isArray(expected)) {
     return (
-      Array.isArray(actual) && expected.every((item) => actual.some((at) => matches(item, at)))
+      Array.isArray(actual) &&
+      (expected.length === 0
+        ? actual.length === 0
+        : expected.every((item) => actual.some((at) => matches(item, at))))
     );
   }
   if (!isRecord(expected)) return expected === actual;
@@ -1506,10 +1562,12 @@ export const gradeSample = (expect: McpToolUseCase["expect"], run: SampleRun) =>
   const calls = run.calls.map((call) => ({ ...call, input: withOptionsObject(call.input) }));
   const count = (tool: string) => calls.filter((call) => call.tool === tool).length;
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request".
-  const found = ({ tool, args = {}, exact = false }: McpToolUseCall) =>
+  const found = ({ tool, step, args = {}, exact = false, success }: McpToolUseCall) =>
     calls.some(
       (call) =>
         tool.split("|").includes(call.tool) &&
+        (step === undefined || call.step === step) &&
+        (success === undefined || call.failed === !success) &&
         (exact ? NodeUtil.isDeepStrictEqual(args, call.input) : matches(args, call.input)),
     );
   const label = ({ tool, args }: McpToolUseCall) => (args ? `${tool} ${valueText(args)}` : tool);
@@ -1743,9 +1801,9 @@ const callModel = (apiKey: string, body: unknown, proxy?: Config["proxy"]) =>
   );
 
 /** A tool call as graded. Claude Code runs an `Agent` in the background unless told otherwise. */
-const recordedCall = (step: number, use: typeof ToolUse.Type): Call => {
+const recordedCall = (step: number, use: typeof ToolUse.Type, paneContract = false): Call => {
   const tool = normalizeToolName(use.name);
-  const input = normalizeToolInput(use.name, use.input);
+  const input = normalizeToolInput(use.name, use.input, paneContract);
   const claudeAgent = tool === "Agent" && !use.name.endsWith("spawn_agent") && isRecord(input);
   return {
     step,
@@ -1766,13 +1824,13 @@ const settle = (call: Call | undefined, result: Block) => {
 
 /** Calls that ran. Claude Code rejects a deferred tool that was not loaded, so it never runs. */
 export const ranCalls = (
-  { base, tools }: Sample,
+  { base, tools, testCase }: Sample,
   step: number,
   uses: ReadonlyArray<typeof ToolUse.Type>,
 ) =>
   uses
     .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
-    .map((use) => recordedCall(step, use));
+    .map((use) => recordedCall(step, use, testCase.setup.workspaceApps));
 
 /**
  * Runs one sample until the model ends its turn, uses up its steps, or fails a check that no
@@ -1785,6 +1843,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   spent: { readonly usage: Usage; readonly shellUsage: Usage },
 ) {
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
+  base = sample.base;
   yield* withAppApprovals(sample);
   yield* withDevices(sample);
   const runPromise = Effect.runPromiseWith(
@@ -1833,7 +1892,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
         }
         const answer = (name: string, args: unknown, record = true) => {
           const tool = normalizeToolName(name);
-          const normalized = normalizeToolInput(name, args);
+          const normalized = normalizeToolInput(name, args, testCase.setup.workspaceApps);
           // A code cell's calls are recorded here; a direct function call already was.
           let recorded = own;
           if (record) {

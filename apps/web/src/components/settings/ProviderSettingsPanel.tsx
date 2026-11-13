@@ -1,3 +1,4 @@
+import { Switch } from "../ui/switch";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -1095,6 +1096,23 @@ export function EnvironmentProviderSettings({
             )}
           </div>
         </SettingsGroup>
+      </SettingsSection>
+
+      <SettingsSection title="Workspace apps">
+        <SettingsRow
+          {...searchableSetting("prefer-workspace-mail-and-calendar")}
+          description="In new or resumed chats, use workspace Mail and Calendar when available. Other connectors stay available."
+          control={
+            <Switch
+              aria-label="Use my workspace Mail and Calendar instead of the model’s own connectors"
+              checked={settings.preferWorkspaceMailAndCalendar}
+              disabled={readOnly || !canWriteSettings}
+              onCheckedChange={(enabled) =>
+                updateSettings({ preferWorkspaceMailAndCalendar: enabled })
+              }
+            />
+          }
+        />
       </SettingsSection>
 
       <UsageProviderSettings

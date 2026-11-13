@@ -40,27 +40,30 @@ export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>
       "arguments_too_large",
     ]),
     message: Schema.String,
+    outcomeUnknown: Schema.optional(Schema.Boolean),
   },
 ) {}
+
+const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 
 const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
 // One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
 export const REQUEST_TIMEOUT_MS = 10_000;
+const TOOL_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * A stalled or refused app must say what happened in words a person can read. Node's own abort
  * message ("The operation was aborted due to timeout") names neither the app nor the wait, and the
  * agent turned that into "temporary error" for Steve (M5), so the wait is spelled out here.
  */
-export function unreachableMessage(cause: unknown): string {
+export function unreachableMessage(cause: unknown, timeoutMs = REQUEST_TIMEOUT_MS): string {
   const name =
     typeof cause === "object" && cause !== null && "name" in cause ? String(cause.name) : "";
-  if (name === "TimeoutError")
-    return `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (name === "TimeoutError") return `The app did not answer within ${timeoutMs / 1000}s.`;
   if (name === "AbortError")
-    return `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`;
+    return `The request to the app was cancelled after ${timeoutMs / 1000}s.`;
   if (cause instanceof Error && cause.message.length > 0) return cause.message;
   return "The app could not be reached.";
 }
@@ -199,16 +202,25 @@ async function rpc(
   params: unknown,
   fetchImpl: FetchLike,
   callerSignal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
-  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
+  const transportError = (cause: unknown, requestSent = true) =>
+    isAgentNativeAppError(cause)
+      ? cause
+      : new AgentNativeAppError({
+          kind: "unavailable",
+          message: unreachableMessage(cause, timeoutMs),
+          outcomeUnknown: requestSent && !callerSignal?.aborted && !(cause instanceof SyntaxError),
+        });
   let response: Response;
   // Once the edge has blocked us, a request that dies on the deadline is still the edge's fault,
   // not the app's: without this a retry interrupted mid-flight reports "the app did not answer".
   let blockedByEdge = false;
   for (let retries = 0; ; retries++) {
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason, false);
     try {
       response = await fetchImpl(connection.mcpUrl, {
         method: "POST",
@@ -222,11 +234,12 @@ async function rpc(
         signal,
       });
     } catch (error) {
+      const failure = transportError(error);
       if (blockedByEdge && !callerSignal?.aborted)
-        throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
-      throw error;
+        throw new AgentNativeAppError({ ...failure, message: LABS_EDGE_BLOCKED_MESSAGE });
+      throw failure;
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason);
     if (!isLabsEdgeBlock(connection.mcpUrl, response.status, response.headers)) break;
     blockedByEdge = true;
     // Release the page body before waiting; the next attempt opens its own connection.
@@ -249,7 +262,9 @@ async function rpc(
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
   if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
   if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
-  const reply = (await readJson(response)) as {
+  const reply = (await readJson(response).catch((error: unknown) => {
+    throw transportError(error);
+  })) as {
     result?: unknown;
     error?: { message?: unknown };
   } | null;
@@ -345,6 +360,7 @@ export async function callAppTool(
     { name, arguments: args ?? {} },
     fetchImpl,
     signal,
+    TOOL_CALL_TIMEOUT_MS,
   )) as {
     content?: unknown;
     isError?: unknown;

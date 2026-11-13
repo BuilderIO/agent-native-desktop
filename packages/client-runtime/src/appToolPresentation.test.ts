@@ -6,9 +6,18 @@ describe("app tool presentation", () => {
     ["agent_native_apps", {}, "Listed apps"],
     ["agent_native_app_tools", { app: "mail" }, "Mail · Looked up tools"],
     ["agent_native_tool_search", { query: "archive" }, "Searched app tools for “archive”"],
-    ["agent_native_app_open", { app: "mail" }, "Opened Mail"],
-    ["agent_native_app_open", { app: "crm" }, "Opened CRM"],
-    ["agent_native_app_open", { app: "app-id", appName: "My Calendar" }, "Opened My Calendar"],
+    ["agent_native_app_open", { app: "mail" }, "Mail · Showed inbox"],
+    [
+      "agent_native_app_open",
+      { app: "mail", path: "/search/from%3Agithub.com" },
+      "Mail · Opened search",
+    ],
+    ["agent_native_app_open", { app: "crm" }, "CRM · Showed app"],
+    [
+      "agent_native_app_open",
+      { app: "app-id", appName: "My Calendar" },
+      "My Calendar · Showed app",
+    ],
     [
       "agent_native_app_call",
       { app: "tasks", tool: "list-trashed-issues" },
@@ -52,7 +61,7 @@ describe("app tool presentation", () => {
     ],
     ["agent_native_app_call", null, "App · App action"],
     ["agent_native_app_call", { app: "tasks", tool: "constructor" }, "Tasks · Constructor"],
-    ["agent_native_app_open", { app: { secret: "hidden" } }, "Opened App"],
+    ["agent_native_app_open", { app: { secret: "hidden" } }, "App · Showed app"],
     ["agent_native_tool_search", { query: '{"secret":"hidden"}' }, "Searched app tools"],
     ["agent_native_tool_search", { query: { secret: "hidden" } }, "Searched app tools"],
   ])("describes %s from arguments", (name, input, title) => {

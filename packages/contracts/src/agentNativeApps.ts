@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+export const AppUpdateSuggestion = Schema.Struct({
+  label: Schema.String.check(Schema.isMaxLength(60), Schema.isPattern(/^Add [^\r\n]+\?$/)),
+  prompt: Schema.String.check(Schema.isMaxLength(300), Schema.isPattern(/\S/)),
+});
+export type AppUpdateSuggestion = typeof AppUpdateSuggestion.Type;
+
 export const AppActionApprovalId = TrimmedNonEmptyString.pipe(Schema.brand("AppActionApprovalId"));
 export type AppActionApprovalId = typeof AppActionApprovalId.Type;
 
@@ -63,3 +69,43 @@ export const AppActionApprovalSummary = Schema.Struct({
   preCleared: Schema.optionalKey(Schema.Boolean),
 });
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
+
+export const WorkspaceAppPaneInput = Schema.Struct({
+  toolDone: Schema.optional(Schema.String),
+  app: Schema.String,
+  baseUrl: Schema.String,
+  path: Schema.optional(Schema.String),
+  click: Schema.optional(Schema.String),
+  type: Schema.optional(Schema.String),
+});
+export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
+
+export const WorkspaceAppPaneContext = Schema.Struct({
+  calendarId: Schema.optionalKey(Schema.String),
+  accountEmail: Schema.optionalKey(Schema.String),
+  timeZone: Schema.optionalKey(Schema.String),
+  teamId: Schema.optionalKey(Schema.String),
+});
+export type WorkspaceAppPaneContext = typeof WorkspaceAppPaneContext.Type;
+
+export const WorkspaceAppPaneResult = Schema.Union([
+  Schema.Struct({
+    app: Schema.String,
+    url: Schema.String,
+    title: Schema.String,
+    screen: Schema.String,
+    context: Schema.optionalKey(WorkspaceAppPaneContext),
+  }),
+  Schema.Struct({
+    app: Schema.String,
+    status: Schema.Literal("error"),
+    code: Schema.Literals([
+      "pane_not_available",
+      "navigation_failed",
+      "sign_in_required",
+      "invalid_request",
+    ]),
+    message: Schema.String,
+  }),
+]);
+export type WorkspaceAppPaneResult = typeof WorkspaceAppPaneResult.Type;

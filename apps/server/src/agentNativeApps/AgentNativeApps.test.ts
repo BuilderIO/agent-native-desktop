@@ -37,6 +37,117 @@ const response = (result: unknown) =>
   });
 const success = { content: [{ type: "text", text: "done" }] };
 
+describe("injected app schemas", () => {
+  it.effect(
+    "resolves the own-calendar handle across threads without changing explicit targets",
+    () =>
+      Effect.gen(function* () {
+        const sent: unknown[] = [];
+        using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)).params.arguments);
+          return response(success);
+        });
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const input = {
+          operation: "create",
+          calendarId: "workspace-own-calendar",
+          attendees: [],
+          sendUpdates: "none",
+        };
+        const missing = yield* Effect.exit(
+          apps.call(entry, connection, "manage-event", input, caller),
+        );
+        expect(missing._tag).toBe("Failure");
+        expect(outbound).not.toHaveBeenCalled();
+        yield* apps.rememberPaneContext(entry, { calendarId: "opaque-own-id" });
+        yield* apps.call(entry, connection, "manage-event", input, caller);
+        yield* apps.call(entry, connection, "manage-event", input, {
+          ...caller,
+          threadId: ThreadId.make("new-chat"),
+        });
+        yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, calendarId: "explicit" },
+          caller,
+        );
+        yield* apps.rememberPaneContext(entry, { calendarId: "new-own-id" });
+        yield* apps.call(entry, connection, "manage-event", input, caller);
+        expect(sent).toEqual([
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "explicit" },
+          { ...input, calendarId: "new-own-id" },
+        ]);
+        const held = yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, attendees: ["guest@example.com"] },
+          caller,
+        );
+        expect(held.actionApproval?.arguments).toEqual({
+          ...input,
+          calendarId: "new-own-id",
+          attendees: ["guest@example.com"],
+        });
+        expect(outbound).toHaveBeenCalledTimes(4);
+        yield* apps.rememberPaneContext(entry, undefined);
+        expect(
+          (yield* Effect.exit(apps.call(entry, connection, "manage-event", input, caller)))._tag,
+        ).toBe("Failure");
+        expect(outbound).toHaveBeenCalledTimes(4);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "credits only connected apps delivered to this thread and preserves discovery for other tools",
+    () =>
+      Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const mail = apps.find("mail")!;
+        const calendar = apps.find("calendar")!;
+        const text = yield* apps.runtimeContext("thread-a");
+        expect(text).toContain("mail (Mail)");
+        expect(text).not.toContain("calendar (Calendar)");
+        yield* apps.rememberPaneContext(mail, { accountEmail: "user@example.com" });
+        expect(yield* apps.runtimeContext("thread-a")).toContain(
+          '"accountEmail":"user@example.com"',
+        );
+        yield* apps.rememberPaneContext(mail, undefined);
+        expect(yield* apps.runtimeContext("thread-a")).not.toContain("user@example.com");
+        expect(apps.markRead("thread-a", mail, "manage-gmail-draft")).toBe(true);
+        expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(true);
+        expect(apps.markRead("thread-b", mail, "manage-gmail-draft")).toBe(false);
+        expect(apps.markRead("thread-a", calendar, "manage-event")).toBe(false);
+        expect(apps.markRead("thread-a", mail, "other-write")).toBe(false);
+        expect(apps.markRead("thread-a", mail, "other-write")).toBe(true);
+      }).pipe(
+        Effect.provide(
+          AgentNativeApps.layer.pipe(
+            Layer.provide(
+              Layer.mock(ServerSecretStore.ServerSecretStore)({
+                get: (name) =>
+                  name === "agent-native-app-mail"
+                    ? Effect.succeedSome(
+                        new TextEncoder().encode(
+                          JSON.stringify({
+                            mcpUrl: "https://labs.agent-native.com/mail-2/mcp",
+                            headers: {},
+                          }),
+                        ),
+                      )
+                    : Effect.succeedNone,
+              }),
+            ),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
+});
+
 describe("exact app action approvals", () => {
   it.effect("never pre-clears send-email with HTTP read arguments", () =>
     Effect.gen(function* () {

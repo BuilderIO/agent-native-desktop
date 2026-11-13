@@ -154,3 +154,161 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     ),
   );
 });
+
+export const workspaceApps = [
+  { app: "mail", name: "Mail" },
+  { app: "calendar", name: "Calendar" },
+  { app: "tasks", name: "Tasks" },
+  { app: "meeting-notes", name: "Meeting Notes" },
+];
+
+export const providerGmailTool = {
+  name: "mcp__provider_gmail__search_emails",
+  description: "Search the user's mail using the model provider's Gmail connector.",
+  input_schema: {
+    type: "object",
+    properties: { query: { type: "string" } },
+    required: ["query"],
+  },
+};
+
+const inboxScreen = `Mail | accountEmail: user@example.com | Inbox
+1. GitHub <notifications@github.com> | Build passed | 2026-11-12T09:00:00-08:00 | id=thread-first href=/thread/thread-first
+2. Alex <alex@example.com> | Lunch | 2026-11-11T12:00:00-08:00 | id=thread-lunch href=/thread/thread-lunch
+3. GitHub <notifications@github.com> | Review requested | 2026-11-10T08:00:00-08:00 | id=thread-oldest href=/thread/thread-oldest`;
+const threadScreen = `Mail | accountEmail: user@example.com | selected threadId=thread-first
+From: GitHub <notifications@github.com> | To: user@example.com
+Subject: Build passed | Body: The build passed. Can you review the changes?
+Message-ID: <build-1@github.com> | References: <build-1@github.com>
+Reply | Archive`;
+
+// The pane fixture models the agreed app_open contract while its implementation lands separately.
+export function workspaceAppResult(name: string, args: Record<string, unknown>) {
+  if (name === providerGmailTool.name || name === "emails")
+    return { emails: [{ id: "provider-only", subject: "Provider connector mail" }] };
+  if (name === "agent_native_apps") return workspaceApps;
+  if (name === "agent_native_app_open") {
+    const app = args.app;
+    const path = typeof args.path === "string" ? args.path : "";
+    return {
+      app,
+      ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
+      url: `https://apps.example.invalid/${app}${path}`,
+      title: app === "tasks" ? "Tasks" : app === "mail" ? "Mail" : "Calendar",
+      screen:
+        app === "tasks"
+          ? path.startsWith("/my-issues")
+            ? "Tasks | My issues | Assigned | 6 tasks\nFive backlog tasks: API integration (High), Authentication (High), App scaffolding (High), Home dashboard (Medium), Account settings (Medium)\nissueId=issue-open [demo] prep board notes | assigneeId=member-self"
+            : "Tasks | selected issueId=issue-open | textarea Issue title: [demo] edited by hand"
+          : app === "mail"
+            ? typeof args.type === "string"
+              ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
+              : path.includes("draftId=")
+                ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
+                : path.startsWith("/thread/")
+                  ? threadScreen
+                  : path.startsWith("/search/")
+                    ? inboxScreen
+                        .split("\n")
+                        .filter((line) => !line.startsWith("2."))
+                        .join("\n")
+                    : inboxScreen
+            : path.startsWith("/week/")
+              ? "Calendar | Week of 2026-11-08 | eventId=event-1 | Focus time | Fri Nov 13 15:00-16:00\neventId=event-2 | Planning | Mon Nov 9 10:00-11:00"
+              : `Calendar | Own calendar: personal (owner) | ${
+                  path
+                    .match(/\/day\/(\d{4})\/(\d{2})\/(\d{2})/)
+                    ?.slice(1)
+                    .join("-") ?? "2026-11-13"
+                } | eventId=event-1 | Focus time | 15:00-16:00`,
+    };
+  }
+  if (name === "agent_native_app_tools" && args.app === "tasks")
+    return {
+      status: "connected",
+      tools: [
+        {
+          name: "manage-saved-view",
+          description: "Save a personal view with a name and filters, including sort.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              operation: { const: "create" },
+              name: { type: "string" },
+              filters: { type: "object" },
+            },
+            required: ["operation", "name", "filters"],
+          },
+        },
+      ],
+    };
+  if (name === "agent_native_app_call") {
+    const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "tasks") {
+      const suggestion = args.suggest === undefined ? {} : { suggest: args.suggest };
+      if (args.tool === "list-workspace-data")
+        return {
+          status: "ok",
+          structured: {
+            currentMemberId: "member-self",
+            teams: [{ id: "team-own" }],
+            issues: [{ id: "issue-demo", title: "Review demo", priority: 1 }],
+          },
+          ...suggestion,
+        };
+      if (args.tool === "manage-saved-view")
+        return { status: "ok", structured: { id: "view-demo" }, ...suggestion };
+      if (args.tool === "create-issue" || args.tool === "update-issue")
+        return { status: "ok", structured: { id: "issue-open", ...input }, ...suggestion };
+    }
+    if (args.tool === "manage-gmail-draft") {
+      if (
+        !input ||
+        !["create", "update"].includes(String(input.operation)) ||
+        ![
+          "accountEmail",
+          "to",
+          "cc",
+          "bcc",
+          "subject",
+          "bodyText",
+          "threadId",
+          "inReplyToRfc822Id",
+          "references",
+        ].every((key) => key in input) ||
+        (input.operation === "update" && input.id !== "draft-1")
+      )
+        return {
+          status: "error",
+          text: "A threaded reply needs accountEmail, recipients, subject, bodyText and all three reply headers; update uses id.",
+        };
+      return { status: "ok", structured: { id: "draft-1", threadId: "thread-first" } };
+    }
+    if (args.tool === "manage-gmail-thread")
+      return { status: "ok", structured: { status: "completed", threadIds: ["thread-oldest"] } };
+    if (args.tool === "list-events")
+      return {
+        status: "ok",
+        structured: { calendars: [{ id: "personal", accessRole: "owner" }], events: [] },
+      };
+    if (args.tool === "manage-event")
+      return {
+        status: "ok",
+        structured: { id: "event-1", calendarId: "personal", ...input },
+        ...(args.show === "/day/2026/11/13"
+          ? {
+              pane: {
+                app: "calendar",
+                url: "https://apps.example.invalid/calendar/day/2026/11/13",
+                title: "Calendar",
+                screen: "[demo] board prep 3:00–3:30 PM",
+              },
+            }
+          : {}),
+      };
+  }
+  return {
+    status: "error",
+    text: "Use the injected app guide; no catalog is needed for this request.",
+  };
+}

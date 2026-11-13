@@ -5,7 +5,7 @@ import type { BrowserWindow, WebContents } from "electron";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 
 // An app page keeps its own shortcuts; only chords that act on the shell around it are taken from it.
-const APP_GUEST_COMMANDS: ReadonlySet<string> = new Set(["workspaceApp.toggleChat"]);
+const APP_GUEST_COMMANDS: ReadonlySet<string> = new Set(["workspaceApp.toggleChat", "chat.new"]);
 
 /**
  * A key pressed inside an app page never reaches the host window. Send the shell's own chords to the
