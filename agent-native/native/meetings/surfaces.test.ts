@@ -27,6 +27,7 @@ function fixture(
     documentlessJavaScriptNeverSettles?: boolean;
   } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
+  clientInCall?: () => Promise<boolean>,
 ) {
   let owner = true,
     destroyed = 0,
@@ -178,6 +179,7 @@ function fixture(
       joinOpens.push(url);
       return launchMeeting?.(url);
     },
+    ...(clientInCall ? { meetingClientInCall: clientInCall } : {}),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -2883,5 +2885,80 @@ NodeTest.test("the call offer's Take notes press names its own surface in the lo
     false,
     "the card's line must not read as the notice window's",
   );
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a press on the notice does not reopen a client that is already in a call",
+  async () => {
+    // Steve's report (row 280): pressing the notice's control opened the meeting app again even when he was
+    // already in the call. When the host says the client is in a call, the note starts and the link is not
+    // reopened; the log says which of the two happened.
+    const f = fixture(
+      false,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      {},
+      undefined,
+      async () => true,
+    );
+    await f.surfaces.showAskToRecord(
+      "QA in call",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      "https://us02web.zoom.us/j/1234567890?pwd=private-join-token",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.deepEqual(f.joinOpens, [], "the meeting link is NOT reopened");
+    NodeAssert.deepEqual(f.calls, ["start"], "and the note still starts exactly once");
+    NodeAssert.ok(
+      f.logLines.includes(
+        "notice: us02web.zoom.us is already in a call; starting the note without reopening it",
+      ),
+      `expected the in-call line, got ${JSON.stringify(f.logLines)}`,
+    );
+    NodeAssert.equal(
+      f.logLines.some((line) => line.includes("private-join-token")),
+      false,
+      "the join token never reaches the log",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("when the client is not in a call the press opens the link, as before", async () => {
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {},
+    undefined,
+    async () => false,
+  );
+  await f.surfaces.showAskToRecord(
+    "QA not in call",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://us02web.zoom.us/j/1234567890",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.equal(f.joinOpens.length, 1, "the link is opened once");
+  NodeAssert.deepEqual(f.calls, ["start"], "the note starts");
   f.surfaces.dispose();
 });
