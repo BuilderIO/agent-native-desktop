@@ -63,6 +63,7 @@ function CompanionPanel(props: {
   const { companionKey: key, companion, top } = props;
   const { height: windowHeight } = useWindowDimensions();
   const [evaluator] = useState(() => createWebViewEvaluator());
+  const [blockedHost, setBlockedHost] = useState<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
   useEffect(() => {
     const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
@@ -104,7 +105,7 @@ function CompanionPanel(props: {
       <View
         pointerEvents={bar ? "none" : "auto"}
         className={cn(
-          "mx-2 overflow-hidden rounded-2xl border border-border bg-sheet shadow-md shadow-black/20",
+          "mx-2 overflow-hidden rounded-2xl border border-border bg-sheet-solid shadow-md shadow-black/20",
           bar && "absolute inset-x-0 top-0 opacity-0",
         )}
         style={{ height }}
@@ -137,14 +138,35 @@ function CompanionPanel(props: {
           injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
           onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
           onLoadEnd={() => reportLoaded(key, companion.loadId)}
-          onShouldStartLoadWithRequest={(request) =>
-            request.url === "about:blank" || request.url.startsWith(origin)
-          }
+          onShouldStartLoadWithRequest={(request) => {
+            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
+            // Providers such as Google refuse sign-in inside an embedded page.
+            setBlockedHost(new URL(request.url).host);
+            return false;
+          }}
           originWhitelist={["https://*", "http://*"]}
           setSupportMultipleWindows={false}
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
+        {blockedHost !== null ? (
+          <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
+            <Text className="text-xs text-foreground">
+              {blockedHost} cannot sign in inside this panel. Use the email and password form
+              instead.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setBlockedHost(null);
+                showCompanion(key, companion, { reload: true });
+              }}
+              className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
+            >
+              <Text className="text-xs font-t3-bold text-foreground">Back to {companion.name}</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </View>
   );
