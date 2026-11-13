@@ -3450,7 +3450,7 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
-  assert.lengthOf(cases, 19);
+  assert.lengthOf(cases, 31);
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   for (const testCase of cases) {
     const sample = makeSample(testCase, base);

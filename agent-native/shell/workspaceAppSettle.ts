@@ -1,6 +1,30 @@
 // @effect-diagnostics globalTimers:off -- Serialized DOM guest code has no Effect runtime.
 import type { workspaceAppScreen } from "./workspaceAppScreen";
 
+// Serialized into the guest so cached route content cannot outrun its fresh read.
+export function trackWorkspaceAppRequests(baseUrl: string) {
+  const guest = window as Window & { __agentNativePaneRequests?: { pending: number } };
+  if (guest.__agentNativePaneRequests) return;
+  const requests = { pending: 0 };
+  guest.__agentNativePaneRequests = requests;
+  const originalFetch = window.fetch.bind(window);
+  const base = new URL(baseUrl);
+  window.fetch = async (...args: Parameters<typeof fetch>) => {
+    const input = args[0];
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname))
+      return originalFetch(...args);
+    requests.pending++;
+    window.dispatchEvent(new Event("agent-native:pane-request-state"));
+    try {
+      return await originalFetch(...args);
+    } finally {
+      requests.pending--;
+      window.dispatchEvent(new Event("agent-native:pane-request-state"));
+    }
+  };
+}
+
 // Serialized into the guest; animation attributes must not delay a semantically ready page.
 export function waitForWorkspaceAppScreen(
   snapshot: () => ReturnType<typeof workspaceAppScreen>,
@@ -14,11 +38,19 @@ export function waitForWorkspaceAppScreen(
       clearTimeout(quiet);
       clearTimeout(deadline);
       observer.disconnect();
+      window.removeEventListener("agent-native:pane-request-state", ready);
       resolve();
     };
     const ready = () => {
       const current = snapshot();
-      if (current.busy || current.screen.length < 60 || current.contentKey === previousContent) {
+      const requests = (window as Window & { __agentNativePaneRequests?: { pending: number } })
+        .__agentNativePaneRequests;
+      if (
+        requests?.pending ||
+        current.busy ||
+        current.screen.length < 60 ||
+        current.contentKey === previousContent
+      ) {
         clearTimeout(quiet);
         quiet = undefined;
         return;
@@ -30,6 +62,7 @@ export function waitForWorkspaceAppScreen(
     };
     const observer = new MutationObserver(ready);
     const deadline = setTimeout(finish, timeoutMs);
+    window.addEventListener("agent-native:pane-request-state", ready);
     observer.observe(document.documentElement, {
       subtree: true,
       childList: true,
