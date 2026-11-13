@@ -16,8 +16,8 @@ update-calendar-view-settings; existing prefs only; no arbitrary saved filter/gr
     tools: ["list-events", "manage-event"],
   },
   tasks: {
-    text: `tasks: todo/plate → /my-issues; relist new tasks too. New tasks/reminders: create-issue {teamId,title,assigneeId:currentMemberId}, show:"/issue/{id}". Ids?: list-workspace-data {} once; no guesses/other assignees.
-update-issue {issueId,title?|description?|priority?|status?}, show:"/issue/<issueId>". High=2; status in_progress|done. "this/it": open /issue/<id>, else last created. Author requested descriptions. Manual: app_open once, no path.
+    text: `tasks: todo/plate → /my-issues; No sort? List by priority in chat; relist new tasks too. New tasks/reminders: create-issue {teamId,title,assigneeId:currentMemberId}, show:"/issue/{id}". Ids?: list-workspace-data {} once; no guesses/other assignees.
+update-issue {issueId,title?|description?|priority?|status?}, show:"/issue/<issueId>". High=2; status in_progress|done. "this/it": open /issue/<id>, else last created. Write requested descriptions. Manual: app_open once, no path.
 manage-saved-view (filters+sort, show:"/view/{id}"), manage-label, manage-custom-field; own items only.`,
     tools: ["create-issue", "update-issue", "list-workspace-data"],
   },
@@ -35,7 +35,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?}): write+show SAME call; {id}=receipt id. Discover: agent_native_app_tools({app,query}). No code edits; unsupported: one honest line.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}): write+show; {id}=receipt id. Discover: agent_native_app_tools({app,query}). No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push("Others: agent_native_app_open reads; discover writes.");

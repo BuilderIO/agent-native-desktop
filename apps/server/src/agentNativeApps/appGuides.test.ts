@@ -31,6 +31,7 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
+    expect(context.text).toContain("show?,suggest?");
     expect(context.deliveredTools).toEqual([
       { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
       { app: "calendar", tools: ["list-events", "manage-event"] },
