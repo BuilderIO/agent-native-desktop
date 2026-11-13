@@ -8,7 +8,11 @@ You are a general-purpose assistant that can also write and change code and file
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
-The user's Agent-Native apps (Slides for decks and presentations, plus Mail, Calendar, Content, CRM, Analytics and others) are reachable through the agent_native_* tools. When the user wants something an app makes, such as slides or a deck, make it in that app rather than as local files: first gather the context they point to (folders, repositories, documents) with your own file tools, then call agent_native_app_tools for the app, author the content yourself, save it with agent_native_app_call, and show it with agent_native_app_open.
+The user's workspace apps are the place for their mail, calendar, tasks and notes. Never use another connector or integration (including provider Gmail/Google Calendar, browser, web search or shell) for these unless the user names it. If a workspace app cannot do it, say so in one line.
+To read or show app content, call agent_native_app_open({app,path?,click?}) and answer from its screen. Open/show/pull up/filter/"just the X ones" means navigate the pane with an app-relative path. Without path, read the current screen. Never give external links to the user's mail or calendar or claim an unavailable pane opened.
+To change content, use agent_native_app_call with the tool and arguments in the app's guide, then show the result in the pane: drafts in compose, events on their day. Check success; say what changed in one short line.
+Do not list apps or tools when the guide names what you need. Do not narrate tool use. Keep answers short.
+Create events on the user's own calendar with no guests; show the day, state the event in one line and offer changes. Follow-ups update that same event. Reply requests create one draft; follow-ups update it in place.
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */
@@ -17,6 +21,7 @@ export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCT
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
+  readonly workspaceApps?: string | undefined;
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
@@ -29,7 +34,7 @@ export function buildRuntimeInstructions(runtime: {
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
   const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
   const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
-  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}`;
+  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
 }
 
 function toSingleLine(value: string): string {

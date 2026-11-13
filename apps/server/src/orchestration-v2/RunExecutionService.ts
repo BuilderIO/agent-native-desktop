@@ -1,3 +1,5 @@
+import * as Option from "effect/Option";
+import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -611,6 +613,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const workspaceApps = yield* Effect.serviceOption(AgentNativeApps.AgentNativeApps);
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1653,6 +1656,9 @@ export const layer: Layer.Layer<
           key: `mcp_app_${entry.itemId.replace(/[^\w.-]/g, "_")}`,
           text: entry.text,
         }));
+        const appGuide = Option.isSome(workspaceApps)
+          ? yield* workspaceApps.value.runtimeContext(input.run.threadId)
+          : "";
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -1673,6 +1679,7 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
+          workspaceApps: appGuide,
           ...(appContext.length === 0 ? {} : { appContext }),
         };
         // Check after the context read: ingestion can settle the run while

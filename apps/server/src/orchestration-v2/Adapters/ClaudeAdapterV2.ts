@@ -1484,6 +1484,7 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
+  readonly workspaceApps?: string | undefined;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -1600,7 +1601,7 @@ export function makeClaudeQueryOptions(input: {
       type: "preset" as const,
       preset: "claude_code" as const,
       append: [
-        buildRuntimeInstructions({ harness: "Claude Code" }) +
+        buildRuntimeInstructions({ harness: "Claude Code", workspaceApps: input.workspaceApps }) +
           (input.mcpServers === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
@@ -10136,11 +10137,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const workspaceDisallowedTools = (yield* connectorPreference).map(
             (connector) => connector.claudeTool,
           );
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
+          const queryPolicyKey = `${claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
             workspaceDisallowedTools,
-          );
+          )}\n${turnInput.workspaceApps ?? ""}`;
           const compiledSelection = compileClaudeModelSelection(turnInput.modelSelection);
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -10258,6 +10259,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(workspaceDisallowedTools.length === 0
               ? {}
               : { disallowedTools: workspaceDisallowedTools }),
+            workspaceApps: turnInput.workspaceApps,
             modelSelection: turnInput.modelSelection,
             nativeThreadId,
             resume: shouldResume,
