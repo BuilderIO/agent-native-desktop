@@ -6,9 +6,17 @@ import {
 
 const baseUrl = "https://apps.example/calendar-2";
 
-function withGuest(fetch: typeof globalThis.fetch, href: string) {
+function withGuest(
+  fetch: typeof globalThis.fetch,
+  href: string,
+  visibilityState: DocumentVisibilityState = "visible",
+) {
   const previous = new Map<string, PropertyDescriptor | undefined>();
-  for (const [key, value] of Object.entries({ fetch, location: { href } })) {
+  for (const [key, value] of Object.entries({
+    fetch,
+    location: { href },
+    document: { visibilityState },
+  })) {
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
@@ -55,5 +63,12 @@ describe("pane UI capability", () => {
     expect(fetch).not.toHaveBeenCalled();
     using _guest = withGuest(fetch, baseUrl);
     expect(await mintWorkspaceAppUiCapability(baseUrl, "_agent-native/ui-capability")).toBe(false);
+  });
+
+  it("never fetches while the pane is hidden", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ ok: true }));
+    using _guest = withGuest(fetch, baseUrl, "hidden");
+    expect(await mintWorkspaceAppUiCapability(baseUrl, "_agent-native/ui-capability")).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

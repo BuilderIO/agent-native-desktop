@@ -1,5 +1,5 @@
 // @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
-// @effect-diagnostics globalTimers:off - The refresh timer drives a guest webview call, not an Effect program.
+// @effect-diagnostics globalTimers:off globalDate:off - The refresh timer drives a guest webview call, not an Effect program.
 import { useEffect, type RefObject } from "react";
 
 // Hosted foreground-only Mail and Calendar admit a page read only with the app's short-lived UI
@@ -7,6 +7,7 @@ import { useEffect, type RefObject } from "react";
 const FOREGROUND_CAPABILITY_PATHS = ["/calendar-2", "/mail-2"];
 const CAPABILITY_PATH = "_agent-native/ui-capability";
 const REFRESH_MS = 8 * 60 * 1000;
+const CHECK_MS = 30 * 1000;
 
 export function needsForegroundUiCapability(baseUrl: string): boolean {
   if (!URL.canParse(baseUrl)) return false;
@@ -20,6 +21,8 @@ export async function mintWorkspaceAppUiCapability(
   capabilityPath: string,
 ): Promise<boolean> {
   try {
+    // A pane the person cannot see must not keep its background reads admitted as foreground.
+    if (document.visibilityState !== "visible") return false;
     const base = new URL(baseUrl);
     const page = new URL(location.href);
     const basePath = base.pathname.replace(/\/+$/, "");
@@ -52,7 +55,11 @@ type CapabilityGuest = HTMLElement & {
   reload?: () => void;
 };
 
-/** Mints on each load, reloads once after the first mint so the page's first reads carry it. */
+/**
+ * Mints on each load while the pane is visible, reloads once after the first mint so the page's
+ * first reads carry it, and re-mints shortly before the 10-minute capability lapses. A hidden pane
+ * never mints, so its capability lapses as it would in a background browser tab.
+ */
 export function useWorkspaceAppUiCapability(
   baseUrl: string,
   guestRef: RefObject<HTMLElement | null>,
@@ -63,22 +70,24 @@ export function useWorkspaceAppUiCapability(
     if (!guest || !partition || !needsForegroundUiCapability(baseUrl)) return;
     const code = `(${mintWorkspaceAppUiCapability.toString()})(${JSON.stringify(baseUrl)}, ${JSON.stringify(CAPABILITY_PATH)})`;
     let reloaded = false;
+    let mintedAt: number | null = null;
     const mint = async () => {
       try {
-        const ok = (await guest.executeJavaScript?.(code)) === true;
-        if (ok && !reloaded) {
+        if ((await guest.executeJavaScript?.(code)) !== true) return;
+        mintedAt = Date.now();
+        if (!reloaded) {
           reloaded = true;
           guest.reload?.();
         }
       } catch {
-        // The guest is not attached yet; the next dom-ready mints again.
+        // The guest is not attached yet; the next dom-ready or tick mints again.
       }
     };
+    const tick = () => {
+      if (mintedAt === null || Date.now() - mintedAt >= REFRESH_MS) void mint();
+    };
     guest.addEventListener("dom-ready", mint);
-    const timer = setInterval(
-      () => void guest.executeJavaScript?.(code).catch(() => {}),
-      REFRESH_MS,
-    );
+    const timer = setInterval(tick, CHECK_MS);
     return () => {
       guest.removeEventListener("dom-ready", mint);
       clearInterval(timer);
