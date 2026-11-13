@@ -34,7 +34,7 @@ describe("workspace app guides", () => {
     expect(context.deliveredTools).toEqual([
       { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
       { app: "calendar", tools: ["list-events", "manage-event"] },
-      { app: "tasks", tools: ["create-issue", "list-workspace-data"] },
+      { app: "tasks", tools: ["create-issue", "update-issue", "list-workspace-data"] },
     ]);
     const withIdentity = buildAppGuideContext([
       {
@@ -60,6 +60,7 @@ describe("workspace app guides", () => {
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
+    expect(appGuideToolReadonly("tasks", "update-issue")).toBe(false);
     expect(appGuideToolReadonly("tasks", "invented-tool")).toBeUndefined();
     const onlyMail = buildAppGuideContext([{ app: "mail", name: "Mail" }]);
     expect(onlyMail.text).not.toContain("manage-event");

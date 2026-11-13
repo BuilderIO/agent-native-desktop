@@ -1,4 +1,4 @@
-import { waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
@@ -896,6 +896,7 @@ export async function readWorkspaceAppPane(
       );
     try {
       return (await guest.executeJavaScript(`(async () => {
+        (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
         const previous = snapshot().contentKey;
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
@@ -980,6 +981,9 @@ export async function readWorkspaceAppPane(
       `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)})`,
     );
   try {
+    await guest.executeJavaScript(
+      `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
+    );
     let current = await snapshot();
     if (input.toolDone) {
       const previousContent = current.contentKey;

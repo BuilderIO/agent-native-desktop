@@ -15,8 +15,9 @@ manage-event {operation:"create",calendarId,title,startAt,endAt,attendees:[],sen
     tools: ["list-events", "manage-event"],
   },
   tasks: {
-    text: `tasks: "what's on my plate?" → /my-issues. create-issue {teamId,title}, show:"/issue/{id}"; id from ready receipt. Cached teamId or list-workspace-data {} once.`,
-    tools: ["create-issue", "list-workspace-data"],
+    text: `tasks: todo/plate → /my-issues. List follow-ups include the new task. "add a task"/"remind me" defaults to self: create-issue {teamId,title,assigneeId:currentMemberId}, show:"/issue/{id}". Unknown currentMemberId/teamId: list-workspace-data {} once. Never guess or assign others.
+update-issue {issueId,title?|description?|priority?|status?}, show:"/issue/<issueId>". High=2; status in_progress|done. "this/it": open /issue/<id>, else last created issue. Descriptions: author the requested content. Manual edits: app_open once, no path.`,
+    tools: ["create-issue", "update-issue", "list-workspace-data"],
   },
 } as const;
 
@@ -32,7 +33,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\nApps: ${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nCall: agent_native_app_call({app,tool,arguments,show?}); show is the result route in the SAME call. {id} uses structured.id or the title (id) is ready receipt.`,
+    `<workspace_apps>\nApps: ${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?}) writes and shows the result; {id}=receipt id.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
