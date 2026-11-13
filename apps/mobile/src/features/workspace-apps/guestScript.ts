@@ -6,6 +6,11 @@ export const WORKSPACE_APP_SCREEN_LIMIT = 8000;
 
 export const WORKSPACE_APP_GUEST_SCRIPT = String.raw`(function () {
   if (window.__anWorkspace) return;
+  if (/\/(sign-in|signin|login)(\/|$)/i.test(location.pathname)) {
+    // The sign-in page opens Google in a popup, which this view would load into itself and wait on
+    // forever. Without window.open the page falls back to a redirect the panel hands to the system browser.
+    window.open = function () { return null; };
+  }
   var clean = function (text) { return (text == null ? "" : String(text)).replace(/\s+/g, " ").trim(); };
   var screen = function (baseUrl, limit) {
     var base = new URL(baseUrl);

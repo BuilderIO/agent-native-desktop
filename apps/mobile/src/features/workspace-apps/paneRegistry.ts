@@ -69,7 +69,9 @@ const sameLocation = (companion: Companion, href: string, wanted: string, wholeA
 /** A thread's pane host: what the host connection drives when the agent asks to show or read the app. */
 export function createThreadPaneHost(
   key: string,
-  loadTimeoutMs = 10_000,
+  // The server gives a pane request 6s. A cold load that outlasts it would be answered too late, so
+  // reply "still loading" first; the agent's retry finds the loaded page and is quick.
+  loadTimeoutMs = 4_000,
 ): PaneHost & { readonly key: string } {
   return {
     key,
