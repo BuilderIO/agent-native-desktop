@@ -70,6 +70,7 @@ function CompanionPanel(props: {
   const { height: windowHeight } = useWindowDimensions();
   const [evaluator] = useState(() => createWebViewEvaluator());
   const [blockedHost, setBlockedHost] = useState<string | null>(null);
+  const [loadedId, setLoadedId] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
   useEffect(() => {
     const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
@@ -143,7 +144,14 @@ function CompanionPanel(props: {
           source={{ uri: companion.url }}
           injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
           onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
-          onLoadEnd={() => reportLoaded(key, companion.loadId)}
+          onLoadEnd={() => {
+            setLoadedId(companion.loadId);
+            reportLoaded(key, companion.loadId);
+          }}
+          // WKWebView blanks a page whose process was killed or whose load failed; load it again.
+          onContentProcessDidTerminate={() => showCompanion(key, companion, { reload: true })}
+          onError={() => setBlockedHost("The app")}
+          onHttpError={() => setBlockedHost("The app")}
           onShouldStartLoadWithRequest={(request) => {
             if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
             // Providers such as Google refuse sign-in inside an embedded page.
@@ -155,11 +163,20 @@ function CompanionPanel(props: {
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
+        {loadedId !== companion.loadId && blockedHost === null ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-x-0 bottom-0 top-10 items-center justify-center bg-sheet-solid"
+          >
+            <Text className="text-xs text-foreground-muted">Loading {companion.name}…</Text>
+          </View>
+        ) : null}
         {blockedHost !== null ? (
           <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
             <Text className="text-xs text-foreground">
-              {blockedHost} cannot sign in inside this panel. Use the email and password form
-              instead.
+              {blockedHost === "The app"
+                ? "The app could not load. Check the connection and try again."
+                : `${blockedHost} cannot sign in inside this panel. Use the email and password form instead.`}
             </Text>
             <Pressable
               accessibilityRole="button"
