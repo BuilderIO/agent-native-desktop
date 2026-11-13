@@ -3450,7 +3450,7 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
-  assert.lengthOf(cases, 32);
+  assert.lengthOf(cases, 40);
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   for (const testCase of cases) {
     const sample = makeSample(testCase, base);
@@ -3537,6 +3537,16 @@ it("builds workspace routing cases with the server guide, pane contract and a us
   const inbox = workspaceAppResult("agent_native_app_open", { app: "mail" });
   assert.containSubset(inbox, { app: "mail" });
   assert.include(JSON.stringify(inbox), "/thread/thread-oldest");
+  const week = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/week/2026/11/13",
+  });
+  assert.include(JSON.stringify(week), "Planning");
+  const day = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/day/2026/11/14",
+  });
+  assert.include(JSON.stringify(day), "2026-11-14");
   assert.notInclude(
     buildAppGuideContext([{ app: "tasks", name: "Tasks" }]).text,
     "manage-gmail-draft",

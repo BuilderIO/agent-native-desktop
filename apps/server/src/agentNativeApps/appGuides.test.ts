@@ -32,6 +32,10 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
     expect(context.text).toContain("show?,suggest?");
+    expect(context.text).toContain("/week/YYYY/MM/DD");
+    expect(context.text).toContain("today/tomorrow/date");
+    expect(context.text).toContain("never list-events for view reads");
+    expect(context.text).toContain("Read inbox/search from pane");
     expect(context.deliveredTools).toEqual([
       { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
       { app: "calendar", tools: ["list-events", "manage-event"] },

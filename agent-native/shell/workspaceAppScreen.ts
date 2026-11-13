@@ -108,9 +108,10 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         !article.querySelector("[data-thread-message-focus]"),
     ),
     contentKey: eventLines.length ? eventLines.join("\n") : text,
+    pendingRequests:
+      (window as Window & { __agentNativePaneRequests?: { pending: number } })
+        .__agentNativePaneRequests?.pending ?? 0,
     busy:
-      !!(window as Window & { __agentNativePaneRequests?: { pending: number } })
-        .__agentNativePaneRequests?.pending ||
       loading ||
       !!document.querySelector('[aria-busy="true"]') ||
       (!!document.querySelector("[data-inbox-shell]") &&

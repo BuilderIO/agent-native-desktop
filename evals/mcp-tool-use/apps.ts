@@ -213,7 +213,14 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
                         .filter((line) => !line.startsWith("2."))
                         .join("\n")
                     : inboxScreen
-            : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
+            : path.startsWith("/week/")
+              ? "Calendar | Week of 2026-11-08 | eventId=event-1 | Focus time | Fri Nov 13 15:00-16:00\neventId=event-2 | Planning | Mon Nov 9 10:00-11:00"
+              : `Calendar | Own calendar: personal (owner) | ${
+                  path
+                    .match(/\/day\/(\d{4})\/(\d{2})\/(\d{2})/)
+                    ?.slice(1)
+                    .join("-") ?? "2026-11-13"
+                } | eventId=event-1 | Focus time | 15:00-16:00`,
     };
   }
   if (name === "agent_native_app_tools" && args.app === "tasks")
