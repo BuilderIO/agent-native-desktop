@@ -56,6 +56,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
+
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -402,6 +404,12 @@ export interface ThreadManagementServiceShape {
     ProjectionRecords<K>,
     ThreadManagementProjectionLoadError | ThreadManagementThreadNotFoundError
   >;
+  readonly appActionApprovals: Effect.Effect<
+    Pick<
+      AppActionApprovalState.AppActionApprovalState["Service"],
+      "get" | "snapshot" | "changes" | "subscribe"
+    >
+  >;
   readonly getShellSnapshot: (
     options?: Pick<
       ShellSnapshotOptions,
@@ -575,6 +583,12 @@ const make = Effect.gen(function* () {
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+  const appApprovals = yield* AppActionApprovalState.AppActionApprovalState;
+  const overlaySnapshot = (snapshot: OrchestrationV2ThreadShellSnapshot) => ({
+    ...snapshot,
+    threads: snapshot.threads.map(appApprovals.overlay),
+    archivedThreads: snapshot.archivedThreads.map(appApprovals.overlay),
+  });
 
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
@@ -1519,13 +1533,32 @@ const make = Effect.gen(function* () {
     getThreadTranscript,
     getThreadSnapshotWindow,
     getProjectThreadRecords,
-    getShellSnapshot: orchestrator.getShellSnapshot,
+    appActionApprovals: Effect.succeed(appApprovals),
+    getShellSnapshot: Effect.fn("ThreadManagementService.getShellSnapshot")((options) =>
+      orchestrator.getShellSnapshot(options).pipe(Effect.map(overlaySnapshot)),
+    ),
     listActiveSubagentThreadIds: orchestrator.listActiveSubagentThreadIds,
     countThreads: orchestrator.countThreads,
-    listActiveShellIndex: orchestrator.listActiveShellIndex,
+    listActiveShellIndex: Effect.fn("ThreadManagementService.listActiveShellIndex")(() =>
+      orchestrator
+        .listActiveShellIndex()
+        .pipe(
+          Effect.map((rows) =>
+            rows.map((row) =>
+              appApprovals.get(row.id).length > 0 ? { ...row, mayBeLive: true } : row,
+            ),
+          ),
+        ),
+    ),
     listOlderSettledThreads: orchestrator.listOlderSettledThreads,
-    readShellSnapshot: orchestrator.readShellSnapshot,
-    getThreadShell: orchestrator.getThreadShell,
+    readShellSnapshot: Effect.fn("ThreadManagementService.readShellSnapshot")((options) =>
+      orchestrator.readShellSnapshot(options).pipe(Effect.map(Effect.map(overlaySnapshot))),
+    ),
+    getThreadShell: Effect.fn("ThreadManagementService.getThreadShell")((threadId) =>
+      orchestrator
+        .getThreadShell(threadId)
+        .pipe(Effect.map((thread) => (thread === null ? null : appApprovals.overlay(thread)))),
+    ),
     listProjectThreads,
     sendToThread,
     assertProviderInstanceEnabled,
@@ -1570,6 +1603,7 @@ export const layer: Layer.Layer<
 > = Layer.effect(ThreadManagementService, make).pipe(
   Layer.provide(layerLegacyV1ThreadImporterNoop),
   Layer.provide(ThreadCommandExecutor.layer),
+  Layer.provide(AppActionApprovalState.layer),
 );
 
 export const layerWithLegacyImporter: Layer.Layer<
@@ -1580,4 +1614,7 @@ export const layerWithLegacyImporter: Layer.Layer<
   | ProviderSessionManager.ProviderSessionManagerV2
   | ServerSettings.ServerSettingsService
   | CommandReceiptStore.CommandReceiptStoreV2
-> = Layer.effect(ThreadManagementService, make).pipe(Layer.provide(ThreadCommandExecutor.layer));
+> = Layer.effect(ThreadManagementService, make).pipe(
+  Layer.provide(ThreadCommandExecutor.layer),
+  Layer.provide(AppActionApprovalState.layer),
+);

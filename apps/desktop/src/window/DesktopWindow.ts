@@ -17,6 +17,7 @@ import * as Ref from "effect/Ref";
 
 import * as Electron from "electron";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
+import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 
@@ -633,7 +634,15 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
-      if (isRegisteredAppSession(contents.session)) registerWorkspaceGuest(contents, window);
+      if (isRegisteredAppSession(contents.session)) {
+        registerWorkspaceGuest(contents, window);
+        forwardWorkspaceAppShortcuts(
+          contents,
+          window,
+          previewManager.forwardedShortcuts,
+          environment.platform,
+        );
+      }
       const reportAppNavigationError = (
         kind: "blocked" | "preparation" | "timeout" = "blocked",
         host?: string,
@@ -1156,7 +1165,10 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(window) || window.value.isDestroyed()) return;
     const targetWindow = window.value;
     const send = Effect.sync(() => {
-      if (!targetWindow.isDestroyed()) targetWindow.webContents.send(channel, payload);
+      if (targetWindow.isDestroyed()) return;
+      if (channel === MENU_ACTION_CHANNEL && payload === "chat.new")
+        targetWindow.webContents.focus();
+      targetWindow.webContents.send(channel, payload);
     });
     // Send before best-effort reveal; another process may refuse to yield foreground focus.
     const dispatch = reveal

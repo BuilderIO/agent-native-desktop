@@ -1,3 +1,5 @@
+import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
+import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1881,14 +1883,14 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocus();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string) => {
+  const sendAppMessage = async (text: string, target?: ScopedThreadRef) => {
     if (!isServerThread || activeThreadId === null) {
-      throw new Error("Messages from apps need a started thread.");
+      if (target === undefined) throw new Error("Messages from apps need a started thread.");
     }
     const result = await startThreadTurn({
-      environmentId,
+      environmentId: target?.environmentId ?? environmentId,
       input: {
-        threadId: activeThreadId,
+        threadId: target?.threadId ?? activeThreadId!,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
         interactionMode,
@@ -2145,16 +2147,31 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const workspaceApp = useWorkspaceApp();
+  const workspaceAppMode = useWorkspaceAppMode();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules a frame to focus the composer DOM element when a thread opens with the terminal closed
   useEffect(() => {
-    if (embedded || !activeThread?.id || terminalUiState.terminalOpen) return;
+    if (
+      embedded ||
+      !activeThread?.id ||
+      terminalUiState.terminalOpen ||
+      (workspaceApp && workspaceAppMode === "fullPage")
+    )
+      return;
     const frame = window.requestAnimationFrame(() => {
       focusComposerStable();
     });
     return () => {
       window.cancelAnimationFrame(frame);
     };
-  }, [activeThread?.id, embedded, focusComposerStable, terminalUiState.terminalOpen]);
+  }, [
+    activeThread?.id,
+    embedded,
+    focusComposerStable,
+    terminalUiState.terminalOpen,
+    workspaceApp,
+    workspaceAppMode,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus
   useEffect(() => {
@@ -3570,6 +3587,19 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <PendingAppApprovals
+                      updatedAt={activeThreadShell?.updatedAt ?? activeThread.updatedAt}
+                      threadRef={
+                        activeThreadId === null
+                          ? undefined
+                          : { environmentId, threadId: activeThreadId }
+                      }
+                      entries={timelineEntries}
+                      environmentId={
+                        displayedThreadRef?.environmentId ?? activeThread.environmentId
+                      }
+                      onSendAppMessage={sendAppMessageStable}
+                    />
                     <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                       <ComposerSurface.Host
                         inert={queuedRunEdit.isSaving}

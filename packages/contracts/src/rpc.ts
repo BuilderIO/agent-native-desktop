@@ -1,3 +1,10 @@
+import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
+import {
+  AppActionApprovalListInput,
+  PendingAppActionApproval,
+  AppActionApprovalDecisionInput,
+  AppActionApprovalError,
+} from "./agentNativeApps.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -483,6 +490,8 @@ export const WS_METHODS = {
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
+  workspaceAppHostSubscribe: "preview.workspaceAppHostSubscribe",
+  workspaceAppHostRespond: "preview.workspaceAppHostRespond",
   previewStopLocalServer: "preview.stopLocalServer",
 
   deviceConfigure: "device.configure",
@@ -509,6 +518,8 @@ export const WS_METHODS = {
   serverRunStorageCleanup: "server.runStorageCleanup",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
+  appActionApprovalsList: "appActionApproval.list",
+  appActionApprovalDecide: "appActionApproval.decide",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
   peerLinksUnlink: "peerLinks.unlink",
@@ -807,6 +818,17 @@ const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStora
   success: Schema.NullOr(DatabaseStorageStatus),
   stream: true,
   error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, {
+  payload: AppActionApprovalListInput,
+  success: Schema.Array(PendingAppActionApproval),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
+  payload: AppActionApprovalDecisionInput,
+  error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -1594,6 +1616,17 @@ const WsTerminalCloseRpc = Rpc.make(WS_METHODS.terminalClose, {
   error: Schema.Union([TerminalError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceAppHostSubscribeRpc = Rpc.make(WS_METHODS.workspaceAppHostSubscribe, {
+  payload: Schema.Struct({ clientId: TrimmedNonEmptyString }),
+  success: PreviewAutomationStreamEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+const WsWorkspaceAppHostRespondRpc = Rpc.make(WS_METHODS.workspaceAppHostRespond, {
+  payload: PreviewAutomationResponse,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPreviewOpenRpc = Rpc.make(WS_METHODS.previewOpen, {
   payload: PreviewOpenInput,
   success: PreviewSessionSnapshot,
@@ -1984,6 +2017,8 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  WsWorkspaceAppHostSubscribeRpc,
+  WsWorkspaceAppHostRespondRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
@@ -2015,6 +2050,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupReportRpc,
   WsServerGetDatabaseStorageRpc,
   WsServerUpdateSettingsRpc,
+  WsAppActionApprovalsListRpc,
+  WsAppActionApprovalDecideRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,

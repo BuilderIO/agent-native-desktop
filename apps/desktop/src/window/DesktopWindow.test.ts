@@ -179,6 +179,7 @@ function makeFakeBrowserWindow() {
     isMinimized: window.isMinimized,
     loadURL: window.loadURL,
     maximize: window.maximize,
+    focusContents: webContents.focus,
     openDevTools: webContents.openDevTools,
     reload: webContents.reload,
     reloadIgnoringCache: webContents.reloadIgnoringCache,
@@ -381,6 +382,7 @@ function layerTest(input: {
           getBrowserSession: () => Effect.succeed({} as Electron.Session),
           setMainWindow: input.setPreviewMainWindow ?? (() => Effect.void),
           prepareWebview: () => Effect.void,
+          forwardedShortcuts: () => [],
           isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
           getBrowserPartition: () => Effect.succeed("persist:t3code-preview-test"),
           reapplyZoom: () =>
@@ -490,6 +492,7 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
           Layer.mock(PreviewManager.PreviewManager)({
             getBrowserSession: () => Effect.succeed({} as Electron.Session),
             setMainWindow: () => Effect.void,
+            forwardedShortcuts: () => [],
             isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
             getBrowserPartition: () => Effect.succeed("persist:t3code-preview-test"),
           }),
@@ -585,8 +588,9 @@ describe("DesktopWindow", () => {
           yield* desktopWindow.activate;
           assert.equal(yield* Ref.get(createCount), 2);
           yield* Ref.set(mainWindow, Option.none());
-          yield* desktopWindow.dispatchMenuAction("new-thread");
+          yield* desktopWindow.dispatchMenuAction("chat.new");
           assert.equal(yield* Ref.get(createCount), 3);
+          assert.equal(fakeWindow.focusContents.mock.calls.length, 1);
         }).pipe(Effect.provide(layer));
       }),
   );

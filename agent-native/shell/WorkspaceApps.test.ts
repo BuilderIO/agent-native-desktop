@@ -560,3 +560,121 @@ describe("revealing the chat beside an app", () => {
     expect(app.revealWorkspaceAppChat()).toBe(false);
   });
 });
+
+describe("held app decisions", () => {
+  it.each(["used", "approved", "denied"])(
+    "does not turn stale %s into a continuation",
+    async (state) => {
+      const { entries, decideWorkspaceAppApproval } = await setup();
+      const appUrl = entries[0]!.url.replace(/\/$/, "");
+      const request = vi.fn(async () => ({ ok: true, json: async () => ({ state }) }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => appUrl,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", `return ${script}`)(request),
+          },
+        ],
+      });
+      expect(
+        await decideWorkspaceAppApproval(
+          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          "deny",
+        ),
+      ).toBe("already_decided");
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["approve", "deny"] as const)(
+    "reports only this pending request's %s transition",
+    async (decision) => {
+      const { entries, decideWorkspaceAppApproval } = await setup();
+      const appUrl = entries[0]!.url.replace(/\/$/, "");
+      const request = vi.fn(async (_url: string, init: RequestInit) => ({
+        ok: true,
+        json: async () => ({
+          state:
+            init.method === "POST" ? (decision === "approve" ? "approved" : "denied") : "pending",
+        }),
+      }));
+      vi.stubGlobal("document", {
+        querySelectorAll: () => [
+          {
+            getURL: () => appUrl,
+            executeJavaScript: (script: string) =>
+              new Function("fetch", `return ${script}`)(request),
+          },
+        ],
+      });
+      expect(
+        await decideWorkspaceAppApproval(
+          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          decision,
+        ),
+      ).toBe(decision === "approve" ? "approved" : "denied");
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
+});
+
+it("uses only the requested app page in the destination environment, even when hidden", async () => {
+  const { entries, decideWorkspaceAppApproval, useWorkspaceAppApprovalAvailable } = await setup();
+  const tasks = entries.find((entry) => entry.appId === "tasks")!;
+  const url = `${tasks.url}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+  const wrongEnvironment = vi.fn(async () => "approved");
+  const wrongApp = vi.fn(async () => "approved");
+  const signedOut = vi.fn(async () => "unavailable");
+  const signedIn = vi.fn(async () => "approved");
+  const guest = (page: string, environment: string, executeJavaScript: typeof signedIn) => ({
+    getURL: () => page,
+    dataset: {},
+    executeJavaScript,
+    closest: () => ({ dataset: { workspaceAppEnvironment: environment } }),
+  });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      guest(tasks.url, "other", wrongEnvironment),
+      guest(tasks.url.replace("tasks-2", "mail-2"), "env", wrongApp),
+      guest(tasks.url, "env", signedOut),
+      {
+        ...guest(`${tasks.url}/my-issues`, "env", signedIn),
+        closest: () => null,
+        dataset: { previewTab: JSON.stringify(["env", "other-thread", "session", "tab"]) },
+      },
+    ],
+  });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  expect(await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"))).toBe(
+    "approved",
+  );
+  expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("env"))).toBe(true);
+  expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("absent"))).toBe(false);
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [guest(tasks.url.replace("tasks-2", "mail-2"), "env", wrongApp)],
+  });
+  expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("env"))).toBe(false);
+  expect(wrongEnvironment).not.toHaveBeenCalled();
+  expect(wrongApp).not.toHaveBeenCalled();
+  expect(signedOut).toHaveBeenCalledTimes(1);
+  expect(signedIn).toHaveBeenCalledTimes(1);
+});
+
+it("hides an app without closing its guest, then supports full-page sidebar and docked agent opens", async () => {
+  const close = vi.fn(async () => true);
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: close });
+  const entry = app.entries[0]!;
+  await app.openWorkspaceApp(entry, "panel");
+  const cached = app.useWorkspaceAppCache();
+  app.hideWorkspaceApp();
+  expect(app.useWorkspaceApp()).toBeNull();
+  expect(app.useWorkspaceAppCache()).toBe(cached);
+  expect(close).not.toHaveBeenCalled();
+  await app.openWorkspaceApp(entry, "fullPage");
+  expect(app.useWorkspaceApp()).toEqual(entry);
+  expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  app.hideWorkspaceApp();
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
+  expect(app.currentWorkspaceAppMode()).toBe("panel");
+});

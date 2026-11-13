@@ -81,6 +81,7 @@ import {
   filterTerminalContextsWithText,
   type TerminalContextDraft,
 } from "../../lib/terminalContext";
+import { appViewContextForSend } from "../../lib/appViewContext";
 import { ensureInlineContextReferences } from "../../lib/composerContextReferences";
 import {
   buildMessageContext,
@@ -836,8 +837,9 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    const appView = appViewContextForSend(promptForSend);
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -890,6 +892,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        appViews: appView ? [appView.record] : [],
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
           attachmentId: attachmentIds[index] ?? attachment.id,

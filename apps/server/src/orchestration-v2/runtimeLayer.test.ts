@@ -2,6 +2,7 @@ import { SourceControlProviderKind } from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -331,6 +332,7 @@ const layerResourceCleanupTest = ResourceCleanupService.layer.pipe(
 );
 
 const layerProjectDeletionTest = Layer.mergeAll(
+  AppActionApprovalState.layer,
   RuntimeLayer.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService)),
   RuntimeLayer.layerProjectService,
   RuntimeLayer.layerEventSink,
@@ -451,6 +453,11 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           bound.id,
         );
 
+        const approvals = yield* AppActionApprovalState.AppActionApprovalState;
+        yield* approvals.set(threadId, [
+          { id: "held", headline: "Send an email", expiresAt: Number.MAX_SAFE_INTEGER },
+        ]);
+        assert.lengthOf(approvals.get(threadId), 1);
         if (deletion === "thread") {
           yield* orchestrator.dispatch({
             type: "thread.delete",
@@ -465,6 +472,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           });
         }
         yield* worker.drain();
+        assert.deepEqual(approvals.get(threadId), []);
         const remainingIds = (yield* tasks.list()).tasks.map((task) => task.id);
         assert.notInclude(remainingIds, bound.id);
         assert.notInclude(remainingIds, webhook.id);

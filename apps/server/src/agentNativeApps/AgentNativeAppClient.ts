@@ -32,29 +32,38 @@ export interface AgentNativeAppTool {
 export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>()(
   "AgentNativeAppError",
   {
-    kind: Schema.Literals(["unauthorized", "forbidden", "unavailable", "protocol"]),
+    kind: Schema.Literals([
+      "unauthorized",
+      "forbidden",
+      "unavailable",
+      "protocol",
+      "arguments_too_large",
+    ]),
     message: Schema.String,
+    outcomeUnknown: Schema.optional(Schema.Boolean),
   },
 ) {}
+
+const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 
 const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
 // One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
 export const REQUEST_TIMEOUT_MS = 10_000;
+const TOOL_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * A stalled or refused app must say what happened in words a person can read. Node's own abort
  * message ("The operation was aborted due to timeout") names neither the app nor the wait, and the
  * agent turned that into "temporary error" for Steve (M5), so the wait is spelled out here.
  */
-export function unreachableMessage(cause: unknown): string {
+export function unreachableMessage(cause: unknown, timeoutMs = REQUEST_TIMEOUT_MS): string {
   const name =
     typeof cause === "object" && cause !== null && "name" in cause ? String(cause.name) : "";
-  if (name === "TimeoutError")
-    return `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (name === "TimeoutError") return `The app did not answer within ${timeoutMs / 1000}s.`;
   if (name === "AbortError")
-    return `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`;
+    return `The request to the app was cancelled after ${timeoutMs / 1000}s.`;
   if (cause instanceof Error && cause.message.length > 0) return cause.message;
   return "The app could not be reached.";
 }
@@ -115,7 +124,8 @@ export async function startDeviceAuthorization(
   const response = await fetchImpl(`${mcpUrl}/connect/device/start`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent" }),
+    // Without the full catalog an app exposes only its generic connector tools, none of its own actions.
+    body: JSON.stringify({ client: "Agent-Native desktop", purpose: "agent", fullCatalog: true }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok)
@@ -192,16 +202,25 @@ async function rpc(
   params: unknown,
   fetchImpl: FetchLike,
   callerSignal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
-  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
+  const transportError = (cause: unknown, requestSent = true) =>
+    isAgentNativeAppError(cause)
+      ? cause
+      : new AgentNativeAppError({
+          kind: "unavailable",
+          message: unreachableMessage(cause, timeoutMs),
+          outcomeUnknown: requestSent && !callerSignal?.aborted && !(cause instanceof SyntaxError),
+        });
   let response: Response;
   // Once the edge has blocked us, a request that dies on the deadline is still the edge's fault,
   // not the app's: without this a retry interrupted mid-flight reports "the app did not answer".
   let blockedByEdge = false;
   for (let retries = 0; ; retries++) {
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason, false);
     try {
       response = await fetchImpl(connection.mcpUrl, {
         method: "POST",
@@ -215,11 +234,12 @@ async function rpc(
         signal,
       });
     } catch (error) {
+      const failure = transportError(error);
       if (blockedByEdge && !callerSignal?.aborted)
-        throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
-      throw error;
+        throw new AgentNativeAppError({ ...failure, message: LABS_EDGE_BLOCKED_MESSAGE });
+      throw failure;
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason);
     if (!isLabsEdgeBlock(connection.mcpUrl, response.status, response.headers)) break;
     blockedByEdge = true;
     // Release the page body before waiting; the next attempt opens its own connection.
@@ -242,7 +262,9 @@ async function rpc(
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
   if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
   if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
-  const reply = (await readJson(response)) as {
+  const reply = (await readJson(response).catch((error: unknown) => {
+    throw transportError(error);
+  })) as {
     result?: unknown;
     error?: { message?: unknown };
   } | null;
@@ -285,20 +307,67 @@ export async function describeApp(
   };
 }
 
+/** An app's request for the person to approve one action before it runs. */
+export interface AppActionApproval {
+  readonly url: string;
+  readonly actionName: string;
+  readonly expiresAt?: number;
+}
+
+export interface AppToolCallResult {
+  readonly isError: boolean;
+  readonly text: string;
+  readonly structured?: unknown;
+  readonly approval?: AppActionApproval;
+}
+
+// The marker an Agent-Native app sets on a call it held for the person's review.
+const APPROVAL_REVIEW_META = "agent-native/approvalReview";
+
+function approvalFromMeta(meta: unknown, mcpUrl: string): AppActionApproval | undefined {
+  if (typeof meta !== "object" || meta === null) return undefined;
+  const review = (meta as Record<string, unknown>)[APPROVAL_REVIEW_META];
+  if (typeof review !== "object" || review === null) return undefined;
+  const { url, actionName, expiresAt } = review as {
+    url?: unknown;
+    actionName?: unknown;
+    expiresAt?: unknown;
+  };
+  if (typeof url !== "string" || typeof actionName !== "string") return undefined;
+  try {
+    // An approval page on another site is not this app's to ask for.
+    if (new URL(url).origin !== new URL(mcpUrl).origin) return undefined;
+  } catch {
+    return undefined;
+  }
+  return {
+    url,
+    actionName,
+    ...(typeof expiresAt === "number" && Number.isFinite(expiresAt) ? { expiresAt } : {}),
+  };
+}
+
 export async function callAppTool(
   connection: AgentNativeAppConnection,
   name: string,
   args: unknown,
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
-): Promise<{ readonly isError: boolean; readonly text: string; readonly structured?: unknown }> {
+): Promise<AppToolCallResult> {
   const result = (await rpc(
     connection,
     "tools/call",
     { name, arguments: args ?? {} },
     fetchImpl,
     signal,
-  )) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
+    TOOL_CALL_TIMEOUT_MS,
+  )) as {
+    content?: unknown;
+    isError?: unknown;
+    structuredContent?: unknown;
+    _meta?: unknown;
+  } | null;
+  const approval = approvalFromMeta(result?._meta, connection.mcpUrl);
   const text = Array.isArray(result?.content)
     ? result.content
         .map((part: { type?: unknown; text?: unknown }) =>
@@ -311,6 +380,7 @@ export async function callAppTool(
     isError: result?.isError === true,
     text,
     ...(result?.structuredContent === undefined ? {} : { structured: result.structuredContent }),
+    ...(approval === undefined ? {} : { approval }),
   };
 }
 

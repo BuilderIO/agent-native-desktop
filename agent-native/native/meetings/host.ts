@@ -221,21 +221,43 @@ export class CaptureHelperHost extends NodeEvents.EventEmitter {
   private listen(socket: NodeNet.Socket, child: NodeChildProcess.ChildProcess): void {
     const decoder = new NodeStringDecoder.StringDecoder("utf8");
     let buffer = "";
+    // One unreadable frame must not end a recording: the same socket carries the level stream, so a hair-trigger
+    // kill stops the capture mid-call. Lines are independent JSON, so report the bad one and skip it; a socket that
+    // really closes (helper crash) is still handled below, and an unanswered request still fails on its timeout.
+    const reject = (reason: string, bytes: number) => {
+      try {
+        this.emit("protocol-error", { reason, bytes });
+      } catch {
+        // A reporting listener cannot break the stream it reports on.
+      }
+    };
     socket.on("data", (chunk: Buffer) => {
       buffer += decoder.write(chunk);
       if (Buffer.byteLength(buffer) > 65536) {
-        socket.destroy(new Error("Capture helper message too large"));
-        return;
+        // Drop the oversized frame through its delimiter instead of the connection.
+        const end = buffer.indexOf("\n");
+        reject("Capture helper message too large", Buffer.byteLength(buffer));
+        buffer = end < 0 ? "" : buffer.slice(end + 1);
+        if (end < 0) return;
       }
       let end: number;
       while ((end = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
+        let message: unknown;
         try {
-          this.receive(JSON.parse(line));
+          message = JSON.parse(line);
         } catch {
-          socket.destroy(new Error("Invalid capture helper response"));
-          return;
+          reject("Capture helper sent a line that is not JSON", Buffer.byteLength(line));
+          continue;
+        }
+        try {
+          this.receive(message);
+        } catch (error) {
+          reject(
+            `Capture helper sent a message this host refused: ${error instanceof Error ? error.message : String(error)}`,
+            Buffer.byteLength(line),
+          );
         }
       }
     });

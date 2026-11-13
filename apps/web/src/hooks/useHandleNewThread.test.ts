@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { RuntimeMode } from "@t3tools/contracts";
 
 const testState = vi.hoisted(() => {
-  let completeProjectFileRead: (value: null) => void = () => undefined;
-  let projectFileRead = Promise.resolve<null>(null);
+  type ProjectFile = { defaultThreadEnvMode: "worktree" } | null;
+  let completeProjectFileRead: (value: ProjectFile) => void = () => undefined;
+  let projectFileRead = Promise.resolve<ProjectFile>(null);
   let projectRemoved = false;
   let connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
   let targetSettings = {
@@ -53,7 +54,7 @@ const testState = vi.hoisted(() => {
   };
 
   return {
-    completeProjectFileRead: (value: null) => completeProjectFileRead(value),
+    completeProjectFileRead: (value: ProjectFile) => completeProjectFileRead(value),
     draftStore,
     get projectFileRead() {
       return projectFileRead;
@@ -107,7 +108,7 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
-      projectFileRead = new Promise<null>((resolve) => {
+      projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
     },
@@ -246,7 +247,7 @@ vi.mock("../uiStateStore", () => ({
   useUiStateStore: () => [],
 }));
 const revealChatPaneForNewThread = vi.hoisted(() => vi.fn());
-vi.mock("../lib/revealChatPane", () => ({ revealChatPaneForNewThread }));
+vi.mock("../lib/revealChatPane", () => ({ revealChatPaneForNewThread, revealPlainChat: vi.fn() }));
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
 import { useNewThreadHandler } from "./useHandleNewThread";
@@ -316,6 +317,72 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  it("opens a fresh plain chat before the project file resolves, preserving an existing draft", async () => {
+    testState.reset(
+      {
+        draftId: "draft-existing",
+        environmentId: "environment-ssh",
+        promotedTo: null,
+        threadId: "thread-existing",
+      },
+      { envMode: null, startFromOrigin: false },
+    );
+    testState.giveUserText("draft-existing");
+    const pending = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { fresh: true },
+    );
+    expect(testState.router.navigate).toHaveBeenCalledOnce();
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      expect.anything(),
+      "draft-delayed",
+      expect.objectContaining({ originApp: null }),
+    );
+    await expect(pending).resolves.toEqual({
+      draftId: "draft-delayed",
+      threadId: "thread-delayed",
+    });
+    expect(testState.draftStore.setPrompt).not.toHaveBeenCalled();
+    testState.completeProjectFileRead(null);
+  });
+
+  it.each([false, true])(
+    "applies late workspace defaults only while the fresh draft is untouched (typed: %s)",
+    async (typed) => {
+      testState.reset(null, { envMode: null, startFromOrigin: true });
+      const opened = await useNewThreadHandler()(
+        { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+        { fresh: true },
+      );
+      expect(opened?.draftId).toBe("draft-delayed");
+      testState.openEmptyDraft("draft-delayed");
+      if (typed) testState.giveUserText("draft-delayed");
+      let markInspected!: () => void;
+      const inspected = new Promise<void>((resolve) => {
+        markInspected = resolve;
+      });
+      testState.draftStore.getDraftSession.mockImplementationOnce(() => {
+        markInspected();
+        return {
+          promotedTo: null,
+          envMode: "local",
+          branch: null,
+          worktreePath: null,
+          startFromOrigin: false,
+        } as never;
+      });
+      testState.completeProjectFileRead({ defaultThreadEnvMode: "worktree" });
+      await inspected;
+      if (typed) expect(testState.draftStore.setDraftThreadContext).not.toHaveBeenCalled();
+      else
+        expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledExactlyOnceWith(
+          "draft-delayed",
+          { envMode: "worktree", startFromOrigin: true },
+        );
+    },
+  );
+
   it("keeps the text of a draft that gained some while it waited", async () => {
     testState.reset(null);
     const raced = {

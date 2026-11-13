@@ -31,8 +31,14 @@ const toolInstructions = (availability: boolean | T3CodeToolAvailability): strin
     .join("\n\n");
 };
 
+const WORKSPACE_APP_BINDINGS = `Workspace app functions are already callable in exec. Use these bindings directly with the workspace guide; do not spend a separate exec on ALL_TOOLS or schema discovery first.
+tools.mcp__t3_code__agent_native_app_open({app: string, path?: string, click?: string, type?: string})
+tools.mcp__t3_code__agent_native_app_call({app: string, tool: string, arguments: object, show?: string})
+Await the call and text(result.structuredContent ?? result). Read status and pane before answering. If a binding is unavailable, discover it once.`;
+
 export interface CodexRuntimeInfo {
   readonly model: string;
+  readonly workspaceApps?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
 }
@@ -44,7 +50,7 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const tools = toolInstructions(toolsAvailable);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
-  return {
+  const context: Record<string, V2TurnStartParams__AdditionalContextEntry> = {
     ...Object.fromEntries(
       T3_CODE_ORCHESTRATION_SECTIONS.map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
@@ -53,8 +59,39 @@ export function buildCodexAdditionalContext(
     ),
     t3_code_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      value: buildRuntimeInstructions({ harness: "Codex", ...runtime, workspaceApps: undefined }),
     },
+    ...(runtime.workspaceApps
+      ? {
+          t3_code_workspace_app_bindings: {
+            kind: "application" as const,
+            value: WORKSPACE_APP_BINDINGS,
+          },
+          t3_code_workspace_apps: { kind: "application" as const, value: runtime.workspaceApps },
+        }
+      : {}),
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
+  return Object.fromEntries(
+    Object.entries(context).flatMap(([key, entry]) => {
+      const chunks: string[] = [];
+      let chunk = "";
+      let bytes = 0;
+      for (const character of entry.value) {
+        const size = Buffer.byteLength(character, "utf8");
+        if (bytes + size > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+          chunks.push(chunk);
+          chunk = "";
+          bytes = 0;
+        }
+        chunk += character;
+        bytes += size;
+      }
+      chunks.push(chunk);
+      return chunks.map((value, index) => [
+        index === 0 ? key : `${key}_${String(index + 1).padStart(2, "0")}`,
+        { ...entry, value },
+      ]);
+    }),
+  );
 }
