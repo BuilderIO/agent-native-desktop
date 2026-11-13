@@ -5,10 +5,11 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
  * failed to load, so the item is never blank - Steve approved the icon-only presentation, and the
  * fallback keeps it honest when the artwork is missing.
  */
-const { trayTitles, image, hostState } = vi.hoisted(() => {
+const { trayTitles, trays, image } = vi.hoisted(() => {
   const titles: (string | undefined)[] = [];
-  const state = { empty: false, emit: true };
-  return { trayTitles: titles, image: state, hostState: state };
+  const constructed: unknown[] = [];
+  const state = { empty: false };
+  return { trayTitles: titles, trays: constructed, image: state };
 });
 
 vi.mock("electron", () => {
@@ -20,6 +21,9 @@ vi.mock("electron", () => {
   return {
     nativeImage: { createFromNamedImage: () => imageFor() },
     Tray: class {
+      constructor(image: unknown) {
+        trays.push(image);
+      }
       setTitle(title: string) {
         trayTitles.push(title);
       }
@@ -53,7 +57,6 @@ vi.mock("@agent-native/native/local-host", () => ({
       this.options = options;
     }
     async start() {
-      if (!hostState.emit) return;
       this.options.onState(
         {
           enabled: true,
@@ -78,12 +81,13 @@ import { bootLocalNative } from "./LocalNative.ts";
 
 beforeEach(() => {
   trayTitles.length = 0;
+  trays.length = 0;
   image.empty = false;
-  hostState.emit = true;
 });
 
 it("draws no title when the microphone symbol loads", async () => {
   const native = await bootLocalNative({ stateDir: "/tmp/qa-local-native", resourcesPath: "/tmp" });
+  expect(trays).toHaveLength(1);
   expect(trayTitles).toEqual([]);
   await native.close();
 });
@@ -91,6 +95,7 @@ it("draws no title when the microphone symbol loads", async () => {
 it("falls back to the word when the microphone symbol fails to load", async () => {
   image.empty = true;
   const native = await bootLocalNative({ stateDir: "/tmp/qa-local-native", resourcesPath: "/tmp" });
+  expect(trays).toHaveLength(1);
   expect(trayTitles).toEqual(["Mic"]);
   await native.close();
 });
