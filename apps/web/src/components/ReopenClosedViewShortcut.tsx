@@ -209,7 +209,7 @@ export function ReopenClosedViewShortcut() {
     const commands = [
       ...(hasHistory ? (["view.reopenClosed"] as const) : []),
       ...PREVIEW_FORWARDED_COMMANDS,
-      ...(workspaceApp === null ? [] : (["workspaceApp.toggleChat"] as const)),
+      ...(workspaceApp === null ? [] : (["workspaceApp.toggleChat", "chat.new"] as const)),
     ];
     void preview
       .setForwardedShortcuts(

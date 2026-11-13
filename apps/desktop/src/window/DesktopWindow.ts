@@ -1165,7 +1165,10 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(window) || window.value.isDestroyed()) return;
     const targetWindow = window.value;
     const send = Effect.sync(() => {
-      if (!targetWindow.isDestroyed()) targetWindow.webContents.send(channel, payload);
+      if (targetWindow.isDestroyed()) return;
+      if (channel === MENU_ACTION_CHANNEL && payload === "chat.new")
+        targetWindow.webContents.focus();
+      targetWindow.webContents.send(channel, payload);
     });
     // Send before best-effort reveal; another process may refuse to yield foreground focus.
     const dispatch = reveal

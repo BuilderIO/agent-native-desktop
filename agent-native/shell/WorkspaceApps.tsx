@@ -947,6 +947,13 @@ export function useWorkspaceAppSettingsRequest() {
   );
 }
 
+/** Hide the app pane while retaining cached guests and their page state. */
+export function hideWorkspaceApp() {
+  pendingRestoredSelectionKey = null;
+  nextSelectionRequest();
+  setSelected(null);
+}
+
 export async function closeWorkspaceApp() {
   pendingRestoredSelectionKey = null;
   if (hasPerGuestClose()) {
