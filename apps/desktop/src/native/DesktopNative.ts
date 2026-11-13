@@ -1049,9 +1049,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return undefined;
       }
     },
-    // Pressing the widget's join control opens the meeting link in the system browser or its app,
-    // then the note starts. The original does the same in its notice `click` case; ours opened the
-    // note and never launched the meeting, which is the bug Steve reported on 11/6.
+    // Pressing the join control opens the meeting link, then starts the note. On macOS the call host
+    // (CptHost) exists only while the client is in a meeting, so its presence says the person is already
+    // in the call and the link must not be reopened. Anything else answers "no".
+    meetingClientInCall: async () => {
+      if (environment.platform !== "darwin") return false;
+      try {
+        const { execFile } = await import("node:child_process");
+        await new Promise<void>((resolve, reject) =>
+          execFile("pgrep", ["-f", "CptHost"], (error) => (error ? reject(error) : resolve())),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
     openJoinUrl: async (url) => {
       let host = "unparseable link";
       try {
