@@ -53,6 +53,14 @@ describe("workspace app tool groups", () => {
         },
       })?.outcome,
     ).toBe("Saved; pane unavailable");
+    for (const status of ["error", "needs_approval"]) {
+      const unwritten = workEntryAppTool({
+        ...combined,
+        toolData: { ...combined.toolData, output: { status, code: "paused" } },
+      });
+      expect(unwritten?.title).not.toBe(summary);
+      expect(unwritten?.outcome).not.toBe("Done");
+    }
   });
 
   it.each([
