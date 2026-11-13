@@ -25,7 +25,7 @@ import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistr
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 
-const PEEK_FRACTION = 0.42;
+const PEEK_FRACTION = 0.55;
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
 const OTHER_SITE = "That link opens another site, which this panel does not open.";
 const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
