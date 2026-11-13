@@ -31,9 +31,9 @@ function withGuest(
 }
 
 describe("pane UI capability", () => {
-  it("applies only to the foreground-gated Mail and Calendar mounts", () => {
-    expect(needsForegroundUiCapability("https://apps.example/calendar-2")).toBe(true);
-    expect(needsForegroundUiCapability("https://apps.example/mail-2/")).toBe(true);
+  it("applies only to the foreground-gated Calendar mount", () => {
+    expect(needsForegroundUiCapability("https://apps.example/calendar-2/")).toBe(true);
+    expect(needsForegroundUiCapability("https://apps.example/mail-2")).toBe(false);
     expect(needsForegroundUiCapability("https://apps.example/tasks-2")).toBe(false);
     expect(needsForegroundUiCapability("not a url")).toBe(false);
   });

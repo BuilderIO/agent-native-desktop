@@ -1,10 +1,10 @@
 // @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
 // @effect-diagnostics globalTimers:off globalDate:off - The refresh timer drives a guest webview call, not an Effect program.
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
-// Hosted foreground-only Mail and Calendar admit a page read only with the app's short-lived UI
-// capability cookie, which the app itself mints only before writes. The pane mints it on load.
-const FOREGROUND_CAPABILITY_PATHS = ["/calendar-2", "/mail-2"];
+// Hosted foreground-only Calendar admits a page read only with the app's short-lived UI capability
+// cookie, which a fresh page load lacks. The pane mints it on load. Mail waits on its own fix.
+const FOREGROUND_CAPABILITY_PATHS = ["/calendar-2"];
 const CAPABILITY_PATH = "_agent-native/ui-capability";
 const REFRESH_MS = 8 * 60 * 1000;
 const CHECK_MS = 30 * 1000;
@@ -64,7 +64,13 @@ export function useWorkspaceAppUiCapability(
   baseUrl: string,
   guestRef: RefObject<HTMLElement | null>,
   partition: string | undefined,
+  shown: boolean,
 ) {
+  // The guest reports "visible" even behind another selected app, so the host's own view decides.
+  const shownRef = useRef(shown);
+  useEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
   useEffect(() => {
     const guest = guestRef.current as CapabilityGuest | null;
     if (!guest || !partition || !needsForegroundUiCapability(baseUrl)) return;
@@ -72,6 +78,7 @@ export function useWorkspaceAppUiCapability(
     let reloaded = false;
     let mintedAt: number | null = null;
     const mint = async () => {
+      if (!shownRef.current) return;
       try {
         if ((await guest.executeJavaScript?.(code)) !== true) return;
         mintedAt = Date.now();

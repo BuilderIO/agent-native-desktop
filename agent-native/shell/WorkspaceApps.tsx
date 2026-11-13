@@ -1414,7 +1414,7 @@ export function WorkspaceAppSurface({
   useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
   useRegisterGuest(entry, guestRef, current?.partition);
-  useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition);
+  useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
