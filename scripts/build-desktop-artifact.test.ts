@@ -19,9 +19,11 @@ import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  runCommand,
   buildDesktopBundles,
   copyDesktopBuildArtifacts,
   DesktopBuildManifestRestoreError,
@@ -237,6 +239,130 @@ const makeMacPayloadFixture = Effect.fn("test.makeMacPayloadFixture")(function* 
 });
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect.each([
+    "HTTPError: Response code 504 (Gateway Time-out)",
+    "RequestError: read ECONNRESET",
+    "RequestError: Client network socket disconnected before secure TLS connection was established",
+  ])("retries packaging network fetch after transient %s", (diagnostic) =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(attempts === 1 ? 1 : 0, diagnostic);
+            }),
+          ),
+        ),
+        Effect.scoped,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1999 millis");
+      assert.equal(attempts, 1);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(fiber);
+      assert.equal(attempts, 2);
+    }),
+  );
+
+  it.effect("caps packaging network retries at three and preserves final typed failure", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(7, `RequestError: read ECONNRESET attempt ${attempts}`);
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("2 seconds");
+      assert.equal(attempts, 2);
+      yield* TestClock.adjust("3999 millis");
+      assert.equal(attempts, 2);
+      yield* TestClock.adjust("1 millis");
+      const error = yield* Fiber.join(fiber);
+      assert.instanceOf(error, BuildCommandFailedError);
+      assert.equal(error.exitCode, 7);
+      assert.equal(error.stdoutTail, "RequestError: read ECONNRESET attempt 3");
+      assert.equal(attempts, 3);
+    }),
+  );
+
+  it.effect.each([
+    "TypeScript compile failed",
+    "HTTPError: Response code 403 (Forbidden)",
+    "HTTPError: Response code 401 (Unauthorized)",
+    "certificate has expired",
+    "HTTPError: Response code 403 (Forbidden)\nRequestError: read ECONNRESET",
+    "HTTPError: Response code 409 (Conflict)\nRequestError: read ECONNRESET",
+    "approval required\nRequestError: read ECONNRESET",
+    "action refused\nRequestError: read ECONNRESET",
+    "permission denied\nRequestError: read ECONNRESET",
+  ])("does not retry permanent packaging failure %s", (diagnostic) =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const error = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(1, diagnostic);
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+      );
+      assert.instanceOf(error, BuildCommandFailedError);
+      assert.equal(attempts, 1);
+    }),
+  );
+
+  it.effect("does not retry a network failure without explicit packaging opt-in", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      yield* runCommand(ChildProcess.make("unused"), {
+        label: "ordinary command",
+        verbose: false,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(1, "RequestError: read ECONNRESET");
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+      );
+      assert.equal(attempts, 1);
+    }),
+  );
+
   it.effect("rejects overlapping builds from another process until restoration finishes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
