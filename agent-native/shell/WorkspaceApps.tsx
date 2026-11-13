@@ -699,27 +699,6 @@ export async function authorizeWorkspaceAppDevice(
   return false;
 }
 
-const REFRESH_APP_DATA = `for (const name of ["agentNative:refresh-data", "focus"]) window.dispatchEvent(new Event(name))`;
-
-/**
- * Ask every open app page to re-read its data now, without reloading it. Left alone, a page shows
- * what the agent wrote only on its own slow timer (Tasks took 28s). Apps re-read on their refresh
- * event or, like Tasks, when the window regains focus, so both are sent.
- */
-export function refreshWorkspaceApps(): void {
-  if (typeof document === "undefined") return;
-  for (const guest of document.querySelectorAll<WorkspaceAppGuest>(
-    "[data-workspace-app] webview",
-  )) {
-    // A guest that is still loading throws here, synchronously; it reads fresh data anyway.
-    try {
-      void guest.executeJavaScript?.(REFRESH_APP_DATA).catch(() => undefined);
-    } catch {
-      continue;
-    }
-  }
-}
-
 const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
 
 /** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
