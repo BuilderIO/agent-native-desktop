@@ -30,3 +30,20 @@ export const findCatalogApp = (baseUrl: string): PhoneApp | undefined => {
   const entry = catalog.find((candidate) => candidate.url === baseUrl);
   return entry === undefined ? undefined : toPhoneApp(entry);
 };
+
+export interface CatalogApp extends PhoneApp {
+  /** False for apps not yet verified on a phone: shown in the grid, not openable. */
+  readonly ready: boolean;
+}
+
+export const allApps: ReadonlyArray<CatalogApp> = catalog.map((entry) => ({
+  ...toPhoneApp(entry),
+  ready: (PHONE_APP_IDS as ReadonlyArray<string>).includes(entry.appId),
+}));
+
+const PINNED_APP_IDS = ["mail", "calendar", "tasks", "meeting-notes"];
+
+export const pinnedApps: ReadonlyArray<CatalogApp> = PINNED_APP_IDS.flatMap((id) => {
+  const app = allApps.find((candidate) => candidate.app === id);
+  return app ? [app] : [];
+});

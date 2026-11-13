@@ -13,6 +13,7 @@ import {
   companionKey,
   setCompanionMode,
   showCompanion,
+  takePendingApp,
   useCompanion,
   type Companion,
 } from "./companionStore";
@@ -44,6 +45,11 @@ export function WorkspaceAppCompanion(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this visible thread as the target of pane requests for it
   useEffect(() => registerThreadPaneHost(key, createThreadPaneHost(key)), [key]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows the app picked on the home screen in the chat it opened
+  useEffect(() => {
+    const picked = takePendingApp();
+    if (picked) showCompanion(key, { ...picked, url: picked.baseUrl });
+  }, [key]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- joins the server's pane-host list only while a thread is showing in the foreground
   useEffect(
     () => (focused && foreground ? acquireWorkspaceAppHost(environmentId) : undefined),

@@ -73,3 +73,24 @@ export const useCompanion = (key: string): Companion | null =>
     (listener) => subscribeCompanion(key, listener),
     () => getCompanion(key),
   );
+
+const PENDING_APP_TTL_MS = 120_000;
+let pendingApp: {
+  readonly app: Pick<Companion, "app" | "name" | "baseUrl">;
+  readonly at: number;
+} | null = null;
+
+/** An app picked on the home screen, shown in the next chat that opens. */
+export const setPendingApp = (
+  app: Pick<Companion, "app" | "name" | "baseUrl">,
+  now = Date.now(),
+) => {
+  pendingApp = { app, at: now };
+};
+
+export function takePendingApp(now = Date.now()) {
+  const taken =
+    pendingApp !== null && now - pendingApp.at <= PENDING_APP_TTL_MS ? pendingApp.app : null;
+  pendingApp = null;
+  return taken;
+}

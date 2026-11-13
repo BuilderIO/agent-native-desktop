@@ -1463,7 +1463,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
         />
       ) : null}
 
-      {showContent && !props.draftMode ? (
+      {showContent ? (
         <WorkspaceAppCompanion
           environmentId={props.environmentId}
           threadId={props.selectedThread.id}
