@@ -455,3 +455,76 @@ describe("unreachableMessage", () => {
     expect(unreachableMessage("boom")).toBe("The app could not be reached.");
   });
 });
+
+describe("turn grants", () => {
+  it("attaches a grant only to tools/call and leaves the connection unchanged", async () => {
+    const connection = { mcpUrl: MCP, headers: { Authorization: "Bearer device" } };
+    const requests: Array<{ method: string; headers: Headers }> = [];
+    const fetch = async (_url: string, init?: RequestInit) => {
+      const { method } = JSON.parse(String(init?.body));
+      requests.push({ method, headers: new Headers(init?.headers) });
+      return json({ result: method === "tools/list" ? { tools: [] } : { content: [] } });
+    };
+    await describeApp(connection, fetch);
+    await callAppTool(connection, "read", {}, fetch, undefined, "private-grant");
+    await callAppTool(connection, "read", {}, fetch);
+    expect(requests.map(({ headers }) => headers.get("x-agent-native-turn-grant"))).toEqual([
+      null,
+      null,
+      "private-grant",
+      null,
+    ]);
+    expect(connection.headers).toEqual({ Authorization: "Bearer device" });
+  });
+
+  it("never surfaces a reflected grant in errors or successful tool output", async () => {
+    const connection = { mcpUrl: MCP, headers: {} };
+    const grant = "private-grant";
+    const protocolFailure = await callAppTool(
+      connection,
+      "read",
+      {},
+      fakeFetch(() =>
+        json({
+          error: { message: `paused ${grant}` },
+        }),
+      ),
+      undefined,
+      grant,
+    ).catch((error: unknown) => error);
+    expect(protocolFailure).toMatchObject({
+      message: "paused [redacted]",
+    });
+    expect(JSON.stringify(protocolFailure)).not.toContain(grant);
+    const transportFailure = await callAppTool(
+      connection,
+      "read",
+      {},
+      async () => {
+        throw new Error(`failed ${grant}`);
+      },
+      undefined,
+      grant,
+    ).catch((error: unknown) => error);
+    expect(transportFailure).toMatchObject({ message: "failed [redacted]" });
+    expect(JSON.stringify(transportFailure)).not.toContain(grant);
+    const result = await callAppTool(
+      connection,
+      "read",
+      {},
+      fakeFetch(() =>
+        json({
+          result: {
+            isError: true,
+            content: [{ type: "text", text: `google_calendar_paused ${grant}` }],
+            structuredContent: { [grant]: { reflected: grant } },
+          },
+        }),
+      ),
+      undefined,
+      grant,
+    );
+    expect(JSON.stringify(result)).not.toContain(grant);
+    expect(result.text).toBe("google_calendar_paused [redacted]");
+  });
+});
