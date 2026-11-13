@@ -6,6 +6,7 @@ import {
 } from "@agent-native/shell/appProfile";
 import * as Crypto from "effect/Crypto";
 import {
+  isTurnGrantApp,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -42,6 +43,8 @@ import {
   type DeviceAuthorization,
 } from "./AgentNativeAppClient.ts";
 
+import type { TurnGrant } from "./TurnGrants.ts";
+
 export interface AgentNativeAppEntry {
   readonly app: string;
   readonly name: string;
@@ -51,6 +54,7 @@ export interface AgentNativeAppEntry {
 }
 
 export interface AppActionCaller {
+  readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -602,8 +606,20 @@ const make = Effect.gen(function* () {
         approval.state = "inFlight";
       }
       const grant = gated ? approval : undefined;
+      const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+      const context = yield* Effect.context<never>();
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, snapshot, fetch, signal),
+        callAppTool(
+          connection,
+          tool,
+          snapshot,
+          fetch,
+          signal,
+          turnGrant?.id,
+          turnGrant === undefined
+            ? undefined
+            : () => Effect.runPromiseWith(context)(turnGrant.isValid),
+        ),
       ).pipe(
         Effect.flatMap((result) =>
           Effect.gen(function* () {
@@ -630,7 +646,11 @@ const make = Effect.gen(function* () {
               );
               const clearanceFailed = existing?.item.clearanceFailed === true;
               const preCleared =
-                (!gated || grant !== undefined) && !reviewChanged && !clearanceFailed;
+                !isTurnGrantApp(entry.app, entry.url) &&
+                turnGrant === undefined &&
+                (!gated || grant !== undefined) &&
+                !reviewChanged &&
+                !clearanceFailed;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,
