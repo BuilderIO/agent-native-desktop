@@ -678,3 +678,94 @@ it("hides an app without closing its guest, then supports full-page sidebar and 
   expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
   expect(app.currentWorkspaceAppMode()).toBe("panel");
 });
+
+it.each([0, 1])(
+  "settles a cold no-path pane with %i pending reads before judging rendering",
+  async (pendingRequests) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "calendar")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let settled = false;
+    const executeJavaScript = vi.fn(async (script: string) => {
+      if (script.includes("function waitForWorkspaceAppScreen")) {
+        settled = true;
+        return;
+      }
+      if (script.includes("function workspaceAppScreen"))
+        return {
+          url: entry.url,
+          title: "Calendar",
+          screen: "Calendar | Focus time 15:00-16:00".repeat(3),
+          contentKey: settled ? "Focus time" : "",
+          busy: false,
+          pendingRequests,
+          signIn: false,
+          conversationUnavailable: false,
+        };
+      return {};
+    });
+    const guest = {
+      executeJavaScript,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      getURL: () => entry.url,
+    };
+    vi.stubGlobal("window", { ...window, setTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const result = await app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url });
+    expect(settled).toBe(true);
+    expect(result).toMatchObject({ app: "calendar", title: "Calendar" });
+    expect(result).not.toHaveProperty("status", "error");
+  },
+);
+
+it("keeps rendered screen readiness separate from background requests", async () => {
+  const { workspaceAppScreen } = await import("./workspaceAppScreen");
+  class Element {
+    tagName = "BODY";
+    innerText = "Calendar | Focus time 15:00-16:00".repeat(3);
+    childNodes = [{ nodeType: 3, textContent: this.innerText }];
+    closest() {
+      return null;
+    }
+    getAttribute() {
+      return null;
+    }
+    hasAttribute() {
+      return false;
+    }
+    matches() {
+      return false;
+    }
+    getBoundingClientRect() {
+      return { width: 800, height: 600, top: 0, left: 0, bottom: 600, right: 800 };
+    }
+  }
+  vi.stubGlobal("Element", Element);
+  for (const name of ["HTMLAnchorElement", "HTMLInputElement", "HTMLTextAreaElement"])
+    vi.stubGlobal(name, function StubElement() {});
+  vi.stubGlobal("Node", { TEXT_NODE: 3 });
+  vi.stubGlobal("getComputedStyle", () => ({
+    display: "block",
+    visibility: "visible",
+    opacity: "1",
+  }));
+  vi.stubGlobal("innerHeight", 600);
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
+  vi.stubGlobal("window", { __agentNativePaneRequests: { pending: 1 } });
+  vi.stubGlobal("document", {
+    body: new Element(),
+    title: "Calendar",
+    querySelectorAll: () => [],
+    querySelector: () => null,
+  });
+  const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
+  expect(screen.busy).toBe(false);
+  expect(screen.contentKey).toContain("Focus time");
+});

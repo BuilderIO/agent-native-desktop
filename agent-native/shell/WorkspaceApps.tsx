@@ -1048,7 +1048,12 @@ export async function readWorkspaceAppPane(
         "sign_in_required",
         "The visible app requires sign-in. No credentials were entered.",
       );
-    if (current.busy || current.screen.length < 60) {
+    if (
+      current.pendingRequests ||
+      current.busy ||
+      !current.contentKey ||
+      current.screen.length < 60
+    ) {
       await settle();
       current = await snapshot();
     }
