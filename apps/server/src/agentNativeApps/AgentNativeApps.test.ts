@@ -37,6 +37,48 @@ const response = (result: unknown) =>
   });
 const success = { content: [{ type: "text", text: "done" }] };
 
+describe("injected app schemas", () => {
+  it.effect(
+    "credits only connected apps delivered to this thread and preserves discovery for other tools",
+    () =>
+      Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const mail = apps.find("mail")!;
+        const calendar = apps.find("calendar")!;
+        const text = yield* apps.runtimeContext("thread-a");
+        expect(text).toContain("mail (Mail)");
+        expect(text).not.toContain("calendar (Calendar)");
+        expect(apps.markRead("thread-a", mail, "manage-gmail-draft")).toBe(true);
+        expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(true);
+        expect(apps.markRead("thread-b", mail, "manage-gmail-draft")).toBe(false);
+        expect(apps.markRead("thread-a", calendar, "manage-event")).toBe(false);
+        expect(apps.markRead("thread-a", mail, "other-write")).toBe(false);
+        expect(apps.markRead("thread-a", mail, "other-write")).toBe(true);
+      }).pipe(
+        Effect.provide(
+          AgentNativeApps.layer.pipe(
+            Layer.provide(
+              Layer.mock(ServerSecretStore.ServerSecretStore)({
+                get: (name) =>
+                  name === "agent-native-app-mail"
+                    ? Effect.succeedSome(
+                        new TextEncoder().encode(
+                          JSON.stringify({
+                            mcpUrl: "https://labs.agent-native.com/mail-2/mcp",
+                            headers: {},
+                          }),
+                        ),
+                      )
+                    : Effect.succeedNone,
+              }),
+            ),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      ),
+  );
+});
+
 describe("exact app action approvals", () => {
   it.effect("never pre-clears send-email with HTTP read arguments", () =>
     Effect.gen(function* () {

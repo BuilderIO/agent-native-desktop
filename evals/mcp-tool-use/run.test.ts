@@ -31,6 +31,8 @@ import {
   t3SubagentContext,
   withDevices,
 } from "./run.ts";
+import { workspaceAppResult, providerGmailTool } from "./apps.ts";
+import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
@@ -3437,5 +3439,72 @@ it.each([
       finalText: `Agent device access is off. ${instruction} Start a new agent session.`,
     }),
     [],
+  );
+});
+
+it("builds workspace routing cases with the server guide, pane contract and a usable connector decoy", () => {
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/workspace-apps.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  assert.lengthOf(cases, 9);
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  for (const testCase of cases) {
+    const sample = makeSample(testCase, base);
+    assert.doesNotThrow(() => buildMessages(sample));
+    assert.include(JSON.stringify(sample.base.system), "manage-gmail-draft");
+    assert.isTrue(sample.tools.some((tool) => tool.name === providerGmailTool.name));
+    const pane = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_open"));
+    assert.containSubset(pane?.input_schema, { properties: { path: { type: "string" } } });
+    const input = { app: "mail", path: "/thread/thread-first" };
+    assert.deepEqual(normalizeToolInput("agent_native_app_open", input, true), input);
+    if (testCase.id !== "workspace-explicit-gmail") {
+      const wrong: SampleRun = {
+        calls: [{ step: 0, tool: "emails", input: { query: "in:inbox" } }],
+        text: "Opened Mail",
+        stopReason: "end_turn",
+      };
+      assert.include(failed(testCase.expect, wrong), "notCalls emails");
+    }
+  }
+  const event = cases.find((testCase) => testCase.id === "workspace-create-event")!;
+  const eventCall = event.expect.calls![0]!;
+  const positive = {
+    calls: event.expect.calls!.map((call, step) => ({
+      step,
+      tool: call.tool,
+      input: call.args,
+      failed: false,
+    })),
+    text: "",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(event.expect, positive), []);
+  for (const calls of [
+    [{ ...positive.calls[0]!, failed: true }, positive.calls[1]!],
+    [
+      {
+        ...positive.calls[0]!,
+        input: {
+          ...eventCall.args,
+          arguments: {
+            ...(eventCall.args!.arguments as object),
+            attendees: [{ email: "other@example.com" }],
+          },
+        },
+      },
+      positive.calls[1]!,
+    ],
+  ])
+    assert.isNotEmpty(failed(event.expect, { ...positive, calls }));
+  const inbox = workspaceAppResult("agent_native_app_open", { app: "mail" });
+  assert.containSubset(inbox, { app: "mail" });
+  assert.include(JSON.stringify(inbox), "/thread/thread-oldest");
+  assert.notInclude(
+    buildAppGuideContext([{ app: "tasks", name: "Tasks" }]).text,
+    "manage-gmail-draft",
   );
 });

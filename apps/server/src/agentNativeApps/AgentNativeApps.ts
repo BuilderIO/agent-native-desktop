@@ -24,6 +24,8 @@ import * as Schema from "effect/Schema";
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
+import { buildAppGuideContext } from "./appGuides.ts";
+
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   AgentNativeAppError,
@@ -140,6 +142,7 @@ const parseOverrides = (raw: string): ReadonlyMap<string, string> =>
 export class AgentNativeApps extends Context.Service<
   AgentNativeApps,
   {
+    readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
@@ -353,6 +356,16 @@ const make = Effect.gen(function* () {
   });
 
   return AgentNativeApps.of({
+    runtimeContext: Effect.fn("AgentNativeApps.runtimeContext")(function* (scope) {
+      const connected = yield* Effect.filter(entries, (entry) =>
+        stored(entry).pipe(Effect.map(Option.isSome)),
+      );
+      const context = buildAppGuideContext(connected);
+      for (const { app, tools } of context.deliveredTools) {
+        for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
+      }
+      return context.text;
+    }),
     list: () => entries,
     find: (app) => {
       const key = app.trim().toLowerCase();
