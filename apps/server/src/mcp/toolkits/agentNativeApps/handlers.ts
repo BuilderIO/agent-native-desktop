@@ -4,6 +4,7 @@ import { resolveWorkspaceAppPath } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
@@ -222,7 +223,15 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
     invocation,
     entry,
     toolArguments?.tool,
-    toolArguments === undefined ? undefined : { metadata, arguments: toolArguments },
+    toolArguments === undefined
+      ? undefined
+      : {
+          metadata,
+          arguments: toolArguments,
+          decodeArguments: Schema.decodeUnknownOption(
+            Schema.toCodecJson(AgentNativeAppsToolkit.tools.agent_native_app_call.parametersSchema),
+          ),
+        },
   );
   return {
     environmentId: invocation.environmentId,

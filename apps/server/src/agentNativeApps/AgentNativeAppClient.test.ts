@@ -550,6 +550,61 @@ describe("turn grants", () => {
     }
   });
 
+  it("sends the headerless call when validation exceeds its deadline", async () => {
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout;
+    using _timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => (ms === 500 ? deadline.signal : timeout(ms)));
+    const started = Promise.withResolvers<void>();
+    const headers: Array<string | null> = [];
+    const pending = callAppTool(
+      { mcpUrl: MCP, headers: {} },
+      "read",
+      {},
+      async (_url, init) => {
+        headers.push(new Headers(init?.headers).get("x-agent-native-turn-grant"));
+        return json({ result: { content: [] } });
+      },
+      undefined,
+      "private-grant",
+      () => {
+        started.resolve();
+        return new Promise<boolean>(() => {});
+      },
+    );
+    await started.promise;
+    deadline.abort();
+    expect(await pending).toEqual({ isError: false, text: "" });
+    expect(headers).toEqual([null]);
+  });
+
+  it("races a stalled validation against cancellation", async () => {
+    const controller = new AbortController();
+    let started!: () => void;
+    const validating = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const fetch = vi.fn(async () => json({ result: { content: [] } }));
+    const pending = callAppTool(
+      { mcpUrl: MCP, headers: {} },
+      "read",
+      {},
+      fetch,
+      controller.signal,
+      "private-grant",
+      () => {
+        started();
+        return new Promise<boolean>(() => {});
+      },
+    );
+    const result = pending.catch((error: unknown) => error);
+    await validating;
+    controller.abort();
+    expect(await result).toMatchObject({ kind: "unavailable" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("never surfaces a reflected grant in errors or successful tool output", async () => {
     const connection = { mcpUrl: MCP, headers: {} };
     const grant = "private-grant";

@@ -1,3 +1,4 @@
+import { isPreClearedAppReview } from "@t3tools/contracts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
@@ -59,7 +60,7 @@ export function ThreadAppApprovals({
   return (
     <div className={docked ? "mb-2 flex flex-col gap-2 empty:hidden" : "contents"}>
       {items.map((request) =>
-        request.kind === "app_review" && request.preCleared ? null : (
+        isPreClearedAppReview(request) ? null : (
           <TimelineAppApprovalCard
             key={request.id}
             request={request}

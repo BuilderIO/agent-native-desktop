@@ -184,6 +184,58 @@ describe("exact app action approvals", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect.each([
+    { app: "calendar", basePath: "/calendar-2", gated: false, turnGrant: false, preCleared: false },
+    { app: "calendar", basePath: "/calendar-2", gated: true, turnGrant: false, preCleared: false },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
+  ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
+    Effect.gen(function* () {
+      const app = { ...entry, app: scenario.app, url: `${entry.url}${scenario.basePath}` };
+      const tool = scenario.gated ? "send-email" : "create-draft";
+      const input = scenario.gated ? args : { body: "draft" };
+      const url = `${app.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+      using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        response({
+          ...success,
+          _meta: { "agent-native/approvalReview": { url, actionName: tool } },
+        }),
+      );
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      if (scenario.gated) {
+        const first = (yield* apps.call(app, connection, tool, input, caller)).actionApproval!;
+        yield* apps.decideActionApproval(
+          {
+            threadId: caller.threadId,
+            id: first.id,
+            app: app.app,
+            tool,
+            arguments: input,
+            decision: "approve",
+          },
+          caller.environmentId,
+        );
+      }
+      const result = yield* apps.call(app, connection, tool, input, {
+        ...caller,
+        ...(scenario.turnGrant
+          ? { turnGrant: Effect.succeed({ id: "turn-grant", isValid: Effect.succeed(true) }) }
+          : {}),
+      });
+      expect(result.preCleared).toBe(scenario.preCleared);
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toEqual([
+        expect.objectContaining({ kind: "app_review", url, preCleared: scenario.preCleared }),
+      ]);
+      expect(outbound).toHaveBeenCalledTimes(1);
+      expect(
+        new Headers(outbound.mock.calls[0]?.[1]?.headers).get("X-Agent-Native-Turn-Grant"),
+      ).toBe(scenario.turnGrant ? "turn-grant" : null);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("lists only pending records in the caller's environment and thread", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

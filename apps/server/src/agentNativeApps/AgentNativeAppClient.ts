@@ -197,6 +197,23 @@ export async function pollDeviceAuthorization(
 
 let nextRequestId = 1;
 
+async function validateGrant(
+  validate: () => Promise<boolean>,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(500)]);
+  if (deadline.aborted) return false;
+  return new Promise<boolean>((resolve) => {
+    const finish = (valid: boolean) => {
+      deadline.removeEventListener("abort", abort);
+      resolve(valid);
+    };
+    const abort = () => finish(false);
+    deadline.addEventListener("abort", abort, { once: true });
+    Promise.resolve().then(validate).then(finish, abort);
+  });
+}
+
 async function rpc(
   connection: AgentNativeAppConnection,
   method: string,
@@ -233,7 +250,7 @@ async function rpc(
         method === "tools/call" &&
         turnGrant !== undefined &&
         validateTurnGrant !== undefined &&
-        (await validateTurnGrant().catch(() => false));
+        (await validateGrant(validateTurnGrant, signal));
       if (signal.aborted) throw transportError(signal.reason, false);
       response = await fetchImpl(connection.mcpUrl, {
         method: "POST",

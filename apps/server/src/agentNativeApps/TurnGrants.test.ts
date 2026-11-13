@@ -1,5 +1,14 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { McpSchema, McpServer } from "effect/ai";
+import * as AgentNativeApps from "./AgentNativeApps.ts";
+import * as ServerConfig from "../config.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { layer as handlersLayer } from "../mcp/toolkits/agentNativeApps/handlers.ts";
+import { AgentNativeAppsToolkit } from "../mcp/toolkits/agentNativeApps/tools.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  TURN_GRANT_ALLOWLIST,
   EnvironmentId,
   EventId,
   OrchestrationV2Run,
@@ -15,11 +24,13 @@ import {
   TurnItemId,
   type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts";
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -29,6 +40,7 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as Store from "../orchestration-v2/ProjectionStore.ts";
 import * as Events from "../orchestration-v2/EventSink.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as TurnGrants from "./TurnGrants.ts";
 import { callAppTool } from "./AgentNativeAppClient.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -59,7 +71,8 @@ const forRun = (id: string): McpInvocationScope => ({
 });
 const unbound: McpInvocationScope = {
   ...invocation,
-  thread: { ...invocation.thread!, originatingRunId: undefined },
+  requestNamespace: "credential",
+  thread: { ...invocation.thread!, providerSessionId: "credential", originatingRunId: undefined },
 };
 const call = (
   callId = "call-1",
@@ -67,6 +80,7 @@ const call = (
 ) => ({
   metadata: { callId, threadId: "native-thread" },
   arguments: args,
+  decodeArguments: Option.some,
 });
 const sentHeader = (grant?: TurnGrants.TurnGrant, tool = "list-events") =>
   Effect.gen(function* () {
@@ -182,6 +196,9 @@ const fixture = Effect.gen(function* () {
       updatedAt: DateTime.makeUnsafe(0),
     }),
   ];
+  let credentialId = "credential";
+  let stalled = false;
+  const reading = yield* Queue.unbounded<void>();
   let mints = 0;
   let mint: Effect.Effect<unknown> = Effect.succeed({ grantId: "grant-1" });
   const started = yield* Queue.unbounded<number>();
@@ -198,19 +215,35 @@ const fixture = Effect.gen(function* () {
     TurnGrants.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.mock(McpProviderSessions)({
+            read: () =>
+              Effect.sync(() => ({
+                environmentId: invocation.environmentId,
+                threadId: invocation.thread!.threadId,
+                providerInstanceId: invocation.thread!.providerInstanceId,
+                providerSessionId: credentialId,
+                endpoint: "http://localhost/mcp",
+                authorizationHeader: "Bearer test",
+                browserToolsAvailable: true,
+              })),
+          }),
           Layer.mock(Store.ProjectionStoreV2)({
             getThreadShell: () =>
-              Effect.sync(() => {
-                const active = runs.filter((run) =>
-                  ["running", "waiting", "starting"].includes(run.status),
-                );
-                return {
-                  ...liveThreadShell(invocation.thread!.threadId, {
-                    activeRunId: active.length === 1 ? active[0]!.id : null,
-                  }),
-                  ...shellOverrides,
-                };
-              }),
+              Effect.suspend(() =>
+                stalled
+                  ? Queue.offer(reading, undefined).pipe(Effect.andThen(Effect.never))
+                  : Effect.sync(() => {
+                      const active = runs.filter((run) =>
+                        ["running", "waiting", "starting"].includes(run.status),
+                      );
+                      return {
+                        ...liveThreadShell(invocation.thread!.threadId, {
+                          activeRunId: active.length === 1 ? active[0]!.id : null,
+                        }),
+                        ...shellOverrides,
+                      };
+                    }),
+              ),
             getThreadRecords: (() =>
               Effect.sync(() => ({
                 runs,
@@ -269,6 +302,14 @@ const fixture = Effect.gen(function* () {
   return {
     prepare,
     get,
+    context,
+    reading,
+    stall: () => {
+      stalled = true;
+    },
+    setCredential: (id: string) => {
+      credentialId = id;
+    },
     started,
     lifecycle,
     itemLifecycle,
@@ -300,7 +341,7 @@ const fixture = Effect.gen(function* () {
 
 describe("per-turn app grants", () => {
   it("never includes any Mail tool in the grant allowlist", () => {
-    expect(TurnGrants.TURN_GRANT_ALLOWLIST.map(({ app }) => app)).not.toContain("mail");
+    expect(TURN_GRANT_ALLOWLIST.map(({ app }) => app)).not.toContain("mail");
   });
   it.effect.each(
     (
@@ -469,6 +510,196 @@ describe("per-turn app grants", () => {
         f.setItems([recorded]);
         expect(yield* f.get(unbound, app, call())).toBe("grant-1");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([{ show: null }, { suggest: null }, { show: null, suggest: null }])(
+    "grants advertised optional-null handler arguments %j",
+    (optional) =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const raw = { app: "calendar", tool: "list-events", arguments: {}, ...optional };
+        f.setItems([item("call-1", "turn-1", raw)]);
+        const client = McpSchema.McpServerClient.of({
+          clientId: 1,
+          clientCapabilities: {},
+          clientInfo: { name: "test", version: "1" },
+          protocolVersion: "2025-06-18",
+          initializePayload: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          },
+          requestMetadata: call().metadata,
+          getClient: Effect.die("unused"),
+        });
+        const headers: Array<string | null> = [];
+        const result = yield* McpServer.McpServer.pipe(
+          Effect.flatMap((server) =>
+            server.callTool({ name: "agent_native_app_call", arguments: raw }),
+          ),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, unbound),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provide(
+            McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
+              Layer.provideMerge(McpServer.McpServer.layer),
+              Layer.provide(
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getThreadShell: (threadId) =>
+                    Effect.succeed({
+                      ...liveThreadShell(threadId),
+                      providerInstanceId: unbound.thread!.providerInstanceId,
+                    }),
+                }),
+              ),
+              Layer.provide(Layer.succeedContext(f.context)),
+              Layer.provide(
+                Layer.mock(AgentNativeApps.AgentNativeApps)({
+                  list: () => [app],
+                  find: () => app,
+                  connect: () =>
+                    Effect.succeed({
+                      status: "connected" as const,
+                      connection: { mcpUrl: app.mcpUrl, headers: {} },
+                    }),
+                  markRead: () => true,
+                  trackHeld: () => false,
+                  describe: () =>
+                    Effect.succeed({
+                      instructions: "",
+                      tools: [{ name: "list-events", annotations: { readOnlyHint: true } }],
+                    }),
+                  call: (_app, connection, tool, args, caller) =>
+                    Effect.gen(function* () {
+                      const grant =
+                        caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+                      const valid = grant === undefined ? false : yield* grant.isValid;
+                      return yield* Effect.promise(() =>
+                        callAppTool(
+                          connection,
+                          tool,
+                          args,
+                          async (_url, init) => {
+                            headers.push(
+                              new Headers(init?.headers).get("x-agent-native-turn-grant"),
+                            );
+                            return Response.json({ result: { content: [] } });
+                          },
+                          undefined,
+                          grant?.id,
+                          grant === undefined ? undefined : async () => valid,
+                        ),
+                      );
+                    }),
+                }),
+              ),
+              Layer.provide(Layer.mock(Broker.PreviewAutomationBroker)({})),
+              Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "turn-grant-codec-" })),
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+        );
+        expect(result.isError).not.toBe(true);
+        expect(headers).toEqual(["grant-1"]);
+        expect(f.mints).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    {},
+    { callId: "call-1" },
+    { threadId: "native-thread" },
+    { callId: 1, threadId: "native-thread" },
+    { callId: "call-1", threadId: 1 },
+  ])("refuses malformed identity %j", (metadata) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item()]);
+      expect(
+        yield* f.get(unbound, app, { ...call(), metadata } as ReturnType<typeof call>),
+      ).toBeUndefined();
+      expect(f.mints).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    "completed",
+    "failed",
+    "finished",
+    "replaced",
+    "call changed",
+    "thread changed",
+    "credential rotated",
+  ])("re-proves the leased item after %s", (state) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item()]);
+      const prepared = yield* f.prepare(unbound, app, call());
+      const grant = yield* prepared!;
+      expect(grant?.id).toBe("grant-1");
+      expect(yield* prepared!).toMatchObject({ id: "grant-1" });
+      expect(yield* f.get(unbound, app, call())).toBeUndefined();
+      if (state === "credential rotated") f.setCredential("new-credential");
+      else
+        f.setItems([
+          {
+            ...item(),
+            ...(state === "completed" || state === "failed" ? { status: state } : {}),
+            ...(state === "finished" ? { completedAt: DateTime.makeUnsafe(1) } : {}),
+            ...(state === "replaced" ? { id: TurnItemId.make("replacement") } : {}),
+            ...(state === "call changed"
+              ? { nativeItemRef: { ...item().nativeItemRef!, nativeId: "other-call" } }
+              : {}),
+            ...(state === "thread changed" ? { threadId: ThreadId.make("other-thread") } : {}),
+          },
+        ]);
+      expect(yield* grant!.isValid).toBe(false);
+      expect(yield* prepared!).toBeUndefined();
+      f.setCredential("credential");
+      f.setItems([item("call-2")]);
+      expect(yield* f.get(unbound, app, call("call-2"))).toBe("grant-1");
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("drops a proof that finishes while its mint is in flight", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      f.setItems([item()]);
+      const release = yield* Deferred.make<unknown>();
+      f.setMint(Deferred.await(release));
+      const prepared = yield* f.prepare(unbound, app, call());
+      const pending = yield* prepared!.pipe(Effect.forkChild);
+      yield* Queue.take(f.started);
+      f.setItems([{ ...item(), status: "completed" }]);
+      yield* Deferred.succeed(release, { grantId: "grant-1" });
+      expect(yield* Fiber.join(pending)).toBeUndefined();
+      expect(f.mints).toBe(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("bounds preparation, acquisition and validation when projections stall", () =>
+    Effect.gen(function* () {
+      for (const phase of ["prepare", "acquire", "validate"] as const) {
+        const f = yield* fixture;
+        const prepared = phase === "prepare" ? undefined : yield* f.prepare();
+        const grant = phase === "validate" ? yield* prepared! : undefined;
+        f.stall();
+        const finished = yield* Deferred.make<void>();
+        const pending = yield* Effect.gen(function* () {
+          const result = yield* phase === "prepare"
+            ? f.prepare()
+            : phase === "acquire"
+              ? prepared!
+              : grant!.isValid;
+          yield* Deferred.succeed(finished, undefined);
+          return result;
+        }).pipe(Effect.forkChild);
+        yield* Queue.take(f.reading);
+        yield* TestClock.adjust("8 seconds");
+        expect(yield* Deferred.isDone(finished)).toBe(true);
+        expect(yield* Fiber.join(pending)).toBe(phase === "validate" ? false : undefined);
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.effect("binds the provider call id to its active run and canonical arguments once", () =>

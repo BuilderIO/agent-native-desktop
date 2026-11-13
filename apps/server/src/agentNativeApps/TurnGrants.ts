@@ -1,4 +1,11 @@
-import { WorkspaceAppTurnGrantResult, type RunId, type ThreadId } from "@t3tools/contracts";
+import {
+  WorkspaceAppTurnGrantResult,
+  TURN_GRANT_ALLOWLIST,
+  isTurnGrantApp,
+  type RunId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -14,10 +21,6 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-
-export const TURN_GRANT_ALLOWLIST = [
-  { app: "calendar", basePath: "/calendar-2", tools: ["list-events", "manage-event"] },
-] as const;
 
 const LIFETIME_MS = 9 * 60_000;
 const MAX_ENTRIES = 1000;
@@ -35,6 +38,7 @@ const decodeCall = Schema.decodeUnknownOption(
 export interface HostedAppInvocation {
   readonly metadata: unknown;
   readonly arguments: unknown;
+  readonly decodeArguments: (input: unknown) => Option.Option<unknown>;
 }
 
 export interface TurnGrant {
@@ -67,6 +71,7 @@ interface Entry {
 const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const store = yield* ProjectionStore.ProjectionStoreV2;
+  const credentials = yield* McpProviderSessions;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const events = yield* EventSink.EventSinkV2;
   const entries = new Map<string, Entry>();
@@ -133,6 +138,7 @@ const make = Effect.gen(function* () {
 
   const currentTurn = Effect.fn("TurnGrants.currentTurn")(function* (
     invocation: McpInvocationScope,
+    runtimeSessionId = invocation.thread?.providerSessionId,
   ) {
     const originatingRunId = invocation.thread?.originatingRunId;
     if (
@@ -161,7 +167,7 @@ const make = Effect.gen(function* () {
     if (
       !records?.providerSessions.some(
         (session) =>
-          session.id === invocation.thread?.providerSessionId &&
+          session.id === runtimeSessionId &&
           session.providerInstanceId === invocation.thread?.providerInstanceId &&
           session.driver === "codex" &&
           (session.status === "ready" || session.status === "waiting" || active(session.status)),
@@ -225,6 +231,14 @@ const make = Effect.gen(function* () {
       if (consumed.has(key) || consumed.size >= MAX_ENTRIES) return;
       const expectedInput = stableStringify(toolCall.arguments);
       const find = Effect.fn("TurnGrants.findOriginatingItem")(function* () {
+        const credential = yield* credentials.read(caller.threadId);
+        if (
+          credential?.providerSessionId !== caller.providerSessionId ||
+          credential.threadId !== caller.threadId ||
+          credential.environmentId !== invocation.environmentId ||
+          credential.providerInstanceId !== caller.providerInstanceId
+        )
+          return false;
         const records = yield* store.getThreadRecords(
           caller.threadId,
           ["turnItems", "providerThreads"],
@@ -243,7 +257,7 @@ const make = Effect.gen(function* () {
                 thread.id === item.providerThreadId &&
                 thread.driver === "codex" &&
                 thread.ownerNodeId === null &&
-                thread.providerSessionId === caller.providerSessionId &&
+                thread.providerSessionId !== null &&
                 (thread.status === "active" || thread.status === "idle") &&
                 thread.providerInstanceId === caller.providerInstanceId &&
                 thread.appThreadId === caller.threadId &&
@@ -259,12 +273,23 @@ const make = Effect.gen(function* () {
           item.threadId !== caller.threadId ||
           item.type !== "dynamic_tool" ||
           item.status !== "running" ||
+          item.completedAt !== null ||
           item.runId === null ||
           item.toolName !== "t3-code.agent_native_app_call" ||
-          stableStringify(item.input) !== expectedInput
+          Option.match(toolCall.decodeArguments(item.input), {
+            onNone: () => true,
+            onSome: (input) => stableStringify(input) !== expectedInput,
+          })
         )
           return false;
-        return item.runId;
+        return {
+          itemId: item.id,
+          providerThreadId: item.providerThreadId,
+          runId: item.runId,
+          runtimeSessionId: records.providerThreads.find(
+            (thread) => thread.id === item.providerThreadId,
+          )!.providerSessionId!,
+        };
       });
       // Codex sends _meta.callId for the same native item it starts before the MCP request.
       const afterSequence = yield* events.latestSequence({ threadId: caller.threadId });
@@ -285,104 +310,150 @@ const make = Effect.gen(function* () {
         runId = Option.getOrUndefined(matched);
       }
       if (!runId || consumed.has(key) || consumed.size >= MAX_ENTRIES) return;
-      consumed.set(key, runId);
-      return { ...invocation, thread: { ...caller, originatingRunId: runId } };
+      consumed.set(key, runId.runId);
+      const proof = runId;
+      let live = true;
+      const validate = Effect.gen(function* () {
+        if (!live) return false;
+        const current = yield* find();
+        live =
+          !!current &&
+          current.itemId === proof.itemId &&
+          current.providerThreadId === proof.providerThreadId &&
+          current.runId === proof.runId &&
+          current.runtimeSessionId === proof.runtimeSessionId;
+        return live;
+      }).pipe(Effect.orElseSucceed(() => false));
+      return {
+        invocation: { ...invocation, thread: { ...caller, originatingRunId: proof.runId } },
+        runtimeSessionId: proof.runtimeSessionId,
+        validate,
+      };
     },
     Effect.timeoutOption(500),
     Effect.map(Option.getOrUndefined),
     Effect.orElseSucceed(() => undefined),
   );
 
-  const isValid = Effect.fn("TurnGrants.isValid")(function* (
-    invocation: McpInvocationScope,
-    entry: Entry,
-  ) {
-    if (
-      (yield* currentTurn(invocation)) !== entry.turnId ||
-      (yield* Clock.currentTimeMillis) >= entry.expiresAt
-    )
-      close(entry);
-    return !entry.closed && entry.grantId !== undefined;
-  });
+  const isValid = Effect.fn("TurnGrants.isValid")(
+    function* (
+      invocation: McpInvocationScope,
+      entry: Entry,
+      validateProof: Effect.Effect<boolean>,
+    ) {
+      if (!(yield* validateProof)) return false;
+      if (
+        (yield* currentTurn(invocation, entry.providerSessionId)) !== entry.turnId ||
+        (yield* Clock.currentTimeMillis) >= entry.expiresAt
+      )
+        close(entry);
+      return !entry.closed && entry.grantId !== undefined;
+    },
+    Effect.timeoutOption(500),
+    Effect.map(Option.getOrElse(() => false)),
+    Effect.orElseSucceed(() => false),
+  );
 
-  const prepare = Effect.fn("TurnGrants.prepare")(function* (
-    invocation: McpInvocationScope,
-    app: AgentNativeAppEntry,
-    tool: string | undefined,
-    toolCall?: HostedAppInvocation,
-  ) {
-    const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app.app);
-    if (!policy || !policy.tools.some((allowed) => allowed === tool)) return;
-    if (!URL.canParse(app.url) || !new URL(app.url).pathname.endsWith(policy.basePath)) return;
-    if (toolCall !== undefined) {
-      const proven = yield* originatingInvocation(invocation, toolCall);
-      if (proven === undefined) return;
-      invocation = proven;
-    }
-    const turnId = yield* currentTurn(invocation);
-    if (!turnId || !invocation.thread) return;
-    const threadId = invocation.thread.threadId;
-    const paneScope = { ...invocation, thread: invocation.thread };
-    const key = encodeKey([invocation.environmentId, threadId, turnId, app.app, app.url]);
-    // Pin the turn before connection, catalog, or approval waits; never use a later turn's mint.
-    return Effect.uninterruptibleMask((restore) =>
-      Effect.gen(function* () {
-        if ((yield* restore(currentTurn(invocation))) !== turnId) return;
-        let entry = entries.get(key);
-        if (!entry) {
-          if (entries.size >= MAX_ENTRIES) return;
-          const ready = yield* Deferred.make<void>();
-          const now = yield* Clock.currentTimeMillis;
-          // Another caller may have installed the mint while these effects yielded.
-          entry = entries.get(key);
+  const prepare = Effect.fn("TurnGrants.prepare")(
+    function* (
+      invocation: McpInvocationScope,
+      app: AgentNativeAppEntry,
+      tool: string | undefined,
+      toolCall?: HostedAppInvocation,
+    ) {
+      const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app.app);
+      if (!policy || !policy.tools.some((allowed) => allowed === tool)) return;
+      if (!isTurnGrantApp(app.app, app.url)) return;
+      let runtimeSessionId = invocation.thread?.providerSessionId;
+      let validateProof: Effect.Effect<boolean> = Effect.succeed(true);
+      if (toolCall !== undefined) {
+        const proven = yield* originatingInvocation(invocation, toolCall);
+        if (proven === undefined) return;
+        invocation = proven.invocation;
+        runtimeSessionId = proven.runtimeSessionId;
+        validateProof = proven.validate;
+      }
+      const turnId = yield* currentTurn(invocation, runtimeSessionId);
+      if (!turnId || !invocation.thread) return;
+      const threadId = invocation.thread.threadId;
+      const paneScope = { ...invocation, thread: invocation.thread };
+      const key = encodeKey([invocation.environmentId, threadId, turnId, app.app, app.url]);
+      // Pin the turn before connection, catalog, or approval waits; never use a later turn's mint.
+      return Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          if (
+            !(yield* restore(validateProof)) ||
+            (yield* restore(currentTurn(invocation, runtimeSessionId))) !== turnId
+          )
+            return;
+          let entry = entries.get(key);
           if (!entry) {
-            entry = {
-              threadId,
-              turnId,
-              providerSessionId: paneScope.thread.providerSessionId,
-              ready,
-              expiresAt: now + LIFETIME_MS,
-              closed: false,
-            };
-            entries.set(key, entry);
-            const pending = entry;
-            yield* Effect.sleep(LIFETIME_MS).pipe(
-              Effect.andThen(Effect.sync(() => close(pending))),
-              Effect.interruptible,
-              Effect.forkIn(scope),
-            );
-            yield* currentTurn(invocation).pipe(
-              Effect.flatMap((current) =>
-                current !== turnId
-                  ? Effect.sync(() => close(pending))
-                  : broker.invoke({
-                      scope: paneScope,
-                      operation: "workspaceApp",
-                      input: { app: app.app, baseUrl: app.url, operation: "mintTurnGrant" },
-                      updateCurrentTab: false,
-                      timeoutMs: 6000,
-                    }),
-              ),
-              Effect.map(decode),
-              Effect.tap((result) =>
-                Effect.sync(() => {
-                  if (result._tag === "Some" && "grantId" in result.value && !pending.closed)
-                    pending.grantId = result.value.grantId;
-                }),
-              ),
-              Effect.catchCause(() => Effect.void),
-              Effect.ensuring(Deferred.succeed(ready, undefined)),
-              Effect.interruptible,
-              Effect.forkIn(scope),
-            );
+            if (entries.size >= MAX_ENTRIES) return;
+            const ready = yield* Deferred.make<void>();
+            const now = yield* Clock.currentTimeMillis;
+            // Another caller may have installed the mint while these effects yielded.
+            entry = entries.get(key);
+            if (!entry) {
+              entry = {
+                threadId,
+                turnId,
+                providerSessionId: runtimeSessionId!,
+                ready,
+                expiresAt: now + LIFETIME_MS,
+                closed: false,
+              };
+              entries.set(key, entry);
+              const pending = entry;
+              yield* Effect.sleep(LIFETIME_MS).pipe(
+                Effect.andThen(Effect.sync(() => close(pending))),
+                Effect.interruptible,
+                Effect.forkIn(scope),
+              );
+              yield* currentTurn(invocation, runtimeSessionId).pipe(
+                Effect.flatMap((current) =>
+                  current !== turnId
+                    ? Effect.sync(() => close(pending))
+                    : broker.invoke({
+                        scope: paneScope,
+                        operation: "workspaceApp",
+                        input: { app: app.app, baseUrl: app.url, operation: "mintTurnGrant" },
+                        updateCurrentTab: false,
+                        timeoutMs: 6000,
+                      }),
+                ),
+                Effect.timeoutOption(6500),
+                Effect.map(Option.flatMap(decode)),
+                Effect.tap((result) =>
+                  Effect.sync(() => {
+                    if (result._tag === "Some" && "grantId" in result.value && !pending.closed)
+                      pending.grantId = result.value.grantId;
+                  }),
+                ),
+                Effect.catchCause(() => Effect.void),
+                Effect.ensuring(Deferred.succeed(ready, undefined)),
+                Effect.interruptible,
+                Effect.forkIn(scope),
+              );
+            }
           }
-        }
-        yield* restore(Deferred.await(entry.ready));
-        if (!(yield* restore(isValid(invocation, entry))) || entry.grantId === undefined) return;
-        return { id: entry.grantId, isValid: isValid(invocation, entry) };
-      }),
-    );
-  });
+          yield* restore(Deferred.await(entry.ready));
+          if (
+            !(yield* restore(isValid(invocation, entry, validateProof))) ||
+            entry.grantId === undefined
+          )
+            return;
+          return { id: entry.grantId, isValid: isValid(invocation, entry, validateProof) };
+        }),
+      ).pipe(
+        Effect.timeoutOption(7000),
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
+    },
+    Effect.timeoutOption(1000),
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
   return TurnGrants.of({ prepare });
 });
 

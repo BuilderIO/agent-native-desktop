@@ -26,7 +26,11 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
-import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
+import {
+  isWorkspaceAppApprovalUrl,
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts";
 import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
 import type {
   WorkspaceAppPaneInput,
@@ -701,8 +705,6 @@ export async function authorizeWorkspaceAppDevice(
   return false;
 }
 
-const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
-
 /** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
 export type WorkspaceAppApprovalOutcome =
   | "approved"
@@ -711,25 +713,20 @@ export type WorkspaceAppApprovalOutcome =
   | "unavailable"
   | "already_decided";
 
-function workspaceAppApprovalGuests(reviewUrl: string, environmentId?: EnvironmentId) {
-  let review: URL;
-  try {
-    review = new URL(reviewUrl);
-  } catch {
-    return [];
-  }
-  const appEntry = workspaceAppEntries().find((entry) => {
-    try {
-      const appUrl = new URL(entry.url);
-      return (
-        appUrl.origin === review.origin &&
-        review.pathname.startsWith(`${appUrl.pathname.replace(/\/$/, "")}/`)
-      );
-    } catch {
-      return false;
-    }
-  });
-  if (!appEntry || !APPROVAL_REVIEW_PATH.test(review.pathname)) return [];
+function workspaceAppApprovalGuests(
+  reviewUrl: string,
+  environmentId?: EnvironmentId,
+  app?: string,
+) {
+  const appEntry = workspaceAppEntries().find(
+    (entry) =>
+      (app === undefined || entry.appId === app) && isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
+  );
+  if (!appEntry)
+    throw new Error(
+      "Refused to open this review: its URL does not match the configured app approval endpoint.",
+    );
+  const review = new URL(reviewUrl);
   if (typeof document === "undefined") return [];
   const guests: WorkspaceAppGuest[] = [];
   for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
@@ -777,8 +774,15 @@ export function useWorkspaceAppApprovalAvailable(
         unsubscribePreview?.();
       };
     },
-    () =>
-      reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0,
+    () => {
+      try {
+        return (
+          reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0
+        );
+      } catch {
+        return false;
+      }
+    },
     () => false,
   );
 }
@@ -791,19 +795,22 @@ export function useWorkspaceAppApprovalAvailable(
 export async function decideWorkspaceAppApproval(
   reviewUrl: string,
   decision: "approve" | "deny",
-  environmentId?: EnvironmentId,
+  environmentId: EnvironmentId | undefined,
+  app: string,
 ): Promise<WorkspaceAppApprovalOutcome> {
-  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId);
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
   if (guests.length === 0) return "unavailable";
   const review = new URL(reviewUrl);
   const script = `(async () => {
-    const url = ${JSON.stringify(review.pathname)};
-    const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (location.origin !== ${JSON.stringify(review.origin)}) return "unavailable";
+    const url = ${JSON.stringify(review.href)};
+    const read = await fetch(url, { credentials: "same-origin", redirect: "error", headers: { accept: "application/json" } });
     if (!read.ok) return "unavailable";
     const view = await read.json();
     if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
     const sent = await fetch(url, {
       method: "POST",
+      redirect: "error",
       credentials: "same-origin",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ decision: ${JSON.stringify(decision)}, csrfToken: view.csrfToken }),

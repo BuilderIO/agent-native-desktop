@@ -6,6 +6,7 @@ import {
 } from "@agent-native/shell/appProfile";
 import * as Crypto from "effect/Crypto";
 import {
+  isTurnGrantApp,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -645,7 +646,11 @@ const make = Effect.gen(function* () {
               );
               const clearanceFailed = existing?.item.clearanceFailed === true;
               const preCleared =
-                (!gated || grant !== undefined) && !reviewChanged && !clearanceFailed;
+                !isTurnGrantApp(entry.app, entry.url) &&
+                turnGrant === undefined &&
+                (!gated || grant !== undefined) &&
+                !reviewChanged &&
+                !clearanceFailed;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,
