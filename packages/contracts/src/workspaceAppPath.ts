@@ -1,0 +1,42 @@
+export function resolveWorkspaceAppPath(baseUrl: string, path?: string): string {
+  const base = new URL(baseUrl);
+  if (!/^https?:$/.test(base.protocol) || base.username || base.password)
+    throw new Error("Invalid app address.");
+  const mount = base.pathname.replace(/\/$/, "");
+  if (path === undefined) return base.href;
+  if (path.startsWith("//") || path.includes("\\"))
+    throw new Error("Use an app-relative path or this app's own URL.");
+  const target = /^[a-z][a-z\d+.-]*:/i.test(path)
+    ? new URL(path)
+    : new URL(`${mount}/${path.replace(/^\//, "")}`, base.origin);
+  const decoded = decodeURIComponent(target.pathname);
+  if (
+    target.origin !== base.origin ||
+    target.username ||
+    target.password ||
+    !(target.pathname === mount || target.pathname.startsWith(`${mount}/`)) ||
+    decoded.split("/").some((part) => part === "." || part === "..") ||
+    decoded.includes("\\")
+  ) {
+    throw new Error("That path is outside this app's origin and base path.");
+  }
+  return target.href;
+}
+
+export function workspaceAppLocationMatches(expected: string, actual: string): boolean {
+  const target = new URL(expected);
+  const current = new URL(actual);
+  if (target.origin !== current.origin) return false;
+  const thread = target.pathname.match(/^(.*)\/thread\/([^/]+)$/);
+  if (
+    thread &&
+    current.pathname === `${thread[1]}/home` &&
+    current.searchParams.get("thread") === decodeURIComponent(thread[2]!)
+  )
+    return true;
+  return (
+    target.pathname.replace(/\/$/, "") === current.pathname.replace(/\/$/, "") &&
+    [...target.searchParams].every(([key, value]) => current.searchParams.get(key) === value) &&
+    target.hash === current.hash
+  );
+}

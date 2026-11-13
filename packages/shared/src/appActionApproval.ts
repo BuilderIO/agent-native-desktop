@@ -390,8 +390,15 @@ export function describeAppTool(
     "App";
   let title: string;
   if (name === "apps") title = "Listed apps";
-  else if (name === "app_open") title = `Opened ${appName}`;
-  else if (name === "app_tools") title = `${appName} · Looked up tools`;
+  else if (name === "app_open") {
+    const path = appToolText(appToolField(input, "path"));
+    const action = /(?:^|\/)search(?:\/|\?)/.test(path)
+      ? "Opened search"
+      : path
+        ? "Opened page"
+        : "Showed inbox";
+    title = `${appName} · ${app.toLowerCase() === "mail" || path ? action : "Showed app"}`;
+  } else if (name === "app_tools") title = `${appName} · Looked up tools`;
   else if (name === "tool_search") {
     const query = appToolText(appToolField(input, "query"));
     title = query ? `Searched app tools for “${query}”` : "Searched app tools";

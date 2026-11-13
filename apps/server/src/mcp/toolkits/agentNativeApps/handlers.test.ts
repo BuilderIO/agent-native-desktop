@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewAutomationError,
+  PreviewAutomationNoAvailableHostError,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -111,6 +112,7 @@ const run = <A, E>(
     readonly isConnected?: (entry: typeof calendar) => Effect.Effect<boolean>;
     readonly list?: () => ReadonlyArray<typeof calendar>;
     readonly onMarkRead?: (app: string, tool: string) => void;
+    readonly schemaDelivered?: () => boolean;
     readonly lostConnection?: (app: string) => boolean;
     readonly connectionReadError?: (app: string) => boolean;
     readonly onConnect?: () => void;
@@ -160,7 +162,7 @@ const run = <A, E>(
         : appsOverrides.call(tool, args, entry),
     markRead: (_scope, entry, tool) => {
       appsOverrides.onMarkRead?.(entry.app, tool);
-      return true;
+      return appsOverrides.schemaDelivered?.() ?? true;
     },
     trackHeld: (scope, entry, tool, args, held) => {
       const key = JSON.stringify([scope, entry.app, tool, args]);
@@ -185,7 +187,12 @@ const run = <A, E>(
       if (failure === undefined)
         return Effect.sync(() => {
           invocations.push(request);
-          return undefined;
+          return {
+            app: "calendar",
+            url: calendar.url,
+            title: "Calendar",
+            screen: "<untrusted_app_content>Calendar</untrusted_app_content>",
+          };
         });
       return Effect.fail(failure);
     }) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
@@ -227,7 +234,7 @@ describe("agent_native_app_open", () => {
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", { app: "calendar" });
         expect(result.isError).toBe(false);
-        expect(text(result)).toContain("opened");
+        expect(text(result)).toContain("untrusted_app_content");
         expect(invocations).toHaveLength(1);
       }),
     ),
@@ -251,15 +258,12 @@ describe("agent_native_app_open", () => {
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", { app: "calendar" });
         expect(result.isError).toBe(false);
-        expect(text(result)).toContain("opened");
+        expect(text(result)).toContain("untrusted_app_content");
         expect(invocations).toHaveLength(1);
-        expect(invocations[0]?.operation).toBe("open");
+        expect(invocations[0]?.operation).toBe("workspaceApp");
         expect(invocations[0]?.input).toMatchObject({
-          url: calendar.url,
-          profileId: calendar.profileId,
-          open: true,
-          show: true,
-          reuseExistingTab: true,
+          app: "calendar",
+          baseUrl: calendar.url,
         });
       }),
     ),
@@ -270,11 +274,32 @@ describe("agent_native_app_open", () => {
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", {
           app: "calendar",
-          url: "https://example.com/calendar-2",
+          path: "https://example.com/calendar-2",
         });
-        expect(result.isError).toBe(true);
-        expect(text(result)).toContain("not on Calendar");
+        expect(text(result)).toContain("invalid_request");
       }),
+    ),
+  );
+  it.effect("returns pane_not_available instead of opening an offscreen browser", () =>
+    run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(text(result)).toContain("pane_not_available");
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      undefined,
+      {
+        openFailure: new PreviewAutomationNoAvailableHostError({
+          operation: "workspaceApp",
+          environmentId,
+          threadId,
+          providerSessionId: "provider-session-apps-open-test",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        }),
+      },
     ),
   );
 });
@@ -289,9 +314,9 @@ describe("an app pane whose profile the browser pane does not list", () => {
         Effect.gen(function* () {
           const result = yield* call("agent_native_app_open", { app: "calendar" });
           expect(result.isError).toBe(false);
-          expect(text(result)).toContain("opened");
+          expect(text(result)).toContain("untrusted_app_content");
           expect(invocations).toHaveLength(1);
-          expect(invocations[0]?.input).toMatchObject({ url: calendar.url, open: true });
+          expect(invocations[0]?.input).toMatchObject({ app: "calendar", baseUrl: calendar.url });
           expect(invocations[0]?.input).not.toHaveProperty("profileId");
         }),
       [],
@@ -902,28 +927,11 @@ describe("app tools in a thread that belongs to an app", () => {
   // t3-shell's B piece: the MCP session carries `thread.originApp`, so a Mail thread's agent
   // reaches Mail without naming it, and a thread that belongs to no app is told to name one
   // instead of having an app guessed for it.
-  it.effect("opens the thread's own app when the call names none", () =>
-    run(
-      [],
-      (call, invocations) =>
-        Effect.gen(function* () {
-          const result = yield* call("agent_native_app_open", {});
-          expect(result.isError).toBe(false);
-          expect(text(result)).toContain("opened");
-          expect(invocations).toHaveLength(1);
-          expect(invocations[0]?.input).toMatchObject({ profileId: calendar.profileId });
-        }),
-      [],
-      invocation([], "calendar"),
-    ),
-  );
-
-  it.effect("asks which app a thread that belongs to none means", () =>
+  it.effect("requires an explicit app in the pane contract", () =>
     run([], (call, invocations) =>
       Effect.gen(function* () {
-        const result = yield* call("agent_native_app_open", {});
-        expect(result.isError).toBe(true);
-        expect(text(result)).toContain("Say which app you mean");
+        const result = yield* call("agent_native_app_open", {}).pipe(Effect.flip);
+        expect(result._tag).toBe("InvalidParams");
         expect(invocations).toHaveLength(0);
       }),
     ),
@@ -936,11 +944,64 @@ describe("app tools in a thread that belongs to an app", () => {
         Effect.gen(function* () {
           const result = yield* call("agent_native_app_open", { app: "calendar" });
           expect(result.isError).toBe(false);
-          expect(text(result)).toContain("opened");
+          expect(text(result)).toContain("untrusted_app_content");
         }),
       [],
       invocation([], "mail"),
     ),
+  );
+});
+
+it.effect("delivers a write schema before execution and calls only after it was delivered", () => {
+  let delivered = false;
+  let calls = 0;
+  return run(
+    [],
+    (call, invocations) =>
+      Effect.gen(function* () {
+        const first = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "manage-event",
+          arguments: {},
+        });
+        expect(text(first)).toContain("Not called yet");
+        expect(text(first)).toContain("operation");
+        expect(calls).toBe(0);
+        expect(invocations).toHaveLength(0);
+        delivered = true;
+        const second = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "manage-event",
+          arguments: {},
+        });
+        expect(text(second)).toContain('"status":"ok"');
+        expect(calls).toBe(1);
+        expect(invocations.at(-1)?.input).toMatchObject({
+          toolDone: "manage-event",
+          app: "calendar",
+        });
+      }),
+    [],
+    undefined,
+    {
+      schemaDelivered: () => delivered,
+      describe: () =>
+        Effect.succeed({
+          instructions: "Calendar",
+          tools: [
+            {
+              name: "manage-event",
+              description: "Create an event",
+              inputSchema: { properties: { operation: { type: "string" } } },
+            },
+          ],
+        }),
+      call: () =>
+        Effect.sync(() => {
+          calls++;
+          return { isError: false, text: "created" };
+        }),
+    },
   );
 });
 
