@@ -424,8 +424,14 @@ export function describeAppTool(
       .filter((word) => !["manage", "create", "update", "delete", "trash"].includes(word))
       .join(" ");
     const result = appToolField(output, "structuredContent") ?? output;
+    const resultStatus = appToolField(result, "status");
+    const wrote =
+      resultStatus === "ok" ||
+      (resultStatus == null &&
+        status === "completed" &&
+        appToolOutcome(output, status) !== "App action failed");
     const action =
-      pastWrite && (appToolField(result, "status") === "ok" || status === "completed")
+      pastWrite && wrote
         ? `${pastWrite} ${noun || "item"}`
         : headline.startsWith("Run ")
           ? readableApprovalId(tool) || "App action"
