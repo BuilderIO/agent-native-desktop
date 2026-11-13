@@ -50,6 +50,27 @@ async function loadHooks(
 }
 
 describe("Pi orchestration prompt section", () => {
+  it("reads fresh per-session app context into both prompt paths", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-app-context-"));
+    const file = NodePath.join(directory, "apps.txt");
+    try {
+      const bridge = await loadMcpBridge({ workspaceAppsFile: file });
+      const hook = bridge.handlers.get("before_agent_start") as (
+        event: { systemPrompt: string; systemPromptOptions?: { sections: Record<string, string> } },
+        ctx: object,
+      ) => Promise<{ systemPrompt: string } | undefined>;
+      await NodeFSP.writeFile(file, "mail (Mail)");
+      assert.include((await hook({ systemPrompt: "base" }, {}))!.systemPrompt, "mail (Mail)");
+      await NodeFSP.writeFile(file, "calendar (Calendar)");
+      const sections: Record<string, string> = {};
+      await hook({ systemPrompt: "base", systemPromptOptions: { sections } }, {});
+      assert.include(sections.t3_code_orchestration!, "calendar (Calendar)");
+      assert.notInclude(sections.t3_code_orchestration!, "mail (Mail)");
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     {
       name: "on Pi builds without prompt sections",

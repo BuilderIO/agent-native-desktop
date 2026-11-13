@@ -15,7 +15,15 @@ describe("buildCodexAdditionalContext", () => {
     it.each([undefined, { browser: true, device: true }])(
       "keeps every entry within Codex's per-entry cap with tools %j",
       (availability) => {
-        const context = buildCodexAdditionalContext(runtime, availability);
+        const context = buildCodexAdditionalContext(
+          { ...runtime, workspaceApps: "📬".repeat(2200) },
+          availability,
+        );
+        const guide = Object.entries(context)
+          .filter(([key]) => key.startsWith("t3_code_workspace_apps"))
+          .map(([, entry]) => entry.value)
+          .join("");
+        NodeAssert.equal(guide, "📬".repeat(2200));
 
         for (const [key, entry] of Object.entries(context)) {
           // Codex counts ceil(UTF-8 bytes / 4) tokens, excluding keys and wrappers.

@@ -33,6 +33,7 @@ const toolInstructions = (availability: boolean | T3CodeToolAvailability): strin
 
 export interface CodexRuntimeInfo {
   readonly model: string;
+  readonly workspaceApps?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
 }
@@ -44,7 +45,7 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const tools = toolInstructions(toolsAvailable);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
-  return {
+  const context: Record<string, V2TurnStartParams__AdditionalContextEntry> = {
     ...Object.fromEntries(
       T3_CODE_ORCHESTRATION_SECTIONS.map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
@@ -53,8 +54,33 @@ export function buildCodexAdditionalContext(
     ),
     t3_code_runtime: {
       kind: "application",
-      value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
+      value: buildRuntimeInstructions({ harness: "Codex", ...runtime, workspaceApps: undefined }),
     },
+    ...(runtime.workspaceApps
+      ? { t3_code_workspace_apps: { kind: "application" as const, value: runtime.workspaceApps } }
+      : {}),
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
+  return Object.fromEntries(
+    Object.entries(context).flatMap(([key, entry]) => {
+      const chunks: string[] = [];
+      let chunk = "";
+      let bytes = 0;
+      for (const character of entry.value) {
+        const size = Buffer.byteLength(character, "utf8");
+        if (bytes + size > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+          chunks.push(chunk);
+          chunk = "";
+          bytes = 0;
+        }
+        chunk += character;
+        bytes += size;
+      }
+      chunks.push(chunk);
+      return chunks.map((value, index) => [
+        index === 0 ? key : `${key}_${String(index + 1).padStart(2, "0")}`,
+        { ...entry, value },
+      ]);
+    }),
+  );
 }

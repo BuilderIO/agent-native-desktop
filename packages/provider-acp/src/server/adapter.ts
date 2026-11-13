@@ -7433,6 +7433,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               type: "text",
               text: buildRuntimeInstructions({
                 harness: flavor.runtimeHarness ?? driver,
+                workspaceApps: turnInput.workspaceApps,
                 model: turnInput.modelSelection.model,
               }),
             });
