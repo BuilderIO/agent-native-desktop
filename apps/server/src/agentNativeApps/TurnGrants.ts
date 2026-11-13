@@ -20,13 +20,18 @@ const active = (status: string) =>
 const decode = Schema.decodeUnknownOption(WorkspaceAppTurnGrantResult);
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
+export interface TurnGrant {
+  readonly id: string;
+  readonly isValid: Effect.Effect<boolean>;
+}
+
 export class TurnGrants extends Context.Service<
   TurnGrants,
   {
     readonly prepare: (
       invocation: McpInvocationScope,
       entry: AgentNativeAppEntry,
-    ) => Effect.Effect<Effect.Effect<string | undefined> | undefined>;
+    ) => Effect.Effect<Effect.Effect<TurnGrant | undefined> | undefined>;
   }
 >()("t3/agentNativeApps/TurnGrants") {}
 
@@ -79,20 +84,46 @@ const make = Effect.gen(function* () {
   const currentTurn = Effect.fn("TurnGrants.currentTurn")(function* (
     invocation: McpInvocationScope,
   ) {
-    if (!invocation.thread || !invocation.capabilities.has("preview") || !available) return;
+    const originatingRunId = invocation.thread?.originatingRunId;
+    if (
+      !originatingRunId ||
+      !invocation.thread ||
+      !invocation.capabilities.has("preview") ||
+      !available
+    )
+      return;
     const shell = yield* store
       .getThreadShell(invocation.thread.threadId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (!shell?.activeRunId) return;
+    if (shell?.activeRunId !== originatingRunId) return;
     const records = yield* store
-      .getThreadRecords(invocation.thread.threadId, ["runs"], { runIds: [shell.activeRunId] })
+      .getThreadRecords(invocation.thread.threadId, ["runs"], { runIds: [originatingRunId] })
       .pipe(Effect.orElseSucceed(() => undefined));
     const runs = records?.runs.filter(
       (run) =>
-        run.providerInstanceId === invocation.thread?.providerInstanceId && active(run.status),
+        run.id === originatingRunId &&
+        run.threadId === invocation.thread?.threadId &&
+        run.providerInstanceId === invocation.thread?.providerInstanceId &&
+        active(run.status),
     );
-    // The session credential spans turns; only the shell's still-active run can authorize a grant.
-    return runs?.length === 1 ? runs[0]?.id : undefined;
+    const currentShell = yield* store
+      .getThreadShell(invocation.thread.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    return currentShell?.activeRunId === originatingRunId && runs?.length === 1
+      ? originatingRunId
+      : undefined;
+  });
+
+  const isValid = Effect.fn("TurnGrants.isValid")(function* (
+    invocation: McpInvocationScope,
+    entry: Entry,
+  ) {
+    if (
+      (yield* currentTurn(invocation)) !== entry.turnId ||
+      (yield* Clock.currentTimeMillis) >= entry.expiresAt
+    )
+      close(entry);
+    return !entry.closed && entry.grantId !== undefined;
   });
 
   const prepare = Effect.fn("TurnGrants.prepare")(function* (
@@ -124,36 +155,35 @@ const make = Effect.gen(function* () {
               Effect.interruptible,
               Effect.forkIn(scope),
             );
-            yield* broker
-              .invoke({
-                scope: paneScope,
-                operation: "workspaceApp",
-                input: { app: app.app, baseUrl: app.url, operation: "mintTurnGrant" },
-                updateCurrentTab: false,
-                timeoutMs: 6000,
-              })
-              .pipe(
-                Effect.map(decode),
-                Effect.tap((result) =>
-                  Effect.sync(() => {
-                    if (result._tag === "Some" && "grantId" in result.value && !pending.closed)
-                      pending.grantId = result.value.grantId;
-                  }),
-                ),
-                Effect.catchCause(() => Effect.void),
-                Effect.ensuring(Deferred.succeed(ready, undefined)),
-                Effect.interruptible,
-                Effect.forkIn(scope),
-              );
+            yield* currentTurn(invocation).pipe(
+              Effect.flatMap((current) =>
+                current !== turnId
+                  ? Effect.sync(() => close(pending))
+                  : broker.invoke({
+                      scope: paneScope,
+                      operation: "workspaceApp",
+                      input: { app: app.app, baseUrl: app.url, operation: "mintTurnGrant" },
+                      updateCurrentTab: false,
+                      timeoutMs: 6000,
+                    }),
+              ),
+              Effect.map(decode),
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  if (result._tag === "Some" && "grantId" in result.value && !pending.closed)
+                    pending.grantId = result.value.grantId;
+                }),
+              ),
+              Effect.catchCause(() => Effect.void),
+              Effect.ensuring(Deferred.succeed(ready, undefined)),
+              Effect.interruptible,
+              Effect.forkIn(scope),
+            );
           }
         }
         yield* restore(Deferred.await(entry.ready));
-        if (
-          (yield* restore(currentTurn(invocation))) !== turnId ||
-          (yield* Clock.currentTimeMillis) >= entry.expiresAt
-        )
-          close(entry);
-        return entry.closed ? undefined : entry.grantId;
+        if (!(yield* restore(isValid(invocation, entry))) || entry.grantId === undefined) return;
+        return { id: entry.grantId, isValid: isValid(invocation, entry) };
       }),
     );
   });

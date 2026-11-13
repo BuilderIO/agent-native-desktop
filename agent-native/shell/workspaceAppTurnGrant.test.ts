@@ -55,7 +55,19 @@ describe("guest turn grant mint", () => {
     [200, {}, { code: "mint_refused", httpStatus: 200 }],
     [200, { grantId: " " }, { code: "mint_refused", httpStatus: 200 }],
     [200, { grantId: "bad\r\nheader" }, { code: "mint_refused", httpStatus: 200 }],
-  ])("rejects refused or malformed responses (%s, %j)", async (status, body, expected) => {
+    ...[
+      "☃",
+      "a\u0000b",
+      "a b",
+      "a\tb",
+      "\x7f",
+      "x".repeat(513),
+      " padded ",
+      "a\n",
+      "a\r",
+      "a\r\n",
+    ].map((grantId) => [200, { grantId }, { code: "mint_refused", httpStatus: 200 }] as const),
+  ] as const)("rejects refused or malformed responses (%s, %j)", async (status, body, expected) => {
     using _guest = guestGlobals(async () => Response.json(body, { status }));
     expect(await mintWorkspaceAppTurnGrant(baseUrl, protocol)).toEqual(expected);
   });

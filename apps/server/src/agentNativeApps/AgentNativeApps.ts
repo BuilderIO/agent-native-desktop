@@ -42,6 +42,8 @@ import {
   type DeviceAuthorization,
 } from "./AgentNativeAppClient.ts";
 
+import type { TurnGrant } from "./TurnGrants.ts";
+
 export interface AgentNativeAppEntry {
   readonly app: string;
   readonly name: string;
@@ -51,7 +53,7 @@ export interface AgentNativeAppEntry {
 }
 
 export interface AppActionCaller {
-  readonly turnGrant?: Effect.Effect<string | undefined>;
+  readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -604,8 +606,19 @@ const make = Effect.gen(function* () {
       }
       const grant = gated ? approval : undefined;
       const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+      const context = yield* Effect.context<never>();
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, snapshot, fetch, signal, turnGrant),
+        callAppTool(
+          connection,
+          tool,
+          snapshot,
+          fetch,
+          signal,
+          turnGrant?.id,
+          turnGrant === undefined
+            ? undefined
+            : () => Effect.runPromiseWith(context)(turnGrant.isValid),
+        ),
       ).pipe(
         Effect.flatMap((result) =>
           Effect.gen(function* () {

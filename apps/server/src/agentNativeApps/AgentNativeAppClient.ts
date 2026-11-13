@@ -205,6 +205,7 @@ async function rpc(
   callerSignal?: AbortSignal,
   timeoutMs = REQUEST_TIMEOUT_MS,
   turnGrant?: string,
+  validateTurnGrant?: () => Promise<boolean>,
 ): Promise<unknown> {
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
@@ -228,6 +229,12 @@ async function rpc(
   for (let retries = 0; ; retries++) {
     if (signal.aborted) throw transportError(signal.reason, false);
     try {
+      const granted =
+        method === "tools/call" &&
+        turnGrant !== undefined &&
+        validateTurnGrant !== undefined &&
+        (await validateTurnGrant().catch(() => false));
+      if (signal.aborted) throw transportError(signal.reason, false);
       response = await fetchImpl(connection.mcpUrl, {
         method: "POST",
         headers: {
@@ -235,12 +242,11 @@ async function rpc(
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-          ...(method === "tools/call" && turnGrant
-            ? { "x-agent-native-turn-grant": turnGrant }
-            : {}),
+          ...(granted ? { "x-agent-native-turn-grant": turnGrant } : {}),
         },
         body,
         signal,
+        ...(granted ? { redirect: "error" } : {}),
       });
     } catch (error) {
       const failure = transportError(error);
@@ -366,6 +372,7 @@ export async function callAppTool(
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
   turnGrant?: string,
+  validateTurnGrant?: () => Promise<boolean>,
 ): Promise<AppToolCallResult> {
   const result = (await rpc(
     connection,
@@ -375,6 +382,7 @@ export async function callAppTool(
     signal,
     TOOL_CALL_TIMEOUT_MS,
     turnGrant,
+    validateTurnGrant,
   )) as {
     content?: unknown;
     isError?: unknown;

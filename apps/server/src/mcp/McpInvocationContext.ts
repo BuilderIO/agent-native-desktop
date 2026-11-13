@@ -7,6 +7,7 @@ import {
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -27,6 +28,8 @@ export interface McpThreadCaller {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
+  /** Trusted run-scoped identity only; reusable provider-session credentials leave this absent. */
+  readonly originatingRunId?: RunId | undefined;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
   /**
