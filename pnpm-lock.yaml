@@ -670,6 +670,9 @@ importers:
 
   apps/mobile:
     dependencies:
+      '@agent-native/shell':
+        specifier: workspace:*
+        version: link:../../agent-native/shell
       '@clerk/expo':
         specifier: 4.14.0
         version: 4.14.0(78d307573949e8c4818b3b8d7c035f31)
