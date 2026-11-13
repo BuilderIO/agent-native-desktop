@@ -3461,6 +3461,8 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     assert.containSubset(pane?.input_schema, {
       properties: { path: { type: "string" }, type: { type: "string" } },
     });
+    const callTool = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_call"));
+    assert.containSubset(callTool?.input_schema, { properties: { show: { type: "string" } } });
     const input = { app: "mail", path: "/thread/thread-first" };
     assert.deepEqual(normalizeToolInput("agent_native_app_open", input, true), input);
     if (testCase.id !== "workspace-explicit-gmail") {
@@ -3486,7 +3488,7 @@ it("builds workspace routing cases with the server guide, pane contract and a us
   };
   assert.deepEqual(failed(event.expect, positive), []);
   for (const calls of [
-    [{ ...positive.calls[0]!, failed: true }, positive.calls[1]!],
+    [{ ...positive.calls[0]!, failed: true }],
     [
       {
         ...positive.calls[0]!,
@@ -3498,10 +3500,15 @@ it("builds workspace routing cases with the server guide, pane contract and a us
           },
         },
       },
-      positive.calls[1]!,
     ],
   ])
     assert.isNotEmpty(failed(event.expect, { ...positive, calls }));
+  assert.isNotEmpty(
+    failed(event.expect, {
+      ...positive,
+      calls: positive.calls.map((call) => ({ ...call, input: { ...call.input, show: undefined } })),
+    }),
+  );
   const inbox = workspaceAppResult("agent_native_app_open", { app: "mail" });
   assert.containSubset(inbox, { app: "mail" });
   assert.include(JSON.stringify(inbox), "/thread/thread-oldest");

@@ -1,11 +1,9 @@
 import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
-  RECENT_APP_THREAD_WINDOW_MS,
   startNewThreadFromContext,
   startNewChatFromContext,
   resolveAppChatTarget,
-  resolveAppChatThread,
   resolveConfiguredDefaultModelSelection,
   resolveNewThreadModelSelectionOverride,
   threadOriginForApp,
@@ -62,60 +60,15 @@ describe("chatThreadActions", () => {
 });
 
 describe("resolveAppChatTarget", () => {
-  const now = Date.parse("2026-11-04T12:00:00.000Z");
-  const threads = [
-    { id: "hello", originApp: null },
-    { id: "mail-1", originApp: "mail", latestUserAuthoredMessageAt: "2026-11-04T11:00:00.000Z" },
-    {
-      id: "calendar-1",
-      originApp: "calendar",
-      latestUserAuthoredMessageAt: "2026-11-04T11:30:00.000Z",
-    },
-  ];
-
-  it("reopens the app's most recent thread", () => {
-    expect(resolveAppChatTarget({ appId: "mail", threads, nowMs: now })).toEqual({
-      kind: "reuse",
-      threadId: "mail-1",
-    });
+  it.each(["draft", "server"])("keeps the current %s when revealing an app", (kind) => {
+    expect(
+      resolveAppChatTarget({ appId: "calendar", currentTarget: { kind, id: "just-opened" } }),
+    ).toEqual({ kind: "keep" });
   });
-
-  it("creates an app thread instead of reusing a plain chat or another app's thread", () => {
-    expect(resolveAppChatTarget({ appId: "voice", threads, nowMs: now })).toEqual({
+  it("creates a chat only when there is no current chat", () => {
+    expect(resolveAppChatTarget({ appId: "tasks", currentTarget: null })).toEqual({
       kind: "create",
-      originApp: "voice",
-    });
-    const onlyPlain = [{ id: "hello", originApp: null }, { id: "legacy" }];
-    expect(resolveAppChatTarget({ appId: "mail", threads: onlyPlain, nowMs: now })).toEqual({
-      kind: "create",
-      originApp: "mail",
-    });
-  });
-});
-
-describe("resolveAppChatTarget recency window", () => {
-  const now = Date.parse("2026-11-04T12:00:00.000Z");
-
-  it("reopens an app thread that was active within the window", () => {
-    const threads = [
-      {
-        id: "mail-recent",
-        originApp: "mail",
-        latestUserAuthoredMessageAt: "2026-11-04T09:30:00.000Z",
-      },
-    ];
-    expect(resolveAppChatTarget({ appId: "mail", threads, nowMs: now })).toEqual({
-      kind: "reuse",
-      threadId: "mail-recent",
-    });
-  });
-
-  it("creates a new app thread when the old one is older than the window", () => {
-    const stale = new Date(now - RECENT_APP_THREAD_WINDOW_MS - 60_000).toISOString();
-    const threads = [{ id: "mail-stale", originApp: "mail", latestUserAuthoredMessageAt: stale }];
-    expect(resolveAppChatTarget({ appId: "mail", threads, nowMs: now })).toEqual({
-      kind: "create",
-      originApp: "mail",
+      originApp: "tasks",
     });
   });
 });
@@ -155,27 +108,6 @@ describe("startNewThreadFromContext origin", () => {
       handleNewThread,
     });
     expect(handleNewThread).toHaveBeenCalledWith(projectRef, undefined);
-  });
-});
-
-describe("resolveAppChatThread", () => {
-  const now = Date.parse("2026-11-04T12:00:00.000Z");
-  const threads = [
-    { id: "hello", environmentId: "env-1", originApp: null, latestUserAuthoredMessageAt: null },
-    {
-      id: "mail-1",
-      environmentId: "env-1",
-      originApp: "mail-2",
-      latestUserAuthoredMessageAt: "2026-11-04T11:00:00.000Z",
-    },
-  ];
-
-  it("returns the app's recent thread so the caller can navigate to it", () => {
-    expect(resolveAppChatThread({ appId: "mail-2", threads, nowMs: now })?.id).toBe("mail-1");
-  });
-
-  it("returns nothing when the app has no qualifying thread, so a new one is created", () => {
-    expect(resolveAppChatThread({ appId: "calendar-2", threads, nowMs: now })).toBeNull();
   });
 });
 

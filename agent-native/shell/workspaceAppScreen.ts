@@ -24,6 +24,7 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   };
   let loading = false;
   const lines: string[] = [];
+  const eventLines: string[] = [];
   const seen = new Set<string>();
   const add = (line: string) => {
     if (line && !seen.has(line)) {
@@ -54,7 +55,9 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         href = ` -> ${url.pathname.slice(mount.length) || "/"}${url.search}${url.hash}`;
     }
     if (id || ["listitem", "row", "option"].includes(role)) {
-      add(`${prefix}: ${clean((el as HTMLElement).innerText).slice(0, 950)}${href}`);
+      const line = `${prefix}: ${clean(el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).slice(0, 950)}${href}`;
+      add(line);
+      if (el.hasAttribute("data-event-id")) eventLines.push(line);
       return;
     }
     if (
@@ -104,15 +107,7 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         !!article.querySelector(".mail-message-stack button") &&
         !article.querySelector("[data-thread-message-focus]"),
     ),
-    contentKey: [
-      ...document.querySelectorAll(
-        '[role="listitem"], [role="row"], [data-event-id], article, h1, h2, [role="dialog"], [contenteditable="true"]',
-      ),
-    ]
-      .filter(visible)
-      .map((el) => clean((el as HTMLElement).innerText))
-      .join("\n")
-      .slice(0, limit),
+    contentKey: eventLines.length ? eventLines.join("\n") : text,
     busy:
       loading ||
       !!document.querySelector('[aria-busy="true"]') ||

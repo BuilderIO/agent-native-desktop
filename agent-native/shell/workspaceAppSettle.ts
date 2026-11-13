@@ -5,6 +5,7 @@ import type { workspaceAppScreen } from "./workspaceAppScreen";
 export function waitForWorkspaceAppScreen(
   snapshot: () => ReturnType<typeof workspaceAppScreen>,
   previousContent?: string,
+  timeoutMs = 2500,
 ) {
   return new Promise<void>((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
@@ -28,7 +29,7 @@ export function waitForWorkspaceAppScreen(
       quiet = setTimeout(finish, 80);
     };
     const observer = new MutationObserver(ready);
-    const deadline = setTimeout(finish, 2500);
+    const deadline = setTimeout(finish, timeoutMs);
     observer.observe(document.documentElement, {
       subtree: true,
       childList: true,

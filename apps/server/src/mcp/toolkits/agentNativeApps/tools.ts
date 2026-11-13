@@ -121,10 +121,16 @@ const AppToolsTool = Tool.make("agent_native_app_tools", {
 const AppCallTool = Tool.make("agent_native_app_call", {
   ...shared,
   description:
-    "Call an Agent-Native app tool using the injected workspace_apps guide or a discovered schema. Guide tools are already delivered: call them directly, without app_tools or a catalog. Unknown writing tools return a schema on their first call; follow it and call again. Writes land in the user's real app, for example create-deck saves a deck in Slides. Read errors as corrective feedback and retry with fixed arguments. After creating, open the new item detail or its calendar day only if not already visible. Writes refresh already-visible items and days automatically; do not reopen them.",
+    "Call an Agent-Native app tool with guide or discovered arguments. Guide schemas are already delivered; call directly. Unknown writes return their schema first. Writes use existing approvals. Pass show with an app-relative path to display the result in this SAME call; {id} uses structured.id or the returned title (id) is ready receipt. Calendar: show its day. Tasks: show /issue/{id}. Mounted panes refresh after writes even without show. Check status and pane separately: a pane failure never undoes a successful write; do not repeat that write.",
   parameters: Schema.Struct({
     app: OptionalAppName,
     tool: Schema.String.annotate({ description: "Exact tool name." }),
+    show: Schema.optional(
+      Schema.String.annotate({
+        description:
+          "App-relative result route, optionally containing {id} from the write receipt. Shown after success, in this call.",
+      }),
+    ),
     arguments: Schema.optional(
       Schema.Record(Schema.String, Schema.Unknown).annotate({
         description: "Tool arguments as a JSON object.",
@@ -136,6 +142,7 @@ const AppCallTool = Tool.make("agent_native_app_call", {
       status: Schema.Literals(["ok", "error"]),
       text: Schema.String,
       structured: Schema.optional(Schema.Unknown),
+      pane: Schema.optional(WorkspaceAppPaneResult),
     }),
     NeedsApproval,
     NeedsActionApproval,

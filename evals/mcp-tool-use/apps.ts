@@ -244,7 +244,20 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
         structured: { calendars: [{ id: "personal", accessRole: "owner" }], events: [] },
       };
     if (args.tool === "manage-event")
-      return { status: "ok", structured: { id: "event-1", calendarId: "personal", ...input } };
+      return {
+        status: "ok",
+        structured: { id: "event-1", calendarId: "personal", ...input },
+        ...(args.show === "/day/2026/11/13"
+          ? {
+              pane: {
+                app: "calendar",
+                url: "https://apps.example.invalid/calendar/day/2026/11/13",
+                title: "Calendar",
+                screen: "[demo] board prep 3:00–3:30 PM",
+              },
+            }
+          : {}),
+      };
   }
   return {
     status: "error",

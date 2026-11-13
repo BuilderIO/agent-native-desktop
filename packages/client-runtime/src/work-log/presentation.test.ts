@@ -30,6 +30,32 @@ describe("workspace app tool groups", () => {
   });
 
   it.each([
+    ["calendar", "manage-event", "create", "Calendar · Created event"],
+    ["calendar", "manage-event", "update", "Calendar · Updated event"],
+    ["tasks", "create-issue", undefined, "Tasks · Created issue"],
+  ])("summarizes a combined write and pane result for %s", (app, tool, operation, summary) => {
+    const entry = appEntry(app, "agent_native_app_call");
+    const combined = {
+      ...entry,
+      toolData: {
+        toolName: "agent_native_app_call",
+        input: { app, tool, arguments: { operation }, show: "/item/{id}" },
+        output: { status: "ok", pane: { app, screen: "New item" } },
+      },
+    };
+    expect(summarizeToolGroup([combined])).toMatchObject({ summary, hasFailure: false });
+    expect(
+      workEntryAppTool({
+        ...combined,
+        toolData: {
+          ...combined.toolData,
+          output: { status: "ok", pane: { status: "error", code: "pane_not_available" } },
+        },
+      })?.outcome,
+    ).toBe("Saved; pane unavailable");
+  });
+
+  it.each([
     "t3-code.agent_native_app_call",
     "mcp__t3-code__agent_native_app_call",
     "t3-code-thread_agent_native_app_call",

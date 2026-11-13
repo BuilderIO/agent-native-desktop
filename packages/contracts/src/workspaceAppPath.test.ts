@@ -22,6 +22,19 @@ describe("workspace app paths", () => {
       ),
     ).toBe(false);
   });
+  it.each([
+    ["/issue/issue-1?agentSidebar=closed", "/issue/issue-1", true],
+    ["/issue/issue-1", "/_agent-native/open?view=issue&issueId=issue-1&agentSidebar=closed", true],
+    ["/issue/issue-1", "/issue/issue-2", false],
+    ["/issue/issue-1?account=mine", "/issue/issue-1?account=other", false],
+  ])("matches rendered issue routes %s / %s", (expected, actual, matches) => {
+    expect(
+      workspaceAppLocationMatches(
+        `https://example.com/tasks${expected}`,
+        `https://example.com/tasks${actual}`,
+      ),
+    ).toBe(matches);
+  });
   it("keeps relative routes and query strings under the app mount", () => {
     const base = "https://example.com/mail-2";
     expect(
