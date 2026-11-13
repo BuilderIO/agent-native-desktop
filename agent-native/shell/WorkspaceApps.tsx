@@ -884,6 +884,9 @@ export async function showWorkspaceAppBesideChat(
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
 
+const CALENDAR_TRUNCATED_NOTE =
+  'The screen was cut off. For a complete answer call agent_native_app_call {app:"calendar",tool:"list-events",arguments:{from,to}} for the shown range, then list events by day with times.';
+
 export async function mintWorkspaceAppPaneTurnGrant(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppTurnGrantResult> {
@@ -1117,6 +1120,7 @@ export async function readWorkspaceAppPane(
       url: current.url,
       title: current.title,
       screen: current.screen,
+      ...(current.truncated && input.app === "calendar" ? { note: CALENDAR_TRUNCATED_NOTE } : {}),
       context: (await guest.executeJavaScript(
         `(${workspaceAppContext.toString()})()`,
       )) as ReturnType<typeof workspaceAppContext>,

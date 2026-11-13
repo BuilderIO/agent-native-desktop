@@ -101,6 +101,7 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
     url: location.href,
     title: document.title,
     screen: `<untrusted_app_content>\n${screen}\n</untrusted_app_content>`,
+    truncated: bytes.length > limit,
     conversationUnavailable: [...document.querySelectorAll("article[data-thread-source]")].some(
       (article) =>
         visible(article) &&

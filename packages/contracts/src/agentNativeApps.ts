@@ -151,6 +151,7 @@ export const WorkspaceAppPaneResult = Schema.Union([
     url: Schema.String,
     title: Schema.String,
     screen: Schema.String,
+    note: Schema.optionalKey(Schema.String),
     context: Schema.optionalKey(WorkspaceAppPaneContext),
   }),
   Schema.Struct({
