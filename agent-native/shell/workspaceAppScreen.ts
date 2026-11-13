@@ -73,6 +73,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       ["button", "a", "tab", "dialog", "alert", "status"].includes(role)
     ) {
       const text = clean(el.getAttribute("aria-label") ?? (el as HTMLElement).innerText);
+      if (["status", "alert"].includes(role) && /^(loading|connecting)\b/i.test(text))
+        loading = true;
       if (text) add(`${prefix}: ${text.slice(0, role === "dialog" ? 1200 : 300)}${href}`);
       if (role !== "dialog") return;
     }

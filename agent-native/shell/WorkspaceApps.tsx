@@ -1,3 +1,6 @@
+import { waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+import { workspaceAppContext } from "./workspaceAppContext";
+import { workspaceAppInteract } from "./workspaceAppInteraction";
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
   IconArrowLeft,
@@ -942,7 +945,10 @@ export async function readWorkspaceAppPane(
   retryPaneRead = () => readWorkspaceAppPane(input);
   reportWorkspaceAppError(null);
   agentOpenedAppKey = shellAppKey(entry);
-  if ((await openWorkspaceApp(entry, "panel")) === null)
+  if (
+    (selectedWorkspaceAppKey() !== shellAppKey(entry) || currentWorkspaceAppMode() !== "panel") &&
+    (await openWorkspaceApp(entry, "panel")) === null
+  )
     return fail("navigation_failed", "The app could not be shown. Retry opening it.");
   const deadline = performance.now() + 4000;
   const waitForGuest = () =>
@@ -997,21 +1003,9 @@ export async function readWorkspaceAppPane(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
     ) as Promise<ReturnType<typeof workspaceAppScreen>>;
   const settle = (previousContent?: string) =>
-    guest.executeJavaScript!(`new Promise(resolve => {
-    let quiet;
-    const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
-    const finish = () => { clearTimeout(quiet); clearTimeout(deadline); observer.disconnect(); resolve(true); };
-    const ready = () => {
-      clearTimeout(quiet);
-      const current = snapshot();
-      if (current.busy || current.screen.length < 60 || current.contentKey === ${JSON.stringify(previousContent)}) return;
-      quiet = setTimeout(finish, 80);
-    };
-    const observer = new MutationObserver(ready);
-    const deadline = setTimeout(finish, 2500);
-    observer.observe(document.documentElement, {subtree:true, childList:true, characterData:true, attributes:true});
-    ready();
-  })`);
+    guest.executeJavaScript!(
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)})`,
+    );
   try {
     let current = await snapshot();
     const account = new URL(current.url).searchParams.get("account");
@@ -1025,27 +1019,7 @@ export async function readWorkspaceAppPane(
         "sign_in_required",
         "The visible app requires sign-in. No credentials were entered.",
       );
-    if (input.click) {
-      const clicked = await guest.executeJavaScript(`(() => {
-        const clean = value => String(value || "").replace(/\\s+/g, " ").trim();
-        const text = ${JSON.stringify(input.click)};
-        const candidates = [...document.querySelectorAll('a[href], [role="listitem"], [role="row"], [role="option"]')].filter(el => {
-          const box = el.getBoundingClientRect();
-          return box.width && box.height && !el.closest('[hidden], [aria-hidden="true"]') && clean(el.innerText) === clean(text);
-        });
-        if (candidates.length !== 1) return false;
-        const el = candidates[0];
-        if (el.tagName === "A") { const url = new URL(el.href); const base = new URL(${JSON.stringify(entry.url)}); if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname.replace(/\\/$/, "") + "/")) return false; }
-        el.click(); return true;
-      })()`);
-      if (!clicked)
-        return fail(
-          "navigation_failed",
-          "No unique visible row or app link matched. Read the screen and retry with its id or exact text.",
-        );
-      await settle();
-      current = await snapshot();
-    } else if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
+    if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
       const previous = current;
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt === 0) {
@@ -1072,12 +1046,20 @@ export async function readWorkspaceAppPane(
         }
       }
     }
+    if (input.click !== undefined || input.type !== undefined) {
+      const interaction = (await guest.executeJavaScript(
+        `(${workspaceAppInteract.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify(input.click)}, ${JSON.stringify(input.type)})`,
+      )) as Awaited<ReturnType<typeof workspaceAppInteract>>;
+      if (!interaction.ok) return fail("invalid_request", interaction.message);
+      await settle();
+      current = await snapshot();
+    }
     if (current.signIn)
       return fail(
         "sign_in_required",
         "The visible app requires sign-in. No credentials were entered.",
       );
-    if (current.screen.length < 60) {
+    if (current.busy || current.screen.length < 60) {
       await settle();
       current = await snapshot();
     }
@@ -1102,7 +1084,15 @@ export async function readWorkspaceAppPane(
         "The requested page did not render in the visible pane. Retry opening it.",
       );
     }
-    return { app: input.app, url: current.url, title: current.title, screen: current.screen };
+    return {
+      app: input.app,
+      url: current.url,
+      title: current.title,
+      screen: current.screen,
+      context: (await guest.executeJavaScript(
+        `(${workspaceAppContext.toString()})()`,
+      )) as ReturnType<typeof workspaceAppContext>,
+    };
   } catch {
     reportWorkspaceAppError("The app could not be read. Retry opening it.");
     return fail("navigation_failed", "The visible app could not be read. Retry opening it.");

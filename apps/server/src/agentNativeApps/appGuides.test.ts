@@ -12,7 +12,19 @@ describe("workspace app guides", () => {
     ]);
     const allApps = buildAppGuideContext(
       DESKTOP_WORKSPACES.flatMap(({ apps }) =>
-        apps.map(({ appId, displayName }) => ({ app: appId, name: displayName })),
+        apps.map(({ appId, displayName }) => ({
+          app: appId,
+          name: displayName,
+          ...(appId === "calendar"
+            ? {
+                context: {
+                  calendarId: "gcal_calendar_" + "x".repeat(220),
+                  accountEmail: "user@example.com",
+                  timeZone: "America/Los_Angeles",
+                },
+              }
+            : {}),
+        })),
       ),
     );
     expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(2048);
@@ -21,6 +33,27 @@ describe("workspace app guides", () => {
     expect(context.text).not.toContain("crm");
     expect(context.deliveredTools).toEqual([
       { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
+      { app: "calendar", tools: ["list-events", "manage-event"] },
+      { app: "tasks", tools: ["create-issue", "list-workspace-data"] },
+    ]);
+    const withIdentity = buildAppGuideContext([
+      {
+        app: "calendar",
+        name: "Calendar",
+        context: {
+          calendarId: "gcal_calendar_" + "x".repeat(220),
+          accountEmail: "user@example.com",
+          timeZone: "America/Los_Angeles",
+        },
+      },
+    ]);
+    expect(withIdentity.text).toContain("cached pane identity");
+    expect(new TextEncoder().encode(withIdentity.text).byteLength).toBeLessThanOrEqual(2048);
+    const oversized = buildAppGuideContext([
+      { app: "calendar", name: "Calendar", context: { calendarId: "x".repeat(3000) } },
+    ]);
+    expect(oversized.text).not.toContain("cached pane identity");
+    expect(oversized.deliveredTools).toEqual([
       { app: "calendar", tools: ["list-events", "manage-event"] },
     ]);
     const onlyMail = buildAppGuideContext([{ app: "mail", name: "Mail" }]);

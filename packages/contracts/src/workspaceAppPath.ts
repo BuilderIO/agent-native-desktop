@@ -20,6 +20,16 @@ export function resolveWorkspaceAppPath(baseUrl: string, path?: string): string 
   ) {
     throw new Error("That path is outside this app's origin and base path.");
   }
+  if (
+    target.pathname === `${mount}/_agent-native/open` &&
+    target.searchParams.get("view") === "issue"
+  ) {
+    const issueId = target.searchParams.get("issueId");
+    if (issueId && /^[a-zA-Z0-9_-]+$/.test(issueId)) {
+      target.pathname = `${mount}/issue/${issueId}`;
+      for (const key of ["view", "issueId", "agentSidebar"]) target.searchParams.delete(key);
+    }
+  }
   return target.href;
 }
 

@@ -97,6 +97,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   path?: string,
   click?: string,
+  type?: string,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
@@ -112,6 +113,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
         baseUrl: entry.url,
         ...(path === undefined ? {} : { path }),
         ...(click === undefined ? {} : { click }),
+        ...(type === undefined ? {} : { type }),
       },
     })
     .pipe(
@@ -547,7 +549,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_open: McpToolAccess.actsAsCaller(({ app, path, click }) =>
+  agent_native_app_open: McpToolAccess.actsAsCaller(({ app, path, click, type }) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
@@ -562,9 +564,13 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           message: "Use a path within this app's own origin and base path.",
         };
       }
-      const result = yield* openInPane(entry, path, click).pipe(
+      const result = yield* openInPane(entry, path, click, type).pipe(
         Effect.mapError(openFailure(entry)),
       );
+      if (!("status" in result)) {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        yield* apps.rememberPaneContext(entry, result.context);
+      }
       const finished = yield* Clock.currentTimeMillis;
       yield* Effect.logInfo("workspace app pane", {
         app: entry.app,

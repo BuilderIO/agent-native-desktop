@@ -121,6 +121,7 @@ const run = <A, E>(
   const connectionReads = new Map<string, number>();
   const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    rememberPaneContext: () => Effect.void,
     list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
     isConnected: appsOverrides.isConnected ?? (() => Effect.succeed(true)),
@@ -232,10 +233,15 @@ describe("agent_native_app_open", () => {
   it.effect("opens the app pane from a thread that has no browser capability", () =>
     run([], (call, invocations) =>
       Effect.gen(function* () {
-        const result = yield* call("agent_native_app_open", { app: "calendar" });
+        const result = yield* call("agent_native_app_open", {
+          app: "calendar",
+          click: "Description",
+          type: "Board prep",
+        });
         expect(result.isError).toBe(false);
         expect(text(result)).toContain("untrusted_app_content");
         expect(invocations).toHaveLength(1);
+        expect(invocations[0]?.input).toMatchObject({ click: "Description", type: "Board prep" });
       }),
     ),
   );
