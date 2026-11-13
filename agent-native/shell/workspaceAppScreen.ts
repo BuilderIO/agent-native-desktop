@@ -109,6 +109,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
     ),
     contentKey: eventLines.length ? eventLines.join("\n") : text,
     busy:
+      !!(window as Window & { __agentNativePaneRequests?: { pending: number } })
+        .__agentNativePaneRequests?.pending ||
       loading ||
       !!document.querySelector('[aria-busy="true"]') ||
       (!!document.querySelector("[data-inbox-shell]") &&

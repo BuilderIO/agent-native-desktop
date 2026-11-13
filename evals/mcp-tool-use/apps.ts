@@ -193,26 +193,39 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
     return {
       app,
       url: `https://apps.example.invalid/${app}${path}`,
-      title: app === "mail" ? "Mail" : "Calendar",
+      title: app === "tasks" ? "Tasks" : app === "mail" ? "Mail" : "Calendar",
       screen:
-        app === "mail"
-          ? typeof args.type === "string"
-            ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
-            : path.includes("draftId=")
-              ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
-              : path.startsWith("/thread/")
-                ? threadScreen
-                : path.startsWith("/search/")
-                  ? inboxScreen
-                      .split("\n")
-                      .filter((line) => !line.startsWith("2."))
-                      .join("\n")
-                  : inboxScreen
-          : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
+        app === "tasks"
+          ? path.startsWith("/my-issues")
+            ? "Tasks | My issues | Assigned | 6 tasks\nFive backlog tasks: API integration (High), Authentication (High), App scaffolding (High), Home dashboard (Medium), Account settings (Medium)\nissueId=issue-open [demo] prep board notes | assigneeId=member-self"
+            : "Tasks | selected issueId=issue-open | textarea Issue title: [demo] edited by hand"
+          : app === "mail"
+            ? typeof args.type === "string"
+              ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
+              : path.includes("draftId=")
+                ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
+                : path.startsWith("/thread/")
+                  ? threadScreen
+                  : path.startsWith("/search/")
+                    ? inboxScreen
+                        .split("\n")
+                        .filter((line) => !line.startsWith("2."))
+                        .join("\n")
+                    : inboxScreen
+            : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
     };
   }
   if (name === "agent_native_app_call") {
     const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "tasks") {
+      if (args.tool === "list-workspace-data")
+        return {
+          status: "ok",
+          structured: { currentMemberId: "member-self", teams: [{ id: "team-own" }] },
+        };
+      if (args.tool === "create-issue" || args.tool === "update-issue")
+        return { status: "ok", structured: { id: "issue-open", ...input } };
+    }
     if (args.tool === "manage-gmail-draft") {
       if (
         !input ||
