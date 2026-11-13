@@ -7,6 +7,7 @@ export function latestAssistantReply(feed: ReadonlyArray<ThreadFeedEntry>): stri
     if (entry?.type !== "message" || entry.message.role !== "assistant") continue;
     const text = entry.message.text
       .replace(/```[\s\S]*?```/g, " ")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
       .replace(/[*_`#>]/g, "")
       .replace(/\s+/g, " ")
       .trim();
