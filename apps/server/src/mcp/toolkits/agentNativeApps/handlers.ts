@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
-import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import { appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
 import {
   summarizeDescription,
@@ -211,31 +210,30 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
 
-const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* (
-  entry: AgentNativeApps.AgentNativeAppEntry,
-) {
-  const invocation = yield* McpInvocationContext.McpInvocationContext;
-  const grants = yield* TurnGrants.TurnGrants;
-  const turnGrant = yield* grants.prepare(invocation, entry);
-  return {
+const actionCaller = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map((invocation) => ({
     environmentId: invocation.environmentId,
     threadId: invocation.thread?.threadId,
     requestNamespace: invocation.requestNamespace,
     providerInstanceId: invocation.thread?.providerInstanceId,
-    ...(turnGrant === undefined ? {} : { turnGrant }),
-  };
-});
+  })),
+);
 
 const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   connection: AgentNativeAppConnection,
   query: string,
-  caller: AgentNativeApps.AppActionCaller,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
   const described = yield* apps.describe(entry, connection);
   if (described.tools.some((tool) => tool.name === "tool-search")) {
-    const searched = yield* apps.call(entry, connection, "tool-search", { query }, caller);
+    const searched = yield* apps.call(
+      entry,
+      connection,
+      "tool-search",
+      { query },
+      yield* actionCaller,
+    );
     if (searched.isError)
       return yield* new OrchestratorMcpFailure({
         code: "provider_unavailable",
@@ -270,7 +268,6 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
 ) {
   const { apps, entry } = yield* findApp(app);
-  const caller = yield* actionCaller(entry);
   const outcome = yield* apps
     .connect(entry, openApprovalInPane)
     .pipe(Effect.mapError(failureFor(entry)));
@@ -286,7 +283,7 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
           : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
-  return { apps, entry, connection: outcome.connection, caller };
+  return { apps, entry, connection: outcome.connection };
 });
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
@@ -317,7 +314,6 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           state.entry,
           state.connection,
           query,
-          state.caller,
         ).pipe(
           Effect.catchTags({
             AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
@@ -376,16 +372,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
-        const caller = yield* actionCaller(entry);
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const { matches, catalogFallback } = yield* searchTools(
-          entry,
-          connection.value,
-          query,
-          caller,
-        );
+        const { matches, catalogFallback } = yield* searchTools(entry, connection.value, query);
         if (matches.length > 0 || catalogFallback)
           return {
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
@@ -523,23 +513,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
-      const call = state.apps
-        .call(state.entry, state.connection, tool, args ?? {}, state.caller)
-        .pipe(
-          Effect.catchTags({
-            AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
-              const uncertainWrite =
-                error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
-              if (uncertainWrite && show !== undefined && !show.includes("{id}"))
-                yield* openInPane(state.entry, show).pipe(Effect.ignore);
-              const failure = failureFor(state.entry)(error);
-              return yield* new OrchestratorMcpFailure({
-                ...failure,
-                message: `${failure.message}${uncertainWrite ? " The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind." : ""}`,
-              });
-            }),
+      const caller = yield* actionCaller;
+      const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
+        Effect.catchTags({
+          AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
+            const uncertainWrite =
+              error.outcomeUnknown === true && definition?.annotations?.readOnlyHint !== true;
+            if (uncertainWrite && show !== undefined && !show.includes("{id}"))
+              yield* openInPane(state.entry, show).pipe(Effect.ignore);
+            const failure = failureFor(state.entry)(error);
+            return yield* new OrchestratorMcpFailure({
+              ...failure,
+              message: `${failure.message}${uncertainWrite ? " The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind." : ""}`,
+            });
           }),
-        );
+        }),
+      );
       const scope = yield* callerScope;
       const track = (held: boolean) =>
         state.apps.trackHeld(scope, state.entry, tool, args ?? {}, held);

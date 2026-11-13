@@ -16,7 +16,6 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
-import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -218,9 +217,6 @@ const run = <A, E>(
         Layer.provideMerge(McpServer.McpServer.layer),
         Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerApps),
-        Layer.provide(
-          Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.sync(() => undefined) }),
-        ),
         Layer.provide(layerBroker),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
