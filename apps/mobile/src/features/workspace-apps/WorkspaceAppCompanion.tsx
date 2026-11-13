@@ -19,7 +19,7 @@ import {
 } from "./companionStore";
 import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
-import { sessionUrl } from "./oauthCallback";
+import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { phoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
@@ -96,7 +96,7 @@ function CompanionPanel(props: {
         else
           showCompanion(
             key,
-            { ...companion, url: sessionUrl(companion.baseUrl, token) },
+            { ...companion, url: sessionPromoteUrl(companion.baseUrl, token) },
             { reload: true },
           );
       })
@@ -171,6 +171,11 @@ function CompanionPanel(props: {
           injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
           onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
           onLoadEnd={() => {
+            // The session endpoint has set the cookie: forget the token and open the app itself.
+            if (isSessionPromoteUrl(companion.url)) {
+              showCompanion(key, { ...companion, url: companion.baseUrl }, { reload: true });
+              return;
+            }
             setLoadedId(companion.loadId);
             reportLoaded(key, companion.loadId);
           }}

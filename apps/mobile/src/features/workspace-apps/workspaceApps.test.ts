@@ -9,7 +9,8 @@ import {
   isGoogleAuthStart,
   isGoogleConsent,
   parseOAuthCallback,
-  sessionUrl,
+  isSessionPromoteUrl,
+  sessionPromoteUrl,
 } from "./oauthCallback";
 
 const BASE = "https://labs.example/tasks-2";
@@ -171,6 +172,10 @@ describe("google sign-in hand-off", () => {
     expect(parseOAuthCallback(done, "other")).toBeNull();
     expect(parseOAuthCallback(done, null)).toBeNull();
     expect(parseOAuthCallback("https://evil.example/?token=abc&state=s1", "s1")).toBeNull();
-    expect(sessionUrl(BASE, "a b")).toBe(`${BASE}?_session=a%20b`);
+    expect(sessionPromoteUrl(BASE, "a b")).toBe(
+      `${BASE}/_agent-native/auth/session?_session=a%20b`,
+    );
+    expect(isSessionPromoteUrl(sessionPromoteUrl(BASE, "x"))).toBe(true);
+    expect(isSessionPromoteUrl(`${BASE}/home`)).toBe(false);
   });
 });
