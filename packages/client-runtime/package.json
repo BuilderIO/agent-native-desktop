@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./app-action-approval": {
+      "types": "./src/appActionApproval.ts",
+      "default": "./src/appActionApproval.ts"
+    },
     "./assembly-highlighting": {
       "types": "./src/assemblyHighlighting.ts",
       "default": "./src/assemblyHighlighting.ts"
@@ -518,6 +522,14 @@
     "./provider-clients": {
       "types": "./src/providerClients.ts",
       "default": "./src/providerClients.ts"
+    },
+    "./state/appReviewSubscriptions": {
+      "types": "./src/state/appReviewSubscriptions.ts",
+      "default": "./src/state/appReviewSubscriptions.ts"
+    },
+    "./state/appReviewCoordinator": {
+      "types": "./src/state/appReviewCoordinator.ts",
+      "default": "./src/state/appReviewCoordinator.ts"
     }
   },
   "scripts": {

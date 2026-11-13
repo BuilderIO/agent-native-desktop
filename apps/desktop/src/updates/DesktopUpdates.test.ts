@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
+import { AppImageUpdater } from "electron-updater";
+import type { AppAdapter } from "electron-updater/out/AppAdapter.js";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -58,6 +60,69 @@ describe("DesktopUpdates", () => {
           false,
           "a user-visible reason must not name the pre-rename setting",
         );
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect.each([false, true])(
+    "installs on quit only after download completes (%s)",
+    (downloaded) => {
+      const quitListeners: Array<(exitCode: number) => void> = [];
+      let installs = 0;
+      class QuitTestUpdater extends AppImageUpdater {
+        downloadCompleted() {
+          this.addQuitHandler();
+        }
+        override install() {
+          installs += 1;
+          return true;
+        }
+      }
+      const updater = new QuitTestUpdater(null, {
+        version: "1.2.3",
+        name: "test",
+        isPackaged: true,
+        appUpdateConfigPath: "/unused/app-update.yml",
+        userDataPath: "/unused/userdata",
+        baseCachePath: "/unused/cache",
+        whenReady: () => Promise.resolve(),
+        relaunch: () => {},
+        quit: () => {},
+        onQuit: (listener) => quitListeners.push(listener),
+      } satisfies AppAdapter);
+      updater.logger = null;
+      const harness = makeHarness({
+        setAutoInstallOnAppQuit: (value) =>
+          Effect.sync(() => {
+            updater.autoInstallOnAppQuit = value;
+          }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* DesktopUpdates.DesktopUpdates).configure;
+          if (downloaded) updater.downloadCompleted();
+          assert.equal(installs, 0);
+          for (const listener of quitListeners) listener(0);
+          assert.equal(installs, downloaded ? 1 : 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("downloads an offered update without restarting the app", () => {
+    // Steve, on a machine that showed "update available" every five minutes: the update never arrived.
+    // With autoDownload false nothing fetches until a control asks, so an offer can sit there forever.
+    const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.deepEqual(
+          harness.autoDownloadValues(),
+          [true],
+          "configuration must ask the updater to fetch an offered release",
+        );
+        assert.equal(harness.quitAndInstalls(), 0, "fetching must not restart the app");
       }),
     ).pipe(Effect.provide(harness.layer));
   });

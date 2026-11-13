@@ -3649,7 +3649,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
         <AppCatalog
           entries={shellAppEntries}
-          onOpen={openWorkspaceApp}
+          onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
           selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         />
       </SidebarContent>

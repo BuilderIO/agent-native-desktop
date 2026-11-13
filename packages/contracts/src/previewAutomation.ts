@@ -52,7 +52,10 @@ export const PREVIEW_AUTOMATION_SERVER_OPERATIONS = [
   "select",
   "drag",
 ] as const;
-export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_SERVER_OPERATIONS);
+export const PreviewAutomationOperation = Schema.Literals([
+  ...PREVIEW_AUTOMATION_SERVER_OPERATIONS,
+  "workspaceApp",
+]);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
 
 const PreviewAutomationTabTargetFields = {

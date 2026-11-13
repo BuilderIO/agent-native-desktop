@@ -59,6 +59,7 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
+import { installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
 import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
@@ -83,6 +84,7 @@ import {
   type MeetingMenuState,
 } from "@agent-native/native/meeting-desktop-electron";
 import { bootCalendarForSession } from "@agent-native/native/calendar";
+import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   FIRST_LAUNCH_MARKER_FILE,
@@ -164,6 +166,32 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const browserSessions = yield* BrowserSession.BrowserSession;
   const context = yield* Effect.context<never>();
   const macPermissions = yield* MacPermissions.MacPermissions;
+  const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
+  // The hosted app is returned to the port this launch bound - never a default one. Read per request: the
+  // backend can come up after the first window and can restart on another port, and a header naming a port
+  // that is no longer ours sends a finished sign-in nowhere. Anything that is not this machine's plain-http
+  // loopback is not a gateway the app can come back to, so no header is sent at all.
+  const gatewayPort = (): number | null => {
+    try {
+      const runSync = Effect.runSyncWith(context);
+      const primary = runSync(backendPool.list).find(
+        (instance) => instance.id === DesktopBackendPool.PRIMARY_INSTANCE_ID,
+      );
+      if (!primary) return null;
+      const config = Option.getOrNull(runSync(primary.currentConfig));
+      if (!config) return null;
+      const { httpBaseUrl } = config;
+      const loopback =
+        httpBaseUrl.hostname === "127.0.0.1" ||
+        httpBaseUrl.hostname === "localhost" ||
+        httpBaseUrl.hostname === "::1";
+      if (httpBaseUrl.protocol !== "http:" || !loopback) return null;
+      // A URL with no explicit port means 80 here; that is not a port this process bound, so it is not ours.
+      return httpBaseUrl.port ? Number(httpBaseUrl.port) : null;
+    } catch {
+      return null;
+    }
+  };
   const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
   const lifecycleContext =
     yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
@@ -230,6 +258,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     })),
   );
   const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  // Every app the catalog points at, by origin: one host serves all of them, so one filter covers them.
+  const hostedOrigins = [...new Set(catalog.map((entry) => new URL(entry.url).origin))];
   const routes = createNativeAppRoutes(catalog, {
     createCookieFetch: (session, origin) =>
       createNativeCookieFetch({
@@ -401,6 +431,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   const watchSession = (session: Electron.Session, origin: string) => {
     if (watched.has(session)) return;
+    // Additive and narrow: one header on requests to the app host, so a sign-in that leaves the app can be
+    // returned to this desktop's own gateway. No other origin, and no other request, is touched.
+    try {
+      installGatewayOriginHeader(session, { origins: hostedOrigins, boundPort: gatewayPort });
+    } catch {
+      // A session without webRequest still works; it just cannot name its gateway origin.
+    }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
       if (origin === meetingOrigin && background.get(origin) === session) {
@@ -990,9 +1027,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return undefined;
       }
     },
-    // Pressing the widget's join control opens the meeting link in the system browser or its app,
-    // then the note starts. The original does the same in its notice `click` case; ours opened the
-    // note and never launched the meeting, which is the bug Steve reported on 11/6.
+    // Pressing the join control opens the meeting link, then starts the note. On macOS the call host
+    // (CptHost) exists only while the client is in a meeting, so its presence says the person is already
+    // in the call and the link must not be reopened. Anything else answers "no".
+    meetingClientInCall: async () => {
+      if (environment.platform !== "darwin") return false;
+      try {
+        const { execFile } = await import("node:child_process");
+        await new Promise<void>((resolve, reject) =>
+          execFile("pgrep", ["-f", "CptHost"], (error) => (error ? reject(error) : resolve())),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
     openJoinUrl: async (url) => {
       let host = "unparseable link";
       try {
@@ -1094,7 +1143,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       meetingState = `Meeting ${value}`;
       meetingCapturing = value === "recording" || value === "stopping";
       if (value === "ready" || value === "disabled") meetingRecordingNoteId = undefined;
-      void meetingHost?.setListening(value === "recording" || value === "stopping").catch(report);
       draw();
     },
     onRevoked() {
@@ -1787,16 +1835,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           report(error);
         }
       }
-      if (changed && !disposed) await menuSession?.refresh();
+      if (changed && !disposed) await menuSession?.refresh().catch(report);
     } finally {
       resolvingBackground = false;
     }
   };
-  yield* Effect.promise(resolveMissingBackground);
-  const backgroundResolution = yield* Effect.promise(resolveMissingBackground).pipe(
-    Effect.repeat(Schedule.spaced("1 second")),
-    Effect.forkScoped,
-  );
+  // Every step of background resolution is a convenience: none of them is worth the app failing to start
+  // (shell-ux#67). The catch is on the boundary as well as on each step, so a future step added here cannot
+  // reintroduce the abort by throwing.
+  yield* Effect.promise(() => resolveMissingBackground().catch(report));
+  const backgroundResolution = yield* Effect.promise(() =>
+    resolveMissingBackground().catch(report),
+  ).pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
   const stopBindings = observeAppSessions((scope, raw) => {
     const origin = bindings.origin(scope);
     if (!origin || ![meetingOrigin, voiceOrigin, calendarOrigin, clipsOrigin].includes(origin))

@@ -1,3 +1,9 @@
+import * as Predicate from "effect/Predicate";
+import * as Clock from "effect/Clock";
+import {
+  makeWorkspaceConnectorPreference,
+  codexConnectorOverrides,
+} from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { revertCodexThread } from "../../provider/CodexThreadRevert.ts";
@@ -747,6 +753,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly deviceToolsAvailable?: boolean;
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
+    readonly workspaceApps?: string | undefined;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
@@ -777,7 +784,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const t3Context =
       input.hasT3Mcp === true
         ? buildCodexAdditionalContext(
-            { model: input.modelSelection.model, reasoningEffort: effort ?? undefined },
+            {
+              model: input.modelSelection.model,
+              reasoningEffort: effort ?? undefined,
+              workspaceApps: input.workspaceApps,
+            },
             {
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
@@ -1335,6 +1346,7 @@ const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 
 function codexThreadRuntimeParams(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
+  readonly connectorOverrides?: Readonly<Record<string, false>>;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }): {
@@ -1348,6 +1360,7 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...input.connectorOverrides,
       ...(mcpSession === undefined
         ? {}
         : {
@@ -1426,9 +1439,67 @@ export function makeCodexAppServerProtocolLogger(input: {
     return undefined;
   }
 
-  return (event) => {
-    if (!shouldPersistProviderEvent("native", event)) return Effect.void;
-    return nativeEventLogger
+  const tokens = new Map<
+    string,
+    { threadId: string; turnId: string; firstAtMs: number; lastAtMs: number }
+  >();
+  // Streaming callbacks share the protocol span; persist two timestamps, never token contents.
+  return Effect.fnUntraced(function* (
+    event: Parameters<NonNullable<CodexClient.CodexAppServerClientOptions["logger"]>>[0],
+  ) {
+    if (
+      event.direction === "incoming" &&
+      event.stage === "decoded" &&
+      Predicate.isObject(event.payload)
+    ) {
+      const { method, params } = event.payload;
+      if (Predicate.isObject(params) && typeof params.threadId === "string") {
+        const turnId =
+          typeof params.turnId === "string"
+            ? params.turnId
+            : Predicate.isObject(params.turn) && typeof params.turn.id === "string"
+              ? params.turn.id
+              : undefined;
+        if (turnId !== undefined) {
+          const key = `${params.threadId}:${turnId}`;
+          let timing;
+          if (
+            [
+              "item/agentMessage/delta",
+              "item/reasoning/summaryTextDelta",
+              "item/reasoning/textDelta",
+            ].includes(String(method))
+          ) {
+            const now = yield* Clock.currentTimeMillis;
+            const current = tokens.get(key);
+            if (current) current.lastAtMs = now;
+            else {
+              const first = { threadId: params.threadId, turnId, firstAtMs: now, lastAtMs: now };
+              tokens.set(key, first);
+              timing = { phase: "first_content", ...first };
+            }
+          } else if (method === "turn/completed") {
+            const current = tokens.get(key);
+            tokens.delete(key);
+            if (current) timing = { phase: "last_content", ...current };
+          }
+          if (timing)
+            yield* nativeEventLogger
+              .write(
+                {
+                  provider: CODEX_PROVIDER,
+                  kind: "timing",
+                  providerSessionId: input.providerSessionId,
+                  event: timing,
+                },
+                input.threadId,
+              )
+              .pipe(Effect.ignore);
+        }
+      }
+    }
+    if (!shouldPersistProviderEvent("native", event)) return;
+    yield* nativeEventLogger
       .write(
         {
           provider: CODEX_PROVIDER,
@@ -1440,7 +1511,7 @@ export function makeCodexAppServerProtocolLogger(input: {
         input.threadId,
       )
       .pipe(Effect.ignore);
-  };
+  });
 }
 
 function redactCodexProtocolValue(value: unknown): unknown {
@@ -1632,6 +1703,9 @@ export interface CodexAdapterV2Options {
 export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
+  const connectorPreference = yield* makeWorkspaceConnectorPreference();
+  const connectorListPermit = yield* Semaphore.make(1);
+  let connectorApps: ReadonlyArray<{ readonly id: string; readonly name: string }> | undefined;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const readMcpSession = (threadId: ThreadId | null) =>
     // @effect-diagnostics-next-line effectSucceedWithVoid:off - This optional result requires undefined, not the wider void type.
@@ -1672,6 +1746,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
+        const connectorCatalog =
+          yield* Deferred.make<ReadonlyArray<{ readonly id: string; readonly name: string }>>();
+        yield* client.handleServerNotification("app/list/updated", (payload) =>
+          Effect.sync(() => {
+            connectorApps = payload.data;
+          }).pipe(Effect.andThen(Deferred.succeed(connectorCatalog, payload.data))),
+        );
         const additionalContextByThread = yield* Ref.make(
           new Map<
             string,
@@ -1712,6 +1793,44 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               cause,
             }),
           ),
+        );
+        const readConnectorOverrides = Effect.fn("CodexAdapterV2.readConnectorOverrides")(
+          function* () {
+            const preference = yield* connectorPreference;
+            if (preference.length === 0) return {};
+            const apps = yield* connectorListPermit.withPermit(
+              Effect.gen(function* () {
+                if (connectorApps !== undefined) return connectorApps;
+                yield* ensureInitialized;
+                if (connectorApps !== undefined) return connectorApps;
+                const listed = yield* Effect.raceFirst(
+                  Deferred.await(connectorCatalog),
+                  Effect.gen(function* () {
+                    const apps: Array<{ readonly id: string; readonly name: string }> = [];
+                    let cursor: string | undefined;
+                    do {
+                      const page = yield* client.request(
+                        "app/list",
+                        cursor === undefined ? {} : { cursor },
+                      );
+                      apps.push(...page.data);
+                      cursor = page.nextCursor ?? undefined;
+                    } while (cursor !== undefined);
+                    return apps;
+                  }),
+                ).pipe(
+                  Effect.catch(() =>
+                    Effect.logWarning(
+                      "Could not list Codex connectors; workspace Mail and Calendar preference was not applied.",
+                    ).pipe(Effect.as([])),
+                  ),
+                );
+                connectorApps = listed;
+                return listed;
+              }),
+            );
+            return codexConnectorOverrides(preference, apps);
+          },
         );
         const initialized = yield* Ref.make(false);
         // Codex rejects a second initialize on the shared app-server.
@@ -3041,12 +3160,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   Effect.filterOrElse(
                     (response) => !(response === null),
                     (_response) =>
-                      client.raw
-                        .request("thread/resume", {
-                          threadId: input.nativeThreadId,
-                          excludeTurns: true,
-                        })
-                        .pipe(Effect.flatMap(decodeCodexChildModel)),
+                      readConnectorOverrides().pipe(
+                        Effect.flatMap((config) =>
+                          client.raw.request("thread/resume", {
+                            threadId: input.nativeThreadId,
+                            excludeTurns: true,
+                            config,
+                          }),
+                        ),
+                        Effect.flatMap(decodeCodexChildModel),
+                      ),
                   ),
                   Effect.timeout("5 seconds"),
                   Effect.flatMap((response) =>
@@ -6651,6 +6774,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
+              workspaceApps: turnInput.workspaceApps,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
             });
             yield* Ref.update(pendingRootTurns, (current) => {
@@ -6953,15 +7077,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ensureThread: (threadInput) =>
             ensureInitialized.pipe(
               Effect.andThen(mcpSessions.read(threadInput.threadId)),
-              Effect.flatMap((mcpSession) =>
-                client.request(
-                  "thread/start",
-                  codexThreadRuntimeParams({
-                    mcpSession,
-                    modelSelection: threadInput.modelSelection,
-                    runtimePolicy: threadInput.runtimePolicy,
-                  }),
-                ),
+              Effect.flatMap(
+                Effect.fnUntraced(function* (mcpSession) {
+                  return yield* client.request(
+                    "thread/start",
+                    codexThreadRuntimeParams({
+                      connectorOverrides: yield* readConnectorOverrides(),
+                      mcpSession,
+                      modelSelection: threadInput.modelSelection,
+                      runtimePolicy: threadInput.runtimePolicy,
+                    }),
+                  );
+                }),
               ),
               Effect.map((response): OrchestrationV2ProviderThread =>
                 providerThreadFromCodexThread({
@@ -6989,6 +7116,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 threadId: nativeThreadId,
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
+                  connectorOverrides: yield* readConnectorOverrides(),
                   mcpSession: yield* readMcpSession(
                     threadInput.threadId ?? threadInput.providerThread.appThreadId,
                   ),
@@ -7776,6 +7904,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId,
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
+                    connectorOverrides: yield* readConnectorOverrides(),
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
@@ -7828,6 +7957,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       ? {}
                       : { lastTurnId: boundary.lastTurnId }),
                     ...codexThreadRuntimeParams({
+                      connectorOverrides: yield* readConnectorOverrides(),
                       mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                       ...(threadInput.modelSelection === undefined
                         ? {}

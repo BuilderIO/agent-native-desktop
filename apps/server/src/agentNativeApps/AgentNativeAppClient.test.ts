@@ -11,7 +11,7 @@ import {
   unreachableMessage,
 } from "./AgentNativeAppClient.ts";
 
-const MCP = "https://beta.slides.agent-native.com/mcp";
+const MCP = "https://labs.agent-native.com/decks-2/mcp";
 
 function fakeFetch(
   respond: (url: string, body: Record<string, unknown>) => Response,
@@ -25,7 +25,8 @@ const json = (body: unknown, status = 200) =>
 
 describe("mcpUrlFor", () => {
   it("appends /mcp under the app's base path", () => {
-    expect(mcpUrlFor("https://beta.slides.agent-native.com/")).toBe(MCP);
+    expect(mcpUrlFor("https://labs.agent-native.com/decks-2")).toBe(MCP);
+    expect(mcpUrlFor("https://labs.agent-native.com/decks-2/")).toBe(MCP);
     expect(mcpUrlFor("https://labs.agent-native.com/mail-2")).toBe(
       "https://labs.agent-native.com/mail-2/mcp",
     );
@@ -93,7 +94,7 @@ describe("Labs edge block classification", () => {
   });
 
   it("only applies to Labs, to 403, and to HTML", () => {
-    expect(isLabsEdgeBlock("https://beta.slides.agent-native.com/mcp", 403, headers())).toBe(false);
+    expect(isLabsEdgeBlock("https://outside.example/mcp", 403, headers())).toBe(false);
     expect(isLabsEdgeBlock(labs, 401, headers())).toBe(false);
     expect(
       isLabsEdgeBlock(
@@ -121,6 +122,65 @@ describe("app calls", () => {
     expect(await describeApp(connection, fetch)).toEqual({
       instructions: "Use create-deck.",
       tools: [{ name: "create-deck" }],
+    });
+  });
+
+  it("uses 30s for calls and 10s for catalog requests, and reports the applied wait", async () => {
+    const controller = new AbortController();
+    using timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    const fetch = fakeFetch((_url, body) =>
+      json({ result: body.method === "tools/list" ? { tools: [] } : {} }),
+    );
+    await describeApp(connection, fetch);
+    expect(timeout.mock.calls).toEqual([[10_000], [10_000]]);
+    await callAppTool(connection, "create-deck", {}, fetch);
+    expect(timeout.mock.calls.at(-1)).toEqual([30_000]);
+    for (const [run, seconds] of [
+      [describeApp.bind(null, connection), 10],
+      [callAppTool.bind(null, connection, "create-deck", {}), 30],
+    ] as const) {
+      const deadline = new AbortController();
+      timeout.mockReturnValueOnce(deadline.signal);
+      await expect(
+        run(
+          async (_url, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+              deadline.abort(new DOMException("deadline", "TimeoutError"));
+            }),
+        ),
+      ).rejects.toMatchObject({
+        kind: "unavailable",
+        outcomeUnknown: true,
+        message: `The app did not answer within ${seconds}s.`,
+      });
+    }
+    await expect(
+      callAppTool(connection, "create-deck", {}, async () => {
+        throw new TypeError("fetch failed");
+      }),
+    ).rejects.toMatchObject({ outcomeUnknown: true, message: "fetch failed" });
+    await expect(
+      callAppTool(
+        connection,
+        "create-deck",
+        {},
+        async () =>
+          new Response(
+            new ReadableStream({
+              start(stream) {
+                stream.error(new TypeError("connection dropped"));
+              },
+            }),
+          ),
+      ),
+    ).rejects.toMatchObject({ outcomeUnknown: true, message: "connection dropped" });
+    const cancelled = AbortSignal.abort(new DOMException("cancelled", "AbortError"));
+    await expect(
+      callAppTool(connection, "create-deck", {}, fetch, cancelled),
+    ).rejects.toMatchObject({
+      outcomeUnknown: false,
+      message: "The request to the app was cancelled after 30s.",
     });
   });
 
@@ -252,9 +312,11 @@ describe("app calls", () => {
   });
 
   it("keeps blaming the edge when a retry is still in flight at the deadline", async () => {
-    // The 10 s deadline covers the whole rpc, not each attempt, so a retry can be cut off mid-request.
+    // The deadline covers the whole rpc, not each attempt, so a retry can be cut off mid-request.
     // That failure is the edge's, and reporting it as "the app did not answer" would send the agent
     // after the wrong thing - which is the class of confusion this whole change exists to remove.
+    const controller = new AbortController();
+    using _timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
     vi.useFakeTimers();
     try {
       let requests = 0;
@@ -270,9 +332,8 @@ describe("app calls", () => {
               headers: { server: "Netlify", "content-type": "text/html" },
             });
           return new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener("abort", () =>
-              reject(new DOMException("aborted", "AbortError")),
-            );
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            controller.abort(new DOMException("deadline", "TimeoutError"));
           });
         },
       ).then(
@@ -282,7 +343,7 @@ describe("app calls", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       const settled = await pending;
       expect(requests).toBe(2);
-      expect(settled).toMatchObject({ error: { kind: "unavailable" } });
+      expect(settled).toMatchObject({ error: { kind: "unavailable", outcomeUnknown: true } });
       expect((settled as { error: { message: string } }).error.message).toContain("Labs edge");
     } finally {
       vi.useRealTimers();
@@ -334,6 +395,28 @@ describe("app calls", () => {
       ),
     );
     expect(failed).toEqual({ isError: true, text: "title: expected string" });
+    for (const expiresAt of [1_800_000_000_000, undefined, "1800000000000"]) {
+      const approval = { url: `${MCP}/approvals/test`, actionName: "create-deck" };
+      const held = await callAppTool(
+        connection,
+        "create-deck",
+        {},
+        fakeFetch(() =>
+          json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              isError: true,
+              _meta: { "agent-native/approvalReview": { ...approval, expiresAt } },
+            },
+          }),
+        ),
+      );
+      expect(held.approval).toEqual({
+        ...approval,
+        ...(typeof expiresAt === "number" ? { expiresAt } : {}),
+      });
+    }
   });
 });
 
@@ -347,6 +430,7 @@ describe("unreachableMessage", () => {
     expect(unreachableMessage(timeout)).toBe(
       `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`,
     );
+    expect(unreachableMessage(timeout, 30_000)).toBe("The app did not answer within 30s.");
   });
 
   it("says a cancelled request was cancelled", () => {
@@ -354,6 +438,9 @@ describe("unreachableMessage", () => {
     aborted.name = "AbortError";
     expect(unreachableMessage(aborted)).toBe(
       `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`,
+    );
+    expect(unreachableMessage(aborted, 30_000)).toBe(
+      "The request to the app was cancelled after 30s.",
     );
   });
 

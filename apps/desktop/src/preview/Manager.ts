@@ -1475,8 +1475,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           ),
         );
       if (forwarded && host) {
+        // An app tab is also a workspace app guest, whose own listener may already have sent this chord.
+        const alreadySent = event.defaultPrevented;
         event.preventDefault();
-        if (!input.isAutoRepeat) {
+        if (!input.isAutoRepeat && !alreadySent) {
           if (
             forwarded.command === "workspace.focusNext" ||
             forwarded.command === "workspace.focusPrevious" ||
@@ -3316,6 +3318,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       Effect.sync(() => {
         forwardedShortcuts = shortcuts;
       }),
+    forwardedShortcuts: () => forwardedShortcuts,
     startRecording,
     closePictureInPicture,
     stopRecording,
@@ -3478,6 +3481,8 @@ export class PreviewManager extends Context.Service<
     readonly setForwardedShortcuts: (
       shortcuts: ReadonlyArray<PreviewForwardedShortcut>,
     ) => Effect.Effect<void>;
+    /** The chords the renderer last registered, read synchronously inside a key event. */
+    readonly forwardedShortcuts: () => ReadonlyArray<PreviewForwardedShortcut>;
     readonly getBrowserSession: (
       scope?: string,
       persistent?: boolean,
@@ -3624,6 +3629,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   return PreviewManager.of({
     setMainWindow: operations.setMainWindow,
     setForwardedShortcuts: operations.setForwardedShortcuts,
+    forwardedShortcuts: operations.forwardedShortcuts,
     getBrowserSession: Effect.fn("PreviewManager.getBrowserSession")(
       function* (scope, persistent, namespace) {
         const session = yield* browserSession

@@ -1,4 +1,9 @@
-import { revealWorkspaceAppChat } from "@agent-native/shell";
+import {
+  hideWorkspaceApp,
+  revealWorkspaceAppChat,
+  toggleWorkspaceAppChat,
+} from "@agent-native/shell";
+import { refreshAppView } from "./appViewContext";
 import { dispatchSnapShotComposerFocus } from "./desktopSnapShot";
 
 /** How many times to re-ask the chat for composer focus, and how far apart. Revealing the pane is a
@@ -12,14 +17,10 @@ function composerHasFocus(): boolean {
   return active instanceof Element && active.closest(".chat-composer-lane") !== null;
 }
 
-/**
- * A new thread must land in a visible composer. With an app filling the main area the chat pane is
- * hidden, so reveal the split layout first and then keep asking for composer focus until it takes it:
- * a single dispatch fired before the pane is visible is dropped, and nothing else asks again
- * (measured on the installed build: focus stayed on body).
- */
-export function revealChatPaneForNewThread(): void {
-  if (!revealWorkspaceAppChat()) return;
+/** Keep asking for composer focus until it takes it: a single dispatch fired before the pane is
+ * visible is dropped, and nothing else asks again (measured on the installed build: focus stayed on
+ * body). */
+function focusComposerOnceVisible(): void {
   if (typeof window === "undefined") return;
   let attempts = 0;
   const askForFocus = () => {
@@ -29,4 +30,28 @@ export function revealChatPaneForNewThread(): void {
     window.setTimeout(askForFocus, FOCUS_RETRY_MS);
   };
   window.setTimeout(askForFocus, FOCUS_RETRY_MS);
+}
+
+/**
+ * A new thread must land in a visible composer. With an app filling the main area the chat pane is
+ * hidden, so reveal the split layout first and then focus the composer.
+ */
+export function revealChatPaneForNewThread(): void {
+  if (!revealWorkspaceAppChat()) return;
+  focusComposerOnceVisible();
+}
+
+export function revealPlainChat(): void {
+  hideWorkspaceApp();
+  focusComposerOnceVisible();
+}
+
+/** The dock shortcut: the open app's chat with a focused composer, or the app at full width again.
+ * False when no app is open, so the key falls through to whatever else is bound to it. */
+export function toggleChatBesideApp(): boolean {
+  // Read the page before focus leaves it, so the first message already knows what was selected.
+  refreshAppView();
+  const mode = toggleWorkspaceAppChat();
+  if (mode === "panel") focusComposerOnceVisible();
+  return mode !== null;
 }

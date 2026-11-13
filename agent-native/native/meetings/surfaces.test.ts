@@ -27,6 +27,7 @@ function fixture(
     documentlessJavaScriptNeverSettles?: boolean;
   } = {},
   launchMeeting?: (url: string) => void | Promise<void>,
+  clientInCall?: () => Promise<boolean>,
 ) {
   let owner = true,
     destroyed = 0,
@@ -178,6 +179,7 @@ function fixture(
       joinOpens.push(url);
       return launchMeeting?.(url);
     },
+    ...(clientInCall ? { meetingClientInCall: clientInCall } : {}),
     actions: {
       newNote: () => calls.push("new"),
       startRecording: () => calls.push("start"),
@@ -1580,9 +1582,12 @@ NodeTest.test("meter silence turns warning colored and clear restores minimum", 
   t.mock.timers.tick(3001);
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#BD4A30/);
+  // A cleared stream no longer paints the minimum offsets and stops: it starts the meter's own animation
+  // (nub 470-495), so a capture channel that stops reporting cannot leave a frozen bar row on screen.
+  const beforeClear = w.scripts.length;
   f.surfaces.setAudioLevels(null);
-  NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
-  NodeAssert.match(w.scripts.at(-1)!, /\[8\.5,8\.5,8\.5\]/);
+  NodeAssert.ok(w.scripts.length > beforeClear, "clearing hands the meter its own animation");
+  NodeAssert.doesNotMatch(w.scripts.at(-1)!, /#BD4A30/, "and the warning colour is gone");
   f.surfaces.setAudioLevels(silent);
   NodeAssert.match(w.scripts.at(-1)!, /#74bd00/);
   f.surfaces.dispose();
@@ -2678,6 +2683,103 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("the warning badge stays inside the 42x70 dock window", async () => {
+  // Steve 11/10: the yellow `!` was clipped by the dock window's top-right edge. The badge is
+  // 18 px at -4/-4 of the pill (nub 6025-6033), and the pill sits in the window's 4 px body
+  // padding, so the overhang must anchor to the pill and fit inside that inset.
+  const inset = /body\.dock\{padding:(\d+)px\}/.exec(surfaceStyles)?.[1];
+  NodeAssert.equal(inset, "4", "the dock body keeps the window's 4 px inset");
+  const pad = Number(inset);
+  NodeAssert.match(
+    surfaceStyles,
+    /\.recording-pill\{position:relative;/,
+    "the badge must anchor to the pill, not to the window viewport",
+  );
+  const badge = /\.transcription-warning\{([^}]*)\}/.exec(surfaceStyles)?.[1] ?? "";
+  const top = Number(/top:(-?\d+)px/.exec(badge)?.[1]);
+  const right = Number(/right:(-?\d+)px/.exec(badge)?.[1]);
+  const size = Number(/width:(\d+)px/.exec(badge)?.[1]);
+  NodeAssert.equal(size, 18, "the badge is 18 px, the reference's size-4.5");
+  NodeAssert.ok(-top <= pad, `top overhang ${-top}px must fit the ${pad}px inset`);
+  NodeAssert.ok(-right <= pad, `right overhang ${-right}px must fit the ${pad}px inset`);
+  NodeAssert.doesNotMatch(badge, /left:/, "one side offset, not two");
+  // The pill is 34x62 in a 42x70 window: with a 4 px overhang the badge's outer edges land on the
+  // window edge, never past it (18 px badge, pill right edge 4+34=38, +4 = 42).
+  const pill = /\.recording-pill\{[^}]*width:(\d+)px/.exec(surfaceStyles)?.[1];
+  const windowWidth = 42; // surfaces.ts dimensions.dock
+  NodeAssert.ok(
+    pad + Number(pill) + -right <= windowWidth,
+    `badge right edge ${pad + Number(pill) + -right} must fit the ${windowWidth}px window`,
+  );
+});
+
+NodeTest.test("a cleared level stream keeps the pill breathing", async (t) => {
+  // A capture that stops reporting hands the shell `onAudioLevelsCleared` -> setAudioLevels(null). That used to
+  // write a meter at rest and arm nothing, so the bars never moved again even though the recording was still
+  // live - the frozen row of green dots players reported mid-call.
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 2_000_000 });
+  const f = fixture();
+  await f.surfaces.update({ upcoming: [], recording: true });
+  const dock = f.windows[0]!;
+  f.surfaces.setAudioLevels!({
+    documentId: "qa-note",
+    clientRecordingId: "22222222-2222-4222-8222-222222222222",
+    microphone: 0.4,
+    system: 0.1,
+    systemEnabled: true,
+    microphoneMuted: false,
+    systemMuted: null,
+  });
+  f.surfaces.setAudioLevels!(null);
+  const written = dock.scripts.length;
+  t.mock.timers.tick(600);
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.ok(
+    dock.scripts.length > written,
+    "the meter animates on its own once the level stream clears",
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("an error state swaps the frozen meter for the reference's spinner", async () => {
+  // The reference replaces the capture meter with a 12 px spinner while transcription is starting or in an
+  // error state (nub 6959-6972). Ours kept drawing the meter, so a dead capture channel showed a frozen row
+  // of green dots - Steve's "bars stop -> three static green dots" - next to the `!`.
+  const live = fixture();
+  await live.surfaces.update({ upcoming: [], recording: true });
+  const liveHtml = decodeURIComponent(live.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(liveHtml, /class="live-meter"/, "a live recording still draws the meter");
+  NodeAssert.doesNotMatch(liveHtml, /class="pill-spinner"/);
+  live.surfaces.dispose();
+
+  const errored = fixture();
+  await errored.surfaces.update({ upcoming: [], recording: false, transcriptionWarning: true });
+  const html = decodeURIComponent(errored.windows[0]!.loads.at(-1)!);
+  NodeAssert.match(html, /class="pill-spinner"/, "the error state shows the spinner");
+  NodeAssert.doesNotMatch(html, /class="live-meter"/, "and not a meter that can never move again");
+  NodeAssert.match(surfaceStyles, /\.pill-spinner\{[^}]*animation:pill-spin 1s linear infinite/);
+  NodeAssert.match(
+    surfaceStyles,
+    /prefers-reduced-motion:reduce\)\{\.pill-spinner\{animation:none\}/,
+  );
+  errored.surfaces.dispose();
+
+  const starting = fixture();
+  await starting.surfaces.showAskToRecord("QA spinner", "started", undefined, "Zoom", true);
+  const notice = starting.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+  const optimistic = starting.windows.find((w) => w !== notice)!;
+  const optimisticHtml = decodeURIComponent(optimistic.loads.at(-1)!);
+  NodeAssert.match(optimisticHtml, /Starting/);
+  NodeAssert.match(
+    optimisticHtml,
+    /class="pill-spinner"/,
+    "the optimistic Starting… pill spins too",
+  );
+  starting.surfaces.dispose();
+});
+
 NodeTest.test("an idle state without a warning still clears the pill", async () => {
   const f = fixture();
   await f.surfaces.update({ upcoming: [], recording: true });
@@ -2685,5 +2787,178 @@ NodeTest.test("an idle state without a warning still clears the pill", async () 
   const before = pill.hidden;
   await f.surfaces.update({ upcoming: [], recording: false });
   NodeAssert.ok(pill.hidden > before, "no warning and no recording still hides it");
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a notice with no join link says it takes the note without a meeting app",
+  async () => {
+    // The reported three call states: the log has to distinguish "opened the meeting link" from
+    // "started the note and touched no meeting app", or a readback cannot tell which control fired.
+    const f = fixture();
+    await f.surfaces.showAskToRecord("QA no link", "started");
+    const notice = f.windows[0]!;
+    NodeAssert.deepEqual(f.joinOpens, [], "no link to open");
+    notice.navigate(notice.action("start"));
+    NodeAssert.deepEqual(f.calls, ["start"]);
+    NodeAssert.deepEqual(f.logLines, ["notice: starting the note without a meeting link"]);
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test(
+  "a meeting launch that lands after the notice went away says the note did not start",
+  async () => {
+    // The half-applied press is the reported failure: the meeting client comes up, the note never
+    // starts, and nothing says so. The line is the only way a readback can see it.
+    let finish!: () => void;
+    const launched = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const f = fixture(false, undefined, undefined, undefined, false, {}, () => launched);
+    await f.surfaces.showAskToRecord(
+      "QA stale launch",
+      "started",
+      undefined,
+      "Call",
+      true,
+      undefined,
+      "Call",
+      "https://meeting.example/test",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    f.surfaces.dispose();
+    finish();
+    await launched;
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    NodeAssert.deepEqual(f.calls, [], "the note never starts once the surface is gone");
+    NodeAssert.ok(
+      f.logLines.includes(
+        "notice: the press did not start the note; the launch settled after the notice went away",
+      ),
+      `expected the stale-launch line, got ${JSON.stringify(f.logLines)}`,
+    );
+  },
+);
+
+NodeTest.test("a launch that settles while the notice is still up logs no stop line", async () => {
+  // The stop line must mean "this press did not start the note". The desktop host resolves its launch
+  // promise whether or not a link opened, so a successful press must not emit it.
+  const f = fixture(false, undefined, undefined, undefined, false, {}, () => Promise.resolve());
+  await f.surfaces.showAskToRecord(
+    "QA settling launch",
+    "started",
+    undefined,
+    "Call",
+    true,
+    undefined,
+    "Call",
+    "https://meeting.example/test",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts");
+  NodeAssert.equal(
+    f.logLines.some((line) => line.includes("the press did not start the note")),
+    false,
+    `a successful press must not log a stop line: ${JSON.stringify(f.logLines)}`,
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test("the call offer's Take notes press names its own surface in the log", async () => {
+  // The offer card is the other place a "Take notes" press can happen with no meeting link. Its line
+  // must not read as the notice window's, and it must not be silent.
+  const f = fixture(false, undefined, undefined, undefined, true);
+  await f.surfaces.showAskToRecord("QA offer", "started", undefined, undefined, false);
+  const offer = f.windows[0]!;
+  offer.navigate(offer.action("start"));
+  NodeAssert.deepEqual(f.calls, ["start"], "the note still starts from the card");
+  NodeAssert.ok(
+    f.logLines.includes("offer: starting the note without a meeting link"),
+    `expected the offer line, got ${JSON.stringify(f.logLines)}`,
+  );
+  NodeAssert.equal(
+    f.logLines.some((line) => line.startsWith("notice: starting the note")),
+    false,
+    "the card's line must not read as the notice window's",
+  );
+  f.surfaces.dispose();
+});
+
+NodeTest.test(
+  "a press on the notice does not reopen a client that is already in a call",
+  async () => {
+    // Steve's report (row 280): pressing the notice's control opened the meeting app again even when he was
+    // already in the call. When the host says the client is in a call, the note starts and the link is not
+    // reopened; the log says which of the two happened.
+    const f = fixture(
+      false,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      {},
+      undefined,
+      async () => true,
+    );
+    await f.surfaces.showAskToRecord(
+      "QA in call",
+      "started",
+      undefined,
+      "Zoom",
+      true,
+      undefined,
+      "Zoom",
+      "https://us02web.zoom.us/j/1234567890?pwd=private-join-token",
+    );
+    const notice = f.windows[0]!;
+    notice.navigate(notice.action("start"));
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    NodeAssert.deepEqual(f.joinOpens, [], "the meeting link is NOT reopened");
+    NodeAssert.deepEqual(f.calls, ["start"], "and the note still starts exactly once");
+    NodeAssert.ok(
+      f.logLines.includes(
+        "notice: us02web.zoom.us is already in a call; starting the note without reopening it",
+      ),
+      `expected the in-call line, got ${JSON.stringify(f.logLines)}`,
+    );
+    NodeAssert.equal(
+      f.logLines.some((line) => line.includes("private-join-token")),
+      false,
+      "the join token never reaches the log",
+    );
+    f.surfaces.dispose();
+  },
+);
+
+NodeTest.test("when the client is not in a call the press opens the link, as before", async () => {
+  const f = fixture(
+    false,
+    undefined,
+    undefined,
+    undefined,
+    false,
+    {},
+    undefined,
+    async () => false,
+  );
+  await f.surfaces.showAskToRecord(
+    "QA not in call",
+    "started",
+    undefined,
+    "Zoom",
+    true,
+    undefined,
+    "Zoom",
+    "https://us02web.zoom.us/j/1234567890",
+  );
+  const notice = f.windows[0]!;
+  notice.navigate(notice.action("start"));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  NodeAssert.equal(f.joinOpens.length, 1, "the link is opened once");
+  NodeAssert.deepEqual(f.calls, ["start"], "the note starts");
   f.surfaces.dispose();
 });

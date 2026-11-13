@@ -153,6 +153,11 @@ export interface MeetingSurfacesOptions {
   log?(line: string): void;
   /** Opens the meeting link the notice offers to join. Absent means the notice cannot join. */
   openJoinUrl?(url: string): void | Promise<void>;
+  /**
+   * Whether the client the join link points at is already in a call. A press must not reopen a meeting
+   * the person is already in: the note starts, the client is left alone. Absent means never ask.
+   */
+  meetingClientInCall?(): Promise<boolean>;
   /** Revocation is checked again when a stored menu or navigation callback fires. */
   isOwnerCurrent(): boolean;
   backgroundProof?: boolean;
@@ -654,7 +659,7 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
         return;
       // Pressing the notice's primary control joins the meeting and starts the note, in that order.
       if (match[1] === "start" && noticeJoinUrl && options.openJoinUrl) {
-        options.log?.(`notice: opening the meeting link (${joinHost(noticeJoinUrl)})`);
+        const joinUrl = noticeJoinUrl;
         const epoch = generation;
         const stillCurrent = () =>
           current() &&
@@ -668,19 +673,55 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
           if (stillCurrent()) capability.actions.add("start");
           options.log?.("notice: meeting link launch failed");
         };
-        try {
-          const launched = options.openJoinUrl(noticeJoinUrl);
-          if (launched) {
-            void launched.then(() => {
-              if (stillCurrent()) actions.start!();
-            }, failed);
+        const launchThenStart = () => {
+          options.log?.(`notice: opening the meeting link (${joinHost(joinUrl)})`);
+          try {
+            const launched = options.openJoinUrl!(joinUrl);
+            if (launched) {
+              void launched.then(() => {
+                if (stillCurrent()) actions.start!();
+                // The launch callback resolves whether or not a link actually opened (the desktop host
+                // logs that separately), so this line claims only what is known: the press settled after
+                // the notice went away, and this press did not start the note.
+                else
+                  options.log?.(
+                    "notice: the press did not start the note; the launch settled after the notice went away",
+                  );
+              }, failed);
+              return;
+            }
+          } catch {
+            failed();
             return;
           }
-        } catch {
-          failed();
+          // A synchronous openJoinUrl: the note starts on this same turn, as it always has.
+          if (stillCurrent()) actions.start!();
+        };
+        // A press must not reopen a call the person is already in. Only ask when the host can answer, so
+        // every existing path stays synchronous.
+        const inCall = options.meetingClientInCall;
+        if (!inCall) {
+          launchThenStart();
           return;
         }
+        void (async () => {
+          const already = await inCall().catch(() => false);
+          if (already) {
+            options.log?.(
+              `notice: ${joinHost(joinUrl)} is already in a call; starting the note without reopening it`,
+            );
+            if (stillCurrent()) actions.start!();
+            return;
+          }
+          launchThenStart();
+        })();
+        return;
       }
+      // The other half of the reported three call states: a card with no join link takes the note
+      // without touching any meeting app, and the log has to say which of the two happened.
+      if (match[1] === "start" && (kind === "notice" || kind === "offer") && !noticeJoinUrl)
+        // The surface names itself: an offer card's line must not read as the notice window's.
+        options.log?.(`${kind}: starting the note without a meeting link`);
       actions[match[1]!]!();
     });
     assignWindowRole(w, kind);
@@ -1345,13 +1386,19 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       !w.webContents.executeJavaScript
     )
       return;
-    const gain = levels
-      ? Math.max(
-          levels.microphoneMuted === true ? 0 : levels.microphone,
-          levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
-        )
-      : 0;
-    if (gain === 0 && levels) silenceStarted ??= Date.now();
+    // A cleared level stream is not a silent one: while the recording is live the meter keeps breathing by
+    // itself (nub 470-495) instead of freezing at rest, which is what a dead capture channel used to look like.
+    if (!levels) {
+      silenceStarted = undefined;
+      options.log?.("widget: the level stream cleared; animating the meter on its own");
+      startDockMeter(w, version);
+      return;
+    }
+    const gain = Math.max(
+      levels.microphoneMuted === true ? 0 : levels.microphone,
+      levels.systemEnabled && levels.systemMuted !== true ? levels.system : 0,
+    );
+    if (gain === 0) silenceStarted ??= Date.now();
     else silenceStarted = undefined;
     const red = silenceStarted !== undefined && Date.now() - silenceStarted > 3000;
     writeMeter(w, version, meterOffsets(gain), red ? "#BD4A30" : "#74bd00");
