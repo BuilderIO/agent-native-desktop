@@ -7,6 +7,11 @@ chat.
 
 ## Work beside an app
 
+With a workspace Mail or Calendar app, Codex and Claude chats use it instead of the model’s own
+Gmail or Google Calendar connector. This is on by default. Change **Use my workspace Mail and
+Calendar instead of the model’s own connectors** under **Settings → Providers → Workspace apps**;
+the change applies when a chat next starts or resumes. Other connectors stay available.
+
 With an app open, press `mod+.` to dock the chat beside it, and again to give the app the full
 width. The shortcut works from the app page too. Change it under **Settings → Keybindings**
 (**App: Toggle Chat Beside App**).

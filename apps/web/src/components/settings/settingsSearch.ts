@@ -845,6 +845,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "prefer-workspace-mail-and-calendar",
+    title: "Use my workspace Mail and Calendar instead of the model’s own connectors",
+    to: "/settings/providers",
+    searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
+  },
+  {
     id: "agent-browser-access",
     title: "Agent browser access",
     to: "/settings/browser",
