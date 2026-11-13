@@ -1,6 +1,6 @@
 import { useIsFocused } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -18,12 +18,17 @@ import {
   type Companion,
 } from "./companionStore";
 import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
+import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
+import { sessionUrl } from "./oauthCallback";
 import { phoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 
 const PEEK_FRACTION = 0.42;
+const LOAD_FAILED = "The app could not load. Check the connection and try again.";
+const OTHER_SITE = "That link opens another site, which this panel does not open.";
+const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
 // The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
 const HEADER_CLEARANCE = 56;
 
@@ -69,7 +74,8 @@ function CompanionPanel(props: {
   const { companionKey: key, companion, top } = props;
   const { height: windowHeight } = useWindowDimensions();
   const [evaluator] = useState(() => createWebViewEvaluator());
-  const [blockedHost, setBlockedHost] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const googleInFlight = useRef(false);
   const [loadedId, setLoadedId] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
   useEffect(() => {
@@ -79,6 +85,26 @@ function CompanionPanel(props: {
       evaluator.dispose();
     };
   }, [key, evaluator]);
+
+  const startGoogleSignIn = (startUrl: string) => {
+    if (googleInFlight.current) return;
+    googleInFlight.current = true;
+    setNotice(null);
+    signInWithGoogle(startUrl)
+      .then((token) => {
+        if (token === null) setNotice(GOOGLE_NOT_FINISHED);
+        else
+          showCompanion(
+            key,
+            { ...companion, url: sessionUrl(companion.baseUrl, token) },
+            { reload: true },
+          );
+      })
+      .catch(() => setNotice(GOOGLE_NOT_FINISHED))
+      .finally(() => {
+        googleInFlight.current = false;
+      });
+  };
 
   const peekHeight = Math.round(windowHeight * PEEK_FRACTION);
   const expanded = companion.mode === "full";
@@ -150,12 +176,16 @@ function CompanionPanel(props: {
           }}
           // WKWebView blanks a page whose process was killed or whose load failed; load it again.
           onContentProcessDidTerminate={() => showCompanion(key, companion, { reload: true })}
-          onError={() => setBlockedHost("The app")}
-          onHttpError={() => setBlockedHost("The app")}
+          onError={() => setNotice(LOAD_FAILED)}
+          onHttpError={() => setNotice(LOAD_FAILED)}
           onShouldStartLoadWithRequest={(request) => {
+            // Google refuses sign-in inside an embedded page: run it in the system browser instead.
+            if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
+              startGoogleSignIn(request.url);
+              return false;
+            }
             if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
-            // Providers such as Google refuse sign-in inside an embedded page.
-            setBlockedHost(request.url.match(/^[a-z]+:\/\/([^/?#]+)/i)?.[1] ?? "That site");
+            setNotice(OTHER_SITE);
             return false;
           }}
           originWhitelist={["https://*", "http://*"]}
@@ -163,7 +193,7 @@ function CompanionPanel(props: {
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
-        {loadedId !== companion.loadId && blockedHost === null ? (
+        {loadedId !== companion.loadId && notice === null ? (
           <View
             pointerEvents="none"
             className="absolute inset-x-0 bottom-0 top-10 items-center justify-center bg-sheet-solid"
@@ -171,17 +201,13 @@ function CompanionPanel(props: {
             <Text className="text-xs text-foreground-muted">Loading {companion.name}…</Text>
           </View>
         ) : null}
-        {blockedHost !== null ? (
+        {notice !== null ? (
           <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
-            <Text className="text-xs text-foreground">
-              {blockedHost === "The app"
-                ? "The app could not load. Check the connection and try again."
-                : `${blockedHost} cannot sign in inside this panel. Use the email and password form instead.`}
-            </Text>
+            <Text className="text-xs text-foreground">{notice}</Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                setBlockedHost(null);
+                setNotice(null);
                 showCompanion(key, companion, { reload: true });
               }}
               className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
