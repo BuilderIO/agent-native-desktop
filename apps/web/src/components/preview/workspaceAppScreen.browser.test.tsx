@@ -43,6 +43,24 @@ it("reads visible rows and selections, keeps navigable ids, and caps untrusted c
   );
   expect(result.screen).toContain("[screen truncated]");
   expect(screen.container.textContent).toContain("Inbox");
+  await screen.rerender(<div>Task detail rendered without headings, articles or list rows</div>);
+  expect(workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT).contentKey).toContain(
+    "Task detail rendered",
+  );
+  await screen.rerender(
+    <div data-event-id="event-1" aria-label="Board prep 3:00–3:30 PM">
+      Board prep
+    </div>,
+  );
+  const before = workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT);
+  await screen.rerender(
+    <div data-event-id="event-1" aria-label="Board prep 3:00–3:45 PM">
+      Board prep
+    </div>,
+  );
+  const after = workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT);
+  expect(after.contentKey).not.toBe(before.contentKey);
+  expect(after.screen).toContain("3:00–3:45 PM");
   await screen.rerender(<p>Connecting…</p>);
   expect(workspaceAppScreen(`${location.origin}/mail-2`, WORKSPACE_APP_SCREEN_LIMIT).busy).toBe(
     true,

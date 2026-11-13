@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
-import { buildAppGuideContext } from "./appGuides.ts";
+import { appGuideToolReadonly, buildAppGuideContext } from "./appGuides.ts";
 
 describe("workspace app guides", () => {
   it("bounds the full built-in context and includes only the supplied apps", () => {
@@ -56,6 +56,10 @@ describe("workspace app guides", () => {
     expect(oversized.deliveredTools).toEqual([
       { app: "calendar", tools: ["list-events", "manage-event"] },
     ]);
+    expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
+    expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
+    expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);
+    expect(appGuideToolReadonly("tasks", "invented-tool")).toBeUndefined();
     const onlyMail = buildAppGuideContext([{ app: "mail", name: "Mail" }]);
     expect(onlyMail.text).not.toContain("manage-event");
     expect(onlyMail.text).not.toContain("Tasks");

@@ -116,12 +116,14 @@ const run = <A, E>(
     readonly lostConnection?: (app: string) => boolean;
     readonly connectionReadError?: (app: string) => boolean;
     readonly onConnect?: () => void;
+    readonly onPaneContext?: (context: unknown) => void;
   } = {},
 ) => {
   const connectionReads = new Map<string, number>();
   const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
-    rememberPaneContext: () => Effect.void,
+    rememberPaneContext: (_entry, context) =>
+      Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
     find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
     isConnected: appsOverrides.isConnected ?? (() => Effect.succeed(true)),
@@ -1006,6 +1008,119 @@ it.effect("delivers a write schema before execution and calls only after it was 
         Effect.sync(() => {
           calls++;
           return { isError: false, text: "created" };
+        }),
+    },
+  );
+});
+
+const callResult = (result: McpSchema.CallToolResult) =>
+  result.structuredContent as Record<string, unknown>;
+
+it.effect.each([false, true])(
+  "returns a write and its shown result together (no host: %s)",
+  (noHost) =>
+    run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { operation: "create" },
+              show: "/event/{id}",
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(result.text).toBe("Test event (event-1) is ready.");
+          if (noHost)
+            expect(result.pane).toMatchObject({ status: "error", code: "pane_not_available" });
+          else {
+            expect(result.pane).toMatchObject({
+              screen: expect.stringContaining("untrusted_app_content"),
+            });
+            expect(invocations.at(-1)?.input).toMatchObject({
+              path: "/event/event-1",
+              toolDone: "manage-event",
+            });
+          }
+        }),
+      [],
+      undefined,
+      {
+        ...(noHost
+          ? {
+              openFailure: new PreviewAutomationNoAvailableHostError({
+                operation: "workspaceApp",
+                environmentId,
+                threadId,
+                providerSessionId: "provider-session-apps-open-test",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              }),
+            }
+          : {}),
+        call: () => Effect.succeed({ isError: false, text: "Test event (event-1) is ready." }),
+      },
+    ),
+);
+
+it.effect("calls a delivered guide write without fetching a tool catalog", () => {
+  let identity: unknown = { calendarId: "own" };
+  return run(
+    [],
+    (call) =>
+      Effect.gen(function* () {
+        expect(
+          callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "manage-event" }),
+          ).status,
+        ).toBe("ok");
+        expect(identity).toEqual({ calendarId: "own" });
+      }),
+    [],
+    undefined,
+    {
+      schemaDelivered: () => true,
+      onPaneContext: (context) => {
+        identity = context;
+      },
+      describe: () => Effect.die("A delivered guide must not fetch the catalog"),
+      call: () => Effect.succeed({ isError: false, text: "Saved" }),
+    },
+  );
+});
+
+it.effect("does not show a failed write or execute a write with an external show path", () => {
+  let writes = 0;
+  return run(
+    [],
+    (call, invocations) =>
+      Effect.gen(function* () {
+        const rejected = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "manage-event",
+          show: "https://other.example/x",
+        });
+        expect(text(rejected)).toContain("invalid_request");
+        expect(writes).toBe(0);
+        expect(
+          callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              show: "/day/2026/11/13",
+            }),
+          ).status,
+        ).toBe("error");
+        expect(invocations).toHaveLength(0);
+      }),
+    [],
+    undefined,
+    {
+      call: () =>
+        Effect.sync(() => {
+          writes++;
+          return { isError: true, text: "Refused" };
         }),
     },
   );

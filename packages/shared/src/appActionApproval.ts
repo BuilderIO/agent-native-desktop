@@ -345,6 +345,8 @@ function appToolOutcome(output: unknown, status: string | undefined): string | n
   ) {
     return "App action failed";
   }
+  if (resultStatus === "ok" && appToolField(appToolField(result, "pane"), "status") === "error")
+    return "Saved; pane unavailable";
   const structured = appToolField(result, "structured") ?? result;
   const contentBlock = appToolField(appToolField(structured, "0"), "type");
   const collection =
@@ -409,9 +411,25 @@ export function describeAppTool(
     const headline = past
       ? [past, ...words.slice(1)].join(" ")
       : approvalHeadline(tool, appName, approvalFields(appToolField(input, "arguments")));
-    const action = headline.startsWith("Run ")
-      ? readableApprovalId(tool) || "App action"
-      : headline;
+    const args = appToolField(input, "arguments");
+    const verb = appToolField(args, "operation");
+    const writePast = new Map([
+      ["create", "Created"],
+      ["update", "Updated"],
+      ["delete", "Deleted"],
+      ["trash", "Trashed"],
+    ]);
+    const pastWrite = writePast.get(typeof verb === "string" ? verb : (words[0] ?? ""));
+    const noun = words
+      .filter((word) => !["manage", "create", "update", "delete", "trash"].includes(word))
+      .join(" ");
+    const result = appToolField(output, "structuredContent") ?? output;
+    const action =
+      pastWrite && (appToolField(result, "status") === "ok" || status === "completed")
+        ? `${pastWrite} ${noun || "item"}`
+        : headline.startsWith("Run ")
+          ? readableApprovalId(tool) || "App action"
+          : headline;
     title = `${appName} · ${action.charAt(0).toUpperCase()}${action.slice(1)}`;
   }
   return { appName, title, outcome: appToolOutcome(output, status) };

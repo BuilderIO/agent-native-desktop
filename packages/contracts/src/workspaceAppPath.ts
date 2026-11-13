@@ -34,8 +34,25 @@ export function resolveWorkspaceAppPath(baseUrl: string, path?: string): string 
 }
 
 export function workspaceAppLocationMatches(expected: string, actual: string): boolean {
-  const target = new URL(expected);
-  const current = new URL(actual);
+  const canonical = (value: string) => {
+    const url = new URL(value);
+    const redirect = url.pathname.match(/^(.*)\/_agent-native\/open$/);
+    const issueId = url.searchParams.get("issueId");
+    if (
+      redirect &&
+      url.searchParams.get("view") === "issue" &&
+      issueId &&
+      /^[a-zA-Z0-9_-]+$/.test(issueId)
+    ) {
+      url.pathname = `${redirect[1]}/issue/${issueId}`;
+      url.searchParams.delete("view");
+      url.searchParams.delete("issueId");
+    }
+    url.searchParams.delete("agentSidebar");
+    return url;
+  };
+  const target = canonical(expected);
+  const current = canonical(actual);
   if (target.origin !== current.origin) return false;
   const thread = target.pathname.match(/^(.*)\/thread\/([^/]+)$/);
   if (

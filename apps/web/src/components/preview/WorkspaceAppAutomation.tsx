@@ -32,7 +32,7 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
             const input = decodeInput(request.input);
             const route = location.hash;
             response =
-              input.toolDone || route.includes(request.threadId)
+              (input.toolDone && input.path === undefined) || route.includes(request.threadId)
                 ? await readWorkspaceAppPane(input)
                 : {
                     app: input.app,

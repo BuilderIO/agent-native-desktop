@@ -845,17 +845,6 @@ export async function decideWorkspaceAppApproval(
   return "unavailable";
 }
 
-let agentOpenedAppKey: string | null = null;
-/**
- * True once for an app the agent just put in the pane. The chat beside an app normally follows that
- * app's own thread; an agent's open must leave the person in the conversation that asked for it.
- */
-export function takeAgentOpenedWorkspaceApp(appKey: string): boolean {
-  if (agentOpenedAppKey !== appKey) return false;
-  agentOpenedAppKey = null;
-  return true;
-}
-
 const samePage = (left: string, right: string) =>
   left.replace(/\/$/, "") === right.replace(/\/$/, "");
 
@@ -868,10 +857,7 @@ export async function showWorkspaceAppBesideChat(
   entry: ShellAppEntry,
   url?: string,
 ): Promise<boolean> {
-  const key = shellAppKey(entry);
-  if (selectedWorkspaceAppKey() !== key) agentOpenedAppKey = key;
   if ((await openWorkspaceApp(entry, "panel")) === null) {
-    agentOpenedAppKey = null;
     return false;
   }
   if (!url || samePage(url, entry.url)) return true;
@@ -922,19 +908,28 @@ export async function readWorkspaceAppPane(
       "pane_not_available",
       "This client cannot show a signed-in workspace pane. Use the app's tools.",
     );
-  if (input.toolDone) {
+  if (input.toolDone && input.path === undefined) {
     const guest = guestFor(entry);
-    if (guest?.executeJavaScript) {
-      await guest.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
+    if (!guest?.executeJavaScript)
+      return fail(
+        "pane_not_available",
+        "The write succeeded; no mounted pane is available to refresh.",
+      );
+    try {
+      return (await guest.executeJavaScript(`(async () => {
+        const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+        const previous = snapshot().contentKey;
+        window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, 2500);
+        const current = snapshot();
+        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen };
+      })()`)) as WorkspaceAppPaneResult;
+    } catch {
+      return fail(
+        "pane_not_available",
+        "The write succeeded; its mounted pane could not be refreshed.",
       );
     }
-    return {
-      app: input.app,
-      url: guest?.getURL?.() ?? entry.url,
-      title: guest?.getTitle?.() ?? entry.displayName,
-      screen: "",
-    };
   }
   let target: string;
   try {
@@ -944,7 +939,6 @@ export async function readWorkspaceAppPane(
   }
   retryPaneRead = () => readWorkspaceAppPane(input);
   reportWorkspaceAppError(null);
-  agentOpenedAppKey = shellAppKey(entry);
   if (
     (selectedWorkspaceAppKey() !== shellAppKey(entry) || currentWorkspaceAppMode() !== "panel") &&
     (await openWorkspaceApp(entry, "panel")) === null
@@ -1008,6 +1002,18 @@ export async function readWorkspaceAppPane(
     );
   try {
     let current = await snapshot();
+    if (input.toolDone) {
+      const previousContent = current.contentKey;
+      await guest.executeJavaScript(
+        `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
+      );
+      if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
+        await guest.executeJavaScript(
+          `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, 2500)`,
+        );
+        current = await snapshot();
+      }
+    }
     const account = new URL(current.url).searchParams.get("account");
     if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
       const scoped = new URL(target);
@@ -1645,8 +1651,6 @@ export function WorkspaceAppSurface({
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
-      // Per-app chats (Steve 11/4): opening the chat beside an app asks the host which thread to
-      // show - that app's most recent one, or a new one tied to it. The shell stays thread-agnostic.
       openAppChatHandler?.(shellAppKey(entry));
       setWorkspaceAppMode("panel");
       return;
