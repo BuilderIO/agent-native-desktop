@@ -28,15 +28,21 @@ public final class AgentNativeBridgeModule: Module {
     AsyncFunction("requestMicrophone") { () async -> Bool in
       await AVAudioApplication.requestRecordPermission()
     }
-    AsyncFunction("audioStart") { (owner: String, json: String) throws -> [String: Any] in
-      guard UIApplication.shared.applicationState == .active else { throw BridgeFailure("NOT_FOREGROUND") }
-      guard AVAudioApplication.shared.recordPermission == .granted else { throw BridgeFailure("PERMISSION_DENIED") }
+    AsyncFunction("audioStart") { (owner: String, json: String) async throws -> [String: Any] in
+      let allowed = await MainActor.run {
+        (UIApplication.shared.applicationState == .active, AVAudioApplication.shared.recordPermission == .granted)
+      }
+      guard allowed.0 else { throw BridgeFailure("NOT_FOREGROUND") }
+      guard allowed.1 else { throw BridgeFailure("PERMISSION_DENIED") }
       return try BridgeRecorder.shared.start(owner: owner, json: json)
-    }.runOnQueue(.main)
-    AsyncFunction("audioCommand") { (owner: String, command: String, id: String) throws -> [String: Any] in
-      if command == "resume" && UIApplication.shared.applicationState != .active { throw BridgeFailure("NOT_FOREGROUND") }
+    }
+    AsyncFunction("audioCommand") { (owner: String, command: String, id: String) async throws -> [String: Any] in
+      if command == "resume" {
+        let foreground = await MainActor.run { UIApplication.shared.applicationState == .active }
+        guard foreground else { throw BridgeFailure("NOT_FOREGROUND") }
+      }
       return try BridgeRecorder.shared.command(owner: owner, command: command, id: id)
-    }.runOnQueue(.main)
+    }
     AsyncFunction("audioStatus") { (owner: String) throws -> [String: Any] in
       try BridgeRecorder.shared.status(owner: owner)
     }
