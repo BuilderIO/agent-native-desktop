@@ -1,5 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
-import * as NodeTest from "node:test";
+import * as NodeTest from "vitest";
 import { configureAdHocSigningEnvironment } from "./local-mac-signing.ts";
 NodeTest.test("unattended builds discard inherited signing and notarization configuration", () => {
   const env = {

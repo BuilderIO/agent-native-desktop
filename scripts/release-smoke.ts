@@ -55,6 +55,11 @@ const workspaceFiles = [
   "packages/source-control-testing/package.json",
   "packages/effect-acp/package.json",
   "packages/effect-codex-app-server/package.json",
+  "agent-native/chrome/package.json",
+  "agent-native/native/package.json",
+  "agent-native/runtime/package.json",
+  "agent-native/shell/package.json",
+  "agent-native/workspaces/package.json",
   "scripts/package.json",
 ] as const;
 

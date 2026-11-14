@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Node test fixtures validate the native packaging boundary without running Effect fibers.
-import * as NodeTest from "node:test";
+import * as NodeTest from "vitest";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
