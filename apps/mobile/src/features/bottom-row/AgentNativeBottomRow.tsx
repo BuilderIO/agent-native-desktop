@@ -21,10 +21,12 @@ import {
   useComposerDraft,
 } from "../../state/use-composer-drafts";
 import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
+import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { WorkspaceSidebarTabs } from "../workspace/WorkspaceSidebarTabs";
+import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -52,6 +54,7 @@ export function AgentNativeBottomRow() {
   const chat = useAgentNativeChat();
   const { gap, keyboardOffset } = useBottomRowMetrics();
   const workspace = useWorkspaceTabs()!;
+  const navigation = useAppNavigation();
   const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
   const bodyText = useScaledTextRole("body");
   const foreground = useUniwindTheme()["--color-foreground"];
@@ -69,8 +72,9 @@ export function AgentNativeBottomRow() {
     withTiming(focused ? 1 : 0, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
   // The empty Chats screen has its own big prompt, so the bar steps aside there and the tabs stay.
+  const emptyChat = useEmptyChat(chat);
   const barHidden =
-    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && chat.feed.length === 0;
+    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && emptyChat;
   const barVisible = useDerivedValue(() =>
     withTiming(barHidden ? 0 : 1, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
@@ -103,6 +107,8 @@ export function AgentNativeBottomRow() {
     void chat.send(draft);
     // The conversation lives on Chats; from anywhere else, show it.
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
+    // Sending from the app slides to the chat so the reply shows.
+    else navigation.dispatch({ type: "send" });
   };
 
   return (
@@ -125,7 +131,15 @@ export function AgentNativeBottomRow() {
           tabsStyle,
         ]}
       >
-        <WorkspaceSidebarTabs compact reserveComposeSpace={false} omitSettings />
+        <WorkspaceSidebarTabs
+          compact
+          reserveComposeSpace={false}
+          omitSettings
+          selectedTab={workspace.settingsOpen ? undefined : navigation.selectedTab}
+          onSelectTab={(tab) =>
+            navigation.dispatch({ type: "tab", tab: tab === "threads" ? "chats" : "apps" })
+          }
+        />
       </Animated.View>
       <View
         pointerEvents="box-none"

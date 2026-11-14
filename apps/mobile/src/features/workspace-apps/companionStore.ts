@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-/** peek: top panel beside the chat. full: the app fills the screen. bar: one line, page kept alive. */
-export type CompanionMode = "peek" | "full" | "bar";
+/** app: the app fills the screen under its header. chat: the chat shows and the page stays alive, hidden. */
+export type CompanionMode = "app" | "chat";
 
 export interface Companion {
   readonly app: string;
@@ -50,8 +50,8 @@ export function showCompanion(
   const next: Companion = {
     ...target,
     loadId: keep ? current.loadId : ++counter,
-    // A launch fills the screen; a later load keeps whatever size the person chose.
-    mode: current && current.mode !== "bar" ? current.mode : "full",
+    // A launch opens the app; a reload of the page keeps whichever view the person is on.
+    mode: current && options.reload === true ? current.mode : "app",
   };
   companions.set(key, next);
   emit(key);
@@ -81,17 +81,38 @@ let pendingApp: {
   readonly at: number;
 } | null = null;
 
+const pendingListeners = new Set<() => void>();
+const emitPending = () => {
+  for (const listener of pendingListeners) listener();
+};
+
 /** An app picked on the home screen, shown in the next chat that opens. */
 export const setPendingApp = (
   app: Pick<Companion, "app" | "name" | "baseUrl">,
   now = Date.now(),
 ) => {
   pendingApp = { app, at: now };
+  emitPending();
 };
 
+/** The picked app, without consuming it. */
+const hasPendingApp = (now = Date.now()) =>
+  pendingApp !== null && now - pendingApp.at <= PENDING_APP_TTL_MS;
+
+export const usePendingApp = (): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      pendingListeners.add(listener);
+      return () => {
+        pendingListeners.delete(listener);
+      };
+    },
+    () => hasPendingApp(),
+  );
+
 export function takePendingApp(now = Date.now()) {
-  const taken =
-    pendingApp !== null && now - pendingApp.at <= PENDING_APP_TTL_MS ? pendingApp.app : null;
+  const taken = hasPendingApp(now) ? (pendingApp?.app ?? null) : null;
   pendingApp = null;
+  emitPending();
   return taken;
 }

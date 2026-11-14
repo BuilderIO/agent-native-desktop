@@ -7,13 +7,7 @@ import { useDeviceType } from "../../native/native-layout-metrics";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { withNativeGlassHeaderItem } from "../layout/native-glass-header-items";
-import {
-  closeCompanion,
-  companionKey,
-  setCompanionMode,
-  showCompanion,
-  useCompanion,
-} from "../workspace-apps/companionStore";
+import { closeCompanion, companionKey, useCompanion } from "../workspace-apps/companionStore";
 import {
   ThreadGitControls,
   useThreadGitCenterHeaderItems,
@@ -73,7 +67,7 @@ export function useThreadHeaderOptions(props: {
         ]
       : []),
   ];
-  // A chat opened into an app keeps a slim bar: back, the app's name, and its few controls.
+  // With the app on screen it brings its own header; beside the chat the bar names the app and can close it.
   const appKey = companionKey(props.gitControls.environmentId, props.gitControls.threadId);
   const appCompanion = useCompanion(appKey);
   const appHeaderItems: NativeHeaderItems = appCompanion
@@ -83,20 +77,6 @@ export function useThreadHeaderOptions(props: {
           icon: { name: "xmark", type: "sfSymbol" as const },
           identifier: "thread-app-close",
           onPress: () => closeCompanion(appKey),
-          type: "button" as const,
-        }),
-        withNativeGlassHeaderItem({
-          accessibilityLabel: "Expand app",
-          icon: { name: "arrow.up.left.and.arrow.down.right", type: "sfSymbol" as const },
-          identifier: "thread-app-expand",
-          onPress: () => setCompanionMode(appKey, "full"),
-          type: "button" as const,
-        }),
-        withNativeGlassHeaderItem({
-          accessibilityLabel: "Reload app",
-          icon: { name: "arrow.clockwise", type: "sfSymbol" as const },
-          identifier: "thread-app-reload",
-          onPress: () => showCompanion(appKey, appCompanion, { reload: true }),
           type: "button" as const,
         }),
       ]
@@ -116,7 +96,7 @@ export function useThreadHeaderOptions(props: {
     ...threadHeaderAppearance(props.usesNativeHeaderGlass),
     headerTitle: appCompanion?.name ?? props.title,
     title: appCompanion?.name ?? props.title,
-    headerShown: appCompanion?.mode !== "full",
+    headerShown: appCompanion?.mode !== "app",
     headerBackVisible: !layout.usesSplitView,
     unstable_headerLeftItems: layout.usesSplitView
       ? () => splitLeftHeaderItems

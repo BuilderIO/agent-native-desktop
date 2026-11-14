@@ -27,13 +27,16 @@ import {
 } from "../bottom-row/bottomRow";
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
-import { setChatBackend } from "./chatBackend";
+import { PagerChatOverlay } from "../workspace-apps/appPager";
+import { companionKey } from "../workspace-apps/companionStore";
+import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
 import { NewChatScreen } from "./NewChatScreen";
 import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
+import { useEmptyChat } from "./useEmptyChat";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
-const ENVIRONMENT_ID = EnvironmentId.make("agent-native");
+const ENVIRONMENT_ID = EnvironmentId.make(AGENT_NATIVE_ENVIRONMENT_ID);
 const PROJECT_ID = ProjectId.make("agent-native");
 const DRAFT_KEY = AGENT_NATIVE_DRAFT_KEY;
 // The shell only needs some timestamp; the feed carries each message's real one.
@@ -100,7 +103,8 @@ export function AgentNativeChatScreen() {
   const { keyboardOffset } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   // An empty chat shows the big centered prompt in place of the bottom bar's chat slot.
-  const newChatScreen = bottomRow && chat.feed.length === 0;
+  const emptyChat = useEmptyChat(chat);
+  const newChatScreen = bottomRow && emptyChat;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,
@@ -154,12 +158,14 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
-        {bottomRow ? <SettingsCogOverlay /> : null}
-        <ChatChips
-          top={insets.top + 8}
-          onNewChat={chat.newChat}
-          onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
-        />
+        <PagerChatOverlay companionKey={companionKey(ENVIRONMENT_ID, chat.threadId)}>
+          {bottomRow ? <SettingsCogOverlay /> : null}
+          <ChatChips
+            top={insets.top + 8}
+            onNewChat={chat.newChat}
+            onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+          />
+        </PagerChatOverlay>
         {newChatScreen ? (
           <NewChatScreen
             bottomInset={keyboardVisible ? 0 : bottomRowHeight + 40}

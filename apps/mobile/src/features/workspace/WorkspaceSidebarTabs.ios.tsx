@@ -25,6 +25,10 @@ export function WorkspaceSidebarTabs(props: {
   readonly reserveComposeSpace?: boolean;
   /** The phone's bottom row reaches Settings from a cog at the top left instead. */
   readonly omitSettings?: boolean;
+  /** Overrides which tab looks selected, for views that live inside a tab. */
+  readonly selectedTab?: string;
+  /** Takes over a tap on Chats or Apps, including a second tap on the selected one. */
+  readonly onSelectTab?: (tab: "threads" | "apps") => void;
 }) {
   const workspace = useWorkspaceTabs()!;
   const order = useNavigationTabOrder();
@@ -41,12 +45,10 @@ export function WorkspaceSidebarTabs(props: {
     <NativeSidebarTabBar
       key={tabBarKey}
       tabs={tabs}
-      selectedTab={selectedNavigationTab(
-        order,
-        workspace.state.selectedTab,
-        workspace.settingsOpen,
-        hidden,
-      )}
+      selectedTab={
+        props.selectedTab ??
+        selectedNavigationTab(order, workspace.state.selectedTab, workspace.settingsOpen, hidden)
+      }
       selectedColor={colors["--color-primary"]}
       appearance={colorScheme}
       showsCompose={Boolean(props.onNewTask)}
@@ -55,6 +57,7 @@ export function WorkspaceSidebarTabs(props: {
       onSelectionChange={({ nativeEvent }) => {
         const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
         if (tab === "settings") selectTab("settings");
+        else if (props.onSelectTab && (tab === "threads" || tab === "apps")) props.onSelectTab(tab);
         else if (tab) selectTab(tab);
       }}
       // Keep the host stable while UIKit updates the bars' intrinsic size and safe area together.
