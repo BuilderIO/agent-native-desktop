@@ -23,6 +23,7 @@ export function useAgentNativeChat() {
   const threadId = useActiveAgentNativeThread();
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [needsAiSetup, setNeedsAiSetup] = useState(false);
   const failedAuth = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the saved session token from the device keychain, which lives outside React
@@ -73,6 +74,12 @@ export function useAgentNativeChat() {
       setError("Your session expired. Sign in again.");
       return;
     }
+    if (cause instanceof Error && cause.name === "AgentChatAiSetupRequiredError") {
+      // The account has no Builder.io connection or AI key on the hosted chat yet.
+      setNeedsAiSetup(true);
+      setError("Connect Builder.io to start chatting.");
+      return;
+    }
     console.warn("[agent-native-chat]", cause);
     setError(cause instanceof Error ? cause.message : "Something went wrong.");
   };
@@ -83,6 +90,7 @@ export function useAgentNativeChat() {
     feed,
     running,
     error,
+    needsAiSetup,
     signingIn,
     openThread: (id: string) => {
       setError(null);

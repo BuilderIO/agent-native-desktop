@@ -5,7 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { Pressable, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -21,6 +21,7 @@ import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { setChatBackend } from "./chatBackend";
+import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
@@ -33,7 +34,11 @@ const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const noop = () => {};
 
 /** Switches the Chats tab to your own servers. */
-function ChatChips(props: { readonly top: number; readonly onNewChat?: () => void }) {
+function ChatChips(props: {
+  readonly top: number;
+  readonly onNewChat?: () => void;
+  readonly onConnectAi?: () => void;
+}) {
   return (
     <View
       pointerEvents="box-none"
@@ -48,6 +53,16 @@ function ChatChips(props: { readonly top: number; readonly onNewChat?: () => voi
       >
         <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
       </Pressable>
+      {props.onConnectAi ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Connect Builder.io"
+          onPress={props.onConnectAi}
+          className="h-9 flex-row items-center rounded-full bg-primary px-3.5"
+        >
+          <Text className="text-xs font-t3-bold text-white">Connect Builder.io</Text>
+        </Pressable>
+      ) : null}
       {props.onNewChat ? (
         <Pressable
           accessibilityRole="button"
@@ -121,7 +136,11 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomClearance }}>
-        <ChatChips top={insets.top + 8} onNewChat={chat.newChat} />
+        <ChatChips
+          top={insets.top + 8}
+          onNewChat={chat.newChat}
+          onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+        />
         <ThreadDetailScreen
           canOperateThread
           selectedThread={thread}
