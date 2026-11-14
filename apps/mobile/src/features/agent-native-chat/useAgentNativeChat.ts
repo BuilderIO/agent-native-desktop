@@ -1,0 +1,101 @@
+import type { AgentThreadState } from "@agent-native/agentkit";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { isRunning, threadToFeed } from "./feed";
+import {
+  AgentNativeAuthError,
+  chatClient,
+  clearToken,
+  newThreadId,
+  readToken,
+  signInToAgentNative,
+} from "./session";
+
+export type ChatAuth = "checking" | "signed-out" | "signed-in";
+
+/** One Agent Native chat thread: its messages as native feed entries, plus send and stop. */
+export function useAgentNativeChat(initialThreadId?: string) {
+  const [auth, setAuth] = useState<ChatAuth>("checking");
+  const [threadId, setThreadId] = useState(() => initialThreadId ?? newThreadId());
+  const [error, setError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const failedAuth = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the saved session token from the device keychain, which lives outside React
+  useEffect(() => {
+    let cancelled = false;
+    void readToken().then((token) => {
+      if (!cancelled) setAuth(token ? "signed-in" : "signed-out");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const client = auth === "signed-in" ? chatClient() : null;
+  const [thread, setThread] = useState<AgentThreadState | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the chat client's thread store, which lives outside React
+  useEffect(() => {
+    if (!client) return undefined;
+    const update = () => setThread(client.getThread(threadId));
+    update();
+    return client.subscribe(update);
+  }, [client, threadId]);
+
+  const feed = useMemo(() => (thread ? threadToFeed(thread, threadId) : []), [thread, threadId]);
+  const running = thread ? isRunning(thread) : false;
+
+  const handleFailure = (cause: unknown) => {
+    if (cause instanceof AgentNativeAuthError) {
+      failedAuth.current = true;
+      void clearToken().then(() => setAuth("signed-out"));
+      setError("Your session expired. Sign in again.");
+      return;
+    }
+    setError(cause instanceof Error ? cause.message : "Something went wrong.");
+  };
+
+  return {
+    auth,
+    threadId,
+    feed,
+    running,
+    error,
+    signingIn,
+    openThread: (id: string) => {
+      setError(null);
+      setThreadId(id);
+      void chatClient().loadThread(id).catch(handleFailure);
+    },
+    newChat: () => {
+      setError(null);
+      setThreadId(newThreadId());
+    },
+    signIn: async () => {
+      setSigningIn(true);
+      setError(null);
+      try {
+        if (await signInToAgentNative()) setAuth("signed-in");
+        else setError("Google sign-in did not finish. Try again.");
+      } catch (cause) {
+        handleFailure(cause);
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    send: async (text: string) => {
+      setError(null);
+      try {
+        const active = chatClient();
+        await active.loadThread(threadId);
+        await active.sendMessage({ threadId, text, options: {} });
+      } catch (cause) {
+        handleFailure(cause);
+      }
+    },
+    stop: () => {
+      const active = thread?.activeRunIds.at(-1);
+      if (active) void chatClient().cancelRun(threadId, active);
+    },
+  };
+}

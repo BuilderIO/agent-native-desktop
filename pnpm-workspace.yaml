@@ -229,6 +229,9 @@ minimumReleaseAgeExclude:
   - "@pierre/theming@1.0.2"
   - agent-device@0.21.32
   - "@mediapipe/tasks-vision@1.2.2"
+  - "@agent-native/agentkit@0.228.2"
+  - "@agent-native/core@0.228.2"
+  - "@agent-native/recap-cli@0.5.103"
 
 overrides:
   # Pin every patched package, including transitive dependencies, so lockfile-free

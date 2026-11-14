@@ -1,0 +1,159 @@
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { Pressable, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { connectionTone } from "../connection/connectionTone";
+import { NativeStackScreenOptions } from "../../native/StackHeader";
+import {
+  clearComposerDraftContent,
+  getComposerDraftSnapshot,
+  setComposerDraftText,
+} from "../../state/use-composer-drafts";
+import { draftThreadShell } from "../threads/draft-thread-shell";
+import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
+import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+import { useAgentNativeChat } from "./useAgentNativeChat";
+
+// Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
+const ENVIRONMENT_ID = EnvironmentId.make("agent-native");
+const PROJECT_ID = ProjectId.make("agent-native");
+const DRAFT_KEY = "agent-native:chat";
+// The shell only needs some timestamp; the feed carries each message's real one.
+const CREATED_AT = "2026-01-01T00:00:00.000Z";
+
+const noop = () => {};
+const noopAsync = async () => {};
+
+/** The native chat on Agent Native's hosted backend: the same thread screen, no server needed. */
+export function AgentNativeChatScreen() {
+  const chat = useAgentNativeChat();
+  const insets = useSafeAreaInsets();
+  // The tab bar's clearance already grows with the keyboard, and the composer lifts by it too,
+  // so it only applies while the keyboard is closed.
+  const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
+  const tabClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
+  const bottomClearance = keyboardVisible ? 0 : tabClearance;
+  const thread = draftThreadShell({
+    environmentId: ENVIRONMENT_ID,
+    projectId: PROJECT_ID,
+    threadId: ThreadId.make(chat.threadId),
+    modelSelection: { instanceId: ProviderInstanceId.make("agent-native"), model: "default" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdAt: CREATED_AT,
+  });
+
+  if (chat.auth !== "signed-in") {
+    return (
+      <>
+        <NativeStackScreenOptions options={{ headerShown: false }} />
+        <View
+          className="flex-1 items-center justify-center gap-4 px-8"
+          style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
+        >
+          <Text className="text-center text-2xl font-t3-medium text-foreground">
+            Chat with Agent Native
+          </Text>
+          <Text className="text-center text-foreground-muted">
+            Sign in once and start chatting. No server to set up.
+          </Text>
+          {chat.error ? (
+            <Text className="text-center text-xs text-foreground">{chat.error}</Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            disabled={chat.auth === "checking" || chat.signingIn}
+            onPress={() => void chat.signIn()}
+            className="h-12 items-center justify-center rounded-full bg-primary px-8"
+          >
+            <Text className="font-t3-bold text-white">
+              {chat.signingIn ? "Signing in…" : "Sign in with Google"}
+            </Text>
+          </Pressable>
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <NativeStackScreenOptions options={{ headerShown: false }} />
+      <View className="flex-1" style={{ paddingBottom: bottomClearance }}>
+        <ThreadDetailScreen
+          canOperateThread
+          selectedThread={thread}
+          selectedThreadDetailRef={null}
+          contentPresentation={{ kind: "ready" }}
+          screenTone={connectionTone("connected")}
+          connectionError={chat.error}
+          environmentLabel="Agent Native"
+          feedbackSubmissions={[]}
+          onDismissFeedback={noop}
+          selectedThreadFeed={chat.feed}
+          activityRun={null}
+          activeWorkStartedAt={null}
+          isCompacting={false}
+          creationState={null}
+          activePendingApproval={null}
+          activePendingApprovals={[]}
+          respondingApprovalId={null}
+          activePendingUserInput={null}
+          activePendingUserInputDrafts={{}}
+          activePendingUserInputAnswers={null}
+          respondingUserInputId={null}
+          connectionStateLabel="connected"
+          activeThreadBusy={chat.running}
+          canStopThread={chat.running}
+          queuedRunEdit={null}
+          composerDraftKey={DRAFT_KEY}
+          followUpBehavior="queue"
+          canSteerActiveTurn={false}
+          isSavingQueuedEdit={false}
+          onCancelQueuedRunEdit={noop}
+          onRemoveQueuedEditAttachment={noop}
+          environmentId={ENVIRONMENT_ID}
+          projectWorkspaceRoot={null}
+          threadCwd={null}
+          selectedThreadQueueCount={0}
+          queuedMessages={[]}
+          dispatchingMessageId={null}
+          serverConfig={null}
+          usesAutomaticContentInsets
+          onOpenConnectionEditor={noop}
+          onChangeDraftMessage={(value) => setComposerDraftText(DRAFT_KEY, value)}
+          onPickDraftMedia={noopAsync}
+          onPickDraftFiles={noopAsync}
+          onNativePasteImages={noopAsync}
+          onNativePasteText={noopAsync}
+          onRemoveDraftImage={noop}
+          onStopThread={chat.stop}
+          onResumeQueue={null}
+          onSendMessage={async () => {
+            const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
+            if (text.length === 0) return null;
+            clearComposerDraftContent(DRAFT_KEY);
+            void chat.send(text);
+            return MessageId.make(`local-${Date.now()}`);
+          }}
+          onReconnectEnvironment={noop}
+          canSwitchThreadProvider={false}
+          onRespondToApproval={async () => undefined}
+          onSelectUserInputOption={noop}
+          onChangeUserInputCustomAnswer={noop}
+          onSubmitUserInput={noopAsync}
+          onDismissUserInput={noopAsync}
+        />
+      </View>
+    </>
+  );
+}
