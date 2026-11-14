@@ -1,19 +1,19 @@
-import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { resolve } from "node:path";
-import { createInterface } from "node:readline";
-import assert from "node:assert/strict";
+import * as NodeHttp from "node:http";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeAssert from "node:assert/strict";
 
 const pi = process.argv[2];
 if (!pi) throw new Error("Pass isolated Pi binary path");
-const extension = resolve("agent-native/gateway/provider.ts");
+const extension = NodePath.resolve("agent-native/gateway/provider.ts");
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 async function scenario(name, serve, check, args = []) {
   const requests = [],
     events = [];
   let disconnected = false;
-  const server = createServer(async (req, res) => {
+  const server = NodeHttp.createServer(async (req, res) => {
     let body = "";
     for await (const part of req) body += part;
     requests.push(JSON.parse(body));
@@ -24,7 +24,7 @@ async function scenario(name, serve, check, args = []) {
     serve(res, requests.length);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const child = spawn(
+  const child = NodeChildProcess.spawn(
     pi,
     [
       "--mode",
@@ -48,7 +48,7 @@ async function scenario(name, serve, check, args = []) {
   );
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
-  const rl = createInterface({ input: child.stdout });
+  const rl = NodeReadline.createInterface({ input: child.stdout });
   rl.on("line", (l) => {
     try {
       events.push(JSON.parse(l));
@@ -69,10 +69,10 @@ async function scenario(name, serve, check, args = []) {
     console.log(`PASS ${name}`);
   } finally {
     child.kill("SIGTERM");
-    if (child.exitCode === null) await Promise.race([once(child, "exit"), delay(3000)]);
+    if (child.exitCode === null) await Promise.race([NodeEvents.once(child, "exit"), delay(3000)]);
     server.closeAllConnections();
     server.close();
-    await once(server, "close");
+    await NodeEvents.once(server, "close");
   }
 }
 const end = JSON.stringify({ type: "stop", reason: "end_turn" }) + "\n";
@@ -84,7 +84,7 @@ await scenario(
     const msg = events.find(
       (e) => e.type === "message_end" && e.message?.role === "assistant",
     )?.message;
-    assert.equal(msg?.stopReason, "error");
+    NodeAssert.equal(msg?.stopReason, "error");
   },
   ["--no-tools"],
 );
@@ -96,8 +96,8 @@ await scenario(
     const msg = events.find(
       (e) => e.type === "message_end" && e.message?.role === "assistant",
     )?.message;
-    assert.equal(msg?.stopReason, "error");
-    assert.match(msg.errorMessage, /without stop/);
+    NodeAssert.equal(msg?.stopReason, "error");
+    NodeAssert.match(msg.errorMessage, /without stop/);
   },
   ["--no-tools"],
 );
@@ -113,7 +113,7 @@ await scenario(
     send({ id: "abort", type: "abort" });
     await wait(() => events.some((e) => e.type === "agent_end"));
     await wait(disconnected);
-    assert.equal(
+    NodeAssert.equal(
       events.find((e) => e.type === "message_end" && e.message?.role === "assistant")?.message
         ?.stopReason,
       "aborted",
@@ -140,13 +140,13 @@ await scenario(
   },
   async ({ events, requests, wait }) => {
     await wait(() => events.some((e) => e.type === "agent_end"));
-    assert.equal(requests.length, 2);
-    assert(
+    NodeAssert.equal(requests.length, 2);
+    NodeAssert.ok(
       events.some(
         (e) => e.type === "tool_execution_end" && e.toolCallId === "proof-call" && !e.isError,
       ),
     );
-    assert(
+    NodeAssert.ok(
       requests[1].messages.some(
         (m) =>
           m.role === "user" &&
@@ -174,7 +174,7 @@ await scenario(
     await wait(() => events.some((e) => e.type === "agent_end"));
     const usage = events.find((e) => e.type === "message_end" && e.message?.role === "assistant")
       ?.message?.usage;
-    assert.deepEqual(
+    NodeAssert.deepEqual(
       [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.totalTokens],
       [7, 3, 2, 1, 13],
     );
@@ -187,7 +187,7 @@ await scenario(
     res.end(JSON.stringify({ type: "usage", inputTokens: 1, cacheInputTokens: 2 }) + "\n" + end),
   async ({ events, wait }) => {
     await wait(() => events.some((e) => e.type === "agent_end"));
-    assert.equal(
+    NodeAssert.equal(
       events.find((e) => e.type === "message_end" && e.message?.role === "assistant")?.message
         ?.stopReason,
       "error",

@@ -191,31 +191,37 @@ export function NativeSettings() {
     if (!bridge || pendingDecision !== null) return;
     setPendingDecision(id);
     setApprovalError(null);
-    try {
-      const result = await bridge.approvals.decide(id, approve);
-      if (result.status !== "ok") {
-        setApprovalError(decisionMessage(result.status));
-        return;
-      }
-      approvalQuery.refresh();
-    } catch {
+    const outcome = await Promise.resolve()
+      .then(() => bridge.approvals.decide(id, approve))
+      .then(
+        (result) => ({ result }),
+        () => null,
+      );
+    setPendingDecision(null);
+    if (outcome === null) {
       setApprovalError("Could not update this approval. Refresh and try again.");
-    } finally {
-      setPendingDecision(null);
+    } else if (outcome.result.status !== "ok") {
+      setApprovalError(decisionMessage(outcome.result.status));
+    } else {
+      approvalQuery.refresh();
     }
   };
   const addLocal = async () => {
     if (!bridge?.workspaces.addLocal || connectingLocal) return;
     setConnectingLocal(true);
     setWorkspaceError(null);
-    try {
-      const status = await bridge.workspaces.addLocal();
-      if (status === "unavailable")
-        setWorkspaceError("Workspace is not running. Start dev, then retry.");
-    } catch {
+    const workspaces = bridge.workspaces;
+    const outcome = await Promise.resolve()
+      .then(() => workspaces.addLocal?.())
+      .then(
+        (status) => ({ status }),
+        () => null,
+      );
+    setConnectingLocal(false);
+    if (outcome === null) {
       setWorkspaceError("Could not connect the workspace.");
-    } finally {
-      setConnectingLocal(false);
+    } else if (outcome.status === "unavailable") {
+      setWorkspaceError("Workspace is not running. Start dev, then retry.");
     }
   };
   const workspaceLabels = new Map(

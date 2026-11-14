@@ -148,6 +148,7 @@ export function WorkspaceAppSurface({
           <button
             type="button"
             aria-label={modeLabel}
+            // oxlint-disable-next-line t3code/no-native-title-tooltip -- The shell package cannot import the web app's Tooltip; this icon button keeps its aria-label and a native hint.
             title={modeLabel}
             onClick={() => setWorkspaceAppMode(mode === "fullPage" ? "panel" : "fullPage")}
             className={headerButton}
@@ -161,6 +162,7 @@ export function WorkspaceAppSurface({
           <button
             type="button"
             aria-label="Close app"
+            // oxlint-disable-next-line t3code/no-native-title-tooltip -- The shell package cannot import the web app's Tooltip; this icon button keeps its aria-label and a native hint.
             title="Close app"
             onClick={closeWorkspaceApp}
             className={headerButton}

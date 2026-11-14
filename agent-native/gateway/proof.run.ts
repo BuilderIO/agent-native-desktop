@@ -1,14 +1,14 @@
-import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { resolve } from "node:path";
-import { createInterface } from "node:readline";
-import assert from "node:assert/strict";
+import * as NodeHttp from "node:http";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeAssert from "node:assert/strict";
 
 const pi = process.argv[2];
 if (!pi) throw new Error("Pass isolated Pi binary path");
 const requests = [];
-const server = createServer(async (req, res) => {
+const server = NodeHttp.createServer(async (req, res) => {
   let body = "";
   for await (const part of req) body += part;
   requests.push(JSON.parse(body));
@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
   res.end();
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-const child = spawn(
+const child = NodeChildProcess.spawn(
   pi,
   [
     "--mode",
@@ -32,7 +32,7 @@ const child = spawn(
     "--model",
     "fixture",
     "--extension",
-    resolve("agent-native/gateway/provider.ts"),
+    NodePath.resolve("agent-native/gateway/provider.ts"),
     "--no-session",
     "--no-tools",
     "--no-skills",
@@ -49,7 +49,7 @@ child.stderr.on("data", (chunk) => {
   stderr += chunk;
 });
 const events = [];
-const rl = createInterface({ input: child.stdout });
+const rl = NodeReadline.createInterface({ input: child.stdout });
 rl.on("line", (line) => {
   try {
     events.push(JSON.parse(line));
@@ -66,13 +66,13 @@ try {
     child.exitCode === null
   )
     await new Promise((r) => setTimeout(r, 50));
-  assert.equal(
+  NodeAssert.equal(
     requests.length,
     1,
     `Expected HTTP request; Pi stderr: ${stderr}; events: ${JSON.stringify(events)}`,
   );
-  assert.equal(requests[0].model, "fixture");
-  assert(
+  NodeAssert.equal(requests[0].model, "fixture");
+  NodeAssert.ok(
     events.some(
       (e) =>
         e.type === "message_update" &&
@@ -81,7 +81,7 @@ try {
     ),
     JSON.stringify(events),
   );
-  assert(
+  NodeAssert.ok(
     events.some((e) => e.type === "agent_end"),
     JSON.stringify(events),
   );
@@ -89,7 +89,7 @@ try {
 } finally {
   child.kill("SIGTERM");
   if (child.exitCode === null)
-    await Promise.race([once(child, "exit"), new Promise((r) => setTimeout(r, 3000))]);
+    await Promise.race([NodeEvents.once(child, "exit"), new Promise((r) => setTimeout(r, 3000))]);
   server.close();
-  await once(server, "close");
+  await NodeEvents.once(server, "close");
 }
