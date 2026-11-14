@@ -64,6 +64,8 @@ export function HostedAppView(props: { readonly baseUrl: string; readonly name: 
             startSignIn(request.url);
             return false;
           }
+          // Frames inside the page (embeds, trackers) load in place; only a page change leaves.
+          if (request.isTopFrame === false) return true;
           if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
           void Linking.openURL(request.url);
           return false;
