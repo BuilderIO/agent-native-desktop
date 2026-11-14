@@ -47,6 +47,7 @@ import {
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useBottomRowEnabled, useBottomRowHeight } from "../bottom-row/bottomRow";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -95,6 +96,8 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
+  const bottomRow = useBottomRowEnabled();
+  const bottomRowHeight = useBottomRowHeight();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const { state } = workspace;
@@ -107,8 +110,10 @@ function WorkspaceRootContent() {
     />
   );
   const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];
-  const bottomClearance =
-    layout.primarySidebarOverlaysContent && state.selectedTab === "usage"
+  const bottomClearance = bottomRow
+    ? // The one-row bar floats over every tab, and over the keyboard while it is focused.
+      bottomRowHeight + 8 + keyboardHeight
+    : layout.primarySidebarOverlaysContent && state.selectedTab === "usage"
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
       : Platform.OS === "ios" && isDuoDevice(deviceType)
         ? // The column's safe area already holds the Duo's search toolbar and keyboard.

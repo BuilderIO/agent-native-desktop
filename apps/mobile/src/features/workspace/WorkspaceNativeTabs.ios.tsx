@@ -29,6 +29,8 @@ import { useChatBackend } from "../agent-native-chat/chatBackend";
 import { WorkspaceSidebarTabs } from "./WorkspaceSidebarTabs";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { AgentNativeBottomRow } from "../bottom-row/AgentNativeBottomRow";
+import { useBottomRowEnabled } from "../bottom-row/bottomRow";
 
 const PULL_REQUEST_ICON = require("../../../assets/icons/pull-request.png");
 
@@ -91,6 +93,7 @@ export function WorkspaceNativeTabs(props: {
   const selectedTab = workspace.state.selectedTab;
   // The pencil starts a server chat; Agent Native has its own New chat control.
   const chatBackend = useChatBackend();
+  const bottomRow = useBottomRowEnabled();
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
   const request = {
     selectedScreenKey: selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!,
@@ -152,7 +155,9 @@ export function WorkspaceNativeTabs(props: {
           );
         })}
       </Tabs.Host>
-      {(deviceType === "pad" ||
+      {bottomRow && !props.hidden ? <AgentNativeBottomRow /> : null}
+      {!bottomRow &&
+      (deviceType === "pad" ||
         compactTabs ||
         (layout.primarySidebarOverlaysContent &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&

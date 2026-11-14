@@ -8,6 +8,13 @@ import {
 } from "./chatBackend";
 import { failedRunMessage, isRunning, localFeedEntry, threadToFeed, userTexts } from "./feed";
 import {
+  getSharedChat,
+  patchSharedChat,
+  useSharedChat,
+  type ChatAuth,
+  type SharedChatState,
+} from "./sharedChatState";
+import {
   AgentNativeAuthError,
   chatClient,
   clearToken,
@@ -15,22 +22,23 @@ import {
   signInToAgentNative,
 } from "./session";
 
-export type ChatAuth = "checking" | "signed-out" | "signed-in";
+export type { ChatAuth } from "./sharedChatState";
 
 /** One Agent Native chat thread: its messages as native feed entries, plus send and stop. */
 export function useAgentNativeChat() {
-  const [auth, setAuth] = useState<ChatAuth>("checking");
+  const { auth, error, needsAiSetup, signingIn, outbox } = useSharedChat();
+  const setAuth = (next: ChatAuth) => patchSharedChat({ auth: next });
+  const setError = (next: string | null) => patchSharedChat({ error: next });
   const threadId = useActiveAgentNativeThread();
-  const [error, setError] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const [needsAiSetup, setNeedsAiSetup] = useState(false);
   const failedAuth = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the saved session token from the device keychain, which lives outside React
   useEffect(() => {
     let cancelled = false;
     void readToken().then((token) => {
-      if (!cancelled) setAuth(token ? "signed-in" : "signed-out");
+      // A sign-in or sign-out that finished while the keychain was read wins.
+      if (!cancelled && getSharedChat().auth === "checking")
+        patchSharedChat({ auth: token ? "signed-in" : "signed-out" });
     });
     return () => {
       cancelled = true;
@@ -47,9 +55,7 @@ export function useAgentNativeChat() {
     return client.subscribe(update);
   }, [client, threadId]);
 
-  const [outbox, setOutbox] = useState<
-    ReadonlyArray<{ id: string; text: string; threadId: string }>
-  >([]);
+  const setOutbox = (next: SharedChatState["outbox"]) => patchSharedChat({ outbox: next });
   const feed = useMemo(() => {
     const entries = thread ? threadToFeed(thread, threadId) : [];
     const known = thread ? userTexts(thread) : [];
@@ -76,7 +82,7 @@ export function useAgentNativeChat() {
     }
     if (cause instanceof Error && cause.name === "AgentChatAiSetupRequiredError") {
       // The account has no Builder.io connection or AI key on the hosted chat yet.
-      setNeedsAiSetup(true);
+      patchSharedChat({ needsAiSetup: true });
       setError("Connect Builder.io to start chatting.");
       return;
     }
@@ -104,7 +110,7 @@ export function useAgentNativeChat() {
       startNewAgentNativeChat();
     },
     signIn: async () => {
-      setSigningIn(true);
+      patchSharedChat({ signingIn: true });
       setError(null);
       try {
         if (await signInToAgentNative()) setAuth("signed-in");
@@ -112,12 +118,12 @@ export function useAgentNativeChat() {
       } catch (cause) {
         handleFailure(cause);
       } finally {
-        setSigningIn(false);
+        patchSharedChat({ signingIn: false });
       }
     },
     send: async (text: string) => {
       setError(null);
-      setOutbox((current) => [...current, { id: `local-${Date.now()}`, text, threadId }]);
+      setOutbox([...getSharedChat().outbox, { id: `local-${Date.now()}`, text, threadId }]);
       try {
         const active = chatClient();
         await active.loadThread(threadId);
