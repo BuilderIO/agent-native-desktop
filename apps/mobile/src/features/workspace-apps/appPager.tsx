@@ -56,6 +56,15 @@ export function useAppPageStyle(key: string) {
   return useAnimatedStyle(() => ({ transform: [{ translateX: -progress.value * width }] }));
 }
 
+const noProgress = makeMutable(0);
+
+/** A hosted page's layer: it follows the pager while it is the shown app, and sits still otherwise. */
+export function useHostedLayerStyle(key: string | null) {
+  const progress = key === null ? noProgress : pagerProgress(key);
+  const { width } = useWindowDimensions();
+  return useAnimatedStyle(() => ({ transform: [{ translateX: -progress.value * width }] }));
+}
+
 function useChatPageStyle(key: string) {
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();

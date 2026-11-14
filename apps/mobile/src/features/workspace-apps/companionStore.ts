@@ -10,6 +10,8 @@ export interface Companion {
   /** The address the page should be on; a new `loadId` asks the WebView to load it again. */
   readonly url: string;
   readonly loadId: number;
+  /** The ask that made this `loadId` was an explicit reload of the page. */
+  readonly reload: boolean;
   readonly mode: CompanionMode;
 }
 
@@ -50,6 +52,7 @@ export function showCompanion(
   const next: Companion = {
     ...target,
     loadId: keep ? current.loadId : ++counter,
+    reload: keep ? current.reload : options.reload === true,
     // A launch opens the app; a reload of the page keeps whichever view the person is on.
     mode: current && options.reload === true ? current.mode : "app",
   };

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createSnapshotCache, type AppSnapshot, type SnapshotStorage } from "./snapshotCache";
-import { createWarmPool, liveCapForMemory, PRIME_REFRESH_MS, warmDepth } from "./warmPool";
+import { createAppViewPool, liveCapForMemory, PRIME_REFRESH_MS, warmDepth } from "./warmPool";
 
 const memoryStorage = (initial: ReadonlyArray<AppSnapshot> = []) => {
   const removed: string[] = [];
@@ -98,63 +98,116 @@ describe("snapshot cache", () => {
 
 const URLS = ["mail", "calendar", "tasks", "notes", "crm", "slides"].map((id) => `https://x/${id}`);
 
-describe("warm pool", () => {
-  it("keeps at most liveCap pages and walks the rest one at a time", () => {
-    const pool = createWarmPool({ liveCap: 3 });
+const ask = (requestId: number, url = "", reload = false) => ({ url, reload, requestId });
+const hosted = (pool: ReturnType<typeof createAppViewPool>) =>
+  pool.getState().apps.map((app) => app.baseUrl);
+
+describe("app view pool", () => {
+  it("hosts at most liveCap pages and walks the rest one at a time", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
     pool.start(URLS, "all");
-    expect(pool.getState().live.map((slot) => slot.baseUrl)).toEqual(URLS.slice(0, 3));
+    expect(hosted(pool)).toEqual(URLS.slice(0, 3));
     expect(pool.getState().walking).toBeNull();
-    for (const url of URLS.slice(0, 3)) pool.loaded(url);
+    for (const app of pool.getState().apps) pool.loaded(app.baseUrl, app.loadId);
     expect(pool.getState().walking).toBe(URLS[3]);
-    pool.loaded(URLS[3]!);
+    pool.walked(URLS[3]!);
     expect(pool.getState().walking).toBe(URLS[4]);
-    pool.failed(URLS[4]!);
-    expect(pool.getState().walking).toBe(URLS[5]);
-    pool.loaded(URLS[5]!);
+    pool.walked(URLS[4]!);
+    pool.walked(URLS[5]!);
     expect(pool.getState().walking).toBeNull();
     expect(pool.getState().queue).toEqual([]);
-    expect(pool.isWarmed(URLS[4]!)).toBe(false);
-    expect(pool.isWarmed(URLS[5]!)).toBe(true);
   });
 
-  it("warms only the live pages at top depth, and nothing at none", () => {
-    const pool = createWarmPool({ liveCap: 2 });
+  it("warms only the hosted pages at top depth, and nothing at none", () => {
+    const pool = createAppViewPool({ liveCap: 2 });
     pool.start(URLS, "none");
     expect(pool.getState().phase).toBe("idle");
     pool.start(URLS, "top");
-    expect(pool.getState().live).toHaveLength(2);
+    expect(hosted(pool)).toEqual(URLS.slice(0, 2));
     expect(pool.getState().queue).toEqual([]);
   });
 
-  it("releases every hidden page on a memory warning and runs again after a reset", () => {
-    const pool = createWarmPool({ liveCap: 3 });
+  it("opens an already hosted app without loading it again", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    pool.start(URLS, "top");
+    const [mail] = pool.getState().apps;
+    pool.loaded(mail!.baseUrl, mail!.loadId);
+    const loadId = pool.open(URLS[0]!, ask(1, URLS[0]!));
+    expect(loadId).toBe(mail!.loadId);
+    expect(pool.getState().apps[0]!.loadedId).toBe(mail!.loadId);
+    expect(pool.open(URLS[0]!, ask(2, URLS[0]!))).toBe(mail!.loadId);
+  });
+
+  it("reloads on an explicit reload or a deeper address, once per ask", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    const first = pool.open(URLS[0]!, ask(1, URLS[0]!));
+    const reloaded = pool.open(URLS[0]!, ask(2, URLS[0]!, true));
+    expect(reloaded).toBeGreaterThan(first);
+    expect(pool.open(URLS[0]!, ask(2, URLS[0]!, true))).toBe(reloaded);
+    const deep = pool.open(URLS[0]!, ask(3, `${URLS[0]}/inbox`));
+    expect(deep).toBeGreaterThan(reloaded);
+    expect(pool.getState().apps[0]!.url).toBe(`${URLS[0]}/inbox`);
+  });
+
+  it("ignores a load report from a page that has since been asked to reload", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    const first = pool.open(URLS[0]!, ask(1, URLS[0]!));
+    pool.reload(URLS[0]!, `${URLS[0]}/other`);
+    pool.loaded(URLS[0]!, first);
+    expect(pool.getState().apps[0]!.loadedId).toBe(0);
+  });
+
+  it("evicts the least recently used page beyond the cap, never the shown one", () => {
+    const pool = createAppViewPool({ liveCap: 2 });
+    pool.open(URLS[0]!, ask(1, URLS[0]!));
+    pool.open(URLS[1]!, ask(2, URLS[1]!));
+    pool.setActive(URLS[0]!);
+    pool.open(URLS[2]!, ask(3, URLS[2]!));
+    expect(hosted(pool)).toEqual([URLS[0], URLS[2]]);
+    pool.open(URLS[0]!, ask(4, URLS[0]!));
+    pool.setActive(URLS[2]!);
+    pool.open(URLS[3]!, ask(5, URLS[3]!));
+    expect(hosted(pool)).toEqual([URLS[2], URLS[3]]);
+  });
+
+  it("keeps the shown page and drops the rest on a memory warning, then warms again after a reset", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
     pool.start(URLS, "all");
-    pool.loaded(URLS[0]!);
+    pool.setActive(URLS[1]!);
     pool.release();
-    expect(pool.getState()).toEqual({ phase: "released", live: [], walking: null, queue: [] });
+    expect(pool.getState()).toMatchObject({ phase: "released", walking: null, queue: [] });
+    expect(hosted(pool)).toEqual([URLS[1]]);
     pool.start(URLS, "all");
     expect(pool.getState().phase).toBe("released");
-    expect(pool.isWarmed(URLS[0]!)).toBe(true);
     pool.reset();
     pool.start(URLS, "top");
-    expect(pool.getState().live).toHaveLength(3);
+    expect(hosted(pool)).toEqual([URLS[1], URLS[0], URLS[2]]);
   });
 
-  it("drops its own copy of an app when the panel opens it", () => {
-    const pool = createWarmPool({ liveCap: 3 });
+  it("clears every page, shown or not, for a new session", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
     pool.start(URLS, "all");
-    pool.opened(URLS[1]!);
-    pool.opened(URLS[4]!);
-    expect(pool.getState().live.map((slot) => slot.baseUrl)).toEqual([URLS[0], URLS[2]]);
-    expect(pool.getState().queue).toEqual([URLS[3], URLS[5]]);
+    pool.setActive(URLS[0]!);
+    pool.clear();
+    expect(hosted(pool)).toEqual([]);
+    expect(pool.getState().phase).toBe("released");
   });
 
-  it("does not start walking until the kept pages have settled", () => {
-    const pool = createWarmPool({ liveCap: 1 });
+  it("does not start walking until the hosted pages have settled", () => {
+    const pool = createAppViewPool({ liveCap: 1 });
     pool.start(URLS, "all");
     expect(pool.getState().walking).toBeNull();
-    pool.opened(URLS[0]!);
+    const [mail] = pool.getState().apps;
+    pool.failed(mail!.baseUrl, mail!.loadId);
     expect(pool.getState().walking).toBe(URLS[1]);
+  });
+
+  it("starts loading a chosen app before its screen exists, and takes it off the walk", () => {
+    const pool = createAppViewPool({ liveCap: 3 });
+    pool.start(URLS, "all");
+    pool.prepare(URLS[5]!);
+    expect(hosted(pool)).toContain(URLS[5]);
+    expect(pool.getState().queue).not.toContain(URLS[5]);
   });
 });
 

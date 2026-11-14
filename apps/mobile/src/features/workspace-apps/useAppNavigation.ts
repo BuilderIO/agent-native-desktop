@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import {
   AGENT_NATIVE_ENVIRONMENT_ID,
   startNewAgentNativeChat,
@@ -6,6 +8,7 @@ import {
 import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { reduceNavigation, type NavEvent, type NavMode } from "./appNavigation";
+import { setAppSurfaceVisible } from "./appViewSurface";
 import { closeCompanion, companionKey, setCompanionMode, useCompanion } from "./companionStore";
 
 /**
@@ -21,6 +24,8 @@ export function useAppNavigation() {
   const companion = useCompanion(key);
   const settingsOpen = workspace?.settingsOpen ?? false;
   const tab = workspace?.state.selectedTab;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the live app layer is shown only on the chat's tab; the frozen thread screen cannot hide it itself
+  useEffect(() => setAppSurfaceVisible(tab === "threads" && !settingsOpen), [tab, settingsOpen]);
   const mode: NavMode = tab === "apps" ? "grid" : companion?.mode === "app" ? "app" : "chat";
 
   const dispatch = (event: NavEvent) => {
