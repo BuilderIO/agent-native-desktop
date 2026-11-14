@@ -7,8 +7,10 @@ import { WebView } from "react-native-webview";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { cn } from "../../lib/cn";
+import Animated from "react-native-reanimated";
+
 import { AppGlyph } from "./AppGlyph";
+import { PagerChatOverlay, PagerEdgeStrips, useAppPageStyle, usePagerSync } from "./appPager";
 import { useAppForeground } from "../../lib/appState";
 import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
 import {
@@ -126,31 +128,35 @@ function CompanionPanel(props: {
   };
 
   const chatShowing = companion.mode === "chat";
+  usePagerSync(key, chatShowing);
+  const pageStyle = useAppPageStyle(key);
   const origin = new URL(companion.baseUrl).origin;
   return (
     <>
       {chatShowing ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Show ${companion.name}`}
-          onPress={() => setCompanionMode(key, "app")}
-          className="absolute left-4 z-20 h-9 flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
-          style={{ top: insets.top + PILL_ROW_OFFSET }}
-        >
-          <AppGlyph icon={findIcon(companion.baseUrl)} size={14} />
-          <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
-          <SymbolView
-            name="chevron.down"
-            size={12}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
-        </Pressable>
+        <PagerChatOverlay companionKey={key}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Show ${companion.name}`}
+            onPress={() => setCompanionMode(key, "app")}
+            className="absolute left-4 z-20 h-9 flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
+            style={{ top: insets.top + PILL_ROW_OFFSET }}
+          >
+            <AppGlyph icon={findIcon(companion.baseUrl)} size={14} />
+            <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
+          </Pressable>
+        </PagerChatOverlay>
       ) : null}
-      <View
+      <Animated.View
         pointerEvents={chatShowing ? "none" : "auto"}
-        className={cn("absolute inset-x-0 top-0 z-10 bg-sheet-solid", chatShowing && "opacity-0")}
-        style={{ bottom: props.bottomReserve }}
+        className="absolute inset-x-0 top-0 z-10 bg-sheet-solid"
+        style={[{ bottom: props.bottomReserve }, pageStyle]}
       >
         <View
           className="border-b border-border"
@@ -249,7 +255,12 @@ function CompanionPanel(props: {
             </View>
           ) : null}
         </View>
-      </View>
+        <PagerEdgeStrips
+          companionKey={key}
+          top={insets.top + HEADER_HEIGHT}
+          onBack={() => selectTab("apps")}
+        />
+      </Animated.View>
     </>
   );
 }
