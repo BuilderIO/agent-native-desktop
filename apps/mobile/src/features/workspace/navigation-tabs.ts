@@ -35,7 +35,11 @@ export function useNavigationTabOrder() {
 }
 
 /** The phone shows your apps and chats first; pull requests and usage stay a setting away. */
-const DEFAULT_HIDDEN_NAVIGATION_TABS: readonly NavigationTab[] = ["pullRequests", "usage"];
+const DEFAULT_HIDDEN_NAVIGATION_TABS: readonly NavigationTab[] = [
+  "builder",
+  "pullRequests",
+  "usage",
+];
 
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);

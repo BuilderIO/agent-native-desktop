@@ -1,7 +1,7 @@
 import type { AgentThreadState } from "@agent-native/agentkit";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { isRunning, threadToFeed } from "./feed";
+import { failedRunMessage, isRunning, localFeedEntry, threadToFeed, userTexts } from "./feed";
 import {
   AgentNativeAuthError,
   chatClient,
@@ -42,7 +42,22 @@ export function useAgentNativeChat(initialThreadId?: string) {
     return client.subscribe(update);
   }, [client, threadId]);
 
-  const feed = useMemo(() => (thread ? threadToFeed(thread, threadId) : []), [thread, threadId]);
+  const [outbox, setOutbox] = useState<ReadonlyArray<{ id: string; text: string }>>([]);
+  const feed = useMemo(() => {
+    const entries = thread ? threadToFeed(thread, threadId) : [];
+    const known = thread ? userTexts(thread) : [];
+    // A sent message shows at once; it gives way to the thread's own copy once that arrives.
+    for (const sent of outbox) {
+      if (!known.includes(sent.text))
+        entries.push(localFeedEntry(sent.id, "user", sent.text, threadId));
+    }
+    const problem = error ?? (thread ? failedRunMessage(thread) : null);
+    if (problem)
+      entries.push(
+        localFeedEntry("local-problem", "assistant", `Could not send: ${problem}`, threadId),
+      );
+    return entries;
+  }, [thread, threadId, outbox, error]);
   const running = thread ? isRunning(thread) : false;
 
   const handleFailure = (cause: unknown) => {
@@ -52,6 +67,7 @@ export function useAgentNativeChat(initialThreadId?: string) {
       setError("Your session expired. Sign in again.");
       return;
     }
+    console.warn("[agent-native-chat]", cause);
     setError(cause instanceof Error ? cause.message : "Something went wrong.");
   };
 
@@ -64,11 +80,13 @@ export function useAgentNativeChat(initialThreadId?: string) {
     signingIn,
     openThread: (id: string) => {
       setError(null);
+      setOutbox([]);
       setThreadId(id);
       void chatClient().loadThread(id).catch(handleFailure);
     },
     newChat: () => {
       setError(null);
+      setOutbox([]);
       setThreadId(newThreadId());
     },
     signIn: async () => {
@@ -85,6 +103,7 @@ export function useAgentNativeChat(initialThreadId?: string) {
     },
     send: async (text: string) => {
       setError(null);
+      setOutbox((current) => [...current, { id: `local-${Date.now()}`, text }]);
       try {
         const active = chatClient();
         await active.loadThread(threadId);

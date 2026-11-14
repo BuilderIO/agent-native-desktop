@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { setChatBackend } from "../agent-native-chat/chatBackend";
 import { AppGlyph } from "./AppGlyph";
 import { allApps, pinnedApps, type CatalogApp } from "./mobileApps";
 
@@ -36,6 +37,15 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
   const [showAll, setShowAll] = useState(false);
   return (
     <View className="gap-3 px-4 pb-3 pt-1">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Chat with Agent Native"
+        onPress={() => setChatBackend("agent-native")}
+        className="h-11 flex-row items-center justify-between rounded-2xl border border-border bg-subtle px-4"
+      >
+        <Text className="text-sm font-t3-bold text-foreground">Chat with Agent Native</Text>
+        <Text className="text-sm text-foreground-muted">›</Text>
+      </Pressable>
       <View className="flex-row items-center justify-between">
         <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
           {showAll ? "All apps" : "Apps"}

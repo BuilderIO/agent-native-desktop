@@ -25,6 +25,7 @@ import {
 } from "./useSystemWorkspaceTabBar";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useDeviceType } from "../../native/native-layout-metrics";
+import { useChatBackend } from "../agent-native-chat/chatBackend";
 import { WorkspaceSidebarTabs } from "./WorkspaceSidebarTabs";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
@@ -88,6 +89,8 @@ export function WorkspaceNativeTabs(props: {
   const { width } = useWindowDimensions();
   const { colors } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
+  // The pencil starts a server chat; Agent Native has its own New chat control.
+  const chatBackend = useChatBackend();
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
   const request = {
     selectedScreenKey: selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!,
@@ -172,7 +175,10 @@ export function WorkspaceNativeTabs(props: {
             compact={floatingTabs}
             reserveComposeSpace={floatingTabs}
             onNewTask={
-              floatingTabs && !workspace.settingsOpen && selectedTab === "threads"
+              floatingTabs &&
+              !workspace.settingsOpen &&
+              selectedTab === "threads" &&
+              chatBackend === "servers"
                 ? startNewTask
                 : undefined
             }
