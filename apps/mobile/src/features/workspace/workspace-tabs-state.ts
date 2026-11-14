@@ -43,6 +43,7 @@ export function initialWorkspaceTabsState(): WorkspaceTabsState {
     selectedTab: "threads",
     selectionRevision: 0,
     tabs: {
+      builder: emptyTab(),
       threads: emptyTab(),
       apps: emptyTab(),
       pullRequests: emptyTab(),
