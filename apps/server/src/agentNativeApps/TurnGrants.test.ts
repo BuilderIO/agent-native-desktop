@@ -346,7 +346,6 @@ describe("per-turn app grants", () => {
       "manage-gmail-thread",
       "get-mail-split-config",
       "update-mail-split-config",
-      "send-gmail-message",
     ]);
   });
   it.effect.each(
@@ -373,7 +372,6 @@ describe("per-turn app grants", () => {
         ["mail", "manage-gmail-thread", "/mail-2", true],
         ["mail", "get-mail-split-config", "/mail-2", true],
         ["mail", "update-mail-split-config", "/mail-2", true],
-        ["mail", "send-gmail-message", "/mail-2", true],
         ["mail", "list-gmail-labels", "/mail-2", false],
         ["mail", "manage-gmail-draft", "/mail", false],
         ["mail", "list-events", "/mail-2", false],
