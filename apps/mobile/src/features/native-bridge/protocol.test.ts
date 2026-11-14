@@ -7,6 +7,13 @@ const baseUrl = "https://labs.agent-native.com/meeting-notes";
 const caps: NativeCapabilities = {
   version: 1,
   platform: "ios",
+  methods: [
+    "getCapabilities",
+    "haptics.impact",
+    "device.status",
+    "events.subscribe",
+    "events.unsubscribe",
+  ],
   capabilities: {
     audio: { supported: false, permission: "unavailable" },
     liveActivity: { supported: false, permission: "unavailable" },
@@ -68,6 +75,14 @@ describe("hosted native bridge", () => {
       message("audio.start", { sampleRate: 16000, channels: 1, chunkSeconds: 2 }, { id: "2" }),
       baseUrl,
     );
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ code: "UNSUPPORTED" }),
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    await bridge.handleMessage(message("notifications.registerPush", {}, { id: "3" }), baseUrl);
     expect(send).toHaveBeenLastCalledWith(
       expect.objectContaining({
         ok: false,
@@ -148,5 +163,8 @@ describe("hosted native bridge", () => {
     expect(send).not.toHaveBeenCalled();
     bridge.dispose();
     expect(await bridge.handleMessage(message(), baseUrl)).toBe(false);
+    bridge.activate();
+    await bridge.handleMessage(message(), baseUrl);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ ok: true, value: caps }));
   });
 });

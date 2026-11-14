@@ -7,6 +7,7 @@ const identifier = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength
 const empty = Schema.Struct({});
 const id = Schema.Struct({ id: identifier });
 const url = Schema.String.check(Schema.isMaxLength(2048));
+const subscriptionCapability = Schema.Literals(["audio", "lifecycle"]);
 export const NativeCapability = Schema.Literals([
   "audio",
   "liveActivity",
@@ -65,6 +66,7 @@ export type NativeAudioStatus = typeof NativeAudioStatus.Type;
 export const NativeCapabilities = Schema.Struct({
   version: Schema.Literal(1),
   platform: Schema.Literals(["ios", "android", "web"]),
+  methods: Schema.Array(Schema.String),
   capabilities: Schema.Record(
     NativeCapability,
     Schema.Struct({
@@ -79,13 +81,18 @@ export const nativeMethodParams = {
   getCapabilities: empty,
   "permissions.request": Schema.Struct({ capability: NativeCapability }),
   "permissions.revoke": Schema.Struct({ capability: NativeCapability }),
-  "events.subscribe": Schema.Struct({ capability: NativeCapability }),
-  "events.unsubscribe": Schema.Struct({ capability: NativeCapability }),
+  "events.subscribe": Schema.Struct({ capability: subscriptionCapability }),
+  "events.unsubscribe": Schema.Struct({ capability: subscriptionCapability }),
   "audio.start": Schema.Struct({
     sampleRate: Schema.Literals([16000, 24000, 44100, 48000]),
     channels: Schema.Literals([1, 2]),
     chunkSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 })),
-    upload: Schema.optional(Schema.Struct({ endpoint: url, token: text })),
+    upload: Schema.optional(
+      Schema.Struct({
+        endpoint: url,
+        token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+      }),
+    ),
   }),
   "audio.pause": id,
   "audio.resume": id,

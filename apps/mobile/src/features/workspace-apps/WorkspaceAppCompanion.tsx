@@ -97,7 +97,12 @@ function CompanionPanel(props: {
   const { companionKey: key, companion } = props;
   const insets = useSafeAreaInsets();
   const [evaluator] = useState(() => createWebViewEvaluator());
-  const nativeBridge = useNativeBridge(companion.baseUrl, companion.loadId, evaluator);
+  const nativeBridge = useNativeBridge(
+    companion.baseUrl,
+    companion.loadId,
+    evaluator,
+    `/threads/${key.split("\u0000").map(encodeURIComponent).join("/")}`,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const googleInFlight = useRef(false);
   const [loadedId, setLoadedId] = useState(0);
