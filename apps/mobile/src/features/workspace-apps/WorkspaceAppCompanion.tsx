@@ -1,15 +1,16 @@
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
+import { AppGlyph } from "./AppGlyph";
 import { useAppForeground } from "../../lib/appState";
 import {
-  closeCompanion,
   companionKey,
   setCompanionMode,
   showCompanion,
@@ -20,7 +21,7 @@ import {
 import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
-import { phoneApps } from "./mobileApps";
+import { findCatalogApp, phoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { createWebViewEvaluator } from "./webViewEvaluator";
@@ -31,6 +32,8 @@ const OTHER_SITE = "That link opens another site, which this panel does not open
 const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
 // The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
 const HEADER_CLEARANCE = 56;
+// The app starts just under the slim top bar; its controls live in that bar.
+const PEEK_GAP = 6;
 
 /**
  * The phone's version of the desktop's app pane: the thread's app docked under the header so the
@@ -73,7 +76,7 @@ export function WorkspaceAppCompanion(props: {
     <CompanionPanel
       companionKey={key}
       companion={companion}
-      top={top + HEADER_CLEARANCE}
+      top={top}
       bottomReserve={props.bottomReserve}
       keyboardVisible={props.keyboardVisible}
       latestReply={props.latestReply}
@@ -89,8 +92,10 @@ function CompanionPanel(props: {
   readonly keyboardVisible: boolean;
   readonly latestReply: string | null;
 }) {
-  const { companionKey: key, companion, top } = props;
+  const { companionKey: key, companion } = props;
   const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
   const [evaluator] = useState(() => createWebViewEvaluator());
   const [notice, setNotice] = useState<string | null>(null);
   const googleInFlight = useRef(false);
@@ -125,11 +130,12 @@ function CompanionPanel(props: {
       });
   };
 
-  // The app takes everything between the header and the composer; full also covers the composer.
-  const peekHeight = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
+  // The app fills the screen above the composer: under the slim top bar, or, expanded, from the
+  // status bar down with the top bar hidden.
   const expanded = companion.mode === "full";
   const bar = companion.mode === "bar" || props.keyboardVisible;
-  const height = expanded ? windowHeight - top - 40 : peekHeight;
+  const top = expanded && !bar ? insets.top : props.top + PEEK_GAP;
+  const height = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
   const origin = new URL(companion.baseUrl).origin;
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
@@ -140,12 +146,7 @@ function CompanionPanel(props: {
           onPress={() => setCompanionMode(key, "peek")}
           className="mx-3 h-9 flex-row items-center gap-2 self-start rounded-full border border-border bg-sheet px-3.5"
         >
-          <SymbolView
-            name="square.grid.2x2"
-            size={14}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
+          <AppGlyph icon={findIcon(companion.baseUrl)} size={14} />
           <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
           <SymbolView
             name="chevron.down"
@@ -163,38 +164,34 @@ function CompanionPanel(props: {
         )}
         style={{ height }}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Collapse ${companion.name}`}
-          onPress={() => setCompanionMode(key, "bar")}
-          className="h-5 items-center justify-center"
-        >
-          <View className="h-1 w-9 rounded-full bg-border" />
-        </Pressable>
-        <View className="h-10 flex-row items-center gap-2 border-b border-border px-3">
-          <View className="size-6 items-center justify-center rounded-md bg-subtle">
-            <Text className="text-xs font-t3-bold text-foreground">{companion.name.charAt(0)}</Text>
+        {expanded ? (
+          <View className="h-11 flex-row items-center gap-2 border-b border-border px-2">
+            <HeaderButton label="Back" symbol="chevron.left" onPress={() => navigation.goBack()} />
+            <AppGlyph icon={findIcon(companion.baseUrl)} size={18} />
+            <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
+              {companion.name}
+            </Text>
+            <HeaderButton
+              label="Reload"
+              symbol="arrow.clockwise"
+              onPress={() => showCompanion(key, companion, { reload: true })}
+            />
+            <HeaderButton
+              label="Shrink"
+              symbol="arrow.down.right.and.arrow.up.left"
+              onPress={() => setCompanionMode(key, "peek")}
+            />
           </View>
-          <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
-            {companion.name}
-          </Text>
-          <HeaderButton
-            label="Reload"
-            symbol="arrow.clockwise"
-            onPress={() => showCompanion(key, companion, { reload: true })}
-          />
-          <HeaderButton
-            label={expanded ? "Shrink" : "Expand"}
-            symbol="arrow.up.left.and.arrow.down.right"
-            onPress={() => setCompanionMode(key, expanded ? "peek" : "full")}
-          />
-          <HeaderButton
-            label="Collapse"
-            symbol="chevron.up"
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Collapse ${companion.name}`}
             onPress={() => setCompanionMode(key, "bar")}
-          />
-          <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
-        </View>
+            className="h-5 items-center justify-center"
+          >
+            <View className="h-1 w-9 rounded-full bg-border" />
+          </Pressable>
+        )}
         <WebView<object>
           key={companion.loadId}
           ref={(node) => evaluator.attach(node ? (script) => node.injectJavaScript(script) : null)}
@@ -244,7 +241,7 @@ function CompanionPanel(props: {
         {loadedId !== companion.loadId && notice === null ? (
           <View
             pointerEvents="none"
-            className="absolute inset-x-0 bottom-0 top-[60px] items-center justify-center bg-sheet-solid"
+            className="absolute inset-x-0 bottom-0 top-11 items-center justify-center bg-sheet-solid"
           >
             <Text className="text-xs text-foreground-muted">Loading {companion.name}…</Text>
           </View>
@@ -269,11 +266,15 @@ function CompanionPanel(props: {
   );
 }
 
+const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
+
 function HeaderButton(props: {
   readonly label: string;
   readonly symbol:
     | "arrow.clockwise"
     | "arrow.up.left.and.arrow.down.right"
+    | "arrow.down.right.and.arrow.up.left"
+    | "chevron.left"
     | "chevron.up"
     | "xmark";
   readonly onPress: () => void;
