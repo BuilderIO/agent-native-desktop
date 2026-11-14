@@ -12,6 +12,7 @@ import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
 import { SettingsCogHeaderItem } from "../bottom-row/SettingsCog";
 import { AppTile } from "./AppsHomeSection";
 import { setPendingApp } from "./companionStore";
+import { beginLaunch } from "./launchTimings";
 import { allApps, type CatalogApp } from "./mobileApps";
 
 /**
@@ -25,6 +26,7 @@ export function AppsTabScreen() {
   const { state } = useWorkspaceState();
 
   const open = (app: CatalogApp) => {
+    beginLaunch(app.baseUrl);
     setPendingApp(app);
     if (chatBackend === "servers" && state.hasConnections) {
       startNewTask();

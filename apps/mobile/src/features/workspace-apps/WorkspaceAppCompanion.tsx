@@ -1,7 +1,7 @@
 import { useIsFocused } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
@@ -9,6 +9,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
 import { AppGlyph } from "./AppGlyph";
+import { AppPoster, useAppSnapshot } from "./AppPoster";
 import { useAppForeground } from "../../lib/appState";
 import {
   closeCompanion,
@@ -22,10 +23,13 @@ import {
 import { useNativeBridge } from "../native-bridge/useNativeBridge";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
+import { launchStartedAt, logLaunch } from "./launchTimings";
 import { findCatalogApp, phoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
 import { createWebViewEvaluator } from "./webViewEvaluator";
+import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
+import { workspaceAppSnapshots, workspaceAppWarmPool } from "./warmRuntime";
 
 const BOTTOM_GAP = 6;
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
@@ -102,6 +106,23 @@ function CompanionPanel(props: {
   const googleInFlight = useRef(false);
   const [loadedId, setLoadedId] = useState(0);
   const [replyOpen, setReplyOpen] = useState(false);
+  const shotRef = useRef<ViewInstance>(null);
+  const snap = useAppSnapshotCapture(
+    companion.baseUrl,
+    shotRef,
+    companion.mode !== "bar" && !props.keyboardVisible,
+  );
+  const poster = useAppSnapshot(companion.baseUrl);
+  const warmed = workspaceAppWarmPool.isWarmed(companion.baseUrl);
+  // What the launch started with, for the development timing log.
+  const [launchInfo] = useState(() => ({ poster: poster !== null, warmed }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this app now has its own page, so the hidden warm copy is released; also logs the launch in development
+  useEffect(() => {
+    workspaceAppWarmPool.opened(companion.baseUrl);
+    workspaceAppSnapshots.touch(companion.baseUrl);
+    if (launchStartedAt(companion.baseUrl) !== null)
+      logLaunch(companion.baseUrl, "panel", launchInfo);
+  }, [companion.baseUrl, launchInfo]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
   useEffect(() => {
     const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
@@ -118,12 +139,14 @@ function CompanionPanel(props: {
     signInWithGoogle(startUrl)
       .then((token) => {
         if (token === null) setNotice(GOOGLE_NOT_FINISHED);
-        else
+        else {
+          workspaceAppSnapshots.invalidate();
           showCompanion(
             key,
             { ...companion, url: sessionPromoteUrl(companion.baseUrl, token) },
             { reload: true },
           );
+        }
       })
       .catch(() => setNotice(GOOGLE_NOT_FINISHED))
       .finally(() => {
@@ -175,7 +198,7 @@ function CompanionPanel(props: {
             <HeaderButton
               label="Back to chat"
               symbol="chevron.left"
-              onPress={() => setCompanionMode(key, "bar")}
+              onPress={() => snap.leave(() => setCompanionMode(key, "bar"))}
             />
             <AppGlyph icon={findIcon(companion.baseUrl)} size={18} />
             <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
@@ -191,7 +214,11 @@ function CompanionPanel(props: {
               symbol="arrow.down.right.and.arrow.up.left"
               onPress={() => setCompanionMode(key, "peek")}
             />
-            <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
+            <HeaderButton
+              label="Close"
+              symbol="xmark"
+              onPress={() => snap.leave(() => closeCompanion(key))}
+            />
           </View>
         ) : (
           <View className="h-9 flex-row items-center px-2">
@@ -199,7 +226,7 @@ function CompanionPanel(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Collapse ${companion.name}`}
-              onPress={() => setCompanionMode(key, "bar")}
+              onPress={() => snap.leave(() => setCompanionMode(key, "bar"))}
               className="h-9 flex-1 items-center justify-center"
             >
               <View className="h-1 w-9 rounded-full bg-border" />
@@ -211,38 +238,52 @@ function CompanionPanel(props: {
             />
           </View>
         )}
-        <WebView<object>
-          key={companion.loadId}
-          {...nativeBridge}
-          source={{ uri: companion.url }}
-          onLoadEnd={() => {
-            // The session endpoint has set the cookie: forget the token and open the app itself.
-            if (isSessionPromoteUrl(companion.url)) {
-              showCompanion(key, { ...companion, url: companion.baseUrl }, { reload: true });
-              return;
-            }
-            setLoadedId(companion.loadId);
-            reportLoaded(key, companion.loadId);
-          }}
-          // WKWebView blanks a page whose process was killed or whose load failed; load it again.
-          onContentProcessDidTerminate={() => showCompanion(key, companion, { reload: true })}
-          onError={() => setNotice(LOAD_FAILED)}
-          onHttpError={() => setNotice(LOAD_FAILED)}
-          onShouldStartLoadWithRequest={(request) => {
-            // Google refuses sign-in inside an embedded page: run it in the system browser instead.
-            if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
-              startGoogleSignIn(request.url);
-              return false;
-            }
-            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
-            setNotice(OTHER_SITE);
-            return false;
-          }}
-          originWhitelist={["https://*", "http://*"]}
-          setSupportMultipleWindows={false}
-          sharedCookiesEnabled
-          style={{ flex: 1, backgroundColor: "transparent" }}
-        />
+        <View className="flex-1">
+          <View ref={shotRef} collapsable={false} className="flex-1">
+            <WebView<object>
+              key={companion.loadId}
+              {...nativeBridge}
+              source={{ uri: companion.url }}
+              onLoadEnd={(event) => {
+                // The session endpoint has set the cookie: forget the token and open the app itself.
+                if (isSessionPromoteUrl(companion.url)) {
+                  showCompanion(key, { ...companion, url: companion.baseUrl }, { reload: true });
+                  return;
+                }
+                setLoadedId(companion.loadId);
+                reportLoaded(key, companion.loadId);
+                logLaunch(companion.baseUrl, "loaded", { poster: poster !== null, warmed });
+                snap.pageLoaded(event.nativeEvent.url);
+              }}
+              // WKWebView blanks a page whose process was killed or whose load failed; load it again.
+              onContentProcessDidTerminate={() => showCompanion(key, companion, { reload: true })}
+              onError={() => setNotice(LOAD_FAILED)}
+              onHttpError={() => setNotice(LOAD_FAILED)}
+              onShouldStartLoadWithRequest={(request) => {
+                // Google refuses sign-in inside an embedded page: run it in the system browser instead.
+                if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
+                  startGoogleSignIn(request.url);
+                  return false;
+                }
+                if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
+                setNotice(OTHER_SITE);
+                return false;
+              }}
+              originWhitelist={["https://*", "http://*"]}
+              setSupportMultipleWindows={false}
+              sharedCookiesEnabled
+              style={{ flex: 1, backgroundColor: "transparent" }}
+            />
+          </View>
+          {notice === null && (poster !== null || warmed) ? (
+            <AppPoster
+              key={companion.loadId}
+              uri={poster?.uri ?? null}
+              icon={findIcon(companion.baseUrl)}
+              ready={loadedId === companion.loadId}
+            />
+          ) : null}
+        </View>
         {props.latestReply !== null && notice === null ? (
           <Pressable
             accessibilityRole="button"
@@ -255,7 +296,7 @@ function CompanionPanel(props: {
             </Text>
           </Pressable>
         ) : null}
-        {loadedId !== companion.loadId && notice === null ? (
+        {loadedId !== companion.loadId && notice === null && poster === null && !warmed ? (
           <View
             pointerEvents="none"
             className="absolute inset-x-0 bottom-0 top-11 items-center justify-center bg-sheet-solid"
