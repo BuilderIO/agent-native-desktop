@@ -382,9 +382,17 @@ export function startWorkspaceAppPreload(): () => void {
     return () => {};
   const request = selectionRequest;
   const environment = cacheEnvironment;
-  const queue = ["mail", "calendar", "tasks", "analytics", "slides", "meeting-notes"]
-    .map((id) => workspaceAppEntries().find((entry) => entry.appId === id))
-    .filter((entry) => entry !== undefined);
+  const queue = [
+    ["mail", "/home"],
+    ["calendar", "/"],
+    ["tasks", "/my-issues"],
+    ["analytics", "/home"],
+    ["slides", "/"],
+    ["meeting-notes", "/my-notes"],
+  ].flatMap(([id, path]) => {
+    const entry = workspaceAppEntries().find((entry) => entry.appId === id);
+    return entry && path ? [{ entry, url: resolveWorkspaceAppPath(entry.url, path) }] : [];
+  });
   let timer: number | undefined;
   let idle: number | undefined;
   let stopped = false;
@@ -414,7 +422,8 @@ export function startWorkspaceAppPreload(): () => void {
           return;
         }
         if (document.visibilityState !== "visible") return;
-        const entry = queue.shift();
+        const next = queue.shift();
+        const entry = next?.entry;
         if (
           entry &&
           lookup(shellAppKey(entry)) &&
@@ -422,6 +431,7 @@ export function startWorkspaceAppPreload(): () => void {
           !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
           !retiringApps.has(shellAppKey(entry))
         ) {
+          initialAppUrls.set(shellAppKey(entry), next.url);
           cachedApps = [
             { entry, environmentId: environment, guestId: null, lastUsed: 0 },
             ...cachedApps,
