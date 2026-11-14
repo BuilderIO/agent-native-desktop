@@ -4,6 +4,16 @@ import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 
 import { signInWithGoogle } from "../workspace-apps/googleSignIn";
+import {
+  installAbortSignalAny,
+  installLocationAndUrlShims,
+  installTextDecoderStreamMarker,
+  withDecodedEventStream,
+} from "./streamShims";
+
+installAbortSignalAny();
+installLocationAndUrlShims("https://chat.agent-native.com");
+installTextDecoderStreamMarker();
 
 /** Agent Native's hosted chat: the default backend, with no server of your own. */
 export const AGENT_NATIVE_URL = "https://chat.agent-native.com";
@@ -42,7 +52,7 @@ async function transportFetch(
   init?: Parameters<typeof expoFetch>[1],
 ) {
   const response = await expoFetch(input, init);
-  if (response.ok || response.status === 404) return response;
+  if (response.ok || response.status === 404) return withDecodedEventStream(response);
   if (response.status === 401) throw new AgentNativeAuthError("Sign in to chat");
   const body = await response
     .clone()
@@ -127,3 +137,6 @@ export async function listThreads(): Promise<ChatThreadSummary[]> {
     ];
   });
 }
+
+/** The hosted chat's web app: sign in there once and connect Builder.io (or an AI key). */
+export const AI_SETUP_URL = AGENT_NATIVE_URL;
