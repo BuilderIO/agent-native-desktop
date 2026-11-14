@@ -8,6 +8,7 @@ import {
 import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { reduceNavigation, type NavEvent, type NavMode } from "./appNavigation";
+import { pagerProgress } from "./appPager";
 import { setAppSurfaceVisible } from "./appViewSurface";
 import { closeCompanion, companionKey, setCompanionMode, useCompanion } from "./companionStore";
 
@@ -48,8 +49,12 @@ export function useAppNavigation() {
       if (tab !== "apps") selectTab("apps");
       return;
     }
+    if (companion) {
+      setCompanionMode(key, result.state.mode);
+      // Native tab changes animate the whole page; the retained pager must already be at its destination.
+      if (tab !== "threads") pagerProgress(key).set(result.state.mode === "chat" ? 1 : 0);
+    }
     if (tab !== "threads") selectTab("threads");
-    if (companion) setCompanionMode(key, result.state.mode);
   };
 
   return {

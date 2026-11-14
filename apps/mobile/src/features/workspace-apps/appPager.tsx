@@ -6,18 +6,24 @@ import Animated, {
   makeMutable,
   runOnJS,
   useAnimatedStyle,
+  useSharedValue,
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
 
+import {
+  pagerOffset,
+  swipeActivation,
+  swipeCommits,
+  swipeProgress,
+  transitionDirection,
+  type NavMode,
+} from "./appNavigation";
 import { setCompanionMode, useCompanion } from "./companionStore";
 
 const SPRING = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true } as const;
-const COMMIT_FRACTION = 0.3;
-const COMMIT_VELOCITY = 600;
 /** Starts inside this edge strip so swipes in the middle of the web page stay with the page. */
-const RIGHT_EDGE = 24;
-const LEFT_EDGE = 16;
+const LEFT_EDGE = 24;
 
 const values = new Map<string, SharedValue<number>>();
 
@@ -49,11 +55,13 @@ export function usePagerSync(key: string, chatShowing: boolean) {
   );
 }
 
-/** The app page: slides off to the left as the chat page comes in. */
+/** The app page slides right as the chat comes in from the left. */
 export function useAppPageStyle(key: string) {
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
-  return useAnimatedStyle(() => ({ transform: [{ translateX: -progress.value * width }] }));
+  return useAnimatedStyle(() => ({
+    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+  }));
 }
 
 const noProgress = makeMutable(0);
@@ -62,16 +70,20 @@ const noProgress = makeMutable(0);
 export function useHostedLayerStyle(key: string | null) {
   const progress = key === null ? noProgress : pagerProgress(key);
   const { width } = useWindowDimensions();
-  return useAnimatedStyle(() => ({ transform: [{ translateX: -progress.value * width }] }));
+  return useAnimatedStyle(() => ({
+    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+  }));
 }
 
 function useChatPageStyle(key: string) {
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
-  return useAnimatedStyle(() => ({ transform: [{ translateX: (1 - progress.value) * width }] }));
+  return useAnimatedStyle(() => ({
+    transform: [{ translateX: pagerOffset("chat", progress.value, width) }],
+  }));
 }
 
-/** Wraps what belongs to the chat page. When the chat has an app, a right swipe pulls it in. */
+/** Wraps what belongs to the chat page. When the chat has an app, a left swipe pulls it in. */
 export function PagerChatPage(props: {
   readonly companionKey: string;
   readonly style?: object;
@@ -84,15 +96,19 @@ export function PagerChatPage(props: {
   const style = useChatPageStyle(key);
   const gesture = usePanGesture({
     enabled: hasApp,
-    activeOffsetX: [-10_000, 16],
+    activeOffsetX: swipeActivation("chat", 16),
     failOffsetY: [-12, 12],
     onUpdate: (event) => {
-      progress.set(Math.min(1, Math.max(0, 1 - event.translationX / width)));
+      progress.set(swipeProgress("chat", event.translationX, width));
     },
     onDeactivate: (event) => {
-      const commit =
-        !event.canceled &&
-        (event.translationX > width * COMMIT_FRACTION || event.velocityX > COMMIT_VELOCITY);
+      const commit = swipeCommits(
+        "chat",
+        event.translationX,
+        event.velocityX,
+        width,
+        event.canceled,
+      );
       progress.set(withSpring(commit ? 0 : 1, SPRING));
       if (commit) runOnJS(setCompanionMode)(key, "app");
     },
@@ -122,53 +138,54 @@ export function PagerChatOverlay(props: {
   );
 }
 
-/** Edge strips over the app: the right one pulls the chat in, the left one goes back. */
-export function PagerEdgeStrips(props: {
-  readonly companionKey: string;
-  readonly top: number;
-  readonly onBack: () => void;
-}) {
-  const { companionKey: key, onBack } = props;
+/** Only the app's left edge pulls in chat; the middle and right edge stay with the web page. */
+export function PagerEdgeStrips(props: { readonly companionKey: string; readonly top: number }) {
+  const { companionKey: key } = props;
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   const toChat = usePanGesture({
-    activeOffsetX: [-8, 8],
+    activeOffsetX: swipeActivation("app", 8),
     failOffsetY: [-16, 16],
     onUpdate: (event) => {
-      progress.set(Math.min(1, Math.max(0, -event.translationX / width)));
+      progress.set(swipeProgress("app", event.translationX, width));
     },
     onDeactivate: (event) => {
-      const commit =
-        !event.canceled &&
-        (event.translationX < -width * COMMIT_FRACTION || event.velocityX < -COMMIT_VELOCITY);
+      const commit = swipeCommits(
+        "app",
+        event.translationX,
+        event.velocityX,
+        width,
+        event.canceled,
+      );
       progress.set(withSpring(commit ? 1 : 0, SPRING));
       if (commit) runOnJS(setCompanionMode)(key, "chat");
     },
   });
-  const back = usePanGesture({
-    activeOffsetX: [-8, 8],
-    failOffsetY: [-16, 16],
-    onDeactivate: (event) => {
-      const commit =
-        !event.canceled &&
-        (event.translationX > width * COMMIT_FRACTION || event.velocityX > COMMIT_VELOCITY);
-      if (commit) runOnJS(onBack)();
-    },
-  });
   return (
-    <>
-      <GestureDetector gesture={back}>
-        <View
-          collapsable={false}
-          style={{ position: "absolute", top: props.top, bottom: 0, left: 0, width: LEFT_EDGE }}
-        />
-      </GestureDetector>
-      <GestureDetector gesture={toChat}>
-        <View
-          collapsable={false}
-          style={{ position: "absolute", top: props.top, bottom: 0, right: 0, width: RIGHT_EDGE }}
-        />
-      </GestureDetector>
-    </>
+    <GestureDetector gesture={toChat}>
+      <View
+        collapsable={false}
+        style={{ position: "absolute", top: props.top, bottom: 0, left: 0, width: LEFT_EDGE }}
+      />
+    </GestureDetector>
   );
+}
+
+/** Native tab changes bypass the companion pager; give their incoming content the same side. */
+export function useTabPageStyle(tab: string, mode: NavMode | null, enabled: boolean) {
+  const previous = useRef({ tab, mode });
+  const offset = useSharedValue(0);
+  const { width } = useWindowDimensions();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates native tab selection, which does not pass through the companion pager
+  useLayoutEffect(() => {
+    const from = previous.current;
+    previous.current = { tab, mode };
+    if (from.tab === tab) return;
+    cancelAnimation(offset);
+    const side =
+      enabled && from.mode !== null && mode !== null ? transitionDirection(from.mode, mode) : 0;
+    offset.set(side * width);
+    if (side !== 0) offset.set(withSpring(0, SPRING));
+  }, [tab, mode, enabled, width, offset]);
+  return useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
 }
