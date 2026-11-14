@@ -51,6 +51,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@agent-native/agentkit": "0.228.2",
     "@agent-native/shell": "workspace:*",
     "@clerk/expo": "catalog:",
     "@clerk/expo-native-components": "0.4.0",
@@ -141,6 +142,7 @@
     "uniwind": "1.13.0"
   },
   "devDependencies": {
+    "@agent-native/core": "0.228.2",
     "@babel/core": "^7.29.7",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
