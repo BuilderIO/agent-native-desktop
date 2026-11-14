@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { closeCompanion, getCompanion } from "./companionStore";
+import { closeCompanion, getCompanion, setCompanionMode, showCompanion } from "./companionStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { runPaneRequest, type PaneGuest, type PaneHost } from "./paneRequest";
 import { createWebViewEvaluator } from "./webViewEvaluator";
@@ -125,6 +125,19 @@ describe("thread pane host", () => {
     reportLoaded(key, getCompanion(key)!.loadId);
     expect(await second).not.toBeNull();
     unregister();
+    closeCompanion(key);
+  });
+});
+
+describe("companion view", () => {
+  const key = "env\u0000view";
+  const app = { app: "tasks", name: "Tasks", baseUrl: BASE, url: BASE };
+
+  it("opens on the app, keeps the chat view across a reload, and opens the app again on a new launch", () => {
+    expect(showCompanion(key, app).mode).toBe("app");
+    setCompanionMode(key, "chat");
+    expect(showCompanion(key, app, { reload: true }).mode).toBe("chat");
+    expect(showCompanion(key, { ...app, url: `${BASE}/home` }).mode).toBe("app");
     closeCompanion(key);
   });
 });

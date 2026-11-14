@@ -1473,7 +1473,6 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
           threadId={props.selectedThread.id}
           top={navigationHeaderHeight}
           bottomReserve={estimatedOverlayHeight}
-          keyboardVisible={isKeyboardVisible}
           latestReply={latestAssistantReply(props.selectedThreadFeed)}
         />
       ) : null}

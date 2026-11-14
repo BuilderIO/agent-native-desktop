@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-/** peek: top panel beside the chat. full: the app fills the screen. bar: one line, page kept alive. */
-export type CompanionMode = "peek" | "full" | "bar";
+/** app: the app fills the screen under its header. chat: the chat shows and the page stays alive, hidden. */
+export type CompanionMode = "app" | "chat";
 
 export interface Companion {
   readonly app: string;
@@ -50,8 +50,8 @@ export function showCompanion(
   const next: Companion = {
     ...target,
     loadId: keep ? current.loadId : ++counter,
-    // A launch fills the screen; a later load keeps whatever size the person chose.
-    mode: current && current.mode !== "bar" ? current.mode : "full",
+    // A launch opens the app; a reload of the page keeps whichever view the person is on.
+    mode: current && options.reload === true ? current.mode : "app",
   };
   companions.set(key, next);
   emit(key);

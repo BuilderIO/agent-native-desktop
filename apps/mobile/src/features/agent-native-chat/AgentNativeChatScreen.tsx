@@ -27,6 +27,7 @@ import {
 } from "../bottom-row/bottomRow";
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+import { companionKey, useCompanion } from "../workspace-apps/companionStore";
 import { setChatBackend } from "./chatBackend";
 import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
@@ -97,6 +98,8 @@ export function AgentNativeChatScreen() {
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
   const { keyboardOffset } = useBottomRowMetrics();
+  // With the app on screen its own header owns the top of the screen, so these floating controls step aside.
+  const appOpen = useCompanion(companionKey(ENVIRONMENT_ID, chat.threadId))?.mode === "app";
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
@@ -148,12 +151,14 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
-        {bottomRow ? <SettingsCogOverlay /> : null}
-        <ChatChips
-          top={insets.top + 8}
-          onNewChat={chat.newChat}
-          onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
-        />
+        {bottomRow && !appOpen ? <SettingsCogOverlay /> : null}
+        {appOpen ? null : (
+          <ChatChips
+            top={insets.top + 8}
+            onNewChat={chat.newChat}
+            onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+          />
+        )}
         <ThreadDetailScreen
           canOperateThread
           selectedThread={thread}
