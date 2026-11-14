@@ -40,7 +40,7 @@ export const NativeLiveState = Schema.Struct({
   title: text,
   subtitle: Schema.String.check(Schema.isMaxLength(256)),
   startedAt: Schema.optional(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
-  progress: Schema.optional(Schema.Number.check(Schema.isBetween(0, 1))),
+  progress: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   actions: Schema.Array(Schema.Struct({ title: text, url })).check(Schema.isMaxLength(3)),
 });
 export type NativeLiveState = typeof NativeLiveState.Type;
@@ -84,7 +84,7 @@ export const nativeMethodParams = {
   "audio.start": Schema.Struct({
     sampleRate: Schema.Literals([16000, 24000, 44100, 48000]),
     channels: Schema.Literals([1, 2]),
-    chunkSeconds: Schema.Int.check(Schema.isBetween(1, 60)),
+    chunkSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 60 })),
     upload: Schema.optional(Schema.Struct({ endpoint: url, token: text })),
   }),
   "audio.pause": id,
@@ -98,7 +98,7 @@ export const nativeMethodParams = {
   "notifications.schedule": Schema.Struct({
     title: text,
     body: text,
-    seconds: Schema.Int.check(Schema.isBetween(1, 86400)),
+    seconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 86400 })),
   }),
   "notifications.cancel": id,
   "notifications.registerPush": empty,

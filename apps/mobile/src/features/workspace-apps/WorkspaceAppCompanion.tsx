@@ -19,7 +19,7 @@ import {
   useCompanion,
   type Companion,
 } from "./companionStore";
-import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
+import { useNativeBridge } from "../native-bridge/useNativeBridge";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
 import { findCatalogApp, phoneApps } from "./mobileApps";
@@ -97,6 +97,7 @@ function CompanionPanel(props: {
   const { companionKey: key, companion } = props;
   const insets = useSafeAreaInsets();
   const [evaluator] = useState(() => createWebViewEvaluator());
+  const nativeBridge = useNativeBridge(companion.baseUrl, companion.loadId, evaluator);
   const [notice, setNotice] = useState<string | null>(null);
   const googleInFlight = useRef(false);
   const [loadedId, setLoadedId] = useState(0);
@@ -212,10 +213,8 @@ function CompanionPanel(props: {
         )}
         <WebView<object>
           key={companion.loadId}
-          ref={(node) => evaluator.attach(node ? (script) => node.injectJavaScript(script) : null)}
+          {...nativeBridge}
           source={{ uri: companion.url }}
-          injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
-          onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
           onLoadEnd={() => {
             // The session endpoint has set the cookie: forget the token and open the app itself.
             if (isSessionPromoteUrl(companion.url)) {
