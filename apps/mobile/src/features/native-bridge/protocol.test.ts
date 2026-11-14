@@ -163,5 +163,8 @@ describe("hosted native bridge", () => {
     expect(send).not.toHaveBeenCalled();
     bridge.dispose();
     expect(await bridge.handleMessage(message(), baseUrl)).toBe(false);
+    bridge.activate();
+    await bridge.handleMessage(message(), baseUrl);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ ok: true, value: caps }));
   });
 });

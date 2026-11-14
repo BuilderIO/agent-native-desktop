@@ -26,6 +26,6 @@ run('status',function(){return call('audio.status');});
 var state=function(subtitle,progress){return {title:'Meeting recording',subtitle:subtitle,startedAt:startedAt,progress:progress,actions:[{title:'Open recording',url:'https://labs.agent-native.com/meeting-notes-2/'}]};};
 run('startActivity',async function(){startedAt=Date.now();activityId=(await call('liveActivity.start',{state:state('Listening in the background',0.25)})).id;});
 run('updateActivity',function(){return call('liveActivity.update',{id:activityId,state:state('Recording updated',0.75)});});
-run('endActivity',function(){return call('liveActivity.end',{id:activityId});});
+run('endActivity',function(){return activityId?call('liveActivity.end',{id:activityId}):call('permissions.revoke',{capability:'liveActivity'});});
 if(bridge){capabilities().catch(out);bridge.subscribe('audio',function(event){if(event.value.id)audioId=event.value.id;out(event.value);}).catch(function(){});}else out({error:'Shell injection unavailable'});
 </script></body></html>`;

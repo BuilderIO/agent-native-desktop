@@ -32,6 +32,7 @@ function createWebViewBridge(
   });
   return {
     start() {
+      bridge.activate();
       const unsubscribe = adapter.subscribe((event) => bridge.emit(event));
       const listener = AppState.addEventListener("change", (appState) =>
         bridge.emit({ capability: "lifecycle", value: { appState } }),

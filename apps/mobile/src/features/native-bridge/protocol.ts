@@ -73,6 +73,12 @@ export function createNativeBridge(options: {
   const ids = new Set<string>();
   const subscriptions = new Set<NativeCapability>();
   return {
+    activate() {
+      closed = false;
+      epoch++;
+      subscriptions.clear();
+      ids.clear();
+    },
     reset() {
       epoch++;
       subscriptions.clear();
