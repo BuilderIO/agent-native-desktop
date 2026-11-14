@@ -51,24 +51,31 @@ export function withDecodedEventStream(response: Response): Response {
 
 export function installTextDecoderStreamMarker() {
   // Only constructed to be handed to pipeThrough above, which ignores it.
-  (globalThis as { TextDecoderStream?: unknown }).TextDecoderStream ??= class {};
+  (globalThis as { TextDecoderStream?: unknown }).TextDecoderStream ??=
+    function TextDecoderStream() {};
+}
+
+/** The chat client calls URL.canParse, which React Native's URL leaves out. */
+export function installUrlCanParse() {
+  if (typeof URL.canParse === "function") return;
+  URL.canParse = (url: string | URL, base?: string | URL) => {
+    try {
+      return new URL(url, base).href.length > 0;
+    } catch {
+      return false;
+    }
+  };
 }
 
 /**
- * The chat client builds status URLs from window.location and URL.canParse, which React Native
- * leaves out; without them its readiness probe fails before sending a request.
+ * The chat client reads window.location and registers window events for its AI-readiness check,
+ * and throws on its first send when they are missing, as they are in React Native.
  */
-export function installLocationAndUrlShims(origin: string) {
-  const scope = globalThis as { location?: unknown };
+export function installWindowEventStubs(origin: string) {
+  const scope = globalThis as Record<string, unknown>;
+  // Installed on first send rather than at startup so it cannot affect how the app loads itself.
   if (scope.location === undefined) scope.location = { href: `${origin}/`, origin };
-  if (typeof URL.canParse !== "function") {
-    URL.canParse = (url: string | URL, base?: string | URL) => {
-      try {
-        new URL(url, base);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-  }
+  if (typeof scope.addEventListener !== "function") scope.addEventListener = () => {};
+  if (typeof scope.removeEventListener !== "function") scope.removeEventListener = () => {};
+  if (typeof scope.dispatchEvent !== "function") scope.dispatchEvent = () => true;
 }
