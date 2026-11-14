@@ -23,11 +23,16 @@ export function WorkspaceSidebarTabs(props: {
   readonly onNewTask?: () => void;
   readonly compact?: boolean;
   readonly reserveComposeSpace?: boolean;
+  /** The phone's bottom row reaches Settings from a cog at the top left instead. */
+  readonly omitSettings?: boolean;
 }) {
   const workspace = useWorkspaceTabs()!;
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
+  const tabs = [
+    ...visibleNavigationTabs(order, hidden),
+    ...(props.omitSettings ? [] : ["settings" as const]),
+  ];
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   // UIKit loses accessible names when updating nil-titled items in place.

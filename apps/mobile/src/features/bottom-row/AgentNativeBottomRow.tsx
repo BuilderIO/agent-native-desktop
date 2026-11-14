@@ -117,7 +117,7 @@ export function AgentNativeBottomRow() {
           tabsStyle,
         ]}
       >
-        <WorkspaceSidebarTabs compact reserveComposeSpace={false} />
+        <WorkspaceSidebarTabs compact reserveComposeSpace={false} omitSettings />
       </Animated.View>
       <View
         pointerEvents="box-none"

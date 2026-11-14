@@ -25,6 +25,7 @@ import {
   useBottomRowHeight,
   useBottomRowMetrics,
 } from "../bottom-row/bottomRow";
+import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { setChatBackend } from "./chatBackend";
 import { AI_SETUP_URL } from "./session";
@@ -117,6 +118,7 @@ export function AgentNativeChatScreen() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
+          {bottomRow ? <SettingsCogOverlay /> : null}
           <ChatChips top={insets.top + 8} />
           <Text className="text-center text-2xl font-t3-medium text-foreground">
             Chat with Agent Native
@@ -146,6 +148,7 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
+        {bottomRow ? <SettingsCogOverlay /> : null}
         <ChatChips
           top={insets.top + 8}
           onNewChat={chat.newChat}

@@ -8,8 +8,8 @@ import { useFloatingWorkspaceTabs } from "../workspace/useSystemWorkspaceTabBar"
 
 /** Height of the tab pill and of the chat bar beside it when it holds one line. */
 export const BOTTOM_ROW_HEIGHT = 62;
-/** The tab pill's width (its three icons); UIKit insets the pill inside its host. */
-export const BOTTOM_ROW_TABS_WIDTH = 176;
+/** The tab pill's width (its two icons); UIKit insets the pill inside its host. */
+export const BOTTOM_ROW_TABS_WIDTH = 120;
 export const BOTTOM_ROW_SIDE_GAP = 16;
 export const BOTTOM_ROW_ITEM_GAP = 8;
 /** Space between the row and the keyboard while the chat bar is focused. */
