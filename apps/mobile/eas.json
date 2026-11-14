@@ -87,7 +87,8 @@
         "T3CODE_APPLE_TEAM_ID": "W3PMF2T3MW",
         "T3CODE_APP_NAME": "Agent-Native",
         "T3CODE_MOBILE_UPDATES_ENABLED": "0",
-        "NODE_OPTIONS": "--max-old-space-size=4096"
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "T3CODE_BRAND": "agent-native"
       },
       "distribution": "internal",
       "ios": {
