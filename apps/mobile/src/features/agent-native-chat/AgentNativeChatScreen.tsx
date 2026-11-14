@@ -33,6 +33,7 @@ import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
 import { NewChatScreen } from "./NewChatScreen";
 import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
+import { useEmptyChat } from "./useEmptyChat";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
 const ENVIRONMENT_ID = EnvironmentId.make(AGENT_NATIVE_ENVIRONMENT_ID);
@@ -102,7 +103,8 @@ export function AgentNativeChatScreen() {
   const { keyboardOffset } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   // An empty chat shows the big centered prompt in place of the bottom bar's chat slot.
-  const newChatScreen = bottomRow && chat.feed.length === 0;
+  const emptyChat = useEmptyChat(chat);
+  const newChatScreen = bottomRow && emptyChat;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,

@@ -21,6 +21,7 @@ import {
   useComposerDraft,
 } from "../../state/use-composer-drafts";
 import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
+import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
@@ -71,8 +72,9 @@ export function AgentNativeBottomRow() {
     withTiming(focused ? 1 : 0, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
   // The empty Chats screen has its own big prompt, so the bar steps aside there and the tabs stay.
+  const emptyChat = useEmptyChat(chat);
   const barHidden =
-    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && chat.feed.length === 0;
+    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && emptyChat;
   const barVisible = useDerivedValue(() =>
     withTiming(barHidden ? 0 : 1, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );

@@ -81,17 +81,38 @@ let pendingApp: {
   readonly at: number;
 } | null = null;
 
+const pendingListeners = new Set<() => void>();
+const emitPending = () => {
+  for (const listener of pendingListeners) listener();
+};
+
 /** An app picked on the home screen, shown in the next chat that opens. */
 export const setPendingApp = (
   app: Pick<Companion, "app" | "name" | "baseUrl">,
   now = Date.now(),
 ) => {
   pendingApp = { app, at: now };
+  emitPending();
 };
 
+/** The picked app, without consuming it. */
+const hasPendingApp = (now = Date.now()) =>
+  pendingApp !== null && now - pendingApp.at <= PENDING_APP_TTL_MS;
+
+export const usePendingApp = (): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      pendingListeners.add(listener);
+      return () => {
+        pendingListeners.delete(listener);
+      };
+    },
+    () => hasPendingApp(),
+  );
+
 export function takePendingApp(now = Date.now()) {
-  const taken =
-    pendingApp !== null && now - pendingApp.at <= PENDING_APP_TTL_MS ? pendingApp.app : null;
+  const taken = hasPendingApp(now) ? (pendingApp?.app ?? null) : null;
   pendingApp = null;
+  emitPending();
   return taken;
 }
