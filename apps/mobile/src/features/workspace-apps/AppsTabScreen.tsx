@@ -1,5 +1,4 @@
-import { HeaderHeightContext } from "@react-navigation/elements";
-import { use, useState } from "react";
+import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,7 +22,6 @@ export function AppsTabScreen() {
   const { state } = useWorkspaceState();
   const [standalone, setStandalone] = useState<CatalogApp | null>(null);
   const insets = useSafeAreaInsets();
-  const headerHeight = use(HeaderHeightContext) ?? insets.top + 44;
   const bottomClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
 
   const open = (app: CatalogApp) => {
@@ -37,13 +35,15 @@ export function AppsTabScreen() {
 
   return (
     <>
-      <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
+      <NativeStackScreenOptions
+        options={{
+          headerShown: standalone === null,
+          headerSearchBarOptions: undefined,
+        }}
+      />
       {standalone ? (
-        <View
-          className="flex-1"
-          style={{ paddingTop: headerHeight, paddingBottom: bottomClearance }}
-        >
-          <View className="h-11 flex-row items-center gap-2 border-b border-border px-3">
+        <View className="flex-1" style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}>
+          <View className="h-10 flex-row items-center gap-2 border-b border-border px-3">
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back to apps"
