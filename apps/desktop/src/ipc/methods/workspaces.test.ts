@@ -95,6 +95,7 @@ describe("workspace IPC integration", () => {
         const env = {
           path: { join: (...parts: string[]) => parts.join("/") },
           stateDir: "/not-used",
+          resourcesPath: "/not-used/resources",
         } as DesktopEnvironment.DesktopEnvironment["Service"];
         const invoke = (channel: string, event: DesktopIpc.DesktopIpcInvokeEvent, raw?: unknown) =>
           listeners.get(channel)!(event, raw);

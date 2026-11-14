@@ -22,6 +22,14 @@ const webSourceFiles = NodeFS.readdirSync(NodePath.join(repoRoot, "apps/web/src"
 // 15s project limit on loaded CI runners, so slow files get a 60s limit below.
 const slowFiles = new Set(["apps/web/src/components/ChatView.tsx"]);
 
+// These hooks read a commit-time ref during render on purpose: their callers pass
+// fresh objects every render, so the state-based form re-renders forever. They opt
+// out with "use no memo", which the diagnostics-only transform does not honor.
+const optedOutFiles = new Set([
+  "apps/web/src/panelAnimations.ts",
+  "apps/web/src/hooks/useIncrementalTimelineEntries.ts",
+]);
+
 const compile = async (file: string) => {
   const absolute = NodePath.join(repoRoot, file);
   const result = await transform(absolute, NodeFS.readFileSync(absolute, "utf8"), {
@@ -35,7 +43,7 @@ const compile = async (file: string) => {
 // Lint reports most compiler bailouts, but not every one (try/finally, throw
 // inside try). A skipped file still builds, just unmemoized, so check the output.
 describe("React Compiler coverage", () => {
-  it.each(webSourceFiles.filter((file) => !slowFiles.has(file)))("compiles %s", compile);
+  it.each(webSourceFiles.filter((file) => !slowFiles.has(file) && !optedOutFiles.has(file)))("compiles %s", compile);
   // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- CPU-bound compile of a huge file, not a hidden wait.
   it.each([...slowFiles])("compiles %s", compile, 60_000);
 });
