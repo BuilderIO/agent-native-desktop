@@ -250,6 +250,8 @@ export interface ThreadComposerProps {
   readonly canSwitchProvider: boolean;
   readonly onUpdateInteractionMode?: (interactionMode: ProviderInteractionMode) => void;
   readonly onHeightChange?: (height: number) => void;
+  /** Another view owns the composer's row; this only reserves the space it covers. */
+  readonly spacerHeight?: number;
   readonly onEditorFocusChange?: (focused: boolean) => void;
 }
 
@@ -803,6 +805,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     </View>
   );
+
+  if (props.spacerHeight !== undefined) return <View style={{ height: props.spacerHeight }} />;
 
   return (
     <Animated.View

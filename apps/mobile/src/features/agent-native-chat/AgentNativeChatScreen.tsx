@@ -19,6 +19,12 @@ import {
 } from "../../state/use-composer-drafts";
 import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
+import {
+  AGENT_NATIVE_DRAFT_KEY,
+  useBottomRowEnabled,
+  useBottomRowHeight,
+  useBottomRowMetrics,
+} from "../bottom-row/bottomRow";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { setChatBackend } from "./chatBackend";
 import { AI_SETUP_URL } from "./session";
@@ -27,7 +33,7 @@ import { useAgentNativeChat } from "./useAgentNativeChat";
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
 const ENVIRONMENT_ID = EnvironmentId.make("agent-native");
 const PROJECT_ID = ProjectId.make("agent-native");
-const DRAFT_KEY = "agent-native:chat";
+const DRAFT_KEY = AGENT_NATIVE_DRAFT_KEY;
 // The shell only needs some timestamp; the feed carries each message's real one.
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
 
@@ -86,7 +92,11 @@ export function AgentNativeChatScreen() {
   // so it only applies while the keyboard is closed.
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const tabClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
-  const bottomClearance = keyboardVisible ? 0 : tabClearance;
+  // With the one-row bottom bar the thread reserves the bar's room itself.
+  const bottomRow = useBottomRowEnabled();
+  const bottomRowHeight = useBottomRowHeight();
+  const { keyboardOffset } = useBottomRowMetrics();
+  const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,
@@ -135,7 +145,7 @@ export function AgentNativeChatScreen() {
   return (
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
-      <View className="flex-1" style={{ paddingBottom: bottomClearance }}>
+      <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
         <ChatChips
           top={insets.top + 8}
           onNewChat={chat.newChat}
@@ -181,6 +191,7 @@ export function AgentNativeChatScreen() {
           dispatchingMessageId={null}
           serverConfig={null}
           usesAutomaticContentInsets
+          composerSpacer={bottomRow ? { height: bottomRowHeight, keyboardOffset } : undefined}
           onOpenConnectionEditor={noop}
           onChangeDraftMessage={(value) => setComposerDraftText(DRAFT_KEY, value)}
           onPickDraftMedia={noopAsync}

@@ -275,6 +275,8 @@ export interface ThreadDetailScreenProps {
   readonly serverConfig: T3ServerConfig | null;
   readonly layoutVariant?: LayoutVariant;
   readonly usesAutomaticContentInsets?: boolean;
+  /** An outside bar draws the composer; the thread reserves this room and lifts it with the keyboard. */
+  readonly composerSpacer?: { readonly height: number; readonly keyboardOffset: number };
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
   readonly onChangeDraftMessage: (value: string) => void;
@@ -523,7 +525,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
       ? alignedBottomInset - THREAD_COMPOSER_BOTTOM_GUTTER
       : Math.max(bottomSafeArea, 12)) - (hasSidebarTabBar ? 3 : 0),
   );
-  const composerKeyboardOffset = composerBottomInset;
+  const composerKeyboardOffset = props.composerSpacer?.keyboardOffset ?? composerBottomInset;
   const contentPresentationKind = props.contentPresentation.kind;
   const realThreadSyncLabel = (() => {
     switch (props.threadSyncStatus) {
@@ -865,6 +867,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     (props.historyControls?.hasMoreHistory === true &&
       props.selectedThread.latestUserMessageAt !== null);
   const composerOverlapHeight =
+    props.composerSpacer?.height ??
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
       (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
@@ -1776,6 +1779,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
                               }
                         }
                         bottomInset={composerBottomInset}
+                        spacerHeight={props.composerSpacer?.height}
                         onChangeDraftMessage={props.onChangeDraftMessage}
                         onPickDraftMedia={props.onPickDraftMedia}
                         onPickDraftFiles={props.onPickDraftFiles}
