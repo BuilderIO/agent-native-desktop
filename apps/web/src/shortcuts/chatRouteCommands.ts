@@ -4,19 +4,16 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { dispatchCommandPalette } from "../commandPaletteStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
-import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
 import { createNewThreadHandler, resolveDefaultProjectRef } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
-import { getClientSettings } from "../hooks/useSettings";
-import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { toggleChatBesideApp } from "../lib/revealChatPane";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { startNewChatFromContext, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { revealPlainChat, toggleChatBesideApp } from "../lib/revealChatPane";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -78,15 +75,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       handleNewThread,
     };
   };
-  // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
-    buildSidebarProjectSnapshots({
-      projects: readProjects(),
-      groupScratchProjects: true,
-      settings: selectProjectGroupingSettings(getClientSettings()),
-      primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
-      resolveEnvironmentLabel: () => null,
-    });
   const canOperatePreview = (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthPreviewOperateScope);
 
@@ -100,6 +88,15 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
+    });
+  };
+
+  const startNewChat = () => {
+    dispatchCommandPalette({ _tag: "SetOpen", open: false });
+    void startNewChatFromContext(readThreadContext(), async () => {
+      revealPlainChat();
+      const environmentId = scratch.scratchEnvironmentId(null);
+      if (environmentId !== null) await scratch.startScratchThread(environmentId, { fresh: true });
     });
   };
 
@@ -120,6 +117,20 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     if (chatRouteShowing()) toggleChatBesideApp();
   });
 
+  const unregisterNewChatMenuAction = registerMenuAction("chat.new", startNewChat);
+  const unregisterNewChat = registerCommands(
+    {
+      "chat.new": (event) => {
+        claim(event);
+        if (!event.repeat) startNewChat();
+      },
+    },
+    {
+      capture: true,
+      when: () => router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID),
+    },
+  );
+
   const unregisterCommands = registerCommands(
     {
       "workspaceApp.toggleChat": (event) => {
@@ -135,26 +146,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         if (environmentId === null) return;
         claim(event);
         void scratch.startScratchThread(environmentId);
-      },
-      "chat.new": (event) => {
-        // The boring sidebar's folders already show the context, so it starts in
-        // the current project like the legacy sidebar did.
-        const { boringSidebarEnabled, legacySidebarEnabled } = getClientSettings();
-        const groups = readProjectGroups();
-        if (
-          !boringSidebarEnabled &&
-          !legacySidebarEnabled &&
-          !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
-            groups.length,
-          )
-        ) {
-          claim(event);
-          openCommandPalette({ open: "new-thread-in" });
-          return;
-        }
-        startNewLocal(event);
       },
       "preview.toggle": (event) => {
         claim(event);
@@ -205,6 +196,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   );
   return () => {
     unregisterCommands();
+    unregisterNewChat();
+    unregisterNewChatMenuAction();
     unregisterAppChatMenuAction();
   };
 }

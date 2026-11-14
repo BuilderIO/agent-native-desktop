@@ -11,11 +11,15 @@ import {
   OrchestrationV2RpcSchemas,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShellJson,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2SubscribeShellInput,
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
 } from "./orchestrationV2.ts";
+
+const decodeSubscribeShellInput = Schema.decodeSync(OrchestrationV2SubscribeShellInput);
 
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 
@@ -481,6 +485,21 @@ describe("thread open stats", () => {
       deletedAt: null,
     };
     const decode = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+    const approvals = [{ id: "hold", headline: "Send an email" }];
+    expect(decode(shell).pendingAppActionApprovals).toBeUndefined();
+    expect(
+      decode({ ...shell, pendingAppActionApprovals: approvals }).pendingAppActionApprovals,
+    ).toEqual(approvals);
+    const { pendingAppActionApprovals: _newField, ...legacyFields } =
+      OrchestrationV2ThreadShell.fields;
+    const decodeLegacy = Schema.decodeUnknownSync(Schema.toCodecJson(Schema.Struct(legacyFields)));
+    expect(decodeLegacy({ ...shell, pendingAppActionApprovals: approvals }).id).toBe(shell.id);
+    const legacySubscribe = Schema.Struct({
+      afterSequence: Schema.optionalKey(Schema.Number),
+      requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+    });
+    expect(Schema.decodeUnknownSync(legacySubscribe)({ appActionApprovals: true })).toEqual({});
+    expect(decodeSubscribeShellInput({})).toEqual({});
     const opens = { openedAt: 1, score: 1, picks: [{ query: "upl", at: 1 }] };
     expect(decode({ ...shell, opens }).opens).toEqual(opens);
     expect(decode({ ...shell, opens: { openedAt: "2026-10-01", score: 1 } }).opens).toBeNull();

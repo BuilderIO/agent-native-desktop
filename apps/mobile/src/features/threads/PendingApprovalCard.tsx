@@ -1,3 +1,4 @@
+import { ApprovalCard } from "./ApprovalCard";
 import { Button } from "../../components/ui/Button";
 import type {
   ProviderApprovalDecision,
@@ -9,7 +10,7 @@ import {
   fullAccessOverrideExplanation,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import type { PendingApproval } from "../../lib/threadActivity";
@@ -38,17 +39,13 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
   return (
-    <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        Approval needed
-      </Text>
-      <Text className="font-t3-bold text-lg text-foreground">
+    <ApprovalCard.Root>
+      <ApprovalCard.Label>Approval needed</ApprovalCard.Label>
+      <ApprovalCard.Title>
         {props.approval.appName ?? props.approval.requestKind}
-      </Text>
+      </ApprovalCard.Title>
       {props.approval.detail ? (
-        <Text className="font-sans text-sm leading-normal text-foreground-secondary">
-          {props.approval.detail}
-        </Text>
+        <ApprovalCard.Detail>{props.approval.detail}</ApprovalCard.Detail>
       ) : null}
       {props.approval.reason ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">
@@ -80,7 +77,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className="flex-row flex-wrap gap-2.5">
+      <ApprovalCard.Actions>
         {options.map((option) => (
           <Button
             key={option.decision}
@@ -96,12 +93,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
           />
         ))}
-      </View>
+      </ApprovalCard.Actions>
       {!props.canOperateThread ? (
         <Text className="font-sans text-xs text-foreground-muted">
           This connection cannot respond to approvals.
         </Text>
       ) : null}
-    </View>
+    </ApprovalCard.Root>
   );
 }

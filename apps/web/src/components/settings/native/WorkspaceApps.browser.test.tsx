@@ -8,6 +8,7 @@ import {
   AppCatalog,
   shellAppKey,
   useWorkspaceApp,
+  currentWorkspaceAppMode,
   openWorkspaceApp,
   openWorkspaceAppSettings,
   workspaceAppSettingsRequestFor,
@@ -276,21 +277,24 @@ function SelectedCatalog() {
   return (
     <AppCatalog
       entries={entries}
-      onOpen={openWorkspaceApp}
+      onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
       selectedKey={selected ? shellAppKey(selected) : null}
     />
   );
 }
 
-it("highlights the selected sidebar app for clicks and host selection changes", async () => {
+it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
   installBridge();
+  await openWorkspaceApp(entries[0]!, "panel");
   await using screen = await render(<SelectedCatalog />, { router: false });
   const mail = screen.getByRole("button", { name: "Mail", exact: true });
   await mail.click();
+  expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(mail).toHaveAttribute("aria-current", "page");
   await expect.element(mail).toHaveClass("bg-sidebar-row-active");
   const calendar = screen.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();
+  expect(currentWorkspaceAppMode()).toBe("fullPage");
   await expect.element(calendar).toHaveAttribute("aria-current", "page");
   await expect.element(mail).not.toHaveAttribute("aria-current");
   await act(async () => {

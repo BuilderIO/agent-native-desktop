@@ -1,3 +1,5 @@
+import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   makeProviderTextDeltaCoalescer,
@@ -116,6 +118,173 @@ describe("CodexAdapterV2 context usage", () => {
       updatedAt: "2026-08-29T00:00:00.000Z",
     });
   });
+});
+
+describe("CodexAdapterV2 workspace connectors", () => {
+  it.effect.each([
+    { listFails: false, cached: false },
+    { listFails: true, cached: false },
+    { listFails: false, cached: true },
+  ])("applies selective overrides on start and resume (%j)", ({ listFails, cached }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const inbound = yield* Queue.unbounded<Uint8Array>();
+        const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+        const preamble = codexReplayPreamble({
+          nativeThreadId: "workspace-connectors",
+          nativeTurnId: "unused",
+          prompt: "unused",
+        });
+        const client = yield* CodexClient.make(
+          Stdio.make({
+            args: Effect.succeed([]),
+            stdin: Stream.fromQueue(inbound),
+            stdout: () =>
+              Sink.forEach((chunk: string | Uint8Array) =>
+                Effect.gen(function* () {
+                  const frame = JSON.parse(
+                    typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk),
+                  ) as { id?: number; method: string; params: Record<string, unknown> };
+                  if (frame.id === undefined) return;
+                  calls.push({ method: frame.method, params: frame.params });
+                  let result: unknown;
+                  if (cached && frame.method === "app/list") return;
+                  if (frame.method === "app/list") {
+                    if (listFails && frame.params.cursor !== undefined) {
+                      yield* Queue.offer(
+                        inbound,
+                        new TextEncoder().encode(
+                          JSON.stringify({
+                            id: frame.id,
+                            error: { code: -32601, message: "Unavailable" },
+                          }) + "\n",
+                        ),
+                      );
+                      return;
+                    }
+                    result =
+                      frame.params.cursor === undefined
+                        ? {
+                            data: [
+                              { id: "mail-from-list", name: "Gmail" },
+                              { id: "drive-from-list", name: "Google Drive" },
+                            ],
+                            nextCursor: "page-2",
+                          }
+                        : {
+                            data: [{ id: "calendar-from-list", name: "Google Calendar" }],
+                            nextCursor: null,
+                          };
+                  } else {
+                    const response = preamble.find(
+                      (entry) =>
+                        entry.type === "emit_inbound" &&
+                        entry.label ===
+                          (frame.method === "thread/resume" ? "thread/start" : frame.method),
+                    );
+                    assert.isDefined(response);
+                    if (response?.type !== "emit_inbound" || !Predicate.isObject(response.frame))
+                      return;
+                    result = response.frame.result;
+                  }
+                  yield* Queue.offer(
+                    inbound,
+                    new TextEncoder().encode(JSON.stringify({ id: frame.id, result }) + "\n"),
+                  );
+                  if (cached && frame.method === "initialize") {
+                    yield* Queue.offer(
+                      inbound,
+                      new TextEncoder().encode(
+                        JSON.stringify({
+                          method: "app/list/updated",
+                          params: {
+                            data: [
+                              { id: "mail-from-list", name: "Gmail" },
+                              { id: "drive-from-list", name: "Google Drive" },
+                              { id: "calendar-from-list", name: "Google Calendar" },
+                            ],
+                          },
+                        }) + "\n",
+                      ),
+                    );
+                  }
+                }),
+              ),
+            stderr: () => Sink.drain,
+          }),
+        );
+        const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+          instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+          settings: DEFAULT_CODEX_SETTINGS,
+          environment: {},
+          clientFactory: { open: () => Effect.succeed(client) },
+          crypto: yield* Crypto.Crypto,
+          fileSystem: yield* FileSystem.FileSystem,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(
+            "workspace-connectors",
+          ).pipe(Effect.orDie),
+        });
+        const threadId = ThreadId.make("workspace-connectors");
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("workspace-connectors"),
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        yield* runtime.resumeThread({ providerThread, threadId });
+        const expected = {
+          ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+          ...(listFails
+            ? {}
+            : { "apps.mail-from-list.enabled": false, "apps.calendar-from-list.enabled": false }),
+        };
+        assert.deepEqual(
+          calls
+            .filter((call) => call.method === "thread/start" || call.method === "thread/resume")
+            .map((call) => call.params.config),
+          [expected, expected],
+        );
+        assert.equal(calls.filter((call) => call.method === "app/list").length, cached ? 1 : 2);
+        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+          preferWorkspaceMailAndCalendar: false,
+        });
+        yield* runtime.ensureThread({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        assert.deepEqual(calls.at(-1)?.params.config, CodexAdapterV2.CODEX_THREAD_CONFIG);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ServerSettings.layerTest(),
+          Layer.mock(AgentNativeApps.AgentNativeApps)({
+            find: () => undefined,
+            markRead: () => false,
+            trackHeld: () => false,
+            list: () =>
+              ["mail", "calendar"].map((app) => ({
+                app,
+                name: "Renamed",
+                url: "https://example.invalid",
+                profileId: app,
+                mcpUrl: "https://example.invalid/mcp",
+              })),
+          }),
+        ),
+      ),
+    ),
+  );
 });
 
 describe("CodexAdapterV2 assistant message streaming", () => {
@@ -321,6 +490,35 @@ describe("CodexAdapterV2 native protocol logging", () => {
           },
         },
       });
+      for (let index = 0; index < 20; index++) {
+        yield* protocolLogger({
+          direction: "incoming",
+          stage: "decoded",
+          payload: {
+            method: "item/agentMessage/delta",
+            params: { threadId: "native-thread", turnId: "turn-1", delta: "private token text" },
+          },
+        });
+      }
+      yield* protocolLogger({
+        direction: "incoming",
+        stage: "decoded",
+        payload: {
+          method: "turn/completed",
+          params: { threadId: "native-thread", turn: { id: "turn-1" } },
+        },
+      });
+      assert.equal(writes.length, 4);
+      const timings = writes.slice(1, 3).map(({ event }) => event);
+      assert.deepEqual(
+        timings.map((event) =>
+          Predicate.isObject(event) && Predicate.isObject(event.event)
+            ? event.event.phase
+            : undefined,
+        ),
+        ["first_content", "last_content"],
+      );
+      assert.notInclude(JSON.stringify(writes), "private token text");
     }),
   );
 });

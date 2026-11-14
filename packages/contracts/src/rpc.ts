@@ -1,3 +1,4 @@
+import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   AppActionApprovalListInput,
   PendingAppActionApproval,
@@ -489,6 +490,8 @@ export const WS_METHODS = {
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
+  workspaceAppHostSubscribe: "preview.workspaceAppHostSubscribe",
+  workspaceAppHostRespond: "preview.workspaceAppHostRespond",
   previewStopLocalServer: "preview.stopLocalServer",
 
   deviceConfigure: "device.configure",
@@ -1618,6 +1621,17 @@ const WsTerminalCloseRpc = Rpc.make(WS_METHODS.terminalClose, {
   error: Schema.Union([TerminalError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceAppHostSubscribeRpc = Rpc.make(WS_METHODS.workspaceAppHostSubscribe, {
+  payload: Schema.Struct({ clientId: TrimmedNonEmptyString }),
+  success: PreviewAutomationStreamEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+const WsWorkspaceAppHostRespondRpc = Rpc.make(WS_METHODS.workspaceAppHostRespond, {
+  payload: PreviewAutomationResponse,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPreviewOpenRpc = Rpc.make(WS_METHODS.previewOpen, {
   payload: PreviewOpenInput,
   success: PreviewSessionSnapshot,
@@ -2008,6 +2022,8 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  WsWorkspaceAppHostSubscribeRpc,
+  WsWorkspaceAppHostRespondRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

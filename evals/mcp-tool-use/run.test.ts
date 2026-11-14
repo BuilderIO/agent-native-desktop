@@ -3,8 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Tool } from "effect/ai";
+import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { assert, expect, it } from "@effect/vitest";
 import { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 
 import {
@@ -24,12 +27,41 @@ import {
   shellRequest,
   summarize,
   t3SystemAppend,
+  t3Default,
   t3SubagentContext,
   withDevices,
 } from "./run.ts";
+import { workspaceAppResult, providerGmailTool } from "./apps.ts";
+import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
+
+it("returns distinct PNG artifacts for the advertised preview capture fallback", () => {
+  const sample = makeSample(
+    childCase,
+    buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+  );
+  const advertised = sample.base.t3.filter((tool) => tool.name === "mcp__t3-code__preview_capture");
+  assert.lengthOf(advertised, 1);
+  assert.equal(
+    advertised[0]?.description,
+    Tool.getDescription(PreviewToolkit.tools.preview_capture),
+  );
+  const input = { url: "http://localhost:5733/clone" };
+  const first = t3Default(sample, "preview_capture", input);
+  const second = t3Default(sample, "preview_capture", input);
+  assert.containSubset(first, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-1.png",
+  });
+  assert.containSubset(second, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-2.png",
+  });
+});
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -359,6 +391,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
   assert.include(t3SystemAppend("claude-sonnet-5-5"), "## Agent-Native devices");
+  assert.equal(system.join("\n").split(T3_CODE_BROWSER_TOOL_INSTRUCTIONS).length - 1, 1);
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
@@ -3406,5 +3439,116 @@ it.each([
       finalText: `Agent device access is off. ${instruction} Start a new agent session.`,
     }),
     [],
+  );
+});
+
+it("builds workspace routing cases with the server guide, pane contract and a usable connector decoy", () => {
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/workspace-apps.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  assert.lengthOf(cases, 40);
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  for (const testCase of cases) {
+    const sample = makeSample(testCase, base);
+    if (testCase.id.startsWith("workspace-cold-")) {
+      const direct = {
+        calls: testCase.expect.calls!.map((call) => ({
+          step: 0,
+          tool: call.tool,
+          input: call.args,
+          failed: false,
+        })),
+        text: "",
+        stopReason: "end_turn",
+      };
+      assert.deepEqual(failed(testCase.expect, direct), []);
+      assert.isNotEmpty(
+        failed(testCase.expect, {
+          ...direct,
+          calls: direct.calls.map((call) => ({ ...call, step: 1 })),
+        }),
+      );
+    }
+    assert.doesNotThrow(() => buildMessages(sample));
+    assert.include(JSON.stringify(sample.base.system), "manage-gmail-draft");
+    assert.isTrue(sample.tools.some((tool) => tool.name === providerGmailTool.name));
+    const pane = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_open"));
+    assert.containSubset(pane?.input_schema, {
+      properties: {
+        path: { type: "string" },
+        type: { type: "string" },
+        suggest: { type: "object" },
+      },
+    });
+    const callTool = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_call"));
+    assert.containSubset(callTool?.input_schema, {
+      properties: { show: { type: "string" }, suggest: { type: "object" } },
+    });
+    const input = { app: "mail", path: "/thread/thread-first" };
+    assert.deepEqual(normalizeToolInput("agent_native_app_open", input, true), input);
+    if (testCase.id !== "workspace-explicit-gmail") {
+      const wrong: SampleRun = {
+        calls: [{ step: 0, tool: "emails", input: { query: "in:inbox" } }],
+        text: "Opened Mail",
+        stopReason: "end_turn",
+      };
+      assert.include(failed(testCase.expect, wrong), "notCalls emails");
+    }
+  }
+  const event = cases.find((testCase) => testCase.id === "workspace-create-event")!;
+  const eventCall = event.expect.calls![0]!;
+  const positive = {
+    calls: event.expect.calls!.map((call, step) => ({
+      step,
+      tool: call.tool,
+      input: call.args,
+      failed: false,
+    })),
+    text: "",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(event.expect, positive), []);
+  for (const calls of [
+    [{ ...positive.calls[0]!, failed: true }],
+    [
+      {
+        ...positive.calls[0]!,
+        input: {
+          ...eventCall.args,
+          arguments: {
+            ...(eventCall.args!.arguments as object),
+            attendees: [{ email: "other@example.com" }],
+          },
+        },
+      },
+    ],
+  ])
+    assert.isNotEmpty(failed(event.expect, { ...positive, calls }));
+  assert.isNotEmpty(
+    failed(event.expect, {
+      ...positive,
+      calls: positive.calls.map((call) => ({ ...call, input: { ...call.input, show: undefined } })),
+    }),
+  );
+  const inbox = workspaceAppResult("agent_native_app_open", { app: "mail" });
+  assert.containSubset(inbox, { app: "mail" });
+  assert.include(JSON.stringify(inbox), "/thread/thread-oldest");
+  const week = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/week/2026/11/13",
+  });
+  assert.include(JSON.stringify(week), "Planning");
+  const day = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/day/2026/11/14",
+  });
+  assert.include(JSON.stringify(day), "2026-11-14");
+  assert.notInclude(
+    buildAppGuideContext([{ app: "tasks", name: "Tasks" }]).text,
+    "manage-gmail-draft",
   );
 });

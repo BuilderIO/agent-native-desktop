@@ -1,4 +1,8 @@
-import { revealWorkspaceAppChat, toggleWorkspaceAppChat } from "@agent-native/shell";
+import {
+  hideWorkspaceApp,
+  revealWorkspaceAppChat,
+  toggleWorkspaceAppChat,
+} from "@agent-native/shell";
 import { refreshAppView } from "./appViewContext";
 import { dispatchSnapShotComposerFocus } from "./desktopSnapShot";
 
@@ -34,6 +38,11 @@ function focusComposerOnceVisible(): void {
  */
 export function revealChatPaneForNewThread(): void {
   if (!revealWorkspaceAppChat()) return;
+  focusComposerOnceVisible();
+}
+
+export function revealPlainChat(): void {
+  hideWorkspaceApp();
   focusComposerOnceVisible();
 }
 

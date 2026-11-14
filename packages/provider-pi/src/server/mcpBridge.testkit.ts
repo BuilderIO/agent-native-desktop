@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Executes the shipped Pi extension at its native JavaScript boundary.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
@@ -41,6 +42,7 @@ type AgentStartHook = (
 
 export async function loadMcpBridge(
   options: {
+    readonly workspaceAppsFile?: string;
     readonly modern?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
@@ -92,10 +94,12 @@ export async function loadMcpBridge(
         T3_MCP_BEARER_TOKEN: "fixture-token",
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
+        T3_PI_WORKSPACE_APPS_FILE: options.workspaceAppsFile,
       },
     },
     AbortSignal,
     NodePath,
+    NodeFSP,
     Type: { Unsafe: (schema: unknown) => schema },
     fetch: async (
       url: string,

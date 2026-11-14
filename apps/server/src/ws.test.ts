@@ -240,7 +240,7 @@ const ReplayTestLayer = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
-it.live.each(["thread", "shell"] as const)(
+it.live.each(["thread", "shell", "shell-apps"] as const)(
   "%s resume skips unknown types, synchronizes, and receives the live tail",
   (scope) =>
     Effect.gen(function* () {
@@ -309,12 +309,22 @@ it.live.each(["thread", "shell"] as const)(
               requestCompletionMarker: true,
             }).pipe(Effect.flatMap(consume))
           : yield* subscribeOrchestrationV2Shell({
+              appActionApprovals: scope === "shell-apps",
               afterSequence: before!.sequence,
               requestCompletionMarker: true,
             }).pipe(Effect.flatMap(consume));
       });
       const items = yield* subscription.pipe(
         Effect.provideService(ThreadManagement.ThreadManagementService, {
+          appActionApprovals: Effect.succeed({
+            get: () => [],
+            snapshot: () => [],
+            changes: Stream.empty,
+            subscribe: PubSub.unbounded<{
+              readonly threadId: ThreadId;
+              readonly approvals: ReadonlyArray<never>;
+            }>().pipe(Effect.flatMap(PubSub.subscribe)),
+          }),
           ensureLegacyTranscript: () => Effect.void,
           getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
           listActiveSubagentThreadIds: () => Effect.succeed([]),
@@ -345,7 +355,9 @@ it.live.each(["thread", "shell"] as const)(
         items.map((item) => item.kind),
         scope === "thread"
           ? ["event", "synchronized", "event"]
-          : ["project.updated", "synchronized", "project.updated"],
+          : scope === "shell-apps"
+            ? ["project.updated", "app-approvals.snapshot", "synchronized", "project.updated"]
+            : ["project.updated", "synchronized", "project.updated"],
       );
       assert.deepEqual(
         items.flatMap((item) => (item.sequence === undefined ? [] : [item.sequence])),
@@ -395,6 +407,15 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     }).pipe(
       Effect.flatMap(Stream.runCollect),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
+        appActionApprovals: Effect.succeed({
+          get: () => [],
+          snapshot: () => [],
+          changes: Stream.empty,
+          subscribe: PubSub.unbounded<{
+            readonly threadId: ThreadId;
+            readonly approvals: ReadonlyArray<never>;
+          }>().pipe(Effect.flatMap(PubSub.subscribe)),
+        }),
         ensureLegacyTranscript: () => Effect.void,
         streamStoredEventsFrom: () =>
           Stream.unwrap(
@@ -462,6 +483,15 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         Effect.flatMap((stream) => stream.pipe(Stream.take(1), Stream.runCollect)),
         Effect.map(([item]) => (item?.kind === "snapshot" ? item.snapshot : null)),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
+          appActionApprovals: Effect.succeed({
+            get: () => [],
+            snapshot: () => [],
+            changes: Stream.empty,
+            subscribe: PubSub.unbounded<{
+              readonly threadId: ThreadId;
+              readonly approvals: ReadonlyArray<never>;
+            }>().pipe(Effect.flatMap(PubSub.subscribe)),
+          }),
           listActiveShellIndex: () =>
             Effect.succeed(
               threads.map((thread) => ({
@@ -599,7 +629,17 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(TerminalManager.TerminalManager)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-  Layer.mock(ThreadManagement.ThreadManagementService)({}),
+  Layer.mock(ThreadManagement.ThreadManagementService)({
+    appActionApprovals: Effect.succeed({
+      get: () => [],
+      snapshot: () => [],
+      changes: Stream.empty,
+      subscribe: PubSub.unbounded<{
+        readonly threadId: ThreadId;
+        readonly approvals: ReadonlyArray<never>;
+      }>().pipe(Effect.flatMap(PubSub.subscribe)),
+    }),
+  }),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
@@ -1033,6 +1073,15 @@ it.effect("thread resume across compacted history keeps message order and final 
         ),
       ),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
+        appActionApprovals: Effect.succeed({
+          get: () => [],
+          snapshot: () => [],
+          changes: Stream.empty,
+          subscribe: PubSub.unbounded<{
+            readonly threadId: ThreadId;
+            readonly approvals: ReadonlyArray<never>;
+          }>().pipe(Effect.flatMap(PubSub.subscribe)),
+        }),
         ensureLegacyTranscript: () => Effect.void,
         streamStoredEventsFrom: () => Stream.never,
       } as unknown as ThreadManagement.ThreadManagementService["Service"]),

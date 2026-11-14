@@ -1,4 +1,4 @@
-import { refreshWorkspaceApps } from "@agent-native/shell";
+import { isPreClearedAppReview } from "@t3tools/contracts";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ScopedThreadRef, EnvironmentId } from "@t3tools/contracts";
@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { TimelineEntry } from "../../session-logic";
 import { serverEnvironment } from "../../state/server";
-import { TimelineAppApprovalCard, PreClearedAppReview } from "./TimelineAppApprovalCard";
+import { TimelineAppApprovalCard } from "./TimelineAppApprovalCard";
 import { createApprovalRefreshKey } from "./toolApprovalRequest";
 
 export function ThreadAppApprovals({
@@ -27,54 +27,47 @@ export function ThreadAppApprovals({
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const data = AsyncResult.getOrElse(result, () => []);
-  const listRevision = result._tag === "Success" && !result.waiting ? result : null;
   const lastRefreshKey = useRef(refreshKey);
   const [now, setNow] = useState(Date.now);
   const items = data.filter((item) => item.expiresAt > now);
   const nextExpiry = items.reduce((earliest, item) => Math.min(earliest, item.expiresAt), Infinity);
+  const nextTick = items.reduce((earliest, item) => {
+    const minutes = Math.ceil((item.expiresAt - now) / 60_000);
+    return Math.min(earliest, item.expiresAt - (minutes - 1) * 60_000);
+  }, Infinity);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- app tool status changes invalidate the server's authoritative pending list
   useEffect(() => {
     if (refreshKey !== lastRefreshKey.current) {
       lastRefreshKey.current = refreshKey;
       if (refreshKey !== "[]") refresh();
     }
-    if (docked && refreshKey !== "[]") refreshWorkspaceApps();
-  }, [refreshKey, refresh, docked]);
-  const scheduleExpiry = useEffectEvent((expiresAt: number) => {
+  }, [refreshKey, refresh]);
+  const scheduleExpiry = useEffectEvent((tickAt: number, expiresAt: number) => {
     const timer = setTimeout(
       () => {
-        setNow(expiresAt);
-        refresh();
+        const current = Math.max(tickAt, Date.now());
+        setNow(current);
+        if (current >= expiresAt) refresh();
       },
-      Math.max(0, expiresAt - Date.now()),
+      Math.max(0, tickAt - Date.now()),
     );
     return () => clearTimeout(timer);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expiry invalidates pending server records without polling
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one timer updates minute labels and invalidates expired server records
   useEffect(() => {
-    if (Number.isFinite(nextExpiry)) return scheduleExpiry(nextExpiry);
-  }, [nextExpiry]);
+    if (Number.isFinite(nextTick)) return scheduleExpiry(nextTick, nextExpiry);
+  }, [nextTick, nextExpiry]);
   return (
     <div className={docked ? "mb-2 flex flex-col gap-2 empty:hidden" : "contents"}>
       {items.map((request) =>
-        request.kind === "app_review" && request.preCleared ? (
-          docked ? (
-            <PreClearedAppReview
-              key={request.id}
-              request={request}
-              target={threadRef}
-              onRefresh={refresh}
-              listRevision={listRevision}
-              onSendAppMessage={onSendAppMessage}
-            />
-          ) : null
-        ) : (
+        isPreClearedAppReview(request) ? null : (
           <TimelineAppApprovalCard
             key={request.id}
             request={request}
             threadRef={threadRef}
             onRefresh={refresh}
             onSendAppMessage={onSendAppMessage}
+            now={now}
           />
         ),
       )}

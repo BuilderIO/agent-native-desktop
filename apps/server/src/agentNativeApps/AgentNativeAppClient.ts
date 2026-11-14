@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Random from "effect/Random";
+import { redactTurnGrant } from "./turnGrantRedaction.ts";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -40,27 +41,30 @@ export class AgentNativeAppError extends Schema.TaggedError<AgentNativeAppError>
       "arguments_too_large",
     ]),
     message: Schema.String,
+    outcomeUnknown: Schema.optional(Schema.Boolean),
   },
 ) {}
+
+const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 
 const appError = (kind: AgentNativeAppError["kind"], message: string) =>
   new AgentNativeAppError({ kind, message });
 
 // One round trip to an app: short enough that a stalled app cannot outlive the caller's budget.
 export const REQUEST_TIMEOUT_MS = 10_000;
+const TOOL_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * A stalled or refused app must say what happened in words a person can read. Node's own abort
  * message ("The operation was aborted due to timeout") names neither the app nor the wait, and the
  * agent turned that into "temporary error" for Steve (M5), so the wait is spelled out here.
  */
-export function unreachableMessage(cause: unknown): string {
+export function unreachableMessage(cause: unknown, timeoutMs = REQUEST_TIMEOUT_MS): string {
   const name =
     typeof cause === "object" && cause !== null && "name" in cause ? String(cause.name) : "";
-  if (name === "TimeoutError")
-    return `The app did not answer within ${REQUEST_TIMEOUT_MS / 1000}s.`;
+  if (name === "TimeoutError") return `The app did not answer within ${timeoutMs / 1000}s.`;
   if (name === "AbortError")
-    return `The request to the app was cancelled after ${REQUEST_TIMEOUT_MS / 1000}s.`;
+    return `The request to the app was cancelled after ${timeoutMs / 1000}s.`;
   if (cause instanceof Error && cause.message.length > 0) return cause.message;
   return "The app could not be reached.";
 }
@@ -193,23 +197,61 @@ export async function pollDeviceAuthorization(
 
 let nextRequestId = 1;
 
+async function validateGrant(
+  validate: () => Promise<boolean>,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(500)]);
+  if (deadline.aborted) return false;
+  return new Promise<boolean>((resolve) => {
+    const finish = (valid: boolean) => {
+      deadline.removeEventListener("abort", abort);
+      resolve(valid);
+    };
+    const abort = () => finish(false);
+    deadline.addEventListener("abort", abort, { once: true });
+    Promise.resolve().then(validate).then(finish, abort);
+  });
+}
+
 async function rpc(
   connection: AgentNativeAppConnection,
   method: string,
   params: unknown,
   fetchImpl: FetchLike,
   callerSignal?: AbortSignal,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  turnGrant?: string,
+  validateTurnGrant?: () => Promise<boolean>,
 ): Promise<unknown> {
-  const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal === undefined ? deadline : AbortSignal.any([deadline, callerSignal]);
   const body = JSON.stringify({ jsonrpc: "2.0", id: nextRequestId++, method, params });
+  const transportError = (cause: unknown, requestSent = true) =>
+    isAgentNativeAppError(cause)
+      ? new AgentNativeAppError({
+          kind: cause.kind,
+          message: String(redactTurnGrant(cause.message, turnGrant)),
+          ...(cause.outcomeUnknown === undefined ? {} : { outcomeUnknown: cause.outcomeUnknown }),
+        })
+      : new AgentNativeAppError({
+          kind: "unavailable",
+          message: String(redactTurnGrant(unreachableMessage(cause, timeoutMs), turnGrant)),
+          outcomeUnknown: requestSent && !callerSignal?.aborted && !(cause instanceof SyntaxError),
+        });
   let response: Response;
   // Once the edge has blocked us, a request that dies on the deadline is still the edge's fault,
   // not the app's: without this a retry interrupted mid-flight reports "the app did not answer".
   let blockedByEdge = false;
   for (let retries = 0; ; retries++) {
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason, false);
     try {
+      const granted =
+        method === "tools/call" &&
+        turnGrant !== undefined &&
+        validateTurnGrant !== undefined &&
+        (await validateGrant(validateTurnGrant, signal));
+      if (signal.aborted) throw transportError(signal.reason, false);
       response = await fetchImpl(connection.mcpUrl, {
         method: "POST",
         headers: {
@@ -217,16 +259,19 @@ async function rpc(
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+          ...(granted ? { "x-agent-native-turn-grant": turnGrant } : {}),
         },
         body,
         signal,
+        ...(granted ? { redirect: "error" } : {}),
       });
     } catch (error) {
+      const failure = transportError(error);
       if (blockedByEdge && !callerSignal?.aborted)
-        throw appError("unavailable", LABS_EDGE_BLOCKED_MESSAGE);
-      throw error;
+        throw new AgentNativeAppError({ ...failure, message: LABS_EDGE_BLOCKED_MESSAGE });
+      throw failure;
     }
-    signal.throwIfAborted();
+    if (signal.aborted) throw transportError(signal.reason);
     if (!isLabsEdgeBlock(connection.mcpUrl, response.status, response.headers)) break;
     blockedByEdge = true;
     // Release the page body before waiting; the next attempt opens its own connection.
@@ -249,7 +294,12 @@ async function rpc(
     throw appError("unauthorized", "The app's sign-in expired or was revoked.");
   if (response.status === 403) throw appError("forbidden", "The app denied access (HTTP 403).");
   if (!response.ok) throw appError("unavailable", `The app returned HTTP ${response.status}.`);
-  const reply = (await readJson(response)) as {
+  const reply = redactTurnGrant(
+    await readJson(response).catch((error: unknown) => {
+      throw transportError(error);
+    }),
+    turnGrant,
+  ) as {
     result?: unknown;
     error?: { message?: unknown };
   } | null;
@@ -338,6 +388,8 @@ export async function callAppTool(
   args: unknown,
   fetchImpl: FetchLike = fetch,
   signal?: AbortSignal,
+  turnGrant?: string,
+  validateTurnGrant?: () => Promise<boolean>,
 ): Promise<AppToolCallResult> {
   const result = (await rpc(
     connection,
@@ -345,6 +397,9 @@ export async function callAppTool(
     { name, arguments: args ?? {} },
     fetchImpl,
     signal,
+    TOOL_CALL_TIMEOUT_MS,
+    turnGrant,
+    validateTurnGrant,
   )) as {
     content?: unknown;
     isError?: unknown;

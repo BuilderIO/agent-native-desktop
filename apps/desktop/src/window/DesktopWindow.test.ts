@@ -179,6 +179,7 @@ function makeFakeBrowserWindow() {
     isMinimized: window.isMinimized,
     loadURL: window.loadURL,
     maximize: window.maximize,
+    focusContents: webContents.focus,
     openDevTools: webContents.openDevTools,
     reload: webContents.reload,
     reloadIgnoringCache: webContents.reloadIgnoringCache,
@@ -587,8 +588,9 @@ describe("DesktopWindow", () => {
           yield* desktopWindow.activate;
           assert.equal(yield* Ref.get(createCount), 2);
           yield* Ref.set(mainWindow, Option.none());
-          yield* desktopWindow.dispatchMenuAction("new-thread");
+          yield* desktopWindow.dispatchMenuAction("chat.new");
           assert.equal(yield* Ref.get(createCount), 3);
+          assert.equal(fakeWindow.focusContents.mock.calls.length, 1);
         }).pipe(Effect.provide(layer));
       }),
   );

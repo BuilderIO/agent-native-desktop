@@ -1,3 +1,7 @@
+import type { AppActionApprovalSummary } from "@t3tools/contracts";
+
+export { describeAppActionApproval, describeAppTool } from "@t3tools/shared/appActionApproval";
+
 export const appActionApprovalMessage = (
   decision: "approve" | "deny",
   tool: string,
@@ -116,3 +120,7 @@ export const createApprovalRefreshKey = <Entry>(
     return result;
   };
 };
+
+export const visibleAppActionApprovals = (
+  approvals: ReadonlyArray<AppActionApprovalSummary> | undefined,
+) => approvals?.filter((approval) => !approval.preCleared) ?? [];
