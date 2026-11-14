@@ -43,7 +43,10 @@ const compile = async (file: string) => {
 // Lint reports most compiler bailouts, but not every one (try/finally, throw
 // inside try). A skipped file still builds, just unmemoized, so check the output.
 describe("React Compiler coverage", () => {
-  it.each(webSourceFiles.filter((file) => !slowFiles.has(file) && !optedOutFiles.has(file)))("compiles %s", compile);
+  it.each(webSourceFiles.filter((file) => !slowFiles.has(file) && !optedOutFiles.has(file)))(
+    "compiles %s",
+    compile,
+  );
   // oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- CPU-bound compile of a huge file, not a hidden wait.
   it.each([...slowFiles])("compiles %s", compile, 60_000);
 });
