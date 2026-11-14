@@ -9,10 +9,15 @@ import type { WebViewEvaluator } from "../workspace-apps/webViewEvaluator";
 import { createMobileBridgeAdapter } from "./adapter";
 import { createNativeBridge, isHostedAppUrl } from "./protocol";
 
-function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebViewEvaluator) {
+function createWebViewBridge(
+  baseUrl: string,
+  loadId: number,
+  evaluator: WebViewEvaluator,
+  returnPath: string,
+) {
   let node: WebView<object> | null = null;
   let currentUrl = "";
-  const adapter = createMobileBridgeAdapter(baseUrl);
+  const adapter = createMobileBridgeAdapter(baseUrl, returnPath);
   const session = `${loadId}.${randomUUID()}`;
   const bridge = createNativeBridge({
     baseUrl,
@@ -27,10 +32,12 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
   });
   return {
     start() {
+      const unsubscribe = adapter.subscribe((event) => bridge.emit(event));
       const listener = AppState.addEventListener("change", (appState) =>
         bridge.emit({ capability: "lifecycle", value: { appState } }),
       );
       return () => {
+        unsubscribe();
         listener.remove();
         bridge.dispose();
         adapter.reset();
@@ -61,10 +68,15 @@ function createWebViewBridge(baseUrl: string, loadId: number, evaluator: WebView
   };
 }
 
-export function useNativeBridge(baseUrl: string, loadId: number, evaluator: WebViewEvaluator) {
+export function useNativeBridge(
+  baseUrl: string,
+  loadId: number,
+  evaluator: WebViewEvaluator,
+  returnPath: string,
+) {
   const controller = useMemo(
-    () => createWebViewBridge(baseUrl, loadId, evaluator),
-    [baseUrl, loadId, evaluator],
+    () => createWebViewBridge(baseUrl, loadId, evaluator, returnPath),
+    [baseUrl, loadId, evaluator, returnPath],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the WebView bridge to native lifecycle and releases document listeners
   useEffect(() => controller.start(), [controller]);

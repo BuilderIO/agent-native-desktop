@@ -51,6 +51,8 @@ import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-
 import { environmentThreadShells } from "./state/threads";
 import { environmentShell } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
+import { NativeBridgeTestScreen } from "./features/native-bridge/NativeBridgeTestScreen";
+import { restoreNativeAppLink } from "./features/native-bridge/nativeAppLinks";
 import { shouldHandleAppLink, restoreDraftLinkState } from "./lib/appLinking";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -110,6 +112,7 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
+  restoreNativeAppLink(path);
   return pipe(
     getStateFromPath(path, options),
     (state) => restoreDraftLinkState(state, path),
@@ -209,6 +212,8 @@ function SplashScreenCoordinator() {
 }
 
 export default function App() {
+  if (__DEV__ && process.env.EXPO_PUBLIC_NATIVE_BRIDGE_TEST === "1")
+    return <NativeBridgeTestScreen />;
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <CloudAuthProvider>

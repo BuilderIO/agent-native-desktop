@@ -143,6 +143,8 @@ export function createNativeBridge(options: {
       try {
         const caps = await options.adapter.capabilities();
         if (closed || epoch !== callEpoch) return true;
+        if (method !== "getCapabilities" && !caps.methods.includes(method))
+          throw new BridgeError("UNSUPPORTED", "This method is unavailable in this build or OS.");
         const capability = method.split(".")[0];
         if (
           capability &&

@@ -3,7 +3,8 @@
 Hosted apps use `window.agentNativeNative` (or the typed accessor exported by
 `@agent-native/shell/nativeBridge`). The [contract](../../packages/contracts/src/nativeBridge.ts)
 defines every method, input, result, capability, permission and error. Call
-`getCapabilities()` first: unsupported namespaces return `UNSUPPORTED`, never a
+`getCapabilities()` first: its method list distinguishes partial namespaces;
+unsupported namespaces return `UNSUPPORTED`, never a
 simulated success. OS support, build entitlements and user permission are distinct.
 
 ## Boundary and flow
@@ -54,7 +55,8 @@ instead of silently deleting unacknowledged audio.
 
 Optional upload uses native background URLSession file-upload tasks, a same-origin
 HTTPS endpoint and bearer token supplied at start. No JS wake-up is required.
-Each PUT carries recording/chunk ids for server deduplication; server 2xx alone
+Each PUT carries `X-Recording-Id`, `X-Chunk-Id` and `X-Chunk-Index` for
+deduplication and ordering; server 2xx alone
 acknowledges upload. iOS controls scheduling, retries and termination behavior;
 force-quit stops capture and may cancel transfers. Tokens stay out of manifests,
 events and logs. Redirects are unsuitable for bearer upload endpoints: background
