@@ -4,6 +4,7 @@ import {
   readMeetingIdentity,
   MeetingIdentityRevokedError,
   MeetingIdentityRefusedError,
+  MeetingIdentityUnavailableError,
 } from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
@@ -339,6 +340,14 @@ export function createMeetingFlow(options: {
               ) {
                 log("identity: the session changed owner; discarding the recording");
                 void cleanup(run, true).then(() => report(error), report);
+                return;
+              }
+              // A check nobody answered is not a failed call. The capture is local and healthy, so
+              // the recording keeps running and the check is retried on its own interval: a laptop
+              // that sleeps, roams Wi-Fi or loses its VPN must not lose the rest of the meeting.
+              // Only a definite answer from the session (a refusal, or another owner) can end a call.
+              if (error instanceof MeetingIdentityUnavailableError) {
+                log("identity: check unavailable; keeping the recording");
                 return;
               }
               run.identityFailures = (run.identityFailures ?? 0) + 1;

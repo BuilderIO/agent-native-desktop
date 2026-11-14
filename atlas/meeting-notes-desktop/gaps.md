@@ -199,3 +199,17 @@ Related helper contract, corrected here: the helper used to emit a level only wh
 window (`MeetingLevels::paired()`), so a stalled system tap silenced the microphone level for the rest of the call.
 Each channel now reports on its own and the other side falls back to its last value/silence, matching the app-side
 meter's single gain `max(microphone, system)`.
+
+### A recording no longer ends because a status check went unanswered (11-13)
+
+The 30 s identity poll tolerates three consecutive failures, and the third one paused the recording: `pause()` stopped
+the level stream, suspended the recording and stopped the helper, then the failure reached the widget's terminal error
+state - the meter clearing first, then the `!` badge (`flow.ts:341-352`, `pause` at `flow.ts:96-104`). The counted
+failures included `MeetingIdentityUnavailableError`, which is the "nobody answered" case: a timeout, a 5xx, an
+unreadable body, a laptop that slept or roamed Wi-Fi mid-call. That is not the session saying the person went away, and
+the capture is local, so the call was ending for a reason unrelated to the meeting.
+
+Now only a definite answer from the session counts toward the pause: a refusal (401/403, which also fails the uploads)
+still retries and still pauses after three, a changed owner or a sign-out still revokes at once, and an unanswered check
+only logs `identity: check unavailable; keeping the recording` and retries on its next interval. Same shape as the upload
+retry rule: no answer is not a dead call, and the widget is told only when something is actually refused.
