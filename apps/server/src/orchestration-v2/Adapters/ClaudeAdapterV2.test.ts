@@ -5254,6 +5254,137 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect.each(["completed", "interrupted"] as const)(
+    "streams root text before its snapshot and settles once when %s",
+    (status) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("text-stream-attempt"),
+            text: "Answer briefly",
+            attachments: [],
+          }),
+        );
+        const stream = (event: unknown) =>
+          claudeSdkFrame({
+            type: "stream_event",
+            event,
+            parent_tool_use_id: null,
+            session_id: WAKE_NATIVE_SESSION,
+            uuid: "stream-text-frame",
+          });
+        const snapshot = (uuid: string, text: string) =>
+          claudeSdkFrame({
+            type: "assistant",
+            uuid,
+            session_id: WAKE_NATIVE_SESSION,
+            parent_tool_use_id: null,
+            message: {
+              id: "text-message",
+              model: "claude-haiku-5-5",
+              content: [{ type: "text", text }],
+            },
+          });
+        yield* harness.offerAndWait(
+          stream({ type: "message_start", message: { id: "text-message" } }),
+        );
+        yield* harness.offerAndWait(
+          stream({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "text", text: "" },
+          }),
+        );
+        yield* harness.offerAndWait(
+          stream({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "Hello " },
+          }),
+        );
+        yield* TestClock.adjust("50 millis");
+        assert.isTrue(
+          harness.events.some(
+            (event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.type === "assistant_message" &&
+              event.turnItem.streaming &&
+              event.turnItem.text === "Hello ",
+          ),
+        );
+        yield* harness.offerAndWait(
+          stream({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "world" },
+          }),
+        );
+        yield* harness.offerAndWait(snapshot("text-snapshot", "Hello world!"));
+        yield* harness.offerAndWait(snapshot("text-snapshot", "Hello world!"));
+        yield* harness.offerAndWait(stream({ type: "content_block_stop", index: 0 }));
+        yield* harness.offerAndWait(
+          stream({
+            type: "content_block_start",
+            index: 1,
+            content_block: { type: "text", text: "Next answer" },
+          }),
+        );
+        yield* harness.offerAndWait(stream({ type: "content_block_stop", index: 1 }));
+        yield* harness.offerAndWait(snapshot("second-text-snapshot", "Next answer!"));
+        yield* harness.offerAndWait(
+          stream({
+            type: "content_block_start",
+            index: 2,
+            content_block: { type: "text", text: "Partial" },
+          }),
+        );
+        yield* harness.offerAndWait(
+          makeResultFrame({
+            uuid: "text-result",
+            result: "",
+            ...(status === "interrupted" ? { terminalReason: "aborted_streaming" as const } : {}),
+          }),
+        );
+        assert.equal((yield* Queue.take(harness.terminalReceipts)).status, status);
+        const latest = new Map(
+          harness.events.flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "assistant_message"
+              ? [[event.turnItem.id, event.turnItem] as const]
+              : [],
+          ),
+        );
+        assert.deepEqual(
+          [...latest.values()].map((item) => item.text),
+          ["Hello world!", "Next answer!", "Partial"],
+        );
+        assert.equal(new Set([...latest.values()].map((item) => item.ordinal)).size, 3);
+        for (const item of latest.values()) {
+          assert.isFalse(item.streaming);
+          assert.isNotNull(item.completedAt);
+        }
+        const messages = new Map(
+          harness.events.flatMap((event) =>
+            event.type === "message.updated" && event.message.role === "assistant"
+              ? [[event.message.id, event.message] as const]
+              : [],
+          ),
+        );
+        assert.deepEqual(
+          [...messages.values()].map((message) => message.text),
+          ["Hello world!", "Next answer!", "Partial"],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
+      ),
+  );
+
   // regression: #15892 non-execution metadata is carried through, not guessed from result text
   it.effect.each(["cancelled", "denied", "permission_denied", undefined])(
     "preserves native tool non-execution metadata %s without inferring a denial from text",

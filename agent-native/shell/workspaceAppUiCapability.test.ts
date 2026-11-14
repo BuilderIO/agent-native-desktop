@@ -81,7 +81,11 @@ async function mountCapability(shown = true, url = baseUrl) {
     await import("./workspaceAppUiCapability");
   const shownRef = { current: shown };
   const settlingRef = { current: undefined };
-  vi.mocked(useRef).mockReturnValueOnce(shownRef).mockReturnValueOnce(settlingRef);
+  const refreshRef = { current: undefined };
+  vi.mocked(useRef)
+    .mockReturnValueOnce(shownRef)
+    .mockReturnValueOnce(settlingRef)
+    .mockReturnValueOnce(refreshRef);
   vi.mocked(useLayoutEffect).mockClear();
   const guest = Object.assign(new EventTarget(), {
     executeJavaScript: vi.fn(() => Promise.resolve(true)),
@@ -98,7 +102,10 @@ async function mountCapability(shown = true, url = baseUrl) {
     guest,
     setShown(shown: boolean) {
       vi.mocked(useLayoutEffect).mockClear();
-      vi.mocked(useRef).mockReturnValueOnce(shownRef).mockReturnValueOnce(settlingRef);
+      vi.mocked(useRef)
+        .mockReturnValueOnce(shownRef)
+        .mockReturnValueOnce(settlingRef)
+        .mockReturnValueOnce(refreshRef);
       useWorkspaceAppUiCapability(url, { current: guest }, "persist:test", shown);
       vi.mocked(useLayoutEffect).mock.calls[0]![0]();
     },
@@ -179,7 +186,7 @@ it("never executes guest code while hidden and mints once when shown", async () 
     await vi.advanceTimersByTimeAsync(30_000);
     expect(pane.guest.executeJavaScript).not.toHaveBeenCalled();
     pane.setShown(true);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await Promise.resolve();
     expect(pane.guest.executeJavaScript).toHaveBeenCalledTimes(1);
     expect(pane.guest.reload).toHaveBeenCalledTimes(1);
   } finally {

@@ -206,6 +206,125 @@ describe("workspace app per-guest cache", () => {
     ...overrides,
   });
 
+  async function preloadSetup() {
+    const app = await setup(undefined, undefined, perGuestNative());
+    const events = new EventTarget();
+    const idle = new Map<number, IdleRequestCallback>();
+    let idleId = 0;
+    Object.assign(window, {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      setTimeout,
+      clearTimeout,
+      requestIdleCallback: (callback: IdleRequestCallback) => {
+        idle.set(++idleId, callback);
+        return idleId;
+      },
+      cancelIdleCallback: (id: number) => idle.delete(id),
+    });
+    vi.stubGlobal("document", {
+      readyState: "complete",
+      visibilityState: "visible",
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    });
+    return { app, events, idle };
+  }
+
+  it("preloads the six catalog apps only on staggered idle callbacks without selecting one", async () => {
+    const { app, idle } = await preloadSetup();
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(app.useWorkspaceAppCache()).toHaveLength(0);
+      for (let count = 1; count <= 6; count++) {
+        vi.advanceTimersByTime(1500);
+        expect(app.useWorkspaceAppCache()).toHaveLength(count - 1);
+        const [id, callback] = [...idle][0]!;
+        idle.delete(id);
+        callback({ didTimeout: false, timeRemaining: () => 50 });
+        expect(app.useWorkspaceAppCache()).toHaveLength(count);
+        expect(app.useWorkspaceApp()).toBeNull();
+        expect(app.selection()).toBeUndefined();
+      }
+      expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual([
+        "meeting-notes",
+        "slides",
+        "analytics",
+        "tasks",
+        "calendar",
+        "mail",
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+      stop();
+      const retained = app.useWorkspaceAppCache()[0];
+      await app.openWorkspaceApp(app.entries[0]!);
+      expect(app.useWorkspaceAppCache().at(-1)?.guestId).toBe(retained?.guestId);
+
+      app.startWorkspaceAppPreload();
+      vi.advanceTimersByTime(1500);
+      await app.openWorkspaceApp(app.entries[1]!);
+      expect(idle.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["open", "environment", "memory", "input", "unmount"])(
+    "cancels queued preloads on %s without disturbing retained guests",
+    async (reason) => {
+      const { app, events, idle } = await preloadSetup();
+      vi.useFakeTimers();
+      window.setTimeout = setTimeout;
+      window.clearTimeout = clearTimeout;
+      try {
+        const stop = app.startWorkspaceAppPreload();
+        vi.advanceTimersByTime(1500);
+        if (reason === "open") await app.openWorkspaceApp(app.entries[3]!);
+        if (reason === "environment")
+          app.setWorkspaceAppEnvironment(
+            "next" as NonNullable<Parameters<typeof app.setWorkspaceAppEnvironment>[0]>,
+          );
+        if (reason === "memory") await app.evictHiddenWorkspaceApps();
+        if (reason === "input") events.dispatchEvent(new Event("pointerdown"));
+        if (reason === "unmount") stop();
+        expect(idle.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(app.useWorkspaceAppCache()).toHaveLength(reason === "open" ? 1 : 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("waits for window visibility and never evicts a guest to preload", async () => {
+    const { app, events, idle } = await preloadSetup();
+    Object.assign(document, { visibilityState: "hidden" });
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      Object.assign(document, { visibilityState: "visible" });
+      events.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(1500);
+      expect(idle.size).toBe(1);
+      stop();
+      for (const entry of app.entries.slice(0, 6)) await app.openWorkspaceApp(entry);
+      const before = app.useWorkspaceAppCache();
+      app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(app.useWorkspaceAppCache()).toBe(before);
+      expect(idle.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retains opened guests and switches without close IPC", async () => {
     const closeAll = vi.fn(async () => true);
     const closeGuest = vi.fn(async () => true);
@@ -807,6 +926,8 @@ it("hides an app without closing its guest, then supports full-page sidebar and 
   await app.openWorkspaceApp(entry, "fullPage");
   expect(app.useWorkspaceApp()).toEqual(entry);
   expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(false);
+  expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   app.hideWorkspaceApp();
   expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
   expect(app.currentWorkspaceAppMode()).toBe("panel");
@@ -923,4 +1044,99 @@ it("keeps rendered screen readiness separate from background requests", async ()
   const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
   expect(screen.busy).toBe(false);
   expect(screen.contentKey).toContain("Focus time");
+});
+
+it("keeps same-view opens idle, refines in place, and fences a superseded navigation", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = `${entry.url}/home?folder=drafts&account=steve%40example.com`;
+  const executeJavaScript = vi.fn(async (_script: string) => undefined);
+  const loadURL = vi.fn(async () => undefined);
+  const guest = { getURL: () => url, executeJavaScript, loadURL };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`)).toBe(true);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("account=steve%40example.com");
+  expect(loadURL).not.toHaveBeenCalled();
+  url = "https://accounts.google.com/signin";
+  await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(await app.showWorkspaceAppBesideChat(entry, entry.url.replace("mail-2", "tasks-2"))).toBe(
+    false,
+  );
+  const first = app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`);
+  const second = app.showWorkspaceAppBesideChat(entry);
+  expect(await first).toBe(false);
+  expect(await second).toBe(true);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+});
+
+it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("intent-environment");
+  const otherEnvironment = EnvironmentId.make("other-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  expect(app.routeWorkspaceAppIntent("show my tasks", otherEnvironment)).toBeNull();
+  expect(app.useWorkspaceApp()).toBeNull();
+  const view = app.routeWorkspaceAppIntent("show my tasks", environmentId);
+  expect(view?.url).toBe("https://labs.agent-native.com/tasks-2/my-issues");
+  await Promise.resolve();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  expect(app.routeWorkspaceAppIntent("tell me a joke", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  app.setWorkspaceAppMode("fullPage");
+  expect(app.routeWorkspaceAppIntent("show my calendar", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  vi.stubGlobal("desktopBridge", undefined);
+  expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  vi.doMock("./useWorkspaceAppEntries", () => ({
+    workspaceAppEntries: () => [],
+    subscribeWorkspaceApps: () => () => {},
+  }));
+  const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  unavailable.setWorkspaceAppEnvironment(environmentId);
+  expect(unavailable.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  expect(unavailable.useWorkspaceApp()).toBeNull();
+});
+
+it("delivers a view requested while the retained guest is still attaching", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = "about:blank";
+  let ready: (() => void) | undefined;
+  let navigated!: () => void;
+  const navigation = new Promise<void>((resolve) => {
+    navigated = resolve;
+  });
+  const executeJavaScript = vi.fn(async (_script: string) => {
+    navigated();
+  });
+  const guest = {
+    getURL: () => url,
+    executeJavaScript,
+    addEventListener: (_name: string, listener: () => void) => {
+      ready = listener;
+    },
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  url = `${entry.url}/home`;
+  ready?.();
+  await navigation;
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("folder=drafts");
 });
