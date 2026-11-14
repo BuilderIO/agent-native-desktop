@@ -55,6 +55,27 @@ type CapabilityGuest = HTMLElement & {
   reload?: () => void;
 };
 
+const capabilitySettling = new WeakMap<HTMLElement, Promise<void>>();
+
+export async function workspaceAppCapabilitySettled(
+  guest: HTMLElement,
+  timeoutMs = 10_000,
+): Promise<void> {
+  const pending = capabilitySettling.get(guest);
+  if (!pending) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, timeoutMs));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Mints on each load while the pane is visible, reloads once after the first mint so the page's
  * first reads carry it, and re-mints shortly before the 10-minute capability lapses. A hidden pane
@@ -77,17 +98,49 @@ export function useWorkspaceAppUiCapability(
     const code = `(${mintWorkspaceAppUiCapability.toString()})(${JSON.stringify(baseUrl)}, ${JSON.stringify(CAPABILITY_PATH)})`;
     let reloaded = false;
     let mintedAt: number | null = null;
+    let minting = false;
+    let active = true;
+    let finishSettling: (() => void) | undefined;
+    const beginSettling = () => {
+      let resolve!: () => void;
+      const pending = new Promise<void>((done) => {
+        resolve = done;
+      });
+      const finish = () => {
+        clearTimeout(timer);
+        guest.removeEventListener("dom-ready", finish);
+        if (capabilitySettling.get(guest) === pending) capabilitySettling.delete(guest);
+        resolve();
+      };
+      const timer = setTimeout(finish, 10_000);
+      capabilitySettling.set(guest, pending);
+      finishSettling = finish;
+      return finish;
+    };
     const mint = async () => {
-      if (!shownRef.current) return;
+      if (!shownRef.current || minting) return;
+      minting = true;
+      const finish = reloaded ? undefined : beginSettling();
       try {
-        if ((await guest.executeJavaScript?.(code)) !== true) return;
+        const minted = await guest.executeJavaScript?.(code);
+        if (!active || minted !== true) {
+          finish?.();
+          return;
+        }
         mintedAt = Date.now();
         if (!reloaded) {
           reloaded = true;
+          // The original document can still finish loading while the mint is in flight.
+          // Only the next dom-ready belongs to the reload.
+          if (finish && guest.reload) guest.addEventListener("dom-ready", finish, { once: true });
+          else finish?.();
           guest.reload?.();
         }
       } catch {
+        finish?.();
         // The guest is not attached yet; the next dom-ready or tick mints again.
+      } finally {
+        minting = false;
       }
     };
     const tick = () => {
@@ -96,8 +149,10 @@ export function useWorkspaceAppUiCapability(
     guest.addEventListener("dom-ready", mint);
     const timer = setInterval(tick, CHECK_MS);
     return () => {
+      active = false;
       guest.removeEventListener("dom-ready", mint);
       clearInterval(timer);
+      finishSettling?.();
     };
   }, [baseUrl, guestRef, partition]);
 }

@@ -29,6 +29,7 @@ vi.mock("react", async (importOriginal) => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.doUnmock("./useWorkspaceAppEntries");
+  vi.doUnmock("./workspaceAppUiCapability");
 });
 
 async function setup(
@@ -814,6 +815,21 @@ it("hides an app without closing its guest, then supports full-page sidebar and 
 it.each([0, 1])(
   "settles a cold no-path pane with %i pending reads before judging rendering",
   async (pendingRequests) => {
+    let resolveCapability!: () => void;
+    let resolveWaiting!: () => void;
+    const capability = new Promise<void>((resolve) => {
+      resolveCapability = resolve;
+    });
+    const waiting = new Promise<void>((resolve) => {
+      resolveWaiting = resolve;
+    });
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: () => {
+        resolveWaiting();
+        return capability;
+      },
+    }));
     const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
     const entry = app.entries.find((entry) => entry.appId === "calendar")!;
     await app.openWorkspaceApp(entry, "panel");
@@ -849,7 +865,11 @@ it.each([0, 1])(
       ],
       removeEventListener: vi.fn(),
     });
-    const result = await app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url });
+    const pending = app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url });
+    await waiting;
+    expect(executeJavaScript).not.toHaveBeenCalled();
+    resolveCapability();
+    const result = await pending;
     expect(settled).toBe(true);
     expect(result).toMatchObject({ app: "calendar", title: "Calendar" });
     expect(result).not.toHaveProperty("status", "error");
