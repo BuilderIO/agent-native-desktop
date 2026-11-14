@@ -100,11 +100,12 @@ export function classifyAppIntent(
       text,
     )
   ) {
-    if (/\b(?:draft|drafts|reply)\b/.test(text))
+    const viewText = text.replace(/\b(?:don't|do not|never)\b[^.!?;—]*/g, "");
+    if (/\b(?:draft|drafts|reply)\b/.test(viewText))
       return intent("mail", "drafts", "/home?folder=drafts");
-    if (/\b(?:compose|write|new|send)\b/.test(text))
+    if (/\b(?:compose|write|new|send)\b/.test(viewText))
       return intent("mail", "compose", "/home?compose=1");
-    const sender = text
+    const sender = viewText
       .match(/\bfrom\s+([\p{L}\p{N}@._+'-]+(?: [\p{L}'-]+){0,2})/u)?.[1]
       ?.split(/\s+(?:about|regarding|in|this|last|today|yesterday|please)\b/)[0];
     if (sender) return intent("mail", "search", `/search/${encodeURIComponent(`from:${sender}`)}`);
