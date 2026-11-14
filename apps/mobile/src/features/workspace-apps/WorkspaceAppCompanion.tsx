@@ -1,7 +1,7 @@
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useIsFocused } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
@@ -95,9 +95,7 @@ function CompanionPanel(props: {
   readonly latestReply: string | null;
 }) {
   const { companionKey: key, companion } = props;
-  const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
   const [evaluator] = useState(() => createWebViewEvaluator());
   const [notice, setNotice] = useState<string | null>(null);
   const googleInFlight = useRef(false);
@@ -137,17 +135,20 @@ function CompanionPanel(props: {
   const expanded = companion.mode === "full";
   const bar = companion.mode === "bar" || props.keyboardVisible;
   const top = expanded && !bar ? insets.top : props.top + PEEK_GAP;
-  const available = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
   // Partial leaves the chat visible below the app.
-  const height = expanded ? available : Math.round(available * PARTIAL_FRACTION);
+  const height = expanded ? "100%" : `${Math.round(PARTIAL_FRACTION * 100)}%`;
   const origin = new URL(companion.baseUrl).origin;
   return (
-    <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
+    <View
+      pointerEvents="box-none"
+      className="absolute inset-x-0 z-20"
+      style={{ top, bottom: props.bottomReserve + BOTTOM_GAP }}
+    >
       {bar ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Show ${companion.name}`}
-          onPress={() => setCompanionMode(key, "peek")}
+          onPress={() => setCompanionMode(key, "full")}
           className="mx-3 h-9 flex-row items-center gap-2 self-start rounded-full border border-border bg-sheet px-3.5"
         >
           <AppGlyph icon={findIcon(companion.baseUrl)} size={14} />
@@ -170,7 +171,11 @@ function CompanionPanel(props: {
       >
         {expanded ? (
           <View className="h-11 flex-row items-center gap-2 border-b border-border px-2">
-            <HeaderButton label="Back" symbol="chevron.left" onPress={() => navigation.goBack()} />
+            <HeaderButton
+              label="Back to chat"
+              symbol="chevron.left"
+              onPress={() => setCompanionMode(key, "bar")}
+            />
             <AppGlyph icon={findIcon(companion.baseUrl)} size={18} />
             <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
               {companion.name}
@@ -188,14 +193,22 @@ function CompanionPanel(props: {
             <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
           </View>
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Collapse ${companion.name}`}
-            onPress={() => setCompanionMode(key, "bar")}
-            className="h-5 items-center justify-center"
-          >
-            <View className="h-1 w-9 rounded-full bg-border" />
-          </Pressable>
+          <View className="h-9 flex-row items-center px-2">
+            <View className="size-8" />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Collapse ${companion.name}`}
+              onPress={() => setCompanionMode(key, "bar")}
+              className="h-9 flex-1 items-center justify-center"
+            >
+              <View className="h-1 w-9 rounded-full bg-border" />
+            </Pressable>
+            <HeaderButton
+              label="Expand"
+              symbol="arrow.up.left.and.arrow.down.right"
+              onPress={() => setCompanionMode(key, "full")}
+            />
+          </View>
         )}
         <WebView<object>
           key={companion.loadId}

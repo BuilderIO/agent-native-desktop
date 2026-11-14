@@ -37,7 +37,7 @@ function ChatChips(props: { readonly top: number; readonly onNewChat?: () => voi
   return (
     <View
       pointerEvents="box-none"
-      className="absolute left-3 z-20 flex-row gap-2"
+      className="absolute right-3 z-20 flex-row gap-2"
       style={{ top: props.top }}
     >
       <Pressable
