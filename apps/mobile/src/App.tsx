@@ -94,6 +94,8 @@ import {
 import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
+import { WorkspaceAppWarmHost } from "./features/workspace-apps/WorkspaceAppWarmHost";
+import { installWorkspaceAppWarmUp } from "./features/workspace-apps/warmRuntime";
 
 import "../global.css";
 
@@ -191,6 +193,7 @@ const appServiceDisposers = [
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
+  installWorkspaceAppWarmUp(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
@@ -245,6 +248,7 @@ function AppContent() {
                 <Dialog.Host />
                 <ThreadArrangementHost />
                 <ProjectChipIconRasterizer />
+                <WorkspaceAppWarmHost />
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />

@@ -25,7 +25,11 @@ export class AgentNativeAuthError extends Error {}
 
 export const readToken = () => SecureStore.getItemAsync(TOKEN_KEY);
 export const saveToken = (token: string) => SecureStore.setItemAsync(TOKEN_KEY, token);
-export const clearToken = () => SecureStore.deleteItemAsync(TOKEN_KEY);
+export const clearToken = () =>
+  SecureStore.deleteItemAsync(TOKEN_KEY).then(() => {
+    // Imported on demand: the warm-up module itself reads the token from this file.
+    void import("../workspace-apps/warmRuntime").then((warmUp) => warmUp.onAgentNativeSignedOut());
+  });
 
 /** Google sign-in in the system browser; resolves true once a session token is stored. */
 export async function signInToAgentNative(): Promise<boolean> {
@@ -35,6 +39,8 @@ export async function signInToAgentNative(): Promise<boolean> {
   if (token === null) return false;
   await saveToken(token);
   resetClient();
+  // Imported on demand: the warm-up module itself reads the token from this file.
+  void import("../workspace-apps/warmRuntime").then((warmUp) => warmUp.onAgentNativeSignedIn());
   return true;
 }
 
