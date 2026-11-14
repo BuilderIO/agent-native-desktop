@@ -6,17 +6,18 @@ import * as SecureStore from "expo-secure-store";
 import { signInWithGoogle } from "../workspace-apps/googleSignIn";
 import {
   installAbortSignalAny,
-  installLocationAndUrlShims,
+  installUrlCanParse,
+  installWindowEventStubs,
   installTextDecoderStreamMarker,
   withDecodedEventStream,
 } from "./streamShims";
 
 installAbortSignalAny();
-installLocationAndUrlShims("https://chat.agent-native.com");
+installUrlCanParse();
 installTextDecoderStreamMarker();
 
 /** Agent Native's hosted chat: the default backend, with no server of your own. */
-export const AGENT_NATIVE_URL = "https://chat.agent-native.com";
+export const AGENT_NATIVE_URL = "https://labs.agent-native.com/dispatch";
 const CHAT_PATH = "/_agent-native/agent-chat";
 const TOKEN_KEY = "agent-native-chat-session";
 
@@ -51,7 +52,10 @@ async function transportFetch(
   input: Parameters<typeof expoFetch>[0],
   init?: Parameters<typeof expoFetch>[1],
 ) {
-  const response = await expoFetch(input, init);
+  // Without window.location the client falls back to a bare path for its status check.
+  const target =
+    typeof input === "string" && input.startsWith("/") ? `${AGENT_NATIVE_URL}${input}` : input;
+  const response = await expoFetch(target, init);
   if (response.ok || response.status === 404) return withDecodedEventStream(response);
   if (response.status === 401) throw new AgentNativeAuthError("Sign in to chat");
   const body = await response
@@ -77,6 +81,7 @@ let client: AgentKitController | null = null;
 
 export function chatClient(): AgentKitController {
   if (client) return client;
+  installWindowEventStubs(new URL(AGENT_NATIVE_URL).origin);
   const transport = createAgentNativeAgentKitTransport({
     apiUrl: `${AGENT_NATIVE_URL}${CHAT_PATH}`,
     fetch: transportFetch,
