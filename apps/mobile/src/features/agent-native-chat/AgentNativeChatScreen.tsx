@@ -20,6 +20,7 @@ import {
 import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+import { setChatBackend } from "./chatBackend";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
@@ -30,6 +31,36 @@ const DRAFT_KEY = "agent-native:chat";
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
 
 const noop = () => {};
+
+/** Switches the Chats tab to your own servers. */
+function ChatChips(props: { readonly top: number; readonly onNewChat?: () => void }) {
+  return (
+    <View
+      pointerEvents="box-none"
+      className="absolute left-3 z-20 flex-row gap-2"
+      style={{ top: props.top }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Use your own servers"
+        onPress={() => setChatBackend("servers")}
+        className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
+      >
+        <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
+      </Pressable>
+      {props.onNewChat ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New chat"
+          onPress={props.onNewChat}
+          className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
+        >
+          <Text className="text-xs font-t3-bold text-foreground">New chat</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 const noopAsync = async () => {};
 
 /** The native chat on Agent Native's hosted backend: the same thread screen, no server needed. */
@@ -61,6 +92,7 @@ export function AgentNativeChatScreen() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
+          <ChatChips top={insets.top + 8} />
           <Text className="text-center text-2xl font-t3-medium text-foreground">
             Chat with Agent Native
           </Text>
@@ -89,6 +121,7 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomClearance }}>
+        <ChatChips top={insets.top + 8} onNewChat={chat.newChat} />
         <ThreadDetailScreen
           canOperateThread
           selectedThread={thread}

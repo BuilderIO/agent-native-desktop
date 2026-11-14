@@ -53,12 +53,7 @@ function resolveWorkspaceTabsSelection(
 // One model per provider. Handlers on frozen screens keep stale closures, so
 // they read the current selection from the registry at call time.
 function createWorkspaceTabsModel() {
-  // The app opens on Builder's chat; servers and their chats are a tab away.
-  const initial: ReturnType<typeof initialWorkspaceTabsState> = {
-    ...initialWorkspaceTabsState(),
-    selectedTab: "builder",
-  };
-  const stored = Atom.make(initial);
+  const stored = Atom.make(initialWorkspaceTabsState());
   const scrollOffsets: Record<WorkspaceSearchTab, number> = {
     builder: 0,
     threads: 0,

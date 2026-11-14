@@ -8,6 +8,51 @@ const iso = (value: string | undefined) => {
   return new Date(Number.isNaN(parsed) ? Date.now() : parsed).toISOString();
 };
 
+/** A message the phone holds itself: the one just sent, or a note about what went wrong. */
+export function localFeedEntry(
+  id: string,
+  role: "user" | "assistant",
+  text: string,
+  threadId: string,
+): ThreadFeedEntry {
+  const createdAt = new Date().toISOString();
+  return {
+    type: "message",
+    id,
+    createdAt,
+    message: {
+      id: id as MessageId,
+      role,
+      text,
+      attachments: [],
+      runId: null,
+      streaming: false,
+      visibility: "local",
+      sourceThreadId: threadId as ThreadId,
+      createdAt,
+      updatedAt: createdAt,
+    },
+  };
+}
+
+/** What the latest failed run reported, if a run has failed. */
+export function failedRunMessage(thread: AgentThreadState): string | null {
+  const failed = Object.values(thread.runs)
+    .reverse()
+    .find((run) => run?.status === "failed");
+  const message = failed?.error?.message;
+  return failed ? (message ?? "The run failed.") : null;
+}
+
+/** The user messages the thread already holds, to tell which local sends it has caught up with. */
+export function userTexts(thread: AgentThreadState): string[] {
+  return thread.messages.flatMap((message) =>
+    message.role === "user"
+      ? [message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")]
+      : [],
+  );
+}
+
 /** The thread's messages as the native chat feed shows them. */
 export function threadToFeed(thread: AgentThreadState, threadId: string): ThreadFeedEntry[] {
   const running = thread.activeRunIds.some((runId) => {
