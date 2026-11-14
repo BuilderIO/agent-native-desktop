@@ -49,7 +49,7 @@ describe("classifyAppIntent", () => {
       "/search/from%3Asarah",
     ],
     ["any emails from Sarah?", "mail", "search", "/search/from%3Asarah"],
-    ["mail from Sarah Jones about Q4", "mail", "search", "/search/from%3Asarah%20jones"],
+    ["mail from Sarah Jones about Q4", "mail", "search", "/search/from%3A%22sarah%20jones%22"],
     ["email from sarah@example.com", "mail", "search", "/search/from%3Asarah%40example.com"],
     ["any e-mails from José?", "mail", "search", "/search/from%3Ajos%C3%A9"],
     ["draft a reply to Sarah", "mail", "drafts", "/home?folder=drafts"],

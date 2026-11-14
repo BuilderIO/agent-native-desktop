@@ -108,7 +108,10 @@ export function classifyAppIntent(
     const sender = viewText
       .match(/\bfrom\s+([\p{L}\p{N}@._+'-]+(?: [\p{L}'-]+){0,2})/u)?.[1]
       ?.split(/\s+(?:about|regarding|in|this|last|today|yesterday|please)\b/)[0];
-    if (sender) return intent("mail", "search", `/search/${encodeURIComponent(`from:${sender}`)}`);
+    if (sender) {
+      const query = `from:${sender.includes(" ") ? JSON.stringify(sender) : sender}`;
+      return intent("mail", "search", `/search/${encodeURIComponent(query)}`);
+    }
     return intent("mail", "inbox", "/home");
   }
 
