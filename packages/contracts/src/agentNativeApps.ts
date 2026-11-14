@@ -3,6 +3,16 @@ import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const TURN_GRANT_ALLOWLIST = [
   { app: "calendar", basePath: "/calendar-2", tools: ["list-events", "manage-event"] },
+  {
+    app: "mail",
+    basePath: "/mail-2",
+    tools: [
+      "manage-gmail-draft",
+      "manage-gmail-thread",
+      "get-mail-split-config",
+      "update-mail-split-config",
+    ],
+  },
 ] as const;
 
 export function isTurnGrantApp(app: string, baseUrl?: string): boolean {
