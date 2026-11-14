@@ -1,3 +1,4 @@
+import { routeWorkspaceAppIntent } from "@agent-native/shell";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -411,6 +412,7 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
+    source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -837,7 +839,11 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
-    const appView = appViewContextForSend(promptForSend);
+    const routedView =
+      source === "composer" && submissionIntent === "foreground" && !directAnnotation
+        ? routeWorkspaceAppIntent(promptForSend, environmentId)
+        : null;
+    const appView = appViewContextForSend(promptForSend, routedView);
     const sendSnapshot = snapshotComposerSend({
       prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,

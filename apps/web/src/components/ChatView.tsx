@@ -3034,7 +3034,7 @@ export default function ChatView(props: ChatViewProps) {
     composerRef.current.resetCursorState({ prompt: request.prompt, cursor: request.prompt.length });
     if (request.reveal) composerRef.current.focusAtEnd();
     if (!request.submit) return true;
-    return (await onSend()) === true;
+    return (await onSend(undefined, "auto", "foreground", undefined, "app")) === true;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes only the main adjacent composer to workspace guests, scoped to its environment
   useLayoutEffect(() => {
@@ -3066,7 +3066,7 @@ export default function ChatView(props: ChatViewProps) {
   const sendAppUpdate = async (prompt: string) => {
     promptRef.current = prompt;
     setComposerDraftPrompt(composerDraftTarget, prompt);
-    await onSend();
+    await onSend(undefined, "auto", "foreground", undefined, "app");
   };
   const sendAppUpdateStable = useStableCallback(sendAppUpdate);
   const sendPreviewAnnotation = (

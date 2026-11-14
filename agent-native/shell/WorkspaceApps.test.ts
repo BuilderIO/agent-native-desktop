@@ -807,6 +807,8 @@ it("hides an app without closing its guest, then supports full-page sidebar and 
   await app.openWorkspaceApp(entry, "fullPage");
   expect(app.useWorkspaceApp()).toEqual(entry);
   expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(false);
+  expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   app.hideWorkspaceApp();
   expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
   expect(app.currentWorkspaceAppMode()).toBe("panel");
@@ -923,4 +925,99 @@ it("keeps rendered screen readiness separate from background requests", async ()
   const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
   expect(screen.busy).toBe(false);
   expect(screen.contentKey).toContain("Focus time");
+});
+
+it("keeps same-view opens idle, refines in place, and fences a superseded navigation", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = `${entry.url}/home?folder=drafts&account=steve%40example.com`;
+  const executeJavaScript = vi.fn(async (_script: string) => undefined);
+  const loadURL = vi.fn(async () => undefined);
+  const guest = { getURL: () => url, executeJavaScript, loadURL };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`)).toBe(true);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("account=steve%40example.com");
+  expect(loadURL).not.toHaveBeenCalled();
+  url = "https://accounts.google.com/signin";
+  await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(await app.showWorkspaceAppBesideChat(entry, entry.url.replace("mail-2", "tasks-2"))).toBe(
+    false,
+  );
+  const first = app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`);
+  const second = app.showWorkspaceAppBesideChat(entry);
+  expect(await first).toBe(false);
+  expect(await second).toBe(true);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+});
+
+it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("intent-environment");
+  const otherEnvironment = EnvironmentId.make("other-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  expect(app.routeWorkspaceAppIntent("show my tasks", otherEnvironment)).toBeNull();
+  expect(app.useWorkspaceApp()).toBeNull();
+  const view = app.routeWorkspaceAppIntent("show my tasks", environmentId);
+  expect(view?.url).toBe("https://labs.agent-native.com/tasks-2/my-issues");
+  await Promise.resolve();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  expect(app.routeWorkspaceAppIntent("tell me a joke", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  app.setWorkspaceAppMode("fullPage");
+  expect(app.routeWorkspaceAppIntent("show my calendar", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  vi.stubGlobal("desktopBridge", undefined);
+  expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  vi.doMock("./useWorkspaceAppEntries", () => ({
+    workspaceAppEntries: () => [],
+    subscribeWorkspaceApps: () => () => {},
+  }));
+  const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  unavailable.setWorkspaceAppEnvironment(environmentId);
+  expect(unavailable.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  expect(unavailable.useWorkspaceApp()).toBeNull();
+});
+
+it("delivers a view requested while the retained guest is still attaching", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = "about:blank";
+  let ready: (() => void) | undefined;
+  let navigated!: () => void;
+  const navigation = new Promise<void>((resolve) => {
+    navigated = resolve;
+  });
+  const executeJavaScript = vi.fn(async (_script: string) => {
+    navigated();
+  });
+  const guest = {
+    getURL: () => url,
+    executeJavaScript,
+    addEventListener: (_name: string, listener: () => void) => {
+      ready = listener;
+    },
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  url = `${entry.url}/home`;
+  ready?.();
+  await navigation;
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("folder=drafts");
 });

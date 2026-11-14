@@ -4,6 +4,7 @@ import { workspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
 import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+// @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
   IconArrowLeft,
@@ -40,6 +41,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
+import { classifyAppIntent } from "./intentRouter";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -839,53 +841,122 @@ export async function decideWorkspaceAppApproval(
   return "unavailable";
 }
 
-const samePage = (left: string, right: string) =>
-  left.replace(/\/$/, "") === right.replace(/\/$/, "");
+const initialAppUrls = new Map<string, string>();
+let appNavigationRequest = 0;
 
-/**
- * Show an app the agent opened in the pane beside the chat, where the person's own opens land. A deep
- * link moves the pane to that page; the app's own address leaves an already open app where it is.
- * False when an app fills the window: the chat is hidden then, and the agent must not rearrange it.
- */
+function sameAppView(left: string, right: string): boolean {
+  const canonical = (value: string) => {
+    const url = new URL(value);
+    url.pathname = url.pathname.replace(/\/$/, "");
+    url.searchParams.delete("account");
+    url.searchParams.delete("agentSidebar");
+    url.searchParams.sort();
+    return url.href;
+  };
+  return canonical(left) === canonical(right);
+}
+
+/** Opens from a person's foreground send; app messages and unattended turns never call this. */
+export function routeWorkspaceAppIntent(message: string, environmentId: EnvironmentId) {
+  if (
+    !desktopNative() ||
+    cacheEnvironment !== environmentId ||
+    (selected && effectiveWorkspaceAppMode() === "fullPage")
+  )
+    return null;
+  const intent = classifyAppIntent(message, new Date(), selected?.appId);
+  if (!intent) return null;
+  const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
+  if (!entry) return null;
+  const url = resolveWorkspaceAppPath(entry.url, intent.deepLink);
+  void showWorkspaceAppBesideChat(entry, url).catch(() => {
+    reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
+  });
+  return {
+    appKey: shellAppKey(entry),
+    appId: entry.appId,
+    displayName: entry.displayName,
+    url,
+    title: entry.displayName,
+    selection: "",
+  };
+}
+
+/** Base-only agent opens preserve the current page; explicit paths may refine it. */
 export async function showWorkspaceAppBesideChat(
   entry: ShellAppEntry,
   url?: string,
 ): Promise<boolean> {
-  if ((await openWorkspaceApp(entry, "panel")) === null) {
+  if (selected && effectiveWorkspaceAppMode() === "fullPage") return false;
+  let target: string | undefined;
+  try {
+    if (url && !sameAppView(url, entry.url)) target = resolveWorkspaceAppPath(entry.url, url);
+  } catch {
     return false;
   }
-  if (!url || samePage(url, entry.url)) return true;
-  let target: URL;
-  try {
-    target = new URL(url);
-    if (target.origin !== new URL(entry.url).origin) return true;
-  } catch {
-    return true;
+  const navigationRequest = target ? ++appNavigationRequest : appNavigationRequest;
+  const key = shellAppKey(entry);
+  // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
+  if (target && !guestFor(entry)) initialAppUrls.set(key, target);
+  const receipt = await openWorkspaceApp(entry, "panel");
+  if (!receipt || receipt.generation !== selectionRequest) {
+    if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
+    return false;
   }
-  const deadline = performance.now() + 10_000;
-  const navigate = async (guest: WorkspaceAppGuest) => {
-    await workspaceAppCapabilitySettled(guest, Math.min(4000, deadline - performance.now()));
-    try {
-      if (!samePage(guest.getURL?.() ?? "", target.href)) void guest.loadURL?.(target.href);
-    } catch {
-      // The guest is mid-attach; its dom-ready listener below retries.
-    }
-  };
+  if (!target) return true;
+  const targetUrl = target;
   const guest = guestFor(entry);
-  if (guest) {
-    await navigate(guest);
+  if (!guest) return true;
+  const navigate = async (): Promise<boolean> => {
+    await workspaceAppCapabilitySettled(guest, 4000);
+    if (receipt.generation !== selectionRequest || navigationRequest !== appNavigationRequest)
+      return false;
+    try {
+      let current: string | undefined;
+      try {
+        current = guest.getURL?.();
+      } catch {
+        /* Electron has not attached the guest yet. */
+      }
+      if (!current || current === "about:blank") {
+        guest.addEventListener(
+          "dom-ready",
+          () => {
+            void navigate();
+          },
+          { once: true },
+        );
+        return true;
+      }
+      const page = new URL(current);
+      const base = new URL(entry.url);
+      const mount = base.pathname.replace(/\/$/, "");
+      if (
+        page.origin !== base.origin ||
+        !(page.pathname === mount || page.pathname.startsWith(`${mount}/`))
+      )
+        return true;
+      if (/\/(?:sign-in|sign-up|login)(?:\/|$)/.test(page.pathname)) return true;
+      if (sameAppView(current, targetUrl)) return true;
+      const destination = new URL(targetUrl);
+      const account = page.searchParams.get("account");
+      if (account && !destination.searchParams.has("account"))
+        destination.searchParams.set("account", account);
+      // These apps use React Router, just like the pane tool's existing in-document navigation.
+      if (guest.executeJavaScript) {
+        await guest.executeJavaScript(
+          `(() => { history.pushState(null, "", ${JSON.stringify(destination.href)}); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
+        );
+      } else {
+        await guest.loadURL?.(destination.href);
+      }
+    } catch {
+      reportWorkspaceAppError(`Could not open ${entry.displayName}. Retry opening it.`);
+      return false;
+    }
     return true;
-  }
-  // A newly opened app has no guest until its pane renders; move it once the page can take a load.
-  const observer = new MutationObserver(() => {
-    const mounted = guestFor(entry);
-    if (!mounted) return;
-    observer.disconnect();
-    mounted.addEventListener("dom-ready", () => void navigate(mounted), { once: true });
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
-  window.setTimeout(() => observer.disconnect(), 10_000);
-  return true;
+  };
+  return navigate();
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
@@ -925,10 +996,16 @@ export async function readWorkspaceAppPane(
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
   ): WorkspaceAppPaneResult => ({ app: input.app, status: "error", code, message });
+  if (input.path !== undefined) appNavigationRequest += 1;
   if (!entry || !desktopNative())
     return fail(
       "pane_not_available",
       "This client cannot show a signed-in workspace pane. Use the app's tools.",
+    );
+  if (selected && effectiveWorkspaceAppMode() === "fullPage")
+    return fail(
+      "navigation_failed",
+      "The app fills the window. Open chat before showing another view beside it.",
     );
   if (input.toolDone && input.path === undefined) {
     const guest = guestFor(entry);
@@ -1379,7 +1456,8 @@ export function WorkspaceAppSurface({
   const [result, setResult] = useState<{ key: string; partition?: string; error?: string } | null>(
     null,
   );
-  const key = JSON.stringify([environmentId, shellAppKey(entry)]);
+  const appKey = shellAppKey(entry);
+  const key = JSON.stringify([environmentId, appKey]);
   // A freshly surfaced guest stays pending until the guest confirms an actual
   // first paint (dom-ready/did-finish-load only start the probe). Tracking the
   // ready key, not a boolean, means a retained guest switching away and back
@@ -1641,7 +1719,9 @@ export function WorkspaceAppSurface({
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     // Release the guest to navigate only after the listeners exist, so a fast
     // dom-ready cannot land before the readiness handler is registered.
-    if (guest.getAttribute("src") !== entry.url) guest.setAttribute("src", entry.url);
+    const initialUrl = initialAppUrls.get(appKey) ?? entry.url;
+    initialAppUrls.delete(appKey);
+    if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
     return () => {
       disposed = true;
       invalidateAttempt();
@@ -1654,7 +1734,7 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, current?.partition, entry.displayName, entry.url]);
+  }, [key, appKey, current?.partition, entry.displayName, entry.url]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.
