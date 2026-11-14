@@ -13,6 +13,10 @@ describe("chat pane width", () => {
     expect(chatPaneWidth(640, 800)).toBe(380);
     expect(chatPaneWidth(640, 1200)).toBe(640);
     expect(chatPaneWidth(640, 500)).toBe(250);
+    expect(1204 - chatPaneWidth(null, 1204)).toBeGreaterThanOrEqual(820);
+    expect(1420 - chatPaneWidth(null, 1420)).toBeGreaterThanOrEqual(820);
+    expect(1204 - chatPaneWidth(400, 1204)).toBe(820);
+    expect(1100 - chatPaneWidth(320, 1100)).toBe(767);
   });
   it("rejects corrupt storage and scopes preferences to the window", () => {
     expect(chatPaneWidth(Number.NaN, 1200)).toBe(380);

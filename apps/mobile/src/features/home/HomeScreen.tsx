@@ -1,4 +1,6 @@
 import { useActiveNewTask } from "../../state/active-new-task";
+import { AppsHomeSection } from "../workspace-apps/AppsHomeSection";
+import { setPendingApp } from "../workspace-apps/companionStore";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -712,6 +714,12 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      <AppsHomeSection
+        onOpenApp={(app) => {
+          setPendingApp(app);
+          props.onStartNewTask();
+        }}
+      />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={primaryColumn ? 8 : 0}

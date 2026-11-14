@@ -1,4 +1,23 @@
 import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
+
+export function resolveThreadAppSelection(input: {
+  currentApp: ShellAppEntry | null;
+  panelOpen: boolean;
+  entries: readonly ShellAppEntry[];
+  originApp: string | null | undefined;
+  threadEnvironmentId: EnvironmentId;
+  paneEnvironmentId: EnvironmentId | null;
+}): ShellAppEntry | null {
+  if (
+    !input.currentApp ||
+    !input.panelOpen ||
+    input.threadEnvironmentId !== input.paneEnvironmentId
+  )
+    return input.currentApp;
+  const app = resolveOriginAppLabel(input.entries, input.originApp);
+  return app && shellAppKey(app) !== shellAppKey(input.currentApp) ? app : input.currentApp;
+}
 
 /**
  * The app label a thread row shows: the workspace app the thread was started from (Steve 11/4

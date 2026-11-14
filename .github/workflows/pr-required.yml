@@ -1,0 +1,68 @@
+name: PR required
+
+# A required check that can actually run here. `ci.yml` asks for Blacksmith runners
+# (blacksmith-2/4/8vcpu-ubuntu-2404, blacksmith-6vcpu-macos-26) and this repository has none of them, so every one of its jobs sat queued for
+# 40+ minutes on desktop PR #363, and the workflow had been switched off since 11-01 - which is why #354-#360 all merged with an empty
+# statusCheckRollup and 'green' proved nothing. The DMG build that does run here uses `macos-latest`, i.e. GitHub-hosted.
+#
+# This job is deliberately small and GitHub-hosted: typecheck the two workspaces a desktop PR is most likely to break (the server and the web UI,
+# which the Electron shell serves). It is a required check the sweep can trust; `ci.yml` stays available for whoever wires Blacksmith up.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-required-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: Typecheck (server, web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # actions/checkout cannot be used here: the tree carries gitlinks under .repos/ (mode 160000, e.g. .repos/alchemy-effect/submodules/distilled) with no
+      # .gitmodules entry in this branch, and checkout's post-step `git submodule foreach --recursive` dies on them with 'fatal: No url found for submodule
+      # path'. That is also the shape ci.yml would hit, and part of why it was never usable here. A plain clone with a cone-excluding sparse checkout
+      # never looks at submodules, so the type check gets the source it needs and nothing else.
+      - name: Check out the PR head
+        # The repository is private, so the clone authenticates with the workflow token. GitHub masks it in the log; it is scoped to this repo and this
+        # run, and it never reaches a step beyond the checkout.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --no-checkout --filter=blob:none "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch --depth 1 origin "${{ github.event.pull_request.head.sha }}"
+          git checkout --detach "${{ github.event.pull_request.head.sha }}"
+          git log --oneline -1
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      # pnpm comes from the repo's packageManager field; ELECTRON_SKIP_BINARY_DOWNLOAD keeps the install off a 100 MB Electron download that a
+      # typecheck cannot use, and --ignore-scripts keeps unrelated native postinstalls out of a check that only needs type information.
+      - name: Enable pnpm
+        working-directory: src
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+      - name: Install
+        working-directory: src
+        run: pnpm install --frozen-lockfile --ignore-scripts
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Typecheck the server
+        working-directory: src
+        run: pnpm --filter t3 exec tsc --noEmit
+
+      - name: Typecheck the web UI
+        working-directory: src
+        run: pnpm --filter @t3tools/web exec tsc --noEmit

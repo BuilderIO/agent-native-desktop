@@ -7,8 +7,55 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { McpSchema } from "effect/ai";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+
+it.effect.each(["2025-06-18", "2025-11-25", "2026-07-28"])(
+  "reads only per-request metadata for %s, never initialize metadata",
+  (protocolVersion) =>
+    Effect.gen(function* () {
+      const initializeMetadata = { callId: "initialize", threadId: "wrong" };
+      const requestMetadata = { callId: "request", threadId: "native-thread" };
+      const context = {
+        clientId: 1,
+        protocolVersion,
+        clientCapabilities: {},
+        requestMetadata: protocolVersion === "2026-07-28" ? requestMetadata : initializeMetadata,
+      };
+      const legacy = {
+        ...context,
+        protocolVersion: "2025-11-25" as const,
+        clientInfo: { name: "test", version: "1" },
+        initializePayload: {
+          protocolVersion: "2025-11-25" as const,
+          capabilities: {},
+          clientInfo: { name: "test", version: "1" },
+          _meta: initializeMetadata,
+        },
+        requestMetadata,
+        getClient: Effect.die("unused"),
+      };
+      expect(
+        yield* McpInvocationContext.toolRequestMetadata.pipe(
+          Effect.provideService(McpSchema.McpRequestContext, context),
+          Effect.provideService(McpSchema.McpServerClient, legacy),
+        ),
+      ).toEqual(requestMetadata);
+      expect(
+        yield* McpInvocationContext.toolRequestMetadata.pipe(
+          Effect.provideService(McpSchema.McpRequestContext, {
+            ...context,
+            requestMetadata: protocolVersion === "2026-07-28" ? undefined : initializeMetadata,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, {
+            ...legacy,
+            requestMetadata: undefined,
+          }),
+        ),
+      ).toBeUndefined();
+    }),
+);
 
 it.effect("reports other missing capabilities with the neutral error", () => {
   const invocation: McpInvocationContext.McpInvocationScope = {

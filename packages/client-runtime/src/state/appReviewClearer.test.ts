@@ -1,9 +1,11 @@
 import { AppActionApprovalError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { WorkspaceAppApprovalOutcome } from "@agent-native/shell";
+import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer";
+import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer.ts";
+
+type WorkspaceAppApprovalOutcome = NonNullable<AppActionApprovalDecisionInput["reviewOutcome"]>;
 
 describe("silent review list refreshes", () => {
   it.each(["unavailable", "clear rejection", "report rejection"])(
@@ -28,7 +30,7 @@ describe("silent review list refreshes", () => {
         for (const item of await list()) {
           // Each list consumer reacquires the guard, as a remounted card does.
           await clearPreClearedAppReview(
-            appReviewClearer(owner),
+            appReviewClearer(owner, Date.now),
             item.id,
             item.expiresAt,
             clear,
@@ -50,7 +52,7 @@ describe("silent review list refreshes", () => {
       await refetch();
       await flushAutomaticRefetches();
       expect(list).toHaveBeenCalledTimes(3);
-      expect(appReviewClearer(owner).needsDecision(record.id)).toBe(true);
+      expect(appReviewClearer(owner, Date.now).needsDecision(record.id)).toBe(true);
       await refetch();
       await refetch();
       await flushAutomaticRefetches();
@@ -62,7 +64,7 @@ describe("silent review list refreshes", () => {
 
   it("refreshes once after a successful decision and ignores completed remounts", async () => {
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
-    const clearer = appReviewClearer({});
+    const clearer = appReviewClearer({}, Date.now);
     const clear = vi.fn(async () => "approved" as const);
     const report = vi.fn(async () => AsyncResult.success(undefined));
     const refresh = vi.fn();
@@ -75,7 +77,7 @@ describe("silent review list refreshes", () => {
 
   it("bounds retained guards without evicting live attempt counts and prunes at expiry", async () => {
     using now = vi.spyOn(Date, "now").mockReturnValue(1000);
-    const clearer = appReviewClearer({});
+    const clearer = appReviewClearer({}, Date.now);
     const clear = vi.fn(async () => "unavailable" as const);
     const report = vi.fn(async () => AsyncResult.success(undefined));
     const refresh = vi.fn();
@@ -110,21 +112,23 @@ describe("pre-cleared app reviews", () => {
     });
     const clear = vi.fn(() => pending);
     const report = vi.fn(async () => AsyncResult.success(undefined));
-    const first = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
-    const second = appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0);
+    const first = appReviewClearer(owner, Date.now)("env:thread:id", 10000, clear, report, 0);
+    const second = appReviewClearer(owner, Date.now)("env:thread:id", 10000, clear, report, 0);
     expect(second).toBe(first);
-    expect(appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000)).toBe(first);
+    expect(appReviewClearer(owner, Date.now)("env:thread:id", 20000, clear, report, 10000)).toBe(
+      first,
+    );
     resolve("approved");
     expect(await first).toBe("approved");
-    expect(await appReviewClearer(owner)("env:thread:id", 10000, clear, report, 0)).toBe(
+    expect(await appReviewClearer(owner, Date.now)("env:thread:id", 10000, clear, report, 0)).toBe(
       "approved",
     );
     expect(clear).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledExactlyOnceWith("approved");
-    await appReviewClearer(owner)("env:thread:other", 10000, clear, report, 0);
-    await appReviewClearer({})("env:thread:id", 10000, clear, report, 0);
+    await appReviewClearer(owner, Date.now)("env:thread:other", 10000, clear, report, 0);
+    await appReviewClearer({}, Date.now)("env:thread:id", 10000, clear, report, 0);
     expect(clear).toHaveBeenCalledTimes(3);
-    await appReviewClearer(owner)("env:thread:id", 20000, clear, report, 10000);
+    await appReviewClearer(owner, Date.now)("env:thread:id", 20000, clear, report, 10000);
     expect(clear).toHaveBeenCalledTimes(4);
   });
 
@@ -132,7 +136,7 @@ describe("pre-cleared app reviews", () => {
     "accepts not_found only after a successful app clear (%s)",
     async (outcome) => {
       const error = new AppActionApprovalError({ reason: "not_found" });
-      const result = appReviewClearer({})(
+      const result = appReviewClearer({}, Date.now)(
         "id",
         10000,
         async () => outcome,
@@ -145,7 +149,7 @@ describe("pre-cleared app reviews", () => {
   );
 
   it("keeps unavailable clears for manual fallback across refetches", async () => {
-    const clearer = appReviewClearer({});
+    const clearer = appReviewClearer({}, Date.now);
     const clear = vi.fn(async () => "unavailable" as const);
     const report = vi.fn(async () => AsyncResult.success(undefined));
     expect(await clearer("id", 10000, clear, report, 0)).toBe("unavailable");
@@ -156,7 +160,7 @@ describe("pre-cleared app reviews", () => {
   });
 
   it("retains a rejected clear for manual fallback", async () => {
-    const clearer = appReviewClearer({});
+    const clearer = appReviewClearer({}, Date.now);
     const error = new Error("Could not reach the app.");
     const clear = vi.fn(async () => {
       throw error;
@@ -174,7 +178,7 @@ describe("pre-cleared app reviews", () => {
   });
 
   it("retries only a successful clear's rejected report", async () => {
-    const clearer = appReviewClearer({});
+    const clearer = appReviewClearer({}, Date.now);
     const clear = vi.fn(async () => "approved" as const);
     const report = vi
       .fn()

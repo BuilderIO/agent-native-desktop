@@ -1788,25 +1788,51 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   } satisfies ResolvedBuildOptions;
 });
 
-const runCommand = Effect.fn("runCommand")(function* (
+export const runCommand = Effect.fn("runCommand")(function* (
   command: ChildProcess.Command,
   options: {
     readonly label: string;
     readonly verbose: boolean;
+    readonly retryNetworkFailures?: boolean;
   },
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* commandSpawner.spawn(command);
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      collectCommandStream(child.stdout, process.stdout, options.verbose),
-      collectCommandStream(child.stderr, process.stderr, options.verbose),
-      child.exitCode.pipe(Effect.map(Number)),
-    ],
-    { concurrency: "unbounded" },
-  );
-
-  if (exitCode !== 0) {
+  const maxAttempts = options.retryNetworkFailures ? 3 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // Release each finished child before starting the next attempt.
+    const [stdout, stderr, exitCode] = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* commandSpawner.spawn(command);
+        return yield* Effect.all(
+          [
+            collectCommandStream(child.stdout, process.stdout, options.verbose),
+            collectCommandStream(child.stderr, process.stderr, options.verbose),
+            child.exitCode.pipe(Effect.map(Number)),
+          ],
+          { concurrency: "unbounded" },
+        );
+      }),
+    );
+    if (exitCode === 0) return;
+    const output = `${stdout}\n${stderr}`;
+    // Denials and certificate failures are never transient, even if an earlier
+    // download in the same command logged a retryable transport error.
+    const permanent =
+      /(?:Response code\s+|HTTP(?:Error)?[: /]*|status(?: code)?[=: ]+)(?:401|403|409)\b|approval required|needs[_ -]approval|permission denied|access denied|action refused|certificate|CERT_|ERR_TLS_CERT/i.test(
+        output,
+      );
+    const transient =
+      /Response code (?:502|503|504)\b|(?:read|write|connect) E(?:CONNRESET|TIMEDOUT)\b|socket hang up|Client network socket disconnected before secure TLS connection was established/i.test(
+        output,
+      );
+    if (attempt < maxAttempts && !permanent && transient) {
+      const delayMs = 2_000 * attempt;
+      yield* Effect.logWarning(
+        `[desktop-artifact] Packaging network fetch failed (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+      );
+      yield* Effect.sleep(delayMs);
+      continue;
+    }
     return yield* new BuildCommandFailedError({
       command: options.label,
       exitCode,
@@ -4110,6 +4136,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     {
       label: `vp exec --filter @t3tools/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
       verbose: options.verbose,
+      retryNetworkFailures: true,
     },
   );
 

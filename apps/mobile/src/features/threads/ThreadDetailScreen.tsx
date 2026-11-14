@@ -140,6 +140,8 @@ import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
+import { latestAssistantReply } from "../workspace-apps/latestReply";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -1459,6 +1461,17 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
           loaded={browserTabs.loaded}
           top={navigationHeaderHeight + 8}
           onOpen={openBrowserPreview}
+        />
+      ) : null}
+
+      {showContent ? (
+        <WorkspaceAppCompanion
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+          top={navigationHeaderHeight}
+          bottomReserve={estimatedOverlayHeight}
+          keyboardVisible={isKeyboardVisible}
+          latestReply={latestAssistantReply(props.selectedThreadFeed)}
         />
       ) : null}
 

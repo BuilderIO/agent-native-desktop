@@ -1,0 +1,135 @@
+// Serialized into the visible guest; refuse consequential clicks rather than bypass tool approvals.
+export async function workspaceAppInteract(baseUrl: string, click?: string, text?: string) {
+  const fail = (message: string) => ({ ok: false as const, message });
+  const clean = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
+  const visible = (element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      style.visibility !== "hidden" &&
+      style.display !== "none" &&
+      !element.closest('[hidden],[aria-hidden="true"],[inert]')
+    );
+  };
+  if (click !== undefined) {
+    const candidates = [
+      ...document.querySelectorAll<HTMLElement>(
+        'a[href],button,input,textarea,[contenteditable="true"],[role="textbox"],[role="button"],[role="listitem"],[role="row"],[role="option"]',
+      ),
+    ].filter(
+      (element) =>
+        visible(element) &&
+        [
+          element.getAttribute("aria-label"),
+          element.innerText,
+          element.getAttribute("placeholder"),
+        ].some((value) => value !== null && clean(value) === clean(click)),
+    );
+    if (candidates.length !== 1)
+      return fail("No unique visible control matched. Use its exact text or accessible label.");
+    const element = candidates[0]!;
+    const action =
+      element.closest<HTMLElement>(
+        'button,a,[role="button"],input[type="submit"],input[type="image"]',
+      ) ?? element;
+    const label = clean(
+      `${action.innerText} ${action.getAttribute("aria-label") ?? ""} ${action.getAttribute("title") ?? ""}`,
+    );
+    if (
+      /\b(send|submit|invite|delete|share|unshare|post|publish|trash|archive|remove|destroy|purge|revoke|discard|save|confirm|approve|purchase|pay|accept|decline|rsvp|yes|no|maybe|going|unsubscribe|block|spam|forward)\b/i.test(
+        label,
+      ) ||
+      (action instanceof HTMLButtonElement && action.type === "submit" && action.form !== null) ||
+      (action instanceof HTMLInputElement && ["submit", "image"].includes(action.type))
+    )
+      return fail(
+        "That click is refused. Send, submit, invite, delete, share, post and other consequential actions must use app tools and their approvals.",
+      );
+    if (action instanceof HTMLAnchorElement) {
+      const url = new URL(action.href);
+      const base = new URL(baseUrl);
+      if (
+        url.origin !== base.origin ||
+        !(
+          url.pathname === base.pathname.replace(/\/$/, "") ||
+          url.pathname.startsWith(`${base.pathname.replace(/\/$/, "")}/`)
+        )
+      )
+        return fail("Only links within this app can be clicked.");
+    }
+    element.focus();
+    element.click();
+  }
+  if (text !== undefined && click !== undefined) {
+    const focusedEditor = () => {
+      const element = document.activeElement;
+      return (
+        element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement ||
+        (element instanceof HTMLElement && element.isContentEditable)
+      );
+    };
+    if (!focusedEditor())
+      await new Promise<void>((resolve) => {
+        const ready = () => {
+          if (focusedEditor()) finish();
+        };
+        const observer = new MutationObserver(ready);
+        const finish = () => {
+          window.clearTimeout(timer);
+          observer.disconnect();
+          document.removeEventListener("focusin", ready);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, 750);
+        observer.observe(document.documentElement, { subtree: true, childList: true });
+        document.addEventListener("focusin", ready);
+        ready();
+      });
+  }
+  if (text !== undefined) {
+    const element = document.activeElement;
+    if (!(element instanceof HTMLElement) || !visible(element))
+      return fail("Focus a visible text field first.");
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      if (
+        element.disabled ||
+        element.readOnly ||
+        (element instanceof HTMLInputElement &&
+          !["text", "search", "email", "url", "tel"].includes(element.type))
+      )
+        return fail("That field cannot be typed into.");
+      if (
+        !element.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertReplacementText",
+            data: text,
+          }),
+        )
+      )
+        return fail("The editor refused text input.");
+      const prototype =
+        element instanceof HTMLInputElement
+          ? HTMLInputElement.prototype
+          : HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, text);
+      element.dispatchEvent(
+        new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }),
+      );
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (element.isContentEditable) {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      if (!document.execCommand("insertText", false, text))
+        return fail("The rich-text editor refused input.");
+    } else return fail("The focused element is not a text input or rich-text editor.");
+  }
+  return { ok: true as const };
+}

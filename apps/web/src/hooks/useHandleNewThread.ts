@@ -37,7 +37,7 @@ import {
 } from "../lib/chatThreadActions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
-import { revealChatPaneForNewThread } from "../lib/revealChatPane";
+import { revealChatPaneForNewThread, revealPlainChat } from "../lib/revealChatPane";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -72,12 +72,14 @@ export function useNewThreadHandler() {
 export type NewThreadHandler = ReturnType<typeof createNewThreadHandler>;
 
 export function createNewThreadHandler(router: AnyRouter) {
-  // Every new-thread entry point (sidebar pen, chat.new shortcut, palette, scratch) comes through
-  // here, so a committed thread reveals the chat pane beside an open app before the composer paints.
   const create = createRawNewThreadHandler(router);
   return async (...args: Parameters<typeof create>) => {
+    if (args[1]?.fresh) revealPlainChat();
     const created = await create(...args);
-    if (created) revealChatPaneForNewThread();
+    if (created) {
+      if (args[1]?.fresh) revealPlainChat();
+      else revealChatPaneForNewThread();
+    }
     return created;
   };
 }
@@ -96,6 +98,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      /** Start a clean full-width chat immediately, leaving existing drafts intact. */
+      fresh?: boolean;
       /** The workspace app this thread is started beside (Steve 11/4 per-app chats). */
       originApp?: string | null;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
@@ -104,7 +108,11 @@ function createRawNewThreadHandler(router: AnyRouter) {
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     // Per-app chats: the caller passes the app the user has open, so this hook stays shell-free.
     const originApp = options?.originApp ?? null;
-    const originOption = originApp === null ? {} : { originApp };
+    const originOption = options?.fresh
+      ? { originApp: null }
+      : originApp === null
+        ? {}
+        : { originApp };
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
     // Read at call time; status pushes replace the config map and would recreate every sidebar handler.
@@ -196,19 +204,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
           currentRouteTarget?.kind === "draft" ? currentRouteTarget.draftId : null,
         destinationDraftId,
       });
-    const resolveDefaultEnvMode = async (): Promise<DraftThreadEnvMode> => {
-      // Environment queries wait for a connection, so reading the project file on an
-      // offline machine would never settle and the draft would never open.
-      const consultProjectFile =
-        project !== undefined &&
-        projectSettings.settings.defaultThreadEnvMode === null &&
-        appAtomRegistry
-          .get(environmentSummaries.connectedEnvironmentIdsAtom)
-          .includes(project.environmentId);
-      const projectFile = consultProjectFile
-        ? await readT3ProjectFile(project.environmentId, project.workspaceRoot)
-        : null;
-      return resolveNewThreadEnvMode({
+    const resolveEnvMode = (projectFile: Awaited<ReturnType<typeof readT3ProjectFile>>) =>
+      resolveNewThreadEnvMode({
         projectSettings: resolveProjectSettings(
           targetServerSettings,
           project?.id ?? null,
@@ -228,6 +225,19 @@ function createRawNewThreadHandler(router: AnyRouter) {
             [],
           ) > 0,
       });
+    const resolveDefaultEnvMode = async (): Promise<DraftThreadEnvMode> => {
+      // Environment queries wait for a connection, so reading the project file on an
+      // offline machine would never settle and the draft would never open.
+      const consultProjectFile =
+        project !== undefined &&
+        projectSettings.settings.defaultThreadEnvMode === null &&
+        appAtomRegistry
+          .get(environmentSummaries.connectedEnvironmentIdsAtom)
+          .includes(project.environmentId);
+      const projectFile = consultProjectFile
+        ? await readT3ProjectFile(project.environmentId, project.workspaceRoot)
+        : null;
+      return resolveEnvMode(projectFile);
     };
     const logicalProjectKey = project
       ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
@@ -260,7 +270,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
         ? getDraftThread(currentRouteTarget.threadRef)
         : getDraftSession(currentRouteTarget.draftId)
       : null;
-    if (emptyStoredDraftThread) {
+    if (!options?.fresh && emptyStoredDraftThread) {
       return (async () => {
         const isDraftAlreadyOpen =
           currentRouteTarget?.kind === "draft" &&
@@ -356,6 +366,7 @@ function createRawNewThreadHandler(router: AnyRouter) {
     }
 
     if (
+      !options?.fresh &&
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
@@ -389,13 +400,15 @@ function createRawNewThreadHandler(router: AnyRouter) {
     const threadId = newThreadId();
     const createdAt = new Date().toISOString();
     return (async () => {
-      const initialEnvMode = options?.envMode ?? (await resolveDefaultEnvMode());
+      const initialEnvMode =
+        options?.envMode ?? (options?.fresh ? resolveEnvMode(null) : await resolveDefaultEnvMode());
       if (abandonedSinceRequest()) {
         return null;
       }
       // Reuse drafts registered while awaiting so their pending navigation cannot lose them.
       const racedDraft = getDraftSessionByLogicalProjectKey(logicalProjectKey);
       if (
+        !options?.fresh &&
         racedDraft &&
         racedDraft.draftId !== storedDraftThread?.draftId &&
         readThreadShell(scopeThreadRef(racedDraft.environmentId, racedDraft.threadId)) === null
@@ -438,11 +451,50 @@ function createRawNewThreadHandler(router: AnyRouter) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
       seedPrompt(draftId);
-      await router.navigate({
+      const navigation = router.navigate({
         to: "/draft/$draftId",
         params: { draftId },
         replace: options?.replace ?? false,
       });
+      if (options?.fresh && options.envMode === undefined) {
+        // Project-file I/O must not hold the composer open; late defaults cannot overwrite user work.
+        void resolveDefaultEnvMode()
+          .then(async (envMode) => {
+            await navigation;
+            const draft = getDraftSession(draftId);
+            const target = getCurrentRouteTarget();
+            if (
+              target?.kind !== "draft" ||
+              target.draftId !== draftId ||
+              !draft ||
+              draft.promotedTo != null ||
+              (project && readProject(projectRef) === null) ||
+              composerDraftHasUserContent(getComposerDraft(draftId)) ||
+              draft.envMode !== initialEnvMode ||
+              draft.branch !== null ||
+              draft.worktreePath !== null ||
+              draft.startFromOrigin !==
+                (options.startFromOrigin ??
+                  resolveNewDraftStartFromOrigin({
+                    envMode: initialEnvMode,
+                    newWorktreesStartFromOrigin:
+                      projectSettings.settings.newWorktreesStartFromOrigin,
+                  }))
+            )
+              return;
+            setDraftThreadContext(draftId, {
+              envMode,
+              startFromOrigin:
+                options.startFromOrigin ??
+                resolveNewDraftStartFromOrigin({
+                  envMode,
+                  newWorktreesStartFromOrigin: projectSettings.settings.newWorktreesStartFromOrigin,
+                }),
+            });
+          })
+          .catch(() => undefined);
+      }
+      await navigation;
       return { draftId, threadId };
     })();
   };

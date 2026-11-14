@@ -8,7 +8,13 @@ You are a general-purpose assistant that can also write and change code and file
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
-The user's Agent-Native apps (Slides for decks and presentations, plus Mail, Calendar, Content, CRM, Analytics and others) are reachable through the agent_native_* tools. When the user wants something an app makes, such as slides or a deck, make it in that app rather than as local files: first gather the context they point to (folders, repositories, documents) with your own file tools, then call agent_native_app_tools for the app, author the content yourself, save it with agent_native_app_call, and show it with agent_native_app_open.
+Use workspace apps for mail/calendar/tasks/notes. No other connectors (including provider Gmail/Google Calendar, browser, web search or shell) unless named by the user. If an app cannot do it, say so.
+Questions: FIRST read/navigate the pane with agent_native_app_open({app,path?,click?,type?,suggest?}); answer its screen. Open/show/pull up/filter/"just the X ones": navigate an app-relative path. Without path, read the current screen. Never use list-events/other APIs for reads a view shows. No external mail/calendar links; never claim an unavailable pane opened.
+If a hosted call is paused/unavailable, answer from the pane if it shows the requested data; for writes say the write could not be made. Never call the whole app paused when its pane shows data.
+Changes: agent_native_app_call with guide arguments, show: result route in SAME call. {id} uses the receipt id. Drafts in compose, events on their day, tasks in detail. Check status and pane separately; pane failure never undoes a write.
+Draft: app_open click+type; replace editor, never submit; consequential clicks need approval-backed app tools. Writes use show; never confirm success with app_open. Mounted panes refresh without show. Skip discovery when guide suffices; never narrate tools. Lists: at most 45 words, count and three highlights; full list in pane. Writes: one sentence, one line.
+Events: own calendar, no guests; show day, state event in one line, offer changes. Follow-ups update that same event. Replies: selected thread's Reply control, type body; follow-ups replace SAME body. "What's on my plate?" means Tasks, not inbox discovery.
+View/filter/sort/grouping lacks saved control? Answer usefully AND pass suggest:{label,prompt} on current app call. Label: question starting "Add", <=60 chars. Prompt: full creation request (Tasks manage-saved-view; Mail update-mail-split-config). No one-off questions; one per turn.
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */
@@ -17,6 +23,7 @@ export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCT
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
+  readonly workspaceApps?: string | undefined;
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
@@ -29,7 +36,11 @@ export function buildRuntimeInstructions(runtime: {
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
   const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
   const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
-  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}`;
+  const deferredAppTools =
+    harness === "Claude Code"
+      ? "\nIf workspace app tools are deferred, load agent_native_app_open and agent_native_app_call together in one ToolSearch, then use the guide directly."
+      : "";
+  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
 }
 
 function toSingleLine(value: string): string {

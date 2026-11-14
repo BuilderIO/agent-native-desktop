@@ -51,6 +51,20 @@ function speak(
 }
 
 describe("nextBackgroundThreadAnnouncement", () => {
+  it("announces each new app hold without repeating one when another clears", () => {
+    const held = (ids: string[]) =>
+      login({ request: "approval", requestId: ids.at(-1) ?? null, appApprovalIds: ids });
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [held(["one"])] },
+        { threads: [held(["one", "two"])] },
+        { threads: [held(["one"])] },
+        { threads: [login()] },
+      ]),
+    ).toEqual(["Needs approval: Fix login redirect", "Needs approval: Fix login redirect"]);
+  });
+
   it("names the thread with the same words the open thread uses", () => {
     expect(
       speak([

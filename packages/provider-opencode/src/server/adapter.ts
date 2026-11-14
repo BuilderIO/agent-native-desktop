@@ -3269,6 +3269,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 orchestrationSystemPrompt,
                 buildRuntimeInstructions({
                   harness: "OpenCode",
+                  workspaceApps: turnInput.workspaceApps,
                   model: turnInput.modelSelection.model,
                 }),
               ]
