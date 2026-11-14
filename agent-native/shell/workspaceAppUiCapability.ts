@@ -90,9 +90,11 @@ export function useWorkspaceAppUiCapability(
   // The guest reports "visible" even behind another selected app, so the host's own view decides.
   const shownRef = useRef(shown);
   const settlingRef = useRef<(() => void) | undefined>(undefined);
+  const refreshRef = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     shownRef.current = shown;
-    if (!shown) settlingRef.current?.();
+    if (shown) refreshRef.current?.();
+    else settlingRef.current?.();
   }, [shown]);
   useLayoutEffect(() => {
     const guest = guestRef.current as CapabilityGuest | null;
@@ -159,10 +161,12 @@ export function useWorkspaceAppUiCapability(
     const tick = () => {
       if (mintedAt === null || Date.now() - mintedAt >= REFRESH_MS) void mint();
     };
+    refreshRef.current = tick;
     if (shownRef.current) beginSettling();
     guest.addEventListener("dom-ready", mint);
     const timer = setInterval(tick, CHECK_MS);
     return () => {
+      refreshRef.current = undefined;
       active = false;
       guest.removeEventListener("dom-ready", mint);
       clearInterval(timer);

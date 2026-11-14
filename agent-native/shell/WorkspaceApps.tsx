@@ -245,6 +245,7 @@ let settingsRequestToken = 0;
  * newer context.
  */
 const nextSelectionRequest = () => {
+  cancelAppPreload?.();
   settingsRequest = null;
   return ++selectionRequest;
 };
@@ -373,6 +374,72 @@ let cachedApps: CachedWorkspaceApp[] =
 let cacheEnvironment: EnvironmentId | null = null;
 const retiringApps = new Map<string, Promise<boolean>>();
 let cacheClock = 0;
+let cancelAppPreload: (() => void) | null = null;
+
+export function startWorkspaceAppPreload(): () => void {
+  cancelAppPreload?.();
+  if (!hasPerGuestClose() || typeof document === "undefined" || !window.requestIdleCallback)
+    return () => {};
+  const request = selectionRequest;
+  const environment = cacheEnvironment;
+  const queue = ["mail", "calendar", "tasks", "analytics", "slides", "meeting-notes"]
+    .map((id) => workspaceAppEntries().find((entry) => entry.appId === id))
+    .filter((entry) => entry !== undefined);
+  let timer: number | undefined;
+  let idle: number | undefined;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    window.clearTimeout(timer);
+    if (idle !== undefined) window.cancelIdleCallback(idle);
+    window.removeEventListener("pointerdown", stop, true);
+    window.removeEventListener("keydown", stop, true);
+    window.removeEventListener("load", schedule);
+    document.removeEventListener("visibilitychange", schedule);
+    if (cancelAppPreload === stop) cancelAppPreload = null;
+  };
+  const schedule = () => {
+    if (stopped || timer !== undefined || idle !== undefined) return;
+    if (!queue.length || cachedApps.length >= APP_CACHE_LIMIT) {
+      stop();
+      return;
+    }
+    if (document.readyState !== "complete" || document.visibilityState !== "visible") return;
+    timer = window.setTimeout(() => {
+      timer = undefined;
+      idle = window.requestIdleCallback(() => {
+        idle = undefined;
+        if (stopped || request !== selectionRequest || environment !== cacheEnvironment) {
+          stop();
+          return;
+        }
+        if (document.visibilityState !== "visible") return;
+        const entry = queue.shift();
+        if (
+          entry &&
+          lookup(shellAppKey(entry)) &&
+          cachedApps.length < APP_CACHE_LIMIT &&
+          !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
+          !retiringApps.has(shellAppKey(entry))
+        ) {
+          cachedApps = [
+            { entry, environmentId: environment, guestId: null, lastUsed: 0 },
+            ...cachedApps,
+          ];
+          notify();
+        }
+        schedule();
+      });
+    }, 1500);
+  };
+  cancelAppPreload = stop;
+  window.addEventListener("pointerdown", stop, true);
+  window.addEventListener("keydown", stop, true);
+  window.addEventListener("load", schedule);
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+  return stop;
+}
 let cacheError: string | null = null;
 function setCacheError(message: string | null) {
   if (cacheError === message) return;
@@ -1304,6 +1371,7 @@ export async function closeWorkspaceApp() {
 
 /** Memory pressure closes only hidden guests, and only when they agree to close. */
 export async function evictHiddenWorkspaceApps() {
+  cancelAppPreload?.();
   for (const app of cachedApps) {
     const activeKey = selected ? shellAppKey(selected) : null;
     if (activeKey === shellAppKey(app.entry)) continue;
@@ -1448,6 +1516,12 @@ export function WorkspaceAppSurface({
   }, [settingsRequest, active, visible, entry.appId, appSettingsContent]);
   const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
+  const shownRef = useRef(active && visible);
+  const resumePaintProbe = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    shownRef.current = active && visible;
+    if (shownRef.current) resumePaintProbe.current?.();
+  }, [active, visible]);
   const [viewError, setViewError] = useState<{
     key: string;
     message: string;
@@ -1578,6 +1652,7 @@ export function WorkspaceAppSurface({
       setReadyKey((ready) => (ready === key ? null : ready));
     };
     const startProbe = () => {
+      if (!shownRef.current) return;
       if (disposed || readyKeyRef.current === key || isPlaceholder(guestUrl())) return;
       if (probeInFlightRef.current === attemptRef.current) return;
       const id = ++attemptRef.current;
@@ -1594,10 +1669,10 @@ export function WorkspaceAppSurface({
           // The shell adopts the guest's own canvas colour so the frame equals the app beside it. A guest can still
           // repaint after it reports readiness (a sign-in page paints white first, then its own dark theme), so re-read
           // a bounded number of times and keep whichever colour the guest actually settles on.
-          void adoptGuestSurface(guest as SurfaceGuest);
+          if (shownRef.current) void adoptGuestSurface(guest as SurfaceGuest);
           for (let attempt = 1; attempt <= SURFACE_REFRESH_ATTEMPTS; attempt += 1) {
             window.setTimeout(() => {
-              if (!isCurrentAttempt(id) || disposed) return;
+              if (!isCurrentAttempt(id) || disposed || !shownRef.current) return;
               void adoptGuestSurface(guest as SurfaceGuest);
             }, attempt * SURFACE_REFRESH_MS);
           }
@@ -1614,7 +1689,14 @@ export function WorkspaceAppSurface({
         });
       });
     };
-    const ready = () => startProbe();
+    let documentLoaded = false;
+    const ready = () => {
+      documentLoaded = true;
+      startProbe();
+    };
+    resumePaintProbe.current = () => {
+      if (documentLoaded) startProbe();
+    };
     const failed = (event: Event) => {
       const details = event as Event & { isMainFrame?: boolean; errorCode?: number };
       if (!details.isMainFrame || details.errorCode === -3) return;
@@ -1626,7 +1708,7 @@ export function WorkspaceAppSurface({
     // Cancelled loads may leave the painted document without another dom-ready.
     // Probe it instead of treating ERR_ABORTED as readiness; the attempt fence
     // rejects results superseded by a later navigation.
-    const stoppedLoading = () => startProbe();
+    const stoppedLoading = ready;
     const navigationStarted = (event: Event) => {
       const details = event as Event & {
         url?: string;
@@ -1638,6 +1720,7 @@ export function WorkspaceAppSurface({
       // screen, so they must not replay the loading overlay.
       if (details.isMainFrame !== true || details.isInPlace) return;
       if (isPlaceholder(details.url ?? "")) return;
+      documentLoaded = false;
       invalidateAttempt();
       clearReady();
     };
@@ -1723,6 +1806,7 @@ export function WorkspaceAppSurface({
     initialAppUrls.delete(appKey);
     if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
     return () => {
+      resumePaintProbe.current = null;
       disposed = true;
       invalidateAttempt();
       guest.removeEventListener("dom-ready", ready);
@@ -1983,6 +2067,10 @@ export function WorkspaceAppHost({
   // Keep existing guests in their assigned partitions until their close veto permits retirement.
   useEffect(() => {
     setWorkspaceAppEnvironment(environmentId);
+  }, [environmentId]);
+  useEffect(() => {
+    if (!environmentId) return;
+    return startWorkspaceAppPreload();
   }, [environmentId]);
   useEffect(() => desktopNative()?.onWorkspaceAppClosed?.(forgetWorkspaceAppGuest), []);
   useEffect(() => {

@@ -206,6 +206,125 @@ describe("workspace app per-guest cache", () => {
     ...overrides,
   });
 
+  async function preloadSetup() {
+    const app = await setup(undefined, undefined, perGuestNative());
+    const events = new EventTarget();
+    const idle = new Map<number, IdleRequestCallback>();
+    let idleId = 0;
+    Object.assign(window, {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      setTimeout,
+      clearTimeout,
+      requestIdleCallback: (callback: IdleRequestCallback) => {
+        idle.set(++idleId, callback);
+        return idleId;
+      },
+      cancelIdleCallback: (id: number) => idle.delete(id),
+    });
+    vi.stubGlobal("document", {
+      readyState: "complete",
+      visibilityState: "visible",
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    });
+    return { app, events, idle };
+  }
+
+  it("preloads the six catalog apps only on staggered idle callbacks without selecting one", async () => {
+    const { app, idle } = await preloadSetup();
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(app.useWorkspaceAppCache()).toHaveLength(0);
+      for (let count = 1; count <= 6; count++) {
+        vi.advanceTimersByTime(1500);
+        expect(app.useWorkspaceAppCache()).toHaveLength(count - 1);
+        const [id, callback] = [...idle][0]!;
+        idle.delete(id);
+        callback({ didTimeout: false, timeRemaining: () => 50 });
+        expect(app.useWorkspaceAppCache()).toHaveLength(count);
+        expect(app.useWorkspaceApp()).toBeNull();
+        expect(app.selection()).toBeUndefined();
+      }
+      expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual([
+        "meeting-notes",
+        "slides",
+        "analytics",
+        "tasks",
+        "calendar",
+        "mail",
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+      stop();
+      const retained = app.useWorkspaceAppCache()[0];
+      await app.openWorkspaceApp(app.entries[0]!);
+      expect(app.useWorkspaceAppCache().at(-1)?.guestId).toBe(retained?.guestId);
+
+      app.startWorkspaceAppPreload();
+      vi.advanceTimersByTime(1500);
+      await app.openWorkspaceApp(app.entries[1]!);
+      expect(idle.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["open", "environment", "memory", "input", "unmount"])(
+    "cancels queued preloads on %s without disturbing retained guests",
+    async (reason) => {
+      const { app, events, idle } = await preloadSetup();
+      vi.useFakeTimers();
+      window.setTimeout = setTimeout;
+      window.clearTimeout = clearTimeout;
+      try {
+        const stop = app.startWorkspaceAppPreload();
+        vi.advanceTimersByTime(1500);
+        if (reason === "open") await app.openWorkspaceApp(app.entries[3]!);
+        if (reason === "environment")
+          app.setWorkspaceAppEnvironment(
+            "next" as NonNullable<Parameters<typeof app.setWorkspaceAppEnvironment>[0]>,
+          );
+        if (reason === "memory") await app.evictHiddenWorkspaceApps();
+        if (reason === "input") events.dispatchEvent(new Event("pointerdown"));
+        if (reason === "unmount") stop();
+        expect(idle.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(app.useWorkspaceAppCache()).toHaveLength(reason === "open" ? 1 : 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("waits for window visibility and never evicts a guest to preload", async () => {
+    const { app, events, idle } = await preloadSetup();
+    Object.assign(document, { visibilityState: "hidden" });
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      Object.assign(document, { visibilityState: "visible" });
+      events.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(1500);
+      expect(idle.size).toBe(1);
+      stop();
+      for (const entry of app.entries.slice(0, 6)) await app.openWorkspaceApp(entry);
+      const before = app.useWorkspaceAppCache();
+      app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(app.useWorkspaceAppCache()).toBe(before);
+      expect(idle.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retains opened guests and switches without close IPC", async () => {
     const closeAll = vi.fn(async () => true);
     const closeGuest = vi.fn(async () => true);
