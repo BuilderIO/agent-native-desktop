@@ -8,6 +8,13 @@ import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspace
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { withNativeGlassHeaderItem } from "../layout/native-glass-header-items";
 import {
+  closeCompanion,
+  companionKey,
+  setCompanionMode,
+  showCompanion,
+  useCompanion,
+} from "../workspace-apps/companionStore";
+import {
   ThreadGitControls,
   useThreadGitCenterHeaderItems,
   useThreadGitRightHeaderItems,
@@ -66,6 +73,34 @@ export function useThreadHeaderOptions(props: {
         ]
       : []),
   ];
+  // A chat opened into an app keeps a slim bar: back, the app's name, and its few controls.
+  const appKey = companionKey(props.gitControls.environmentId, props.gitControls.threadId);
+  const appCompanion = useCompanion(appKey);
+  const appHeaderItems: NativeHeaderItems = appCompanion
+    ? [
+        withNativeGlassHeaderItem({
+          accessibilityLabel: "Close app",
+          icon: { name: "xmark", type: "sfSymbol" as const },
+          identifier: "thread-app-close",
+          onPress: () => closeCompanion(appKey),
+          type: "button" as const,
+        }),
+        withNativeGlassHeaderItem({
+          accessibilityLabel: "Expand app",
+          icon: { name: "arrow.up.left.and.arrow.down.right", type: "sfSymbol" as const },
+          identifier: "thread-app-expand",
+          onPress: () => setCompanionMode(appKey, "full"),
+          type: "button" as const,
+        }),
+        withNativeGlassHeaderItem({
+          accessibilityLabel: "Reload app",
+          icon: { name: "arrow.clockwise", type: "sfSymbol" as const },
+          identifier: "thread-app-reload",
+          onPress: () => showCompanion(appKey, appCompanion, { reload: true }),
+          type: "button" as const,
+        }),
+      ]
+    : [];
   const canGoBack = navigation.canGoBack();
   const compactHomeHeaderItems: NativeHeaderItems = [
     withNativeGlassHeaderItem({
@@ -79,8 +114,9 @@ export function useThreadHeaderOptions(props: {
 
   const options: AppNativeStackNavigationOptions = {
     ...threadHeaderAppearance(props.usesNativeHeaderGlass),
-    headerTitle: props.title,
-    title: props.title,
+    headerTitle: appCompanion?.name ?? props.title,
+    title: appCompanion?.name ?? props.title,
+    headerShown: appCompanion?.mode !== "full",
     headerBackVisible: !layout.usesSplitView,
     unstable_headerLeftItems: layout.usesSplitView
       ? () => splitLeftHeaderItems
@@ -89,7 +125,11 @@ export function useThreadHeaderOptions(props: {
         : () => compactHomeHeaderItems,
     // The workspace navigator adds compose to the Duo detail column's bar.
     unstable_headerRightItems: () =>
-      usesDuoHeader || layout.usesSplitView ? threadCenterHeaderItems : compactRightHeaderItems,
+      appCompanion
+        ? appHeaderItems
+        : usesDuoHeader || layout.usesSplitView
+          ? threadCenterHeaderItems
+          : compactRightHeaderItems,
     unstable_headerToolbarItems: () => [],
     unstable_headerSubtitle: props.usesNativeHeaderGlass ? props.subtitle : undefined,
     contentStyle: undefined,
@@ -102,6 +142,8 @@ export function useThreadHeaderOptions(props: {
       splitLeftHeaderItems,
       threadCenterHeaderItems,
       compactRightHeaderItems,
+      appCompanion?.name,
+      appCompanion?.mode,
       usesDuoHeader,
       environmentId,
       threadId,

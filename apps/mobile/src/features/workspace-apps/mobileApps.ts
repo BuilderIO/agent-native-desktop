@@ -4,8 +4,19 @@ import {
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
 
-/** Apps verified on a phone so far; the desktop catalog lists more. */
-const PHONE_APP_IDS = ["tasks"] as const;
+/** Every workspace app opens in the phone's app panel. */
+const PHONE_APP_IDS = [
+  "mail",
+  "calendar",
+  "content",
+  "tasks",
+  "crm",
+  "analytics",
+  "meeting-notes",
+  "voice",
+  "clips",
+  "slides",
+] as const;
 
 const catalog = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 
@@ -13,12 +24,14 @@ export interface PhoneApp {
   readonly app: string;
   readonly name: string;
   readonly baseUrl: string;
+  readonly icon?: string;
 }
 
 const toPhoneApp = (entry: (typeof catalog)[number]): PhoneApp => ({
   app: entry.appId,
   name: entry.displayName,
   baseUrl: entry.url,
+  ...(entry.icon ? { icon: entry.icon } : {}),
 });
 
 export const phoneApps: ReadonlyArray<PhoneApp> = catalog

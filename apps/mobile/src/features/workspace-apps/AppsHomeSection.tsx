@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { AppGlyph } from "./AppGlyph";
 import { allApps, pinnedApps, type CatalogApp } from "./mobileApps";
 
 export function AppTile(props: {
@@ -20,7 +21,7 @@ export function AppTile(props: {
       className={cn("w-[72px] items-center gap-1.5", !app.ready && "opacity-45")}
     >
       <View className="size-14 items-center justify-center rounded-2xl border border-border bg-subtle">
-        <Text className="text-xl font-t3-bold text-foreground">{app.name.charAt(0)}</Text>
+        <AppGlyph icon={app.icon} size={26} />
       </View>
       <Text className="text-2xs text-foreground" numberOfLines={1}>
         {app.name}
