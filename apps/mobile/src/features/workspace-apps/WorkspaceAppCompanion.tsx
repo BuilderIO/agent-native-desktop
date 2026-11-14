@@ -11,6 +11,7 @@ import { cn } from "../../lib/cn";
 import { AppGlyph } from "./AppGlyph";
 import { useAppForeground } from "../../lib/appState";
 import {
+  closeCompanion,
   companionKey,
   setCompanionMode,
   showCompanion,
@@ -34,6 +35,7 @@ const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try aga
 const HEADER_CLEARANCE = 56;
 // The app starts just under the slim top bar; its controls live in that bar.
 const PEEK_GAP = 6;
+const PARTIAL_FRACTION = 0.55;
 
 /**
  * The phone's version of the desktop's app pane: the thread's app docked under the header so the
@@ -135,7 +137,9 @@ function CompanionPanel(props: {
   const expanded = companion.mode === "full";
   const bar = companion.mode === "bar" || props.keyboardVisible;
   const top = expanded && !bar ? insets.top : props.top + PEEK_GAP;
-  const height = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
+  const available = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
+  // Partial leaves the chat visible below the app.
+  const height = expanded ? available : Math.round(available * PARTIAL_FRACTION);
   const origin = new URL(companion.baseUrl).origin;
   return (
     <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
@@ -181,6 +185,7 @@ function CompanionPanel(props: {
               symbol="arrow.down.right.and.arrow.up.left"
               onPress={() => setCompanionMode(key, "peek")}
             />
+            <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
           </View>
         ) : (
           <Pressable
@@ -226,7 +231,7 @@ function CompanionPanel(props: {
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
         />
-        {props.latestReply !== null && notice === null && !expanded ? (
+        {props.latestReply !== null && notice === null ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Latest reply"

@@ -50,7 +50,8 @@ export function showCompanion(
   const next: Companion = {
     ...target,
     loadId: keep ? current.loadId : ++counter,
-    mode: current?.mode === "full" && keep ? "full" : "peek",
+    // A launch fills the screen; a later load keeps whatever size the person chose.
+    mode: current && current.mode !== "bar" ? current.mode : "full",
   };
   companions.set(key, next);
   emit(key);

@@ -1,4 +1,5 @@
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
+import { HideWhenAppOpen } from "../workspace-apps/HideWhenAppOpen";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { threadHeaderAppearance } from "./thread-header-appearance";
@@ -929,7 +930,9 @@ export function NewTaskDraftScreen(props: {
                   />
                 </View>
               ) : null}
-              {flow.canChooseWorkspace ? workspaceControls : null}
+              <HideWhenAppOpen environmentId={selectedProject.environmentId} threadId={thread.id}>
+                {flow.canChooseWorkspace ? workspaceControls : null}
+              </HideWhenAppOpen>
             </View>
           ),
           editorRef: promptInputRef,
