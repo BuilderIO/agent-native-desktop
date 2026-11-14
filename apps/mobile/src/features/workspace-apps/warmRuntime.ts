@@ -6,13 +6,13 @@ import { readToken } from "../agent-native-chat/session";
 import { phoneApps } from "./mobileApps";
 import { createSnapshotCache } from "./snapshotCache";
 import { diskSnapshotStorage, ensureSnapshotDirectory } from "./snapshotStorage";
-import { createWarmPool, liveCapForMemory, WARM_ORDER, warmDepth } from "./warmPool";
+import { createAppViewPool, liveCapForMemory, WARM_ORDER, warmDepth } from "./warmPool";
 
 /** Pictures of each app's last screen, shown the instant the app opens. */
 export const workspaceAppSnapshots = createSnapshotCache({ storage: diskSnapshotStorage });
 
-/** Hidden pages that load the apps ahead of the person asking for them. */
-export const workspaceAppWarmPool = createWarmPool({
+/** The live app pages the app view host keeps mounted, warmed ahead of the person asking for them. */
+export const appViewPool = createAppViewPool({
   liveCap: liveCapForMemory(Device.totalMemory),
 });
 
@@ -56,6 +56,15 @@ async function writePrimedAt(at: number | null) {
   }
 }
 
+/** Development only: which pages are hosted right now. */
+const logHosted = (step: string) => {
+  if (!__DEV__) return;
+  const { apps, active, phase } = appViewPool.getState();
+  console.debug(
+    `[launch] ${step}: phase=${phase} active=${active === null ? "-" : new URL(active).pathname} hosted=[${apps.map((app) => new URL(app.baseUrl).pathname).join(",")}]`,
+  );
+};
+
 let pending: ReturnType<typeof setTimeout> | null = null;
 let primeRun = 0;
 
@@ -75,15 +84,20 @@ async function warmNow(reason: string) {
     now: Date.now(),
   });
   if (__DEV__) console.debug(`[launch] warm-up ${reason}: depth=${depth} primedAt=${primedAt}`);
-  workspaceAppWarmPool.reset();
+  appViewPool.reset();
   const run = ++primeRun;
-  workspaceAppWarmPool.start(warmUrls(), depth);
+  appViewPool.start(warmUrls(), depth);
+  logHosted("warm-up started");
   if (depth === "all") {
     // Record the prime once the walk finishes, so an interrupted first run tries again.
-    const stop = workspaceAppWarmPool.subscribe(() => {
-      const state = workspaceAppWarmPool.getState();
+    const stop = appViewPool.subscribe(() => {
+      const state = appViewPool.getState();
       if (run !== primeRun || state.phase === "released") return stop();
-      if (state.walking === null && state.queue.length === 0 && state.live.every((s) => s.loaded)) {
+      if (
+        state.walking === null &&
+        state.queue.length === 0 &&
+        state.apps.every((app) => app.loadedId >= app.loadId || app.failedId >= app.loadId)
+      ) {
         stop();
         void writePrimedAt(Date.now());
       }
@@ -104,20 +118,20 @@ export function requestWarmUp(reason: string, delayMs = IDLE_DELAY_MS) {
 export function onAgentNativeSignedIn() {
   workspaceAppSnapshots.invalidate();
   primeRun += 1;
-  workspaceAppWarmPool.release();
+  appViewPool.clear();
   void writePrimedAt(null);
   requestWarmUp("signed-in", 1000);
 }
 
-/** Signing out: another person's screens must not be shown as posters, and nothing stays warm. */
+/** Signing out: another person's screens must not be shown as posters, and no page keeps the session. */
 export function onAgentNativeSignedOut() {
   workspaceAppSnapshots.invalidate();
   primeRun += 1;
-  workspaceAppWarmPool.release();
+  appViewPool.clear();
   void writePrimedAt(null);
 }
 
-/** Starts warming after launch, releases hidden pages when the app backgrounds or memory runs low. */
+/** Starts warming after launch, releases the pages not on screen when the app backgrounds or memory runs low. */
 export function installWorkspaceAppWarmUp(): () => void {
   void workspaceAppSnapshots.hydrate();
   requestWarmUp("launch");
@@ -126,12 +140,14 @@ export function installWorkspaceAppWarmUp(): () => void {
       if (pending !== null) clearTimeout(pending);
       pending = null;
       primeRun += 1;
-      workspaceAppWarmPool.release();
+      appViewPool.release();
+      logHosted("released on background");
     } else if (next === "active") requestWarmUp("foreground");
   });
   const memory = AppState.addEventListener("memoryWarning", () => {
     primeRun += 1;
-    workspaceAppWarmPool.release();
+    appViewPool.release();
+    logHosted("released on memory warning");
   });
   return () => {
     state.remove();

@@ -1,0 +1,298 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
+import Animated from "react-native-reanimated";
+import { WebView } from "react-native-webview";
+
+import { AppText as Text } from "../../components/ui/AppText";
+import { AppPoster, useAppSnapshot } from "./AppPoster";
+import { PagerEdgeStrips, useHostedLayerStyle } from "./appPager";
+import {
+  registerAppViewControls,
+  useAppSurface,
+  useSurfaceFrame,
+  type AppSurface,
+} from "./appViewSurface";
+import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
+import { logLaunch, logPageTimings } from "./launchTimings";
+import { findCatalogApp } from "./mobileApps";
+import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
+import { useNativeBridge } from "../native-bridge/useNativeBridge";
+import { isLoaded, type HostedApp } from "./warmPool";
+import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
+import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
+import { createWebViewEvaluator } from "./webViewEvaluator";
+
+const LOAD_FAILED = "The app could not load. Check the connection and try again.";
+const OTHER_SITE = "That link opens another site, which this panel does not open.";
+const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
+// A page keeps fetching for a moment after its load event.
+const SETTLE_MS = 1500;
+const GIVE_UP_MS = 20_000;
+const PAGE_HEIGHT_FRACTION = 0.85;
+
+/**
+ * The full-screen layer that keeps the apps' live web views mounted. The shown app is switched by
+ * opacity, touches and stacking only, so opening an app that is already loaded is instant and it
+ * keeps its exact state and scroll. Rendered once, at the app root.
+ */
+export function AppViewHost() {
+  const state = useSyncExternalStore(pool.subscribe, pool.getState);
+  const surface = useAppSurface();
+  const frame = useSurfaceFrame();
+  const { height } = useWindowDimensions();
+  // Before any screen has measured the app area, hidden pages get a typical one.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the pool which app is on screen, so it is never evicted
+  useEffect(() => pool.setActive(surface?.baseUrl ?? null), [surface?.baseUrl]);
+  const layer = frame ?? { top: 100, bottom: Math.round(height * (1 - PAGE_HEIGHT_FRACTION)) };
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+    >
+      {state.apps.map((app) => (
+        <HostedPage
+          key={app.baseUrl}
+          app={app}
+          layer={layer}
+          surface={surface?.baseUrl === app.baseUrl ? surface : null}
+        />
+      ))}
+      {state.walking !== null ? <CachePage key={state.walking} baseUrl={state.walking} /> : null}
+    </View>
+  );
+}
+
+function HostedPage(props: {
+  readonly app: HostedApp;
+  readonly layer: { readonly top: number; readonly bottom: number };
+  readonly surface: AppSurface | null;
+}) {
+  const { app, surface } = props;
+  const { baseUrl, loadId } = app;
+  const origin = new URL(baseUrl).origin;
+  const shown = surface !== null;
+  const [evaluator] = useState(() => createWebViewEvaluator());
+  const nativeBridge = useNativeBridge(baseUrl, loadId, evaluator);
+  // Tied to the load it came from, so asking for a new load clears it.
+  const [failure, setFailure] = useState<{ readonly loadId: number; readonly text: string } | null>(
+    null,
+  );
+  const notice = failure?.loadId === loadId ? failure.text : null;
+  const setNotice = (text: string | null) => setFailure(text === null ? null : { loadId, text });
+  const googleInFlight = useRef(false);
+  const loggedLoad = useRef(0);
+  const loggedStart = useRef(0);
+  const shotRef = useRef<ViewInstance>(null);
+  const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
+  const poster = useAppSnapshot(baseUrl);
+  const loaded = isLoaded(app);
+  const style = useHostedLayerStyle(surface?.key ?? null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
+  useEffect(() => {
+    const unregister = registerAppViewControls(baseUrl, {
+      leave: snap.leave,
+      guest: { evaluate: evaluator.evaluate },
+    });
+    return () => {
+      unregister();
+      evaluator.dispose();
+    };
+  }, [baseUrl, evaluator, snap.leave]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page that never reports back must not hold up the pages queued behind it
+  useEffect(() => {
+    if (loaded) return;
+    const timer = setTimeout(() => pool.failed(baseUrl, loadId), GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [baseUrl, loadId, loaded]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- logs the moment an app comes on screen, for the development timings
+  useEffect(() => {
+    if (shown) logLaunch(baseUrl, "shown", { loaded, poster: poster !== null });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- only the moment it comes on screen matters
+  }, [shown, baseUrl]);
+
+  const startGoogleSignIn = (startUrl: string) => {
+    if (googleInFlight.current) return;
+    googleInFlight.current = true;
+    setNotice(null);
+    signInWithGoogle(startUrl)
+      .then((token) => {
+        if (token === null) setNotice(GOOGLE_NOT_FINISHED);
+        else {
+          workspaceAppSnapshots.invalidate();
+          pool.reload(baseUrl, sessionPromoteUrl(baseUrl, token));
+        }
+      })
+      .catch(() => setNotice(GOOGLE_NOT_FINISHED))
+      .finally(() => {
+        googleInFlight.current = false;
+      });
+  };
+
+  const icon = findCatalogApp(baseUrl)?.icon;
+  const interactive = shown && surface.interactive;
+  return (
+    <Animated.View
+      // Mounted for good: a hidden page stays in the window at full size, only invisible.
+      pointerEvents={interactive ? "auto" : "none"}
+      className="absolute inset-x-0 bg-sheet-solid"
+      style={[
+        {
+          top: props.layer.top,
+          bottom: props.layer.bottom,
+          opacity: shown ? 1 : 0,
+          zIndex: shown ? 10 : 0,
+        },
+        style,
+      ]}
+    >
+      <View ref={shotRef} collapsable={false} className="flex-1">
+        <WebView<object>
+          key={loadId}
+          {...nativeBridge}
+          source={{ uri: app.url }}
+          onLoadStart={(event) => {
+            nativeBridge.onLoadStart(event);
+            if (loggedStart.current !== loadId) {
+              loggedStart.current = loadId;
+              logLaunch(baseUrl, "load-start", { shown });
+            }
+          }}
+          onLoadEnd={(event) => {
+            // The session endpoint has set the cookie: forget the token and open the app itself.
+            if (isSessionPromoteUrl(app.url)) {
+              pool.reload(baseUrl, baseUrl);
+              return;
+            }
+            pool.loaded(baseUrl, loadId);
+            snap.pageLoaded(event.nativeEvent.url);
+            if (loggedLoad.current !== loadId) {
+              loggedLoad.current = loadId;
+              logLaunch(baseUrl, "loaded", { shown, poster: poster !== null });
+              logPageTimings(baseUrl, evaluator.evaluate);
+            }
+          }}
+          // WKWebView blanks a page whose process was killed or whose load failed; load it again.
+          onContentProcessDidTerminate={() => pool.reload(baseUrl, app.url)}
+          onError={() => {
+            pool.failed(baseUrl, loadId);
+            setNotice(LOAD_FAILED);
+          }}
+          onHttpError={() => {
+            pool.failed(baseUrl, loadId);
+            setNotice(LOAD_FAILED);
+          }}
+          onShouldStartLoadWithRequest={(request) => {
+            // Google refuses sign-in inside an embedded page: run it in the system browser instead.
+            if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
+              startGoogleSignIn(request.url);
+              return false;
+            }
+            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
+            setNotice(OTHER_SITE);
+            return false;
+          }}
+          originWhitelist={["https://*", "http://*"]}
+          setSupportMultipleWindows={false}
+          sharedCookiesEnabled
+          style={{ flex: 1, backgroundColor: "transparent" }}
+        />
+      </View>
+      {notice === null ? (
+        <AppPoster key={loadId} uri={poster?.uri ?? null} icon={icon} ready={loaded} />
+      ) : null}
+      {shown && notice !== null ? (
+        <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
+          <Text className="text-xs text-foreground">{notice}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setNotice(null);
+              pool.reload(baseUrl, app.url);
+            }}
+            className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
+          >
+            <Text className="text-xs font-t3-bold text-foreground">Back to {surface.name}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {shown ? <SurfaceOverlays surface={surface} hasNotice={notice !== null} /> : null}
+    </Animated.View>
+  );
+}
+
+function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNotice: boolean }) {
+  const { surface } = props;
+  const [replyOpen, setReplyOpen] = useState(false);
+  return (
+    <>
+      {surface.latestReply !== null && !props.hasNotice ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Latest reply"
+          onPress={() => setReplyOpen((value) => !value)}
+          className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5"
+        >
+          <Text className="text-sm text-foreground" numberOfLines={replyOpen ? 12 : 3}>
+            {surface.latestReply}
+          </Text>
+        </Pressable>
+      ) : null}
+      <PagerEdgeStrips companionKey={surface.key} top={0} onBack={surface.onBack} />
+    </>
+  );
+}
+
+/**
+ * One page, cycling through the apps that do not fit in the kept set, only to fill the web cache.
+ * Never shown, and it has no bridge: it loads the app's address and moves on.
+ */
+function CachePage(props: { readonly baseUrl: string }) {
+  const { baseUrl } = props;
+  const { width, height } = useWindowDimensions();
+  const finished = useRef(false);
+  const origin = new URL(baseUrl).origin;
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    pool.walked(baseUrl);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page that never reports back must not hold up the pages queued behind it
+  useEffect(() => {
+    const timer = setTimeout(finish, GIVE_UP_MS);
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- finish only touches a ref and the pool
+  }, []);
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width,
+        height: Math.round(height * PAGE_HEIGHT_FRACTION),
+        // Off-screen but still in the window, so the page loads and paints at full size.
+        transform: [{ translateX: -width * 2 }],
+      }}
+    >
+      <WebView<object>
+        source={{ uri: baseUrl }}
+        // The subresources and caches settle shortly after the load event; wait before moving on.
+        onLoadEnd={() => setTimeout(finish, SETTLE_MS)}
+        onError={finish}
+        onHttpError={finish}
+        onContentProcessDidTerminate={finish}
+        onShouldStartLoadWithRequest={(request) =>
+          request.url === "about:blank" || request.url.startsWith(origin)
+        }
+        originWhitelist={["https://*", "http://*"]}
+        setSupportMultipleWindows={false}
+        sharedCookiesEnabled
+        style={{ flex: 1 }}
+      />
+    </View>
+  );
+}

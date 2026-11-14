@@ -94,7 +94,7 @@ import {
 import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
-import { WorkspaceAppWarmHost } from "./features/workspace-apps/WorkspaceAppWarmHost";
+import { AppViewHost } from "./features/workspace-apps/AppViewHost";
 import { installWorkspaceAppWarmUp } from "./features/workspace-apps/warmRuntime";
 
 import "../global.css";
@@ -245,10 +245,10 @@ function AppContent() {
                   theme={navigationTheme}
                   onStateChange={handleNavigationStateChange}
                 />
+                <AppViewHost />
                 <Dialog.Host />
                 <ThreadArrangementHost />
                 <ProjectChipIconRasterizer />
-                <WorkspaceAppWarmHost />
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />

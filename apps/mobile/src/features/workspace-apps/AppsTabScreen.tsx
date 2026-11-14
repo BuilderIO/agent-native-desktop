@@ -14,6 +14,7 @@ import { AppTile } from "./AppsHomeSection";
 import { setPendingApp } from "./companionStore";
 import { beginLaunch } from "./launchTimings";
 import { allApps, type CatalogApp } from "./mobileApps";
+import { appViewPool } from "./warmRuntime";
 
 /**
  * The Apps tab: every workspace app as a grid. Like the desktop, launching one opens a new chat of
@@ -27,6 +28,8 @@ export function AppsTabScreen() {
 
   const open = (app: CatalogApp) => {
     beginLaunch(app.baseUrl);
+    // The page starts loading now, while the chat that will show it is still being made.
+    appViewPool.prepare(app.baseUrl);
     setPendingApp(app);
     if (chatBackend === "servers" && state.hasConnections) {
       startNewTask();
