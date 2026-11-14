@@ -532,7 +532,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setComposerDraftPrompt(composerDraftTarget, "");
         composerRef.current?.resetCursorState();
       }
-      return;
+      return started;
     }
     if (answeringQuestion) {
       if (directAnnotation) {
@@ -790,7 +790,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ) {
         handleNewThreadInActiveProject();
       }
-      return;
+      return followUpSent;
     }
     const standaloneSlashCommand =
       sendInteractionModeEnabled &&
@@ -1105,7 +1105,7 @@ export function useComposerSend(input: ComposerSendInput) {
           clearComposerDraftContent(composerDraftTarget);
           composerRef.current?.resetCursorState();
         }
-        return;
+        return sent;
       }
       const declined =
         !changedBeforeDecline &&
@@ -1512,6 +1512,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       if (!sendQueuesBehindSetup) resetLocalDispatch();
     }
+    return turnStartSucceeded;
   };
 
   return { onSend };
