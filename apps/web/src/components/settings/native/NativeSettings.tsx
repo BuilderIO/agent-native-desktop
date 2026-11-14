@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";
 import type {
   DesktopNativeApproval,
@@ -62,11 +63,24 @@ function createCatalogStore(bridge: NonNullable<Window["desktopBridge"]>["worksp
   };
 }
 
+class DesktopBridgeRequestError extends Schema.TaggedError<DesktopBridgeRequestError>()(
+  "DesktopBridgeRequestError",
+  { message: Schema.String },
+) {}
+
+const toBridgeError = (cause: unknown) =>
+  new DesktopBridgeRequestError({
+    message: cause instanceof Error ? cause.message : "Desktop bridge request failed",
+  });
+
 const approvalsQuery = Atom.make(
-  Effect.tryPromise(() => {
-    const api = window.desktopBridge?.approvals;
-    if (!api) throw new Error("Desktop bridge unavailable");
-    return api.list();
+  Effect.tryPromise({
+    try: () => {
+      const api = window.desktopBridge?.approvals;
+      if (!api) throw new Error("Desktop bridge unavailable");
+      return api.list();
+    },
+    catch: toBridgeError,
   }),
 ).pipe(Atom.withLabel("agent-native:approvals"));
 
@@ -101,18 +115,22 @@ function decisionMessage(status: string): string {
 }
 
 const permissionsQuery = Atom.make(
-  Effect.tryPromise(() => {
-    const api = window.desktopBridge?.native;
-    if (!api) throw new Error("Desktop bridge unavailable");
-    return api.listPermissions();
+  Effect.tryPromise({
+    try: () => {
+      const api = window.desktopBridge?.native;
+      if (!api) throw new Error("Desktop bridge unavailable");
+      return api.listPermissions();
+    },
+    catch: toBridgeError,
   }),
 ).pipe(Atom.withLabel("agent-native:permissions"));
 
 const companionWarningsQuery = Atom.make(
-  Effect.tryPromise(
-    async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
+  Effect.tryPromise({
+    try: async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
       window.desktopBridge?.native.companionWarnings() ?? [],
-  ),
+    catch: toBridgeError,
+  }),
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;

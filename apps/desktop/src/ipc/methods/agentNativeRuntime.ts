@@ -21,6 +21,11 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 import { installWorkspaceIpc } from "./workspaces.ts";
 
+class WorkspaceServiceOpenError extends Schema.TaggedError<WorkspaceServiceOpenError>()(
+  "WorkspaceServiceOpenError",
+  { cause: Schema.Defect() },
+) {}
+
 const Connection = Schema.Struct({
   authority: Schema.String,
   workspaceId: Schema.String,
@@ -146,33 +151,35 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
       (value) => Effect.sync(() => value.dispose()),
     );
     const workspaces = yield* Effect.acquireRelease(
-      Effect.tryPromise(() =>
-        options.workspaces
-          ? Promise.resolve(options.workspaces)
-          : WorkspaceService.open(
-              privateFileStorage(
-                environment.path.join(environment.stateDir, "agent-native-workspaces.json"),
-              ),
-              hostIdentitySource({
-                hosted: unavailableIdentityOwner,
-                localPrivate: {
-                  current: (connection) => {
-                    const state = locals.current(connection);
-                    return state.status === "ok"
-                      ? { status: "authenticated" as const, identity: state.value }
-                      : { status: "unavailable" as const };
+      Effect.tryPromise({
+        catch: (cause) => new WorkspaceServiceOpenError({ cause }),
+        try: () =>
+          options.workspaces
+            ? Promise.resolve(options.workspaces)
+            : WorkspaceService.open(
+                privateFileStorage(
+                  environment.path.join(environment.stateDir, "agent-native-workspaces.json"),
+                ),
+                hostIdentitySource({
+                  hosted: unavailableIdentityOwner,
+                  localPrivate: {
+                    current: (connection) => {
+                      const state = locals.current(connection);
+                      return state.status === "ok"
+                        ? { status: "authenticated" as const, identity: state.value }
+                        : { status: "unavailable" as const };
+                    },
+                    subscribe: (listener) => locals.subscribe(listener),
                   },
-                  subscribe: (listener) => locals.subscribe(listener),
+                }),
+                {
+                  read: (connection, identity, signal) =>
+                    connection.kind === "local-private"
+                      ? locals.read(connection, identity, signal)
+                      : Promise.resolve({ status: "unsupported" as const }),
                 },
-              }),
-              {
-                read: (connection, identity, signal) =>
-                  connection.kind === "local-private"
-                    ? locals.read(connection, identity, signal)
-                    : Promise.resolve({ status: "unsupported" as const }),
-              },
-            ),
-      ),
+              ),
+      }),
       (value) => Effect.sync(() => value.dispose()),
     );
     const trusted = (event?: DesktopIpc.DesktopIpcInvokeEvent) => {

@@ -68,6 +68,10 @@ class NativeIpcUnauthorized extends Schema.TaggedError<NativeIpcUnauthorized>()(
   "NativeIpcUnauthorized",
   {},
 ) {}
+class NativeIpcOperationError extends Schema.TaggedError<NativeIpcOperationError>()(
+  "NativeIpcOperationError",
+  { operation: Schema.String, cause: Schema.Defect() },
+) {}
 const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
   event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
 ) {
@@ -216,7 +220,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         ) {
           yield* permissions.showHelper(permission, owner);
         } else {
-          yield* Effect.tryPromise(() => platform.openGrantHelp(permission));
+          yield* Effect.tryPromise({
+            try: () => platform.openGrantHelp(permission),
+            catch: (cause) => new NativeIpcOperationError({ operation: "open-grant-help", cause }),
+          });
         }
       }),
     }),
@@ -228,9 +235,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Void,
       handler: Effect.fn("desktop.ipc.native.openClips")(function* (_, event) {
         yield* trustedSender(event);
-        yield* Effect.tryPromise(() =>
-          Electron.shell.openExternal("clips://open", { activate: false }),
-        );
+        yield* Effect.tryPromise({
+          try: () => Electron.shell.openExternal("clips://open", { activate: false }),
+          catch: (cause) => new NativeIpcOperationError({ operation: "open-clips", cause }),
+        });
       }),
     }),
   );
