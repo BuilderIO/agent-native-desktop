@@ -19,6 +19,7 @@ export const WORKSPACE_TAB_LABELS = {
 };
 
 export const NAVIGATION_TAB_ICONS = {
+  builder: "sparkles",
   threads: "text.bubble",
   apps: "square.grid.2x2",
   pullRequests: PullRequestGlyph.pullRequest,
