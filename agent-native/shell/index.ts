@@ -16,3 +16,5 @@ export { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppSc
 export { workspaceAppInteract } from "./workspaceAppInteraction";
 export { workspaceAppContext } from "./workspaceAppContext";
 export { waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+
+export { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "./workspaceAppChat";

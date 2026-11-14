@@ -1,3 +1,4 @@
+import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
@@ -1428,6 +1429,30 @@ export function WorkspaceAppSurface({
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
+  useLayoutEffect(() => {
+    const guest = guestRef.current as
+      | (HTMLElement & {
+          getURL?: () => string;
+          executeJavaScript?: (code: string) => Promise<unknown>;
+        })
+      | null;
+    if (!current?.partition || !guest?.getURL || !guest.executeJavaScript) return;
+    let target: ReturnType<typeof workspaceAppChatTarget> = null;
+    return attachWorkspaceAppChatBridge(
+      guest as Parameters<typeof attachWorkspaceAppChatBridge>[0],
+      {
+        baseUrl: entry.url,
+        deliver: async (request) => {
+          if (!active || !visible) return false;
+          target = workspaceAppChatTarget(environmentId);
+          if (!target) return false;
+          if (request.reveal) revealWorkspaceAppChat();
+          return target.deliver(request);
+        },
+        subscribeRunning: (listener) => target?.subscribeRunning(listener) ?? (() => {}),
+      },
+    );
+  }, [entry.url, environmentId, current?.partition, active, visible]);
   useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;
