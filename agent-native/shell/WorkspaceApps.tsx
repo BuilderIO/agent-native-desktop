@@ -1015,7 +1015,7 @@ export async function readWorkspaceAppPane(
   const guest = await waitForGuest();
   if (!guest?.executeJavaScript)
     return fail("navigation_failed", "The visible app did not mount. Use Retry in the pane.");
-  await workspaceAppCapabilitySettled(guest, deadline - performance.now());
+  await workspaceAppCapabilitySettled(guest);
   const snapshot = () =>
     guest.executeJavaScript!(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,

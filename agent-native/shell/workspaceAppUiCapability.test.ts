@@ -73,15 +73,16 @@ describe("pane UI capability", () => {
   });
 });
 
-vi.mock("react", () => ({ useEffect: vi.fn(), useRef: vi.fn() }));
+vi.mock("react", () => ({ useLayoutEffect: vi.fn(), useRef: vi.fn() }));
 
 async function mountCapability(shown = true, url = baseUrl) {
-  const { useEffect, useRef } = await import("react");
+  const { useLayoutEffect, useRef } = await import("react");
   const { useWorkspaceAppUiCapability, workspaceAppCapabilitySettled } =
     await import("./workspaceAppUiCapability");
   const shownRef = { current: shown };
-  vi.mocked(useRef).mockReturnValue(shownRef);
-  vi.mocked(useEffect).mockClear();
+  const settlingRef = { current: undefined };
+  vi.mocked(useRef).mockReturnValueOnce(shownRef).mockReturnValueOnce(settlingRef);
+  vi.mocked(useLayoutEffect).mockClear();
   const guest = Object.assign(new EventTarget(), {
     executeJavaScript: vi.fn(() => Promise.resolve(true)),
     reload: vi.fn(),
@@ -90,15 +91,16 @@ async function mountCapability(shown = true, url = baseUrl) {
     reload: ReturnType<typeof vi.fn>;
   };
   useWorkspaceAppUiCapability(url, { current: guest }, "persist:test", shown);
-  const effects = vi.mocked(useEffect).mock.calls.map(([effect]) => effect);
+  const effects = vi.mocked(useLayoutEffect).mock.calls.map(([effect]) => effect);
   effects[0]!();
   const cleanup = effects[1]!();
   return {
     guest,
     setShown(shown: boolean) {
-      vi.mocked(useEffect).mockClear();
+      vi.mocked(useLayoutEffect).mockClear();
+      vi.mocked(useRef).mockReturnValueOnce(shownRef).mockReturnValueOnce(settlingRef);
       useWorkspaceAppUiCapability(url, { current: guest }, "persist:test", shown);
-      vi.mocked(useEffect).mock.calls[0]![0]();
+      vi.mocked(useLayoutEffect).mock.calls[0]![0]();
     },
     settled: (timeoutMs?: number) => workspaceAppCapabilitySettled(guest, timeoutMs),
     [Symbol.dispose]() {
@@ -107,7 +109,7 @@ async function mountCapability(shown = true, url = baseUrl) {
   };
 }
 
-it("waits through the first mint and the reload's next DOM readiness", async () => {
+it("waits before DOM readiness through the first mint and the reload's load", async () => {
   using pane = await mountCapability();
   let minted!: (value: boolean) => void;
   pane.guest.executeJavaScript.mockImplementationOnce(
@@ -116,48 +118,58 @@ it("waits through the first mint and the reload's next DOM readiness", async () 
         minted = resolve;
       }),
   );
-  pane.guest.dispatchEvent(new Event("dom-ready"));
   const done = vi.fn();
   const pending = pane.settled().then(done);
   await Promise.resolve();
+  await Promise.resolve();
   expect(done).not.toHaveBeenCalled();
+  pane.guest.dispatchEvent(new Event("dom-ready"));
   pane.guest.dispatchEvent(new Event("did-finish-load"));
   minted(true);
   await Promise.resolve();
   expect(pane.guest.reload).toHaveBeenCalledTimes(1);
   expect(done).not.toHaveBeenCalled();
   pane.guest.dispatchEvent(new Event("dom-ready"));
+  await Promise.resolve();
+  expect(done).not.toHaveBeenCalled();
+  pane.guest.dispatchEvent(new Event("did-finish-load"));
   await pending;
   expect(done).toHaveBeenCalledOnce();
   expect(pane.guest.reload).toHaveBeenCalledTimes(1);
 });
 
-it.each([baseUrl, "https://apps.example/mail-2"])(
-  "settles immediately with no pending capability for %s",
-  async (url) => {
-    using pane = await mountCapability(true, url);
+it.each([
+  [false, baseUrl],
+  [true, "https://apps.example/mail-2"],
+] as const)(
+  "settles immediately with no pending capability when shown=%s for %s",
+  async (shown, url) => {
+    using pane = await mountCapability(shown, url);
     await expect(pane.settled()).resolves.toBeUndefined();
   },
 );
 
-it.each(["mint", "reload"])("caps capability settling during a stuck %s", async (stage) => {
-  vi.useFakeTimers();
-  try {
-    using pane = await mountCapability();
-    if (stage === "mint")
-      pane.guest.executeJavaScript.mockImplementationOnce(() => new Promise(() => {}));
-    pane.guest.dispatchEvent(new Event("dom-ready"));
-    const done = vi.fn();
-    const pending = pane.settled().then(done);
-    await vi.advanceTimersByTimeAsync(9999);
-    expect(done).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await pending;
-    expect(done).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
-  }
-});
+it.each(["mount", "mint", "reload"])(
+  "caps capability settling during a stuck %s",
+  async (stage) => {
+    vi.useFakeTimers();
+    try {
+      using pane = await mountCapability();
+      if (stage === "mint")
+        pane.guest.executeJavaScript.mockImplementationOnce(() => new Promise(() => {}));
+      if (stage !== "mount") pane.guest.dispatchEvent(new Event("dom-ready"));
+      const done = vi.fn();
+      const pending = pane.settled().then(done);
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(done).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(done).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("never executes guest code while hidden and mints once when shown", async () => {
   vi.useFakeTimers();
@@ -189,9 +201,23 @@ it("bounds the caller's wait without clearing the guest's pending reload", async
     await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
     pane.guest.dispatchEvent(new Event("dom-ready"));
+    pane.guest.dispatchEvent(new Event("did-finish-load"));
     await pending;
     expect(done).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each(["hidden", "refused", "failed"])("releases the cold barrier when %s", async (reason) => {
+  using pane = await mountCapability();
+  const pending = pane.settled();
+  if (reason === "hidden") pane.setShown(false);
+  else {
+    if (reason === "refused") pane.guest.executeJavaScript.mockResolvedValueOnce(false);
+    else pane.guest.executeJavaScript.mockRejectedValueOnce(new Error("mint failed"));
+    pane.guest.dispatchEvent(new Event("dom-ready"));
+  }
+  await pending;
+  expect(pane.guest.reload).not.toHaveBeenCalled();
 });
