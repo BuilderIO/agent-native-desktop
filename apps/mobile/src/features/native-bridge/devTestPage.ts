@@ -14,7 +14,7 @@ body{font:15px -apple-system,sans-serif;background:#101516;color:#f4f8f8;margin:
 <pre id="result">Ready. Native permission prompts appear in the shell.</pre>
 <script>
 var audioId=null,activityId=null,startedAt=Date.now(),bridge=window.agentNativeNative;
-var out=function(value){document.getElementById('result').textContent=JSON.stringify(value,null,2);};
+var out=function(value){if(value&&Array.isArray(value.chunks))value={id:value.id,state:value.state,sampleRate:value.sampleRate,channels:value.channels,chunkCount:value.chunks.length,lastChunk:value.chunks.slice(-1)[0]||null};document.getElementById('result').textContent=JSON.stringify(value,null,2);};
 var call=async function(method,params){var value=await bridge.call(method,params||{});if(value.id&&method.indexOf('audio.')===0)audioId=value.id;out(value);return value;};
 var run=function(id,fn){document.getElementById(id).onclick=async function(){try{await fn();}catch(e){out({code:e.code||'ERROR',message:e.message});}};};
 var capabilities=async function(){var value=await bridge.getCapabilities();document.getElementById('caps').replaceChildren();Object.entries(value.capabilities).forEach(function(entry){var row=document.createElement('tr');[entry[0],entry[1].supported?'Available':'Unavailable',entry[1].permission].forEach(function(text){var td=document.createElement('td');td.textContent=text;row.append(td);});document.getElementById('caps').append(row);});};

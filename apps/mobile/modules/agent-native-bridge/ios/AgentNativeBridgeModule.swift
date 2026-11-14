@@ -14,7 +14,10 @@ public final class AgentNativeBridgeModule: Module {
     Events("onAudioStatus")
     OnCreate {
       BridgeRecorder.shared.onStatus = { [weak self] owner, status in
-        self?.sendEvent("onAudioStatus", ["owner": owner, "status": status])
+        DispatchQueue.main.async { [weak self] in
+          guard UIApplication.shared.applicationState == .active else { return }
+          self?.sendEvent("onAudioStatus", ["owner": owner, "status": status])
+        }
       }
     }
     OnDestroy { BridgeRecorder.shared.onStatus = nil }

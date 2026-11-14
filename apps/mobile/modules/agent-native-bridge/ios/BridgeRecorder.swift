@@ -24,8 +24,8 @@ final class BridgeRecorder {
   static let shared = BridgeRecorder()
   static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("NativeBridgeAudio", isDirectory: true)
-  private let queue = DispatchQueue(label: "com.agentnative.bridge.capture")
-  private let buffers = DispatchSemaphore(value: 8)
+  private let queue = DispatchQueue(label: "com.agentnative.bridge.capture", qos: .userInitiated)
+  private let buffers = DispatchSemaphore(value: 64)
   private var records: [String: BridgeRecording] = [:]
   private var storedBytes = 0
   private var activeId: String?
@@ -171,6 +171,7 @@ final class BridgeRecorder {
     input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
       guard let self else { return }
       guard self.buffers.wait(timeout: .now()) == .success else {
+        NSLog("NativeBridgeAudio stopped: capture buffer capacity exceeded")
         self.queue.async { [weak self] in self?.interrupt(error: true) }
         return
       }
@@ -190,7 +191,10 @@ final class BridgeRecorder {
         defer { self?.buffers.signal() }
         guard let self, self.captureGeneration == generation else { return }
         do { try self.write(copy, record: record, converter: converter) }
-        catch { self.interrupt(error: true) }
+        catch {
+          NSLog("NativeBridgeAudio stopped: audio I/O error %ld", (error as NSError).code)
+          self.interrupt(error: true)
+        }
       }
     }
     engine.prepare()
