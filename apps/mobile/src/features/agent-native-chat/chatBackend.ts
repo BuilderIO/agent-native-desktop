@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { newThreadId } from "./session";
+
 /** Which backend the Chats tab shows: Agent Native's hosted chat (the default) or your own servers. */
 export type ChatBackend = "agent-native" | "servers";
 
@@ -21,5 +23,30 @@ export function useChatBackend(): ChatBackend {
       };
     },
     () => current,
+  );
+}
+
+let activeThread = newThreadId();
+const threadListeners = new Set<() => void>();
+
+/** The open Agent Native chat; it outlives the Chats screen so switching tabs keeps the conversation. */
+export function setActiveAgentNativeThread(id: string) {
+  if (id === activeThread) return;
+  activeThread = id;
+  for (const listener of threadListeners) listener();
+}
+
+/** Starts a fresh chat, e.g. when an app is launched from the Apps tab. */
+export const startNewAgentNativeChat = () => setActiveAgentNativeThread(newThreadId());
+
+export function useActiveAgentNativeThread(): string {
+  return useSyncExternalStore(
+    (listener) => {
+      threadListeners.add(listener);
+      return () => {
+        threadListeners.delete(listener);
+      };
+    },
+    () => activeThread,
   );
 }
