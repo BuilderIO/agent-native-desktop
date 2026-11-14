@@ -67,6 +67,14 @@ const PREVIEW_ASSETS = {
   androidNotificationColor: "#7565C7",
 } as const;
 
+// Agent-Native's own mark on the icon and splash; the Android adaptive pieces stay on the preview set.
+const AGENT_NATIVE_ASSETS = {
+  ...PREVIEW_ASSETS,
+  appIcon: "./assets/agent-native/app-icon-1024.png",
+  iosIcon: "./assets/agent-native/app-icon-1024.png",
+  splashIcon: "./assets/agent-native/app-icon-1024.png",
+} as const;
+
 const RELEASE_ASSETS = {
   appIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIosIconPng),
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.productionIconComposerProject),
@@ -95,7 +103,7 @@ const VARIANT_CONFIG = {
     iosBundleIdentifier: "com.t3tools.t3code.preview",
     androidPackage: "com.t3tools.t3code.preview",
     relyingParty: "clerk.t3.codes",
-    assets: PREVIEW_ASSETS,
+    assets: repoEnv.T3CODE_BRAND === "agent-native" ? AGENT_NATIVE_ASSETS : PREVIEW_ASSETS,
   },
   production: {
     appName: "T3 Code",
