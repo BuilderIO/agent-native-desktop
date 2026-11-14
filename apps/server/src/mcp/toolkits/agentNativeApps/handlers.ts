@@ -110,7 +110,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
     .invoke<WorkspaceAppPaneResult>({
       scope,
       operation: "workspaceApp",
-      timeoutMs: 6000,
+      timeoutMs: 15_000,
       updateCurrentTab: false,
       input: {
         app: entry.app,

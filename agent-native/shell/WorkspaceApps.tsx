@@ -46,7 +46,10 @@ import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
-import { useWorkspaceAppUiCapability } from "./workspaceAppUiCapability";
+import {
+  useWorkspaceAppUiCapability,
+  workspaceAppCapabilitySettled,
+} from "./workspaceAppUiCapability";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
@@ -858,7 +861,9 @@ export async function showWorkspaceAppBesideChat(
   } catch {
     return true;
   }
-  const navigate = (guest: WorkspaceAppGuest) => {
+  const deadline = performance.now() + 10_000;
+  const navigate = async (guest: WorkspaceAppGuest) => {
+    await workspaceAppCapabilitySettled(guest, Math.min(4000, deadline - performance.now()));
     try {
       if (!samePage(guest.getURL?.() ?? "", target.href)) void guest.loadURL?.(target.href);
     } catch {
@@ -867,7 +872,7 @@ export async function showWorkspaceAppBesideChat(
   };
   const guest = guestFor(entry);
   if (guest) {
-    navigate(guest);
+    await navigate(guest);
     return true;
   }
   // A newly opened app has no guest until its pane renders; move it once the page can take a load.
@@ -875,7 +880,7 @@ export async function showWorkspaceAppBesideChat(
     const mounted = guestFor(entry);
     if (!mounted) return;
     observer.disconnect();
-    mounted.addEventListener("dom-ready", () => navigate(mounted), { once: true });
+    mounted.addEventListener("dom-ready", () => void navigate(mounted), { once: true });
   });
   observer.observe(document.body, { childList: true, subtree: true });
   window.setTimeout(() => observer.disconnect(), 10_000);
@@ -932,6 +937,7 @@ export async function readWorkspaceAppPane(
         "The write succeeded; no mounted pane is available to refresh.",
       );
     try {
+      await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
@@ -1009,6 +1015,7 @@ export async function readWorkspaceAppPane(
   const guest = await waitForGuest();
   if (!guest?.executeJavaScript)
     return fail("navigation_failed", "The visible app did not mount. Use Retry in the pane.");
+  await workspaceAppCapabilitySettled(guest);
   const snapshot = () =>
     guest.executeJavaScript!(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,

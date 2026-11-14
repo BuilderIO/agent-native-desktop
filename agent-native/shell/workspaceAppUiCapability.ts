@@ -1,6 +1,6 @@
 // @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
 // @effect-diagnostics globalTimers:off globalDate:off - The refresh timer drives a guest webview call, not an Effect program.
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 // Hosted foreground-only Calendar admits a page read only with the app's short-lived UI capability
 // cookie, which a fresh page load lacks. The pane mints it on load. Mail waits on its own fix.
@@ -55,6 +55,27 @@ type CapabilityGuest = HTMLElement & {
   reload?: () => void;
 };
 
+const capabilitySettling = new WeakMap<HTMLElement, Promise<void>>();
+
+export async function workspaceAppCapabilitySettled(
+  guest: HTMLElement,
+  timeoutMs = 10_000,
+): Promise<void> {
+  const pending = capabilitySettling.get(guest);
+  if (!pending) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, timeoutMs));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Mints on each load while the pane is visible, reloads once after the first mint so the page's
  * first reads carry it, and re-mints shortly before the 10-minute capability lapses. A hidden pane
@@ -68,36 +89,84 @@ export function useWorkspaceAppUiCapability(
 ) {
   // The guest reports "visible" even behind another selected app, so the host's own view decides.
   const shownRef = useRef(shown);
-  useEffect(() => {
+  const settlingRef = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => {
     shownRef.current = shown;
+    if (!shown) settlingRef.current?.();
   }, [shown]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const guest = guestRef.current as CapabilityGuest | null;
     if (!guest || !partition || !needsForegroundUiCapability(baseUrl)) return;
     const code = `(${mintWorkspaceAppUiCapability.toString()})(${JSON.stringify(baseUrl)}, ${JSON.stringify(CAPABILITY_PATH)})`;
     let reloaded = false;
     let mintedAt: number | null = null;
+    let minting = false;
+    let active = true;
+    let finishSettling: (() => void) | undefined;
+    const reloadReady = () => {
+      if (finishSettling) guest.addEventListener("did-finish-load", finishSettling, { once: true });
+    };
+    const beginSettling = () => {
+      if (finishSettling) return finishSettling;
+      let resolve!: () => void;
+      const pending = new Promise<void>((done) => {
+        resolve = done;
+      });
+      const finish = () => {
+        clearTimeout(timer);
+        guest.removeEventListener("dom-ready", reloadReady);
+        guest.removeEventListener("did-finish-load", finish);
+        if (finishSettling === finish) {
+          finishSettling = undefined;
+          settlingRef.current = undefined;
+        }
+        if (capabilitySettling.get(guest) === pending) capabilitySettling.delete(guest);
+        resolve();
+      };
+      const timer = setTimeout(finish, 10_000);
+      capabilitySettling.set(guest, pending);
+      finishSettling = finish;
+      settlingRef.current = finish;
+      return finish;
+    };
     const mint = async () => {
-      if (!shownRef.current) return;
+      if (!shownRef.current || minting) return;
+      minting = true;
+      const finish = reloaded ? undefined : beginSettling();
       try {
-        if ((await guest.executeJavaScript?.(code)) !== true) return;
+        const minted = await guest.executeJavaScript?.(code);
+        if (!active || !shownRef.current || minted !== true) {
+          finish?.();
+          return;
+        }
         mintedAt = Date.now();
         if (!reloaded) {
           reloaded = true;
+          // The original document can still finish loading while the mint is in flight.
+          // Only a load after the next dom-ready belongs to the reload.
+          if (finish && guest.reload)
+            guest.addEventListener("dom-ready", reloadReady, { once: true });
+          else finish?.();
           guest.reload?.();
         }
       } catch {
+        finish?.();
         // The guest is not attached yet; the next dom-ready or tick mints again.
+      } finally {
+        minting = false;
       }
     };
     const tick = () => {
       if (mintedAt === null || Date.now() - mintedAt >= REFRESH_MS) void mint();
     };
+    if (shownRef.current) beginSettling();
     guest.addEventListener("dom-ready", mint);
     const timer = setInterval(tick, CHECK_MS);
     return () => {
+      active = false;
       guest.removeEventListener("dom-ready", mint);
       clearInterval(timer);
+      finishSettling?.();
     };
   }, [baseUrl, guestRef, partition]);
 }
