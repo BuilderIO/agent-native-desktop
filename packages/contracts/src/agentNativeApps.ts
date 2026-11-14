@@ -11,7 +11,6 @@ export const TURN_GRANT_ALLOWLIST = [
       "manage-gmail-thread",
       "get-mail-split-config",
       "update-mail-split-config",
-      "send-gmail-message",
     ],
   },
 ] as const;
