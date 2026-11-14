@@ -27,13 +27,14 @@ import {
 } from "../bottom-row/bottomRow";
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
-import { companionKey, useCompanion } from "../workspace-apps/companionStore";
-import { setChatBackend } from "./chatBackend";
+import { PagerChatOverlay } from "../workspace-apps/appPager";
+import { companionKey } from "../workspace-apps/companionStore";
+import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
 import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 
 // Agent Native is a built-in backend, so the chat runs under its own fixed environment and project.
-const ENVIRONMENT_ID = EnvironmentId.make("agent-native");
+const ENVIRONMENT_ID = EnvironmentId.make(AGENT_NATIVE_ENVIRONMENT_ID);
 const PROJECT_ID = ProjectId.make("agent-native");
 const DRAFT_KEY = AGENT_NATIVE_DRAFT_KEY;
 // The shell only needs some timestamp; the feed carries each message's real one.
@@ -98,8 +99,6 @@ export function AgentNativeChatScreen() {
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
   const { keyboardOffset } = useBottomRowMetrics();
-  // With the app on screen its own header owns the top of the screen, so these floating controls step aside.
-  const appOpen = useCompanion(companionKey(ENVIRONMENT_ID, chat.threadId))?.mode === "app";
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
@@ -151,14 +150,14 @@ export function AgentNativeChatScreen() {
     <>
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
-        {bottomRow && !appOpen ? <SettingsCogOverlay /> : null}
-        {appOpen ? null : (
+        <PagerChatOverlay companionKey={companionKey(ENVIRONMENT_ID, chat.threadId)}>
+          {bottomRow ? <SettingsCogOverlay /> : null}
           <ChatChips
             top={insets.top + 8}
             onNewChat={chat.newChat}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
           />
-        )}
+        </PagerChatOverlay>
         <ThreadDetailScreen
           canOperateThread
           selectedThread={thread}

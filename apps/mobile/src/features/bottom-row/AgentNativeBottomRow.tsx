@@ -25,6 +25,7 @@ import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { WorkspaceSidebarTabs } from "../workspace/WorkspaceSidebarTabs";
+import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -52,6 +53,7 @@ export function AgentNativeBottomRow() {
   const chat = useAgentNativeChat();
   const { gap, keyboardOffset } = useBottomRowMetrics();
   const workspace = useWorkspaceTabs()!;
+  const navigation = useAppNavigation();
   const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
   const bodyText = useScaledTextRole("body");
   const foreground = useUniwindTheme()["--color-foreground"];
@@ -95,6 +97,8 @@ export function AgentNativeBottomRow() {
     void chat.send(draft);
     // The conversation lives on Chats; from anywhere else, show it.
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
+    // Sending from the app slides to the chat so the reply shows.
+    else navigation.dispatch({ type: "send" });
   };
 
   return (
@@ -117,7 +121,15 @@ export function AgentNativeBottomRow() {
           tabsStyle,
         ]}
       >
-        <WorkspaceSidebarTabs compact reserveComposeSpace={false} omitSettings />
+        <WorkspaceSidebarTabs
+          compact
+          reserveComposeSpace={false}
+          omitSettings
+          selectedTab={workspace.settingsOpen ? undefined : navigation.selectedTab}
+          onSelectTab={(tab) =>
+            navigation.dispatch({ type: "tab", tab: tab === "threads" ? "chats" : "apps" })
+          }
+        />
       </Animated.View>
       <View
         pointerEvents="box-none"

@@ -2,6 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { newThreadId } from "./session";
 
+/** The environment id Agent Native chats run under. */
+export const AGENT_NATIVE_ENVIRONMENT_ID = "agent-native";
+
 /** Which backend the Chats tab shows: Agent Native's hosted chat (the default) or your own servers. */
 export type ChatBackend = "agent-native" | "servers";
 
