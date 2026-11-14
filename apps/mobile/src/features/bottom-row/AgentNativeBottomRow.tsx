@@ -68,7 +68,15 @@ export function AgentNativeBottomRow() {
   const expand = useDerivedValue(() =>
     withTiming(focused ? 1 : 0, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
   );
+  // The empty Chats screen has its own big prompt, so the bar steps aside there and the tabs stay.
+  const barHidden =
+    !workspace.settingsOpen && workspace.state.selectedTab === "threads" && chat.feed.length === 0;
+  const barVisible = useDerivedValue(() =>
+    withTiming(barHidden ? 0 : 1, { duration: EXPAND_MS, easing: Easing.out(Easing.cubic) }),
+  );
   const barStyle = useAnimatedStyle(() => ({
+    opacity: barVisible.value,
+    transform: [{ translateY: 24 * (1 - barVisible.value) }],
     marginLeft: interpolate(expand.value, [0, 1], [BOTTOM_ROW_TABS_WIDTH + BOTTOM_ROW_ITEM_GAP, 0]),
   }));
   const tabsStyle = useAnimatedStyle(() => ({
@@ -124,7 +132,11 @@ export function AgentNativeBottomRow() {
         onLayout={(event: LayoutChangeEvent) => setBottomRowHeight(event.nativeEvent.layout.height)}
         style={{ paddingHorizontal: BOTTOM_ROW_SIDE_GAP, paddingBottom: gap }}
       >
-        <Animated.View style={barStyle}>
+        <Animated.View
+          style={barStyle}
+          pointerEvents={barHidden ? "none" : "auto"}
+          accessibilityElementsHidden={barHidden}
+        >
           <GlassSurface
             chrome="none"
             className="border border-composer-border"

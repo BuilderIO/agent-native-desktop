@@ -28,6 +28,7 @@ import {
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
 import { setChatBackend } from "./chatBackend";
+import { NewChatScreen } from "./NewChatScreen";
 import { AI_SETUP_URL } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 
@@ -98,6 +99,8 @@ export function AgentNativeChatScreen() {
   const bottomRowHeight = useBottomRowHeight();
   const { keyboardOffset } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
+  // An empty chat shows the big centered prompt in place of the bottom bar's chat slot.
+  const newChatScreen = bottomRow && chat.feed.length === 0;
   const thread = draftThreadShell({
     environmentId: ENVIRONMENT_ID,
     projectId: PROJECT_ID,
@@ -120,7 +123,10 @@ export function AgentNativeChatScreen() {
         >
           {bottomRow ? <SettingsCogOverlay /> : null}
           <ChatChips top={insets.top + 8} />
-          <Text className="text-center text-2xl font-t3-medium text-foreground">
+          <Text
+            className="text-center font-t3-medium text-foreground"
+            style={{ fontSize: 28, lineHeight: 34 }}
+          >
             Chat with Agent Native
           </Text>
           <Text className="text-center text-foreground-muted">
@@ -154,71 +160,81 @@ export function AgentNativeChatScreen() {
           onNewChat={chat.newChat}
           onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
         />
-        <ThreadDetailScreen
-          canOperateThread
-          selectedThread={thread}
-          selectedThreadDetailRef={null}
-          contentPresentation={{ kind: "ready" }}
-          screenTone={connectionTone("connected")}
-          connectionError={chat.error}
-          environmentLabel="Agent Native"
-          feedbackSubmissions={[]}
-          onDismissFeedback={noop}
-          selectedThreadFeed={chat.feed}
-          activityRun={null}
-          activeWorkStartedAt={null}
-          isCompacting={false}
-          creationState={null}
-          activePendingApproval={null}
-          activePendingApprovals={[]}
-          respondingApprovalId={null}
-          activePendingUserInput={null}
-          activePendingUserInputDrafts={{}}
-          activePendingUserInputAnswers={null}
-          respondingUserInputId={null}
-          connectionStateLabel="connected"
-          activeThreadBusy={chat.running}
-          canStopThread={chat.running}
-          queuedRunEdit={null}
-          composerDraftKey={DRAFT_KEY}
-          followUpBehavior="queue"
-          canSteerActiveTurn={false}
-          isSavingQueuedEdit={false}
-          onCancelQueuedRunEdit={noop}
-          onRemoveQueuedEditAttachment={noop}
-          environmentId={ENVIRONMENT_ID}
-          projectWorkspaceRoot={null}
-          threadCwd={null}
-          selectedThreadQueueCount={0}
-          queuedMessages={[]}
-          dispatchingMessageId={null}
-          serverConfig={null}
-          usesAutomaticContentInsets
-          composerSpacer={bottomRow ? { height: bottomRowHeight, keyboardOffset } : undefined}
-          onOpenConnectionEditor={noop}
-          onChangeDraftMessage={(value) => setComposerDraftText(DRAFT_KEY, value)}
-          onPickDraftMedia={noopAsync}
-          onPickDraftFiles={noopAsync}
-          onNativePasteImages={noopAsync}
-          onNativePasteText={noopAsync}
-          onRemoveDraftImage={noop}
-          onStopThread={chat.stop}
-          onResumeQueue={null}
-          onSendMessage={async () => {
-            const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
-            if (text.length === 0) return null;
-            clearComposerDraftContent(DRAFT_KEY);
-            void chat.send(text);
-            return MessageId.make(`local-${Date.now()}`);
-          }}
-          onReconnectEnvironment={noop}
-          canSwitchThreadProvider={false}
-          onRespondToApproval={async () => undefined}
-          onSelectUserInputOption={noop}
-          onChangeUserInputCustomAnswer={noop}
-          onSubmitUserInput={noopAsync}
-          onDismissUserInput={noopAsync}
-        />
+        {newChatScreen ? (
+          <NewChatScreen
+            bottomInset={keyboardVisible ? 0 : bottomRowHeight + 40}
+            onSend={(text) => {
+              clearComposerDraftContent(DRAFT_KEY);
+              void chat.send(text);
+            }}
+          />
+        ) : (
+          <ThreadDetailScreen
+            canOperateThread
+            selectedThread={thread}
+            selectedThreadDetailRef={null}
+            contentPresentation={{ kind: "ready" }}
+            screenTone={connectionTone("connected")}
+            connectionError={chat.error}
+            environmentLabel="Agent Native"
+            feedbackSubmissions={[]}
+            onDismissFeedback={noop}
+            selectedThreadFeed={chat.feed}
+            activityRun={null}
+            activeWorkStartedAt={null}
+            isCompacting={false}
+            creationState={null}
+            activePendingApproval={null}
+            activePendingApprovals={[]}
+            respondingApprovalId={null}
+            activePendingUserInput={null}
+            activePendingUserInputDrafts={{}}
+            activePendingUserInputAnswers={null}
+            respondingUserInputId={null}
+            connectionStateLabel="connected"
+            activeThreadBusy={chat.running}
+            canStopThread={chat.running}
+            queuedRunEdit={null}
+            composerDraftKey={DRAFT_KEY}
+            followUpBehavior="queue"
+            canSteerActiveTurn={false}
+            isSavingQueuedEdit={false}
+            onCancelQueuedRunEdit={noop}
+            onRemoveQueuedEditAttachment={noop}
+            environmentId={ENVIRONMENT_ID}
+            projectWorkspaceRoot={null}
+            threadCwd={null}
+            selectedThreadQueueCount={0}
+            queuedMessages={[]}
+            dispatchingMessageId={null}
+            serverConfig={null}
+            usesAutomaticContentInsets
+            composerSpacer={bottomRow ? { height: bottomRowHeight, keyboardOffset } : undefined}
+            onOpenConnectionEditor={noop}
+            onChangeDraftMessage={(value) => setComposerDraftText(DRAFT_KEY, value)}
+            onPickDraftMedia={noopAsync}
+            onPickDraftFiles={noopAsync}
+            onNativePasteImages={noopAsync}
+            onNativePasteText={noopAsync}
+            onRemoveDraftImage={noop}
+            onStopThread={chat.stop}
+            onResumeQueue={null}
+            onSendMessage={async () => {
+              const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
+              if (text.length === 0) return null;
+              clearComposerDraftContent(DRAFT_KEY);
+              void chat.send(text);
+              return MessageId.make(`local-${Date.now()}`);
+            }}
+            onReconnectEnvironment={noop}
+            canSwitchThreadProvider={false}
+            onRespondToApproval={async () => undefined}
+            onSelectUserInputOption={noop}
+            onChangeUserInputCustomAnswer={noop}
+            onSubmitUserInput={noopAsync}
+            onDismissUserInput={noopAsync}
+          />
+        )}
       </View>
     </>
   );
