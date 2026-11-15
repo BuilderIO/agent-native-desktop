@@ -41,6 +41,10 @@ const context = {
 async function startedRecording(statuses: number[], retryable = true) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "meeting-upload-retry-"));
   const reports: unknown[] = [];
+  let reportReady: (() => void) | undefined;
+  const reported = new Promise<void>((resolve) => {
+    reportReady = resolve;
+  });
   const logs: string[] = [];
   let attempts = 0;
   const recording = new MeetingChunkRecording(
@@ -59,7 +63,10 @@ async function startedRecording(statuses: number[], retryable = true) {
       );
     },
     root,
-    (error) => reports.push(error),
+    (error) => {
+      reports.push(error);
+      reportReady?.();
+    },
     async () => {},
     undefined,
     { systemAudio: false },
@@ -79,6 +86,7 @@ async function startedRecording(statuses: number[], retryable = true) {
   return {
     recording,
     reports,
+    reported,
     logs,
     chunk,
     attempts: () => attempts,
@@ -89,12 +97,35 @@ async function startedRecording(statuses: number[], retryable = true) {
   };
 }
 
-/** Pump the event loop so the real filesystem work a tick starts can finish; no timer is involved. */
-const settle = async (rounds = 100) => {
-  for (let i = 0; i < rounds; i += 1)
-    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- a zero-delay macrotask boundary for the real filesystem work, not a wait for time
-    await new Promise((resolve) => setImmediate(resolve));
-};
+function trackTimers(t: NodeTest.TestContext) {
+  const setTimer = globalThis.setTimeout;
+  const counts = new Map<number, number>();
+  const listeners = new Map<number, Array<() => void>>();
+  t.mock.method(globalThis, "setTimeout", ((callback, delay, ...args) => {
+    const timer = setTimer(callback, delay, ...args);
+    const milliseconds = delay ?? 0;
+    counts.set(milliseconds, (counts.get(milliseconds) ?? 0) + 1);
+    for (const notify of listeners.get(milliseconds) ?? []) notify();
+    listeners.delete(milliseconds);
+    return timer;
+  }) as typeof setTimeout);
+  return {
+    next(delay: number) {
+      const previous = counts.get(delay) ?? 0;
+      return new Promise<void>((resolve) => {
+        const notify = () => {
+          if ((counts.get(delay) ?? 0) > previous) resolve();
+        };
+        listeners.set(delay, [...(listeners.get(delay) ?? []), notify]);
+      });
+    },
+    async advance(delay: number, nextDelay: number) {
+      const scheduled = this.next(nextDelay);
+      t.mock.timers.tick(delay);
+      await scheduled;
+    },
+  };
+}
 
 /** `upload` retries each chunk itself before a failure counts as a failed cycle. */
 const innerDelays = [0, 250, 500, 1000];
@@ -117,13 +148,12 @@ NodeTest.test("the upload failure budget decides between another cycle and the w
 
 NodeTest.test("a single refused upload is absorbed by the upload's own retry", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const timers = trackTimers(t);
   const run = await startedRecording([503, 200]);
   try {
-    t.mock.timers.tick(0);
-    await settle();
+    await timers.advance(0, 250);
     NodeAssert.equal(run.attempts(), 1);
-    t.mock.timers.tick(250);
-    await settle();
+    await timers.advance(250, 1000);
     NodeAssert.equal(run.attempts(), 2, "the retry ran");
     NodeAssert.equal(run.reports.length, 0, "the widget was never told");
     NodeAssert.deepEqual(run.logs, [], "and there was nothing to log either");
@@ -135,11 +165,11 @@ NodeTest.test("a single refused upload is absorbed by the upload's own retry", a
 
 NodeTest.test("a failed upload cycle is logged and the recording keeps going", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const timers = trackTimers(t);
   const run = await startedRecording([503]);
   try {
-    for (const delay of innerDelays) {
-      t.mock.timers.tick(delay);
-      await settle();
+    for (const [index, delay] of innerDelays.entries()) {
+      await timers.advance(delay, innerDelays[index + 1] ?? 500);
     }
     NodeAssert.equal(run.attempts(), 4, "the whole cycle failed");
     NodeAssert.equal(
@@ -160,18 +190,18 @@ NodeTest.test(
   "a sustained upload failure still reaches the error state with its reason",
   async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
+    const timers = trackTimers(t);
     const run = await startedRecording([503]);
     try {
       for (let cycle = 1; cycle <= 5; cycle += 1) {
-        for (const delay of innerDelays) {
-          t.mock.timers.tick(delay);
-          await settle();
+        for (const [index, delay] of innerDelays.entries()) {
+          if (cycle > 1 && index === 0) continue;
+          await timers.advance(delay, innerDelays[index + 1] ?? uploadRetryDelayMs(cycle));
         }
         NodeAssert.equal(run.attempts(), cycle * 4, `cycle ${cycle} ran its four attempts`);
         if (cycle < 5) {
           NodeAssert.equal(run.reports.length, 0, `cycle ${cycle} stays out of the widget`);
-          t.mock.timers.tick(uploadRetryDelayMs(cycle));
-          await settle();
+          await timers.advance(uploadRetryDelayMs(cycle), 250);
         }
       }
       NodeAssert.equal(
@@ -199,7 +229,7 @@ NodeTest.test("an upload that cannot be retried is reported at once", async (t) 
   const run = await startedRecording([400], false);
   try {
     t.mock.timers.tick(0);
-    await settle();
+    await run.reported;
     NodeAssert.equal(run.attempts(), 1);
     NodeAssert.equal(run.reports.length, 1, "a refused upload is the widget's error state now");
     NodeAssert.match(
@@ -207,7 +237,6 @@ NodeTest.test("an upload that cannot be retried is reported at once", async (t) 
       /Meeting chunk upload failed \(400\): unavailable/,
     );
     t.mock.timers.tick(60_000);
-    await settle();
     NodeAssert.equal(run.attempts(), 1, "a non-retryable failure is not retried");
   } finally {
     await run.stop();
@@ -216,15 +245,14 @@ NodeTest.test("an upload that cannot be retried is reported at once", async (t) 
 
 NodeTest.test("a successful upload clears the failure budget", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const timers = trackTimers(t);
   const run = await startedRecording([503, 503, 503, 503, 200]);
   try {
-    for (const delay of innerDelays) {
-      t.mock.timers.tick(delay);
-      await settle();
+    for (const [index, delay] of innerDelays.entries()) {
+      await timers.advance(delay, innerDelays[index + 1] ?? 500);
     }
     NodeAssert.equal(run.reports.length, 0);
-    t.mock.timers.tick(500);
-    await settle();
+    await timers.advance(500, 1000);
     NodeAssert.equal(run.attempts(), 5, "the next cycle's first attempt succeeded");
     NodeAssert.match(run.logs.join("\n"), /the audio upload recovered after 1 failed attempts/);
     await NodeAssert.rejects(NodeFSP.stat(run.chunk), /ENOENT/, "the chunk was uploaded");
