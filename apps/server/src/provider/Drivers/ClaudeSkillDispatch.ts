@@ -10,6 +10,10 @@ import type { ServerProviderSkill } from "@t3tools/contracts";
 const SKILL_MENTION_PATTERN =
   /(^|\s)\p{Sc}(?![0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?(?:\s|$))(?=[a-zA-Z0-9:_-]*[a-zA-Z])([a-zA-Z0-9][a-zA-Z0-9:_-]*)(?=\s|$)/gu;
 
+export function hasClaudeSkillMention(prompt: string): boolean {
+  return !prompt.matchAll(SKILL_MENTION_PATTERN).next().done;
+}
+
 export type ClaudeSkillTarget = Pick<ServerProviderSkill, "path" | "userInvocationOnly">;
 
 export interface ClaudeSkillDispatch {
@@ -22,12 +26,14 @@ export interface ClaudeSkillDispatch {
 export function planClaudeSkillDispatch(
   prompt: string,
   skills: ReadonlyMap<string, ClaudeSkillTarget>,
+  /** Mentions before this offset, such as inline handoff history, stay plain text. */
+  mentionsFrom = 0,
 ): ClaudeSkillDispatch | undefined {
   const mentions = [...prompt.matchAll(SKILL_MENTION_PATTERN)].flatMap((match) => {
     const name = match[2] ?? "";
     const skill = skills.get(name);
-    if (!skill) return [];
     const start = (match.index ?? 0) + (match[1]?.length ?? 0);
+    if (!skill || start < mentionsFrom) return [];
     return [{ name, skill, start, end: (match.index ?? 0) + match[0].length }];
   });
   const last = mentions.at(-1);

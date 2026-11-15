@@ -4,19 +4,22 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: /home inbox; /search/<encoded query>; /thread/<id>. Missing reply headers? app_open click:"Reply",type:body; follow-ups type replace SAME focused draft, never send.
-manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; use only known RFC822 headers.
-manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo with new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add". Check status.`,
+    text: `mail: Read inbox/search from pane: /home; /search/<encoded query>; /thread/<id>. Reply: app_open click:"Reply",type:body;replace SAME draft; never send.
+manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822 only.
+manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo:new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add". Check status.
+get-mail-split-config/update-mail-split-config; keep settings+revision; query splits, show:"/home". No priority sort.`,
     tools: ["manage-gmail-thread", "manage-gmail-draft"],
   },
   calendar: {
-    text: `calendar: /day/YYYY/MM/DD. Use cached own calendarId; if missing, open day once. Writes: show:"/day/YYYY/MM/DD".
-manage-event {operation:"create",calendarId,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO times with offsets. Update {operation:"update",eventId,...changes,sendUpdates:"none"}; time changes need startAt,endAt; SAME id. list-events {from,to} only if pane unavailable or user requests a complete inventory.`,
+    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read pane; truncated → list-events {from,to}. Own: omit calendarId or use "workspace-own-calendar" after opening. Never use email IDs. manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
+update-calendar-view-settings; keep prefs; no saved filters.`,
     tools: ["list-events", "manage-event"],
   },
   tasks: {
-    text: `tasks: "what's on my plate?" → /my-issues. create-issue {teamId,title}, show:"/issue/{id}"; id from ready receipt. Cached teamId or list-workspace-data {} once.`,
-    tools: ["create-issue", "list-workspace-data"],
+    text: `tasks: todo/plate → /my-issues; No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}, show:"/issue/{id}". Ids? list-workspace-data {} once;no guesses/other assignees.
+update-issue {issueId,title?|description?|priority?|status?}, show:"/issue/<issueId>". High=2;status in_progress|done. "this/it": open id else last created. Write descriptions. Manual: app_open once,no path.
+manage-saved-view(filters+sort,show:"/view/{id}"),manage-label,manage-custom-field; own only.`,
+    tools: ["create-issue", "update-issue", "list-workspace-data"],
   },
 } as const;
 
@@ -32,12 +35,10 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\nApps: ${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nCall: agent_native_app_call({app,tool,arguments,show?}); show is the result route in the SAME call. {id} uses structured.id or the title (id) is ready receipt.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(", ")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}): write+show; {id}=receipt. agent_native_app_tools({app,query}). No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
-    sections.push(
-      "Other apps: read agent_native_app_open; write agent_native_app_tools({app,query}).",
-    );
+    sections.push("Others: agent_native_app_open reads; discover writes.");
   const identities: string[] = [];
   for (const { app, context } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;

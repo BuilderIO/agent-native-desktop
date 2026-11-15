@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
+import * as TurnGrants from "../../apps/server/src/agentNativeApps/TurnGrants.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import * as McpHttpServer from "../../apps/server/src/mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
@@ -141,9 +142,10 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     }),
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, layer).pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(liveThreadsLayer),
         Layer.provide(apps),
+        Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
         Layer.provide(Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({})),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-eval-apps-" })),
       ),
@@ -192,27 +194,75 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
     const path = typeof args.path === "string" ? args.path : "";
     return {
       app,
+      ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
       url: `https://apps.example.invalid/${app}${path}`,
-      title: app === "mail" ? "Mail" : "Calendar",
+      title: app === "tasks" ? "Tasks" : app === "mail" ? "Mail" : "Calendar",
       screen:
-        app === "mail"
-          ? typeof args.type === "string"
-            ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
-            : path.includes("draftId=")
-              ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
-              : path.startsWith("/thread/")
-                ? threadScreen
-                : path.startsWith("/search/")
-                  ? inboxScreen
-                      .split("\n")
-                      .filter((line) => !line.startsWith("2."))
-                      .join("\n")
-                  : inboxScreen
-          : "Calendar | Own calendar: personal (owner) | 2026-11-13 | eventId=event-1 | Focus time | 15:00-16:00",
+        app === "tasks"
+          ? path.startsWith("/my-issues")
+            ? "Tasks | My issues | Assigned | 6 tasks\nFive backlog tasks: API integration (High), Authentication (High), App scaffolding (High), Home dashboard (Medium), Account settings (Medium)\nissueId=issue-open [demo] prep board notes | assigneeId=member-self"
+            : "Tasks | selected issueId=issue-open | textarea Issue title: [demo] edited by hand"
+          : app === "mail"
+            ? typeof args.type === "string"
+              ? `Mail | Compose | Reply body: ${args.type} | Draft saved; nothing sent`
+              : path.includes("draftId=")
+                ? "Mail | Compose | draftId=draft-1 | Reply to Build passed | To: notifications@github.com | Saved draft"
+                : path.startsWith("/thread/")
+                  ? threadScreen
+                  : path.startsWith("/search/")
+                    ? inboxScreen
+                        .split("\n")
+                        .filter((line) => !line.startsWith("2."))
+                        .join("\n")
+                    : inboxScreen
+            : path.startsWith("/week/")
+              ? "Calendar | Week of 2026-11-08 | eventId=event-1 | Focus time | Fri Nov 13 15:00-16:00\neventId=event-2 | Planning | Mon Nov 9 10:00-11:00"
+              : `Calendar | Own calendar: personal (owner) | ${
+                  path
+                    .match(/\/day\/(\d{4})\/(\d{2})\/(\d{2})/)
+                    ?.slice(1)
+                    .join("-") ?? "2026-11-13"
+                } | eventId=event-1 | Focus time | 15:00-16:00`,
     };
   }
+  if (name === "agent_native_app_tools" && args.app === "tasks")
+    return {
+      status: "connected",
+      tools: [
+        {
+          name: "manage-saved-view",
+          description: "Save a personal view with a name and filters, including sort.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              operation: { const: "create" },
+              name: { type: "string" },
+              filters: { type: "object" },
+            },
+            required: ["operation", "name", "filters"],
+          },
+        },
+      ],
+    };
   if (name === "agent_native_app_call") {
     const input = args.arguments as Record<string, unknown> | undefined;
+    if (args.app === "tasks") {
+      const suggestion = args.suggest === undefined ? {} : { suggest: args.suggest };
+      if (args.tool === "list-workspace-data")
+        return {
+          status: "ok",
+          structured: {
+            currentMemberId: "member-self",
+            teams: [{ id: "team-own" }],
+            issues: [{ id: "issue-demo", title: "Review demo", priority: 1 }],
+          },
+          ...suggestion,
+        };
+      if (args.tool === "manage-saved-view")
+        return { status: "ok", structured: { id: "view-demo" }, ...suggestion };
+      if (args.tool === "create-issue" || args.tool === "update-issue")
+        return { status: "ok", structured: { id: "issue-open", ...input }, ...suggestion };
+    }
     if (args.tool === "manage-gmail-draft") {
       if (
         !input ||

@@ -9,6 +9,8 @@ import {
   resolveThreadSwitchTimeline,
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
+import { AppUpdateSuggestionProvider } from "./AppUpdateSuggestion";
+import { latestAppUpdateSuggestion } from "./AppUpdateSuggestion.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -24,9 +26,11 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  onSendAppUpdate,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
+  onSendAppUpdate?: (prompt: string) => Promise<void>;
   threadDetailRef: ScopedThreadRef | null;
   entriesInput: Omit<TimelineEntriesInput, "visibleTurnItems">;
   /** A local draft's optimistic rows; null for a server thread. */
@@ -54,5 +58,13 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
-  return <MessagesTimeline {...timelineProps} timelineEntries={displayedEntries} />;
+  const suggestion =
+    timelineProps.isWorking || !timelineProps.canOperateThread || syncing
+      ? null
+      : latestAppUpdateSuggestion(displayedEntries, timelineProps.latestRun);
+  return (
+    <AppUpdateSuggestionProvider suggestion={suggestion} onSend={onSendAppUpdate}>
+      <MessagesTimeline {...timelineProps} timelineEntries={displayedEntries} />
+    </AppUpdateSuggestionProvider>
+  );
 }

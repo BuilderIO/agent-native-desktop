@@ -1,3 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SidebarThreadLeadingIcon } from "../components/sidebar/SidebarThreadLeadingIcon";
+import type { SidebarProviderEntry } from "../components/sidebar/SidebarThreadRow";
+import type { SidebarThreadSummary } from "../types";
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
@@ -134,4 +139,27 @@ describe("resolveThreadMetaLabel", () => {
       }),
     ).toBeNull();
   });
+});
+
+it("prefers the origin app icon and falls back to the current provider", () => {
+  const thread = {
+    originApp: "mail",
+    runtime: null,
+    modelSelection: { instanceId: "claude" },
+    providerInstanceHistory: [],
+  } as unknown as SidebarThreadSummary;
+  const providerEntryByInstanceId = new Map<string, SidebarProviderEntry>([
+    ["claude", { instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude" }],
+  ] as never);
+  const render = (originApp: string | null) =>
+    renderToStaticMarkup(
+      createElement(SidebarThreadLeadingIcon, {
+        thread: { ...thread, originApp },
+        providerEntryByInstanceId,
+      }),
+    );
+  expect(render("mail")).toContain('data-app-icon="mail"');
+  expect(render(null)).not.toContain("data-app-icon");
+  expect(render(null)).toContain("<svg");
+  expect(render("missing")).toBe(render(null));
 });

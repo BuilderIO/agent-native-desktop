@@ -1,5 +1,6 @@
-const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
-Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools do not link for you. If linking fails, say so. Skip PRs you only read or review, and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch.
+/** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
+export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
+Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch.
 </pull_request_linking>`;
 
 // The harnesses ship coding-agent defaults; this keeps everyday requests from being treated as software tasks.
@@ -8,11 +9,13 @@ You are a general-purpose assistant that can also write and change code and file
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
-The user's workspace apps are the place for their mail, calendar, tasks and notes. Never use another connector or integration (including provider Gmail/Google Calendar, browser, web search or shell) for these unless the user names it. If a workspace app cannot do it, say so in one line.
-For ordinary calendar, tasks, mail and notes questions, FIRST read or navigate the visible pane with agent_native_app_open({app,path?,click?,type?}) and answer from its screen. Open/show/pull up/filter/"just the X ones" means navigate the pane with an app-relative path. Without path, read the current screen. Do not call list-events or another app API instead of opening the available pane. Never give external links to the user's mail or calendar or claim an unavailable pane opened.
-To change content, use agent_native_app_call with guide arguments and show: the result route, in that SAME call. {id} uses the receipt id. Drafts in compose, events on their day, tasks in detail. Check status and pane separately; pane failure never undoes a write. Say what changed in one short line.
-Drafting or editing text can use app_open click+type: type replaces the focused editor without submitting. Consequential clicks are refused; use approval-backed app tools. Use show on creates and updates; never add app_open to confirm a successful write. Mounted panes refresh even without show. Do not list apps or tools when the guide names what you need. Do not narrate tool use. List answers: at most 45 words, with the count and three highlights; the pane holds the full list. Writes need one sentence.
-Create events on the user's own calendar with no guests; show the day, state the event in one line and offer changes. Follow-ups update that same event. Reply requests use the selected thread's Reply control and type the body; follow-ups replace that same body. "What's on my plate?" means Tasks, not inbox discovery.
+Use workspace apps for mail/calendar/tasks/notes. No other connectors (including provider Gmail/Google Calendar, browser, web search or shell) unless named by the user. If an app cannot do it, say so.
+Questions: FIRST read/navigate the pane with agent_native_app_open({app,path?,click?,type?,suggest?}); answer its screen. Open/show/pull up/filter/"just the X ones": navigate an app-relative path. Without path, read the current screen. Never use list-events/other APIs for reads a view shows. No external mail/calendar links; never claim an unavailable pane opened.
+If a hosted call is paused/unavailable, answer from the pane if it shows the requested data; for writes say the write could not be made. Never call the whole app paused when its pane shows data.
+Changes: agent_native_app_call with guide arguments, show: result route in SAME call. {id} uses the receipt id. Drafts in compose, events on their day, tasks in detail. Check status and pane separately; pane failure never undoes a write.
+Draft: app_open click+type; replace editor, never submit; consequential clicks need approval-backed app tools. Writes use show; never confirm success with app_open. Mounted panes refresh without show. Skip discovery when guide suffices; never narrate tools. Lists: at most 45 words, count and three highlights; full list in pane. Writes: one sentence, one line.
+Events: own calendar, no guests; show day, state event in one line, offer changes. Follow-ups update that same event. Replies: selected thread's Reply control, type body; follow-ups replace SAME body. "What's on my plate?" means Tasks, not inbox discovery.
+View/filter/sort/grouping lacks saved control? Answer usefully AND pass suggest:{label,prompt} on current app call. Label: question starting "Add", <=60 chars. Prompt: full creation request (Tasks manage-saved-view; Mail update-mail-split-config). No one-off questions; one per turn.
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */
@@ -25,6 +28,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
+  /** False when the session's system prompt already carries the linking instructions. */
+  readonly pullRequestLinking?: boolean;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -38,7 +43,12 @@ export function buildRuntimeInstructions(runtime: {
     harness === "Claude Code"
       ? "\nIf workspace app tools are deferred, load agent_native_app_open and agent_native_app_call together in one ToolSearch, then use the guide directly."
       : "";
-  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
+  const runtimeInfo = `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>`;
+  const instructions =
+    runtime.pullRequestLinking === false
+      ? `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}`
+      : AGENT_NATIVE_ASSISTANT_INSTRUCTIONS;
+  return `${runtimeInfo}\n\n${instructions}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
 }
 
 function toSingleLine(value: string): string {

@@ -29,6 +29,7 @@ vi.mock("react", async (importOriginal) => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.doUnmock("./useWorkspaceAppEntries");
+  vi.doUnmock("./workspaceAppUiCapability");
 });
 
 async function setup(
@@ -203,6 +204,125 @@ describe("workspace app per-guest cache", () => {
     closeWorkspaceApp: vi.fn(async () => true),
     onAppMemoryPressure: () => () => {},
     ...overrides,
+  });
+
+  async function preloadSetup() {
+    const app = await setup(undefined, undefined, perGuestNative());
+    const events = new EventTarget();
+    const idle = new Map<number, IdleRequestCallback>();
+    let idleId = 0;
+    Object.assign(window, {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      setTimeout,
+      clearTimeout,
+      requestIdleCallback: (callback: IdleRequestCallback) => {
+        idle.set(++idleId, callback);
+        return idleId;
+      },
+      cancelIdleCallback: (id: number) => idle.delete(id),
+    });
+    vi.stubGlobal("document", {
+      readyState: "complete",
+      visibilityState: "visible",
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+    });
+    return { app, events, idle };
+  }
+
+  it("preloads the six catalog apps only on staggered idle callbacks without selecting one", async () => {
+    const { app, idle } = await preloadSetup();
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(app.useWorkspaceAppCache()).toHaveLength(0);
+      for (let count = 1; count <= 6; count++) {
+        vi.advanceTimersByTime(1500);
+        expect(app.useWorkspaceAppCache()).toHaveLength(count - 1);
+        const [id, callback] = [...idle][0]!;
+        idle.delete(id);
+        callback({ didTimeout: false, timeRemaining: () => 50 });
+        expect(app.useWorkspaceAppCache()).toHaveLength(count);
+        expect(app.useWorkspaceApp()).toBeNull();
+        expect(app.selection()).toBeUndefined();
+      }
+      expect(app.useWorkspaceAppCache().map((item) => item.entry.appId)).toEqual([
+        "meeting-notes",
+        "slides",
+        "analytics",
+        "tasks",
+        "calendar",
+        "mail",
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+      stop();
+      const retained = app.useWorkspaceAppCache()[0];
+      await app.openWorkspaceApp(app.entries[0]!);
+      expect(app.useWorkspaceAppCache().at(-1)?.guestId).toBe(retained?.guestId);
+
+      app.startWorkspaceAppPreload();
+      vi.advanceTimersByTime(1500);
+      await app.openWorkspaceApp(app.entries[1]!);
+      expect(idle.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["open", "environment", "memory", "input", "unmount"])(
+    "cancels queued preloads on %s without disturbing retained guests",
+    async (reason) => {
+      const { app, events, idle } = await preloadSetup();
+      vi.useFakeTimers();
+      window.setTimeout = setTimeout;
+      window.clearTimeout = clearTimeout;
+      try {
+        const stop = app.startWorkspaceAppPreload();
+        vi.advanceTimersByTime(1500);
+        if (reason === "open") await app.openWorkspaceApp(app.entries[3]!);
+        if (reason === "environment")
+          app.setWorkspaceAppEnvironment(
+            "next" as NonNullable<Parameters<typeof app.setWorkspaceAppEnvironment>[0]>,
+          );
+        if (reason === "memory") await app.evictHiddenWorkspaceApps();
+        if (reason === "input") events.dispatchEvent(new Event("pointerdown"));
+        if (reason === "unmount") stop();
+        expect(idle.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(app.useWorkspaceAppCache()).toHaveLength(reason === "open" ? 1 : 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("waits for window visibility and never evicts a guest to preload", async () => {
+    const { app, events, idle } = await preloadSetup();
+    Object.assign(document, { visibilityState: "hidden" });
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    window.clearTimeout = clearTimeout;
+    try {
+      const stop = app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      Object.assign(document, { visibilityState: "visible" });
+      events.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(1500);
+      expect(idle.size).toBe(1);
+      stop();
+      for (const entry of app.entries.slice(0, 6)) await app.openWorkspaceApp(entry);
+      const before = app.useWorkspaceAppCache();
+      app.startWorkspaceAppPreload();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(app.useWorkspaceAppCache()).toBe(before);
+      expect(idle.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("retains opened guests and switches without close IPC", async () => {
@@ -562,6 +682,130 @@ describe("revealing the chat beside an app", () => {
 });
 
 describe("held app decisions", () => {
+  it.each([
+    ["exact path", "/mcp/approvals/", "", true],
+    ["extra prefix", "/other/mcp/approvals/", "", false],
+    ["extra suffix", "/mcp/approvals/", "/extra", false],
+    ["query", "/mcp/approvals/", "?decision=approve", false],
+    ["query path", "/?next=/mcp/approvals/", "", false],
+    ["fragment", "/mcp/approvals/", "#review", false],
+    ["dot segment", "/other/../mcp/approvals/", "", false],
+    ["encoded dot segment", "/other/%2e%2e/mcp/approvals/", "", false],
+    ["encoded slash", "/mcp%2fapprovals/", "", false],
+    ["double encoded slash", "/mcp%252fapprovals/", "", false],
+    ["different host", "/mcp/approvals/", "", false],
+    ["scheme downgrade", "/mcp/approvals/", "", false],
+    ["userinfo", "/mcp/approvals/", "", false],
+    ["empty userinfo", "/mcp/approvals/", "", false],
+    ["different port", "/mcp/approvals/", "", false],
+    ["wrong base", "/mcp/approvals/", "", false],
+    ["encoded base slash", "/mcp/approvals/", "", false],
+    ["encoded uuid slash", "/mcp/approvals/", "", false],
+    ["single dot segment", "/./mcp/approvals/", "", false],
+    ["encoded single dot segment", "/%2e/mcp/approvals/", "", false],
+    ["whitespace", "/mcp/approvals/", "", false],
+    ["uppercase uuid", "/mcp/approvals/", "", true],
+    ["default port", "/mcp/approvals/", "", true],
+    ["backslash", "/other\\..\\mcp/approvals/", "", false],
+    ["malformed uuid", "/mcp/approvals/", "", false],
+  ])("validates review URL before any fetch: %s", async (name, path, suffix, accepted) => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const appUrl = entries[0]!.url.replace(/\/$/, "");
+    let url = `${appUrl}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0${suffix}`;
+    if (name === "different host") url = url.replace(new URL(url).host, "foreign.invalid");
+    if (name === "scheme downgrade") url = url.replace("https:", "http:");
+    if (name === "userinfo") url = url.replace("://", "://person:password@");
+    if (name === "empty userinfo") url = url.replace("://", "://@");
+    if (name === "different port") url = url.replace(new URL(url).host, `${new URL(url).host}:444`);
+    if (name === "wrong base")
+      url = `${new URL(appUrl).origin}/other${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+    if (name === "encoded base slash") url = url.replace("/mcp/", "%2f/mcp/");
+    if (name === "encoded uuid slash") url = url.replace("0c8e018d", "%2f0c8e018d");
+    if (name === "whitespace") url = ` ${url}`;
+    if (name === "uppercase uuid")
+      url = url.replace(
+        "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+        "0C8E018D-7C52-41F4-8AE9-79E8532EAFF0",
+      );
+    if (name === "default port") url = url.replace(new URL(url).host, `${new URL(url).host}:443`);
+    if (name === "malformed uuid")
+      url = url.replace("0c8e018d-7c52-41f4-8ae9-79e8532eaff0", "-".repeat(36));
+    const request = vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        state: init.method === "POST" ? "approved" : "pending",
+        csrfToken: "csrf",
+      }),
+    }));
+    const executeJavaScript = vi.fn((script: string) =>
+      new Function("fetch", "location", `return ${script}`)(request, {
+        origin: new URL(appUrl).origin,
+      }),
+    );
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [{ getURL: () => appUrl, executeJavaScript }],
+    });
+    if (accepted) {
+      expect(await decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId)).toBe(
+        "approved",
+      );
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls.every(([, init]) => init.redirect === "error")).toBe(true);
+      expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
+        decision: "approve",
+        csrfToken: "csrf",
+      });
+    } else {
+      await expect(
+        decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId),
+      ).rejects.toThrow("Refused");
+      expect(executeJavaScript).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not fetch if the signed-in guest changed origin before execution", async () => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const appUrl = entries[0]!.url;
+    const request = vi.fn();
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        {
+          getURL: () => appUrl,
+          executeJavaScript: (script: string) =>
+            new Function("fetch", "location", `return ${script}`)(request, {
+              origin: "https://foreign.invalid",
+            }),
+        },
+      ],
+    });
+    expect(
+      await decideWorkspaceAppApproval(
+        `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+        "approve",
+        undefined,
+        entries[0]!.appId,
+      ),
+    ).toBe("unavailable");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("refuses a different configured app even on the same origin", async () => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const calendar = entries.find((entry) => entry.appId === "calendar")!;
+    const request = vi.fn();
+    vi.stubGlobal("document", { querySelectorAll: request });
+    await expect(
+      decideWorkspaceAppApproval(
+        `${calendar.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+        "approve",
+        undefined,
+        "tasks",
+      ),
+    ).rejects.toThrow("Refused");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it.each(["used", "approved", "denied"])(
     "does not turn stale %s into a continuation",
     async (state) => {
@@ -573,14 +817,18 @@ describe("held app decisions", () => {
           {
             getURL: () => appUrl,
             executeJavaScript: (script: string) =>
-              new Function("fetch", `return ${script}`)(request),
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
           },
         ],
       });
       expect(
         await decideWorkspaceAppApproval(
-          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
           "deny",
+          undefined,
+          entries[0]!.appId,
         ),
       ).toBe("already_decided");
       expect(request).toHaveBeenCalledTimes(1);
@@ -604,14 +852,18 @@ describe("held app decisions", () => {
           {
             getURL: () => appUrl,
             executeJavaScript: (script: string) =>
-              new Function("fetch", `return ${script}`)(request),
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
           },
         ],
       });
       expect(
         await decideWorkspaceAppApproval(
-          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
           decision,
+          undefined,
+          entries[0]!.appId,
         ),
       ).toBe(decision === "approve" ? "approved" : "denied");
       expect(request).toHaveBeenCalledTimes(2);
@@ -622,7 +874,7 @@ describe("held app decisions", () => {
 it("uses only the requested app page in the destination environment, even when hidden", async () => {
   const { entries, decideWorkspaceAppApproval, useWorkspaceAppApprovalAvailable } = await setup();
   const tasks = entries.find((entry) => entry.appId === "tasks")!;
-  const url = `${tasks.url}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+  const url = `${tasks.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
   const wrongEnvironment = vi.fn(async () => "approved");
   const wrongApp = vi.fn(async () => "approved");
   const signedOut = vi.fn(async () => "unavailable");
@@ -646,9 +898,9 @@ it("uses only the requested app page in the destination environment, even when h
     ],
   });
   const { EnvironmentId } = await import("@t3tools/contracts");
-  expect(await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"))).toBe(
-    "approved",
-  );
+  expect(
+    await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"), tasks.appId),
+  ).toBe("approved");
   expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("env"))).toBe(true);
   expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("absent"))).toBe(false);
   vi.stubGlobal("document", {
@@ -674,7 +926,296 @@ it("hides an app without closing its guest, then supports full-page sidebar and 
   await app.openWorkspaceApp(entry, "fullPage");
   expect(app.useWorkspaceApp()).toEqual(entry);
   expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(false);
+  expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   app.hideWorkspaceApp();
   expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
   expect(app.currentWorkspaceAppMode()).toBe("panel");
+});
+
+it.each([0, 1])(
+  "settles a cold no-path pane with %i pending reads before judging rendering",
+  async (pendingRequests) => {
+    let resolveCapability!: () => void;
+    let resolveWaiting!: () => void;
+    const capability = new Promise<void>((resolve) => {
+      resolveCapability = resolve;
+    });
+    const waiting = new Promise<void>((resolve) => {
+      resolveWaiting = resolve;
+    });
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: () => {
+        resolveWaiting();
+        return capability;
+      },
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "calendar")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let settled = false;
+    const executeJavaScript = vi.fn(async (script: string) => {
+      if (script.includes("function waitForWorkspaceAppScreen")) {
+        settled = true;
+        return;
+      }
+      if (script.includes("function workspaceAppScreen"))
+        return {
+          url: entry.url,
+          title: "Calendar",
+          screen: "Calendar | Focus time 15:00-16:00".repeat(3),
+          contentKey: settled ? "Focus time" : "",
+          busy: false,
+          pendingRequests,
+          signIn: false,
+          conversationUnavailable: false,
+        };
+      return {};
+    });
+    const guest = {
+      executeJavaScript,
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      getURL: () => entry.url,
+    };
+    vi.stubGlobal("window", { ...window, setTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const pending = app.readWorkspaceAppPane({ app: "calendar", baseUrl: entry.url });
+    await waiting;
+    expect(executeJavaScript).not.toHaveBeenCalled();
+    resolveCapability();
+    const result = await pending;
+    expect(settled).toBe(true);
+    expect(result).toMatchObject({ app: "calendar", title: "Calendar" });
+    expect(result).not.toHaveProperty("status", "error");
+  },
+);
+
+it.each([
+  ["Calendar | Focus time 15:00-16:00".repeat(3), false, false, undefined, undefined, false],
+  [
+    "Mail is paused. Gmail requests resume when the account limit clears.",
+    true,
+    false,
+    undefined,
+    undefined,
+    false,
+  ],
+  ["Inbox couldn’t be loaded. gmail_rate_limited", true, false, undefined, undefined, false],
+  ["Decks Home Create Recent decks", false, false, undefined, undefined, false],
+  ["Read thread", false, false, "false", undefined, false],
+  ["Unread thread", false, false, "true", undefined, false],
+  ["Loading…", true, true, undefined, undefined, false],
+  ["Checking Gmail connection", false, true, undefined, undefined, false],
+  [
+    "November 2026. 8 AM 9 AM 10 AM 11 AM 12 PM",
+    false,
+    true,
+    undefined,
+    undefined,
+    false,
+    false,
+    "Loading events",
+  ],
+  ["Inbox", true, true, undefined, undefined, false],
+  ["No conversations", true, false, undefined, undefined, false],
+  [
+    "Event with a long opaque ID, 3 PM",
+    false,
+    false,
+    undefined,
+    "gcal_event_" + "x".repeat(8000),
+    false,
+  ],
+  ["Selected event, 3 PM", false, false, undefined, "gcal_event_selected", true],
+  ["Welcome. Sign in with Google", false, false, undefined, undefined, false, true],
+])(
+  "reads visible content readiness: %s",
+  async (text, inbox, busy, unread, eventId, selected, auth = false, ariaLabel?: string) => {
+    const { workspaceAppScreen } = await import("./workspaceAppScreen");
+    class Element {
+      tagName = "BODY";
+      innerText = text;
+      childNodes = [{ nodeType: 3, textContent: this.innerText }];
+      closest(selector: string) {
+        return selector === "[data-day]" && eventId ? { getAttribute: () => "2026-11-14" } : null;
+      }
+      getAttribute(name: string) {
+        if (name === "aria-label") return ariaLabel ?? null;
+        if (name === "data-mail-thread-id" && unread !== undefined) return "test-thread";
+        if (name === "data-unread") return unread ?? null;
+        if (name === "data-event-id") return eventId ?? null;
+        return null;
+      }
+      hasAttribute(name: string) {
+        return name === "data-event-id" && eventId !== undefined;
+      }
+      matches() {
+        return selected;
+      }
+      getBoundingClientRect() {
+        return {
+          width: 800,
+          height: text.startsWith("Decks") ? 0 : 600,
+          top: 0,
+          left: 0,
+          bottom: 600,
+          right: 800,
+        };
+      }
+    }
+    vi.stubGlobal("Element", Element);
+    for (const name of ["HTMLAnchorElement", "HTMLInputElement", "HTMLTextAreaElement"])
+      vi.stubGlobal(name, function StubElement() {});
+    vi.stubGlobal(
+      "Node",
+      Object.assign(function StubNode() {}, { TEXT_NODE: 3 }),
+    );
+    vi.stubGlobal("getComputedStyle", () => ({
+      display: "block",
+      visibility: "visible",
+      opacity: "1",
+    }));
+    vi.stubGlobal("innerHeight", 600);
+    vi.stubGlobal("innerWidth", 800);
+    vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
+    vi.stubGlobal("window", { __agentNativePaneRequests: { pending: 1 } });
+    vi.stubGlobal("document", {
+      body: new Element(),
+      title: "Calendar",
+      querySelectorAll: () => [],
+      querySelector: (selector: string) =>
+        (selector === "[data-inbox-shell]" && inbox) ||
+        (selector === "#agent-native-auth-root" && auth)
+          ? new Element()
+          : null,
+    });
+    const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
+    expect(screen.busy).toBe(busy);
+    expect(screen.signIn).toBe(auth);
+    expect(screen.contentKey).toContain(text);
+    if (unread !== undefined) expect(screen.screen).toContain(`data-unread=${unread}`);
+    if (eventId) {
+      expect(screen.screen).toContain("2026-11-14");
+      expect(screen.truncated).toBe(false);
+      expect(screen.screen.includes(`data-event-id=${eventId}`)).toBe(selected);
+    }
+  },
+);
+
+it("keeps same-view opens idle, refines in place, and fences a superseded navigation", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = `${entry.url}/home?folder=drafts&account=steve%40example.com`;
+  let finishNavigation!: () => void;
+  let startNavigation!: () => void;
+  const navigationStarted = new Promise<void>((resolve) => {
+    startNavigation = resolve;
+  });
+  const navigationFinished = new Promise<void>((resolve) => {
+    finishNavigation = resolve;
+  });
+  const executeJavaScript = vi.fn(async (_script: string) => {
+    startNavigation();
+    await navigationFinished;
+  });
+  const loadURL = vi.fn(async () => undefined);
+  const guest = { getURL: () => url, executeJavaScript, loadURL };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  const navigating = app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`);
+  await navigationStarted;
+  expect(app.useWorkspaceAppNavigating(entry)).toBe(true);
+  finishNavigation();
+  expect(await navigating).toBe(true);
+  expect(app.useWorkspaceAppNavigating(entry)).toBe(false);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("account=steve%40example.com");
+  expect(loadURL).not.toHaveBeenCalled();
+  url = "https://accounts.google.com/signin";
+  await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(await app.showWorkspaceAppBesideChat(entry, entry.url.replace("mail-2", "tasks-2"))).toBe(
+    false,
+  );
+  const first = app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`);
+  const second = app.showWorkspaceAppBesideChat(entry);
+  expect(await first).toBe(false);
+  expect(await second).toBe(true);
+  expect(executeJavaScript).toHaveBeenCalledTimes(1);
+});
+
+it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("intent-environment");
+  const otherEnvironment = EnvironmentId.make("other-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  expect(app.routeWorkspaceAppIntent("show my tasks", otherEnvironment)).toBeNull();
+  expect(app.useWorkspaceApp()).toBeNull();
+  const view = app.routeWorkspaceAppIntent("show my tasks", environmentId);
+  expect(view?.url).toBe("https://labs.agent-native.com/tasks-2/my-issues");
+  await Promise.resolve();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  expect(app.routeWorkspaceAppIntent("tell me a joke", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  app.setWorkspaceAppMode("fullPage");
+  expect(app.routeWorkspaceAppIntent("show my calendar", environmentId)).toBeNull();
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
+  vi.stubGlobal("desktopBridge", undefined);
+  expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  vi.doMock("./useWorkspaceAppEntries", () => ({
+    workspaceAppEntries: () => [],
+    subscribeWorkspaceApps: () => () => {},
+  }));
+  const unavailable = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  unavailable.setWorkspaceAppEnvironment(environmentId);
+  expect(unavailable.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  expect(unavailable.useWorkspaceApp()).toBeNull();
+});
+
+it("delivers a view requested while the retained guest is still attaching", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+  let url = "about:blank";
+  let ready: (() => void) | undefined;
+  let navigated!: () => void;
+  const navigation = new Promise<void>((resolve) => {
+    navigated = resolve;
+  });
+  const executeJavaScript = vi.fn(async (_script: string) => {
+    navigated();
+  });
+  const guest = {
+    getURL: () => url,
+    executeJavaScript,
+    addEventListener: (_name: string, listener: () => void) => {
+      ready = listener;
+    },
+  };
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+  });
+  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home?folder=drafts`)).toBe(true);
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  url = `${entry.url}/home`;
+  ready?.();
+  await navigation;
+  expect(executeJavaScript.mock.calls[0]?.[0]).toContain("folder=drafts");
 });

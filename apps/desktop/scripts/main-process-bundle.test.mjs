@@ -154,6 +154,8 @@ it("loads the emitted packaged boot entry and backend cache preload", async () =
           env: {
             ...process.env,
             APPIMAGE: "",
+            // The emitted boot entry requires electron from a temp directory with no node_modules.
+            NODE_PATH: NodeURL.fileURLToPath(new URL("../node_modules", import.meta.url)),
             NODE_COMPILE_CACHE: undefined,
             NODE_DISABLE_COMPILE_CACHE: disabled ? "1" : undefined,
             XDG_CACHE_HOME: directory,

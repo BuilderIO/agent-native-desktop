@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";
 import type {
   DesktopNativeApproval,
@@ -59,11 +60,24 @@ function createCatalogStore(bridge: NonNullable<Window["desktopBridge"]>["worksp
   };
 }
 
+class DesktopBridgeRequestError extends Schema.TaggedError<DesktopBridgeRequestError>()(
+  "DesktopBridgeRequestError",
+  { message: Schema.String },
+) {}
+
+const toBridgeError = (cause: unknown) =>
+  new DesktopBridgeRequestError({
+    message: cause instanceof Error ? cause.message : "Desktop bridge request failed",
+  });
+
 const approvalsQuery = Atom.make(
-  Effect.tryPromise(() => {
-    const api = window.desktopBridge?.approvals;
-    if (!api) throw new Error("Desktop bridge unavailable");
-    return api.list();
+  Effect.tryPromise({
+    try: () => {
+      const api = window.desktopBridge?.approvals;
+      if (!api) throw new Error("Desktop bridge unavailable");
+      return api.list();
+    },
+    catch: toBridgeError,
   }),
 ).pipe(Atom.withLabel("agent-native:approvals"));
 
@@ -98,10 +112,13 @@ function decisionMessage(status: string): string {
 }
 
 const permissionsQuery = Atom.make(
-  Effect.tryPromise(() => {
-    const api = window.desktopBridge?.native;
-    if (!api) throw new Error("Desktop bridge unavailable");
-    return api.listPermissions();
+  Effect.tryPromise({
+    try: () => {
+      const api = window.desktopBridge?.native;
+      if (!api) throw new Error("Desktop bridge unavailable");
+      return api.listPermissions();
+    },
+    catch: toBridgeError,
   }),
 ).pipe(Atom.withLabel("agent-native:permissions"));
 
@@ -151,11 +168,15 @@ export function NativeSettings() {
     if (!bridge?.workspaces.addLocal || connectingLocal) return;
     setConnectingLocal(true);
     setWorkspaceError(null);
-    try {
-      const status = await bridge.workspaces.addLocal();
-      if (status === "unavailable")
-        setWorkspaceError("Workspace is not running. Start dev, then retry.");
-    } catch {
+    const workspaces = bridge.workspaces;
+    const outcome = await Promise.resolve()
+      .then(() => workspaces.addLocal?.())
+      .then(
+        (status) => ({ status }),
+        () => null,
+      );
+    setConnectingLocal(false);
+    if (outcome === null) {
       setWorkspaceError("Could not connect the workspace.");
     }
     setConnectingLocal(false);

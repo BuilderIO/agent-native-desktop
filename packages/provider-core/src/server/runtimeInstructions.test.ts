@@ -9,8 +9,25 @@ describe("buildRuntimeInstructions", () => {
     assert.include(instructions, "general-purpose assistant that can also write and change code");
     assert.include(instructions, "do not offer to build an app or write code unless asked");
     assert.include(instructions, "scratch space");
+    assert.include(instructions, "paused/unavailable");
+    assert.include(instructions, "answer from the pane");
+    assert.include(instructions, "write could not be made");
+    assert.include(instructions, "Never call the whole app paused");
     // Codex truncates each context entry past 4,000 bytes.
-    assert.isBelow(new TextEncoder().encode(instructions).length, 4_000);
+    for (const harness of ["Codex", "Claude Code"]) {
+      assert.isBelow(new TextEncoder().encode(buildRuntimeInstructions({ harness })).length, 4_000);
+    }
+  });
+
+  it("leaves PR linking to a session that already carries it, and keeps runtime identity", () => {
+    const instructions = buildRuntimeInstructions({
+      harness: "Antigravity",
+      model: "gemini-3.8-flash",
+      pullRequestLinking: false,
+    });
+
+    assert.include(instructions, "through the Antigravity harness, as gemini-3.8-flash.");
+    assert.notInclude(instructions, "<pull_request_linking>");
   });
 
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {

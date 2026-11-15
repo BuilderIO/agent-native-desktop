@@ -104,18 +104,21 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
               Effect.gen(function* () {
                 const shouldSchedule = yield* flushLock.withPermit(
                   Effect.gen(function* () {
+                    const key = providerTextBufferKey(turnId, itemId);
+                    const existing = (yield* Ref.get(buffered)).get(key);
                     yield* Ref.update(buffered, (current) => {
-                      const key = providerTextBufferKey(turnId, itemId);
-                      const existing = current.get(key);
                       const next = new Map(current);
                       next.set(key, {
                         turnId,
                         itemId,
                         text: `${existing?.text ?? ""}${delta}`,
-                        dirty: true,
+                        dirty: existing !== undefined,
                       });
                       return next;
                     });
+                    if (existing === undefined) {
+                      yield* input.emit({ turnId, itemId, text: delta, completed: false });
+                    }
                     return yield* Ref.modify(flushScheduled, (scheduled) => [!scheduled, true]);
                   }),
                 );

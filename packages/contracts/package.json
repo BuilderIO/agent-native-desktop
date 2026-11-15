@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "0.1.6",
+  "version": "0.1.9",
   "private": true,
   "files": [
     "dist"
@@ -11,6 +11,7 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./nativeBridge": "./src/nativeBridge.ts",
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"
@@ -21,7 +22,7 @@
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {

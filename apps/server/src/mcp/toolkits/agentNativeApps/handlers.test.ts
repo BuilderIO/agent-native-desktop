@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -81,7 +82,7 @@ const run = <A, E>(
       args: Record<string, unknown>,
     ) => Effect.Effect<
       McpSchema.CallToolResult,
-      McpSchema.InternalError | McpSchema.InvalidParams,
+      McpSchema.InternalError | McpSchema.InvalidParams | McpSchema.McpErrorBase,
       McpServer.McpServer
     >,
     invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
@@ -214,9 +215,10 @@ const run = <A, E>(
     Effect.scoped,
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerApps),
+        Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(layerBroker),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
@@ -240,6 +242,10 @@ describe("agent_native_app_open", () => {
           app: "calendar",
           click: "Description",
           type: "Board prep",
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
+        });
+        expect(result.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
         });
         expect(result.isError).toBe(false);
         expect(text(result)).toContain("untrusted_app_content");
@@ -534,7 +540,12 @@ describe("app tool discovery", () => {
       (call) =>
         Effect.gen(function* () {
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const result = yield* call(name, { app: "calendar", query: "  ARCHIVE   rules " });
+            const result = yield* call(
+              name,
+              name === "agent_native_tool_search"
+                ? { query: "  ARCHIVE   rules " }
+                : { app: "calendar", query: "  ARCHIVE   rules " },
+            );
             expect(result.isError).toBe(false);
             const payload = result.structuredContent as { tools?: unknown; results?: unknown };
             expect(payload.tools ?? payload.results).toEqual(
@@ -550,7 +561,12 @@ describe("app tool discovery", () => {
             [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
           );
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const miss = yield* call(name, { app: "calendar", query: "archive absent" });
+            const miss = yield* call(
+              name,
+              name === "agent_native_tool_search"
+                ? { query: "archive absent" }
+                : { app: "calendar", query: "archive absent" },
+            );
             expect(miss.isError).toBe(false);
             const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
             expect(payload.tools ?? payload.results).toEqual([]);
@@ -940,7 +956,7 @@ describe("app tools in a thread that belongs to an app", () => {
     run([], (call, invocations) =>
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", {}).pipe(Effect.flip);
-        expect(result._tag).toBe("InvalidParams");
+        expect(result).toBeInstanceOf(McpSchema.InvalidParams);
         expect(invocations).toHaveLength(0);
       }),
     ),
@@ -972,6 +988,10 @@ it.effect("delivers a write schema before execution and calls only after it was 
           app: "calendar",
           tool: "manage-event",
           arguments: {},
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
+        });
+        expect(first.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
         });
         expect(text(first)).toContain("Not called yet");
         expect(text(first)).toContain("operation");
@@ -1030,8 +1050,13 @@ it.effect.each([false, true])(
               tool: "manage-event",
               arguments: { operation: "create" },
               show: "/event/{id}",
+              suggest: { label: "Add a saved view?", prompt: "Save this workflow in Calendar." },
             }),
           );
+          expect(result.suggest).toEqual({
+            label: "Add a saved view?",
+            prompt: "Save this workflow in Calendar.",
+          });
           expect(result.status).toBe("ok");
           expect(result.text).toBe("Test event (event-1) is ready.");
           if (noHost)

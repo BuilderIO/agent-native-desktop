@@ -59,8 +59,8 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
-import { installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
-import { openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
+import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
+import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
 import { MAC_PERMISSION_SETTINGS_URLS } from "./MeetingPermissionStatus.ts";
@@ -171,6 +171,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // backend can come up after the first window and can restart on another port, and a header naming a port
   // that is no longer ours sends a finished sign-in nowhere. Anything that is not this machine's plain-http
   // loopback is not a gateway the app can come back to, so no header is sent at all.
+
+  // A lookup that throws fails closed, so it must leave a line; stderr is the desktop log.
+  const logGatewayOrigin = (line: string) => {
+    process.stderr.write(`[gateway-origin] ${line}\n`);
+  };
   const gatewayPort = (): number | null => {
     try {
       const runSync = Effect.runSyncWith(context);
@@ -180,15 +185,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!primary) return null;
       const config = Option.getOrNull(runSync(primary.currentConfig));
       if (!config) return null;
-      const { httpBaseUrl } = config;
-      const loopback =
-        httpBaseUrl.hostname === "127.0.0.1" ||
-        httpBaseUrl.hostname === "localhost" ||
-        httpBaseUrl.hostname === "::1";
-      if (httpBaseUrl.protocol !== "http:" || !loopback) return null;
-      // A URL with no explicit port means 80 here; that is not a port this process bound, so it is not ours.
-      return httpBaseUrl.port ? Number(httpBaseUrl.port) : null;
-    } catch {
+      // The loopback/port rule lives in DesktopGatewayOrigin.ts so it is covered by tests; here we only
+      // read the backend's current URL on each request (it can come up late or restart on another port).
+      return desktopGatewayPortFrom(config.httpBaseUrl);
+    } catch (failure) {
+      logGatewayOrigin(
+        `port lookup failed: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
       return null;
     }
   };
@@ -302,6 +305,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.Session,
     (_event: Electron.Event, cookie: Electron.Cookie) => void
   >();
+  // One disposer per session that got the gateway-origin listener, so close() removes it instead of leaving a
+  // main-process hop on every Labs request after teardown.
+  const gatewayOriginDisposers: Array<() => void> = [];
   let disposed = false;
   let state = "Voice disabled";
   let meetingState = "Meeting capture idle";
@@ -327,6 +333,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // samples whether the app base dir already existed, and the durable marker here
   // records the decision. Only a fresh packaged install may enable startup, and the
   // decision is persisted before the OS call so a failed save cannot re-register.
+  // @effect-diagnostics-next-line processEnvInEffect:off - reads the packaged-install marker the launcher sets.
   const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
   const baseDirPreexisting: boolean | "unknown" =
     baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
@@ -342,6 +349,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const firstLaunch = resolveFirstLaunchProvenance({
     marker: firstLaunchMarker,
     baseDirPreexisting,
+    // @effect-diagnostics-next-line processEnvInEffect:off - reads the packaged-install marker the launcher sets.
     isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
   });
   const startupLogin = resolveStartupLogin({
@@ -434,9 +442,26 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Additive and narrow: one header on requests to the app host, so a sign-in that leaves the app can be
     // returned to this desktop's own gateway. No other origin, and no other request, is touched.
     try {
-      installGatewayOriginHeader(session, { origins: hostedOrigins, boundPort: gatewayPort });
-    } catch {
-      // A session without webRequest still works; it just cannot name its gateway origin.
+      gatewayOriginDisposers.push(
+        installGatewayOriginHeader(session, {
+          origins: hostedOrigins,
+          boundPort: gatewayPort,
+          onError: (failure) =>
+            logGatewayOrigin(
+              `port lookup threw inside the request: ${
+                failure instanceof Error ? failure.message : String(failure)
+              }`,
+            ),
+        }),
+      );
+    } catch (failure) {
+      // A session without webRequest still works; it just cannot name its gateway origin, and that has to
+      // be visible rather than inferred from a missing header.
+      logGatewayOrigin(
+        `could not install on a session: ${
+          failure instanceof Error ? failure.message : String(failure)
+        }`,
+      );
     }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
@@ -1027,9 +1052,21 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         return undefined;
       }
     },
-    // Pressing the widget's join control opens the meeting link in the system browser or its app,
-    // then the note starts. The original does the same in its notice `click` case; ours opened the
-    // note and never launched the meeting, which is the bug Steve reported on 11/6.
+    // Pressing the join control opens the meeting link, then starts the note. On macOS the call host
+    // (CptHost) exists only while the client is in a meeting, so its presence says the person is already
+    // in the call and the link must not be reopened. Anything else answers "no".
+    meetingClientInCall: async () => {
+      if (environment.platform !== "darwin") return false;
+      try {
+        const { execFile } = await import("node:child_process");
+        await new Promise<void>((resolve, reject) =>
+          execFile("pgrep", ["-f", "CptHost"], (error) => (error ? reject(error) : resolve())),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
     openJoinUrl: async (url) => {
       let host = "unparseable link";
       try {
@@ -1070,7 +1107,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         {
           preload: floatingPreload,
           pointer: floatingPointer,
-          createWindow: (options) => new nativeElectron.BrowserWindow(options),
+          // A press on a floating surface must not activate the app: without the panel style mask a click
+          // on the focusable notice brings a visible main window forward (macOS activation, not our code).
+          createWindow: (options) =>
+            new nativeElectron.BrowserWindow(
+              floatingSurfaceWindowConfig(options, environment.platform),
+            ),
         },
         config,
       ),
@@ -2054,6 +2096,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
+    for (const dispose of gatewayOriginDisposers.splice(0)) dispose();
     await Promise.allSettled([
       voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),

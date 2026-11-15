@@ -4,9 +4,11 @@ import { resolveWorkspaceAppPath } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import { appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
 import {
   summarizeDescription,
@@ -108,7 +110,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
     .invoke<WorkspaceAppPaneResult>({
       scope,
       operation: "workspaceApp",
-      timeoutMs: 6000,
+      timeoutMs: 15_000,
       updateCurrentTab: false,
       input: {
         app: entry.app,
@@ -210,30 +212,46 @@ const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
 
-const actionCaller = McpInvocationContext.McpInvocationContext.pipe(
-  Effect.map((invocation) => ({
+const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  toolArguments?: { readonly tool: string },
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const grants = yield* TurnGrants.TurnGrants;
+  const metadata = yield* McpInvocationContext.toolRequestMetadata;
+  const turnGrant = yield* grants.prepare(
+    invocation,
+    entry,
+    toolArguments?.tool,
+    toolArguments === undefined
+      ? undefined
+      : {
+          metadata,
+          arguments: toolArguments,
+          decodeArguments: Schema.decodeUnknownOption(
+            Schema.toCodecJson(AgentNativeAppsToolkit.tools.agent_native_app_call.parametersSchema),
+          ),
+        },
+  );
+  return {
     environmentId: invocation.environmentId,
     threadId: invocation.thread?.threadId,
     requestNamespace: invocation.requestNamespace,
     providerInstanceId: invocation.thread?.providerInstanceId,
-  })),
-);
+    ...(turnGrant === undefined ? {} : { turnGrant }),
+  };
+});
 
 const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   connection: AgentNativeAppConnection,
   query: string,
+  caller: AgentNativeApps.AppActionCaller,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
   const described = yield* apps.describe(entry, connection);
   if (described.tools.some((tool) => tool.name === "tool-search")) {
-    const searched = yield* apps.call(
-      entry,
-      connection,
-      "tool-search",
-      { query },
-      yield* actionCaller,
-    );
+    const searched = yield* apps.call(entry, connection, "tool-search", { query }, caller);
     if (searched.isError)
       return yield* new OrchestratorMcpFailure({
         code: "provider_unavailable",
@@ -266,8 +284,10 @@ const searchTools = Effect.fn("AgentNativeAppsToolkit.searchTools")(function* (
 
 const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
   app: string | undefined,
+  toolArguments?: { readonly tool: string },
 ) {
   const { apps, entry } = yield* findApp(app);
+  const caller = yield* actionCaller(entry, toolArguments);
   const outcome = yield* apps
     .connect(entry, openApprovalInPane)
     .pipe(Effect.mapError(failureFor(entry)));
@@ -283,7 +303,7 @@ const connected = Effect.fn("AgentNativeAppsToolkit.connected")(function* (
           : `Show the user this link and ask them to sign in to ${entry.name} and approve access, then call this again: ${outcome.verificationUrl}. This is not a temporary error - it is waiting on that approval.`,
       },
     };
-  return { apps, entry, connection: outcome.connection };
+  return { apps, entry, connection: outcome.connection, caller };
 });
 
 export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
@@ -314,6 +334,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           state.entry,
           state.connection,
           query,
+          state.caller,
         ).pipe(
           Effect.catchTags({
             AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
@@ -372,10 +393,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const searchOne = Effect.fn("AgentNativeAppsToolkit.searchOne")(function* (
         entry: AgentNativeApps.AgentNativeAppEntry,
       ) {
+        const caller = yield* actionCaller(entry);
         const connection = yield* apps.storedConnection(entry);
         if (Option.isNone(connection))
           return { matches: [], candidates: [], unavailable: undefined, approval: entry.name };
-        const { matches, catalogFallback } = yield* searchTools(entry, connection.value, query);
+        const { matches, catalogFallback } = yield* searchTools(
+          entry,
+          connection.value,
+          query,
+          caller,
+        );
         if (matches.length > 0 || catalogFallback)
           return {
             matches: matches.map((tool) => ({ app: entry.app, ...tool })),
@@ -468,14 +495,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       };
     }),
   ),
-  agent_native_app_call: McpToolAccess.actsAsCaller(({ app, tool, arguments: args, show }) =>
+  agent_native_app_call: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, tool, arguments: args, show } = input;
       const handlerStarted = yield* Clock.currentTimeMillis;
-      const state = yield* connected(app);
+      const state = yield* connected(app, input);
       if (show !== undefined) {
-        const valid = yield* Effect.try(() =>
-          resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
-        ).pipe(Effect.option);
+        const valid = yield* Effect.try({
+          try: () => resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
+          catch: () => undefined,
+        }).pipe(Effect.option);
         if (Option.isNone(valid))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -512,7 +541,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
-      const caller = yield* actionCaller;
+      const caller = state.caller;
       const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
         Effect.catchTags({
           AgentNativeAppError: Effect.fn("AgentNativeAppsToolkit.callFailure")(function* (error) {
@@ -634,15 +663,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ...(pane === undefined ? {} : { pane }),
         ...(result.structured === undefined ? {} : { structured: result.structured }),
       };
-    }),
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
-  agent_native_app_open: McpToolAccess.actsAsCaller(({ app, path, click, type }) =>
+  agent_native_app_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
+      const { app, path, click, type } = input;
       const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
-      const valid = yield* Effect.try(() => resolveWorkspaceAppPath(entry.url, path)).pipe(
-        Effect.option,
-      );
+      const valid = yield* Effect.try({
+        try: () => resolveWorkspaceAppPath(entry.url, path),
+        catch: () => undefined,
+      }).pipe(Effect.option);
       if (Option.isNone(valid)) {
         return {
           app: entry.app,
@@ -666,6 +702,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         success: !("status" in result),
       });
       return result;
-    }),
+    }).pipe(
+      Effect.map((result) => ({
+        ...result,
+        ...(input.suggest === undefined ? {} : { suggest: input.suggest }),
+      })),
+    ),
   ),
 });

@@ -67,11 +67,34 @@
       "env": {
         "APP_VARIANT": "production",
         "NODE_OPTIONS": "--max-old-space-size=4096",
-        "SOURCEMAP_FILE": "/tmp/t3code-ios-main.jsbundle.map"
+        "SOURCEMAP_FILE": "/tmp/t3code-ios-main.jsbundle.map",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "armeabi-v7a,arm64-v8a"
       },
       "channel": "production",
       "environment": "production",
       "autoIncrement": true,
+      "android": {
+        "gradleCommand": ":app:bundleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease"
+      },
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.1"
+      }
+    },
+    "agent-native-install": {
+      "corepack": true,
+      "env": {
+        "APP_VARIANT": "preview",
+        "T3CODE_IOS_PERSONAL_TEAM": "1",
+        "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID": "com.agentnative.mobile.workspace",
+        "T3CODE_EAS_OWNER": "steve8708",
+        "T3CODE_EAS_PROJECT_ID": "bb21249f-c5d2-4009-a764-d41b88b947dc",
+        "T3CODE_APPLE_TEAM_ID": "W3PMF2T3MW",
+        "T3CODE_APP_NAME": "Agent-Native",
+        "T3CODE_MOBILE_UPDATES_ENABLED": "0",
+        "NODE_OPTIONS": "--max-old-space-size=4096",
+        "T3CODE_BRAND": "agent-native"
+      },
+      "distribution": "internal",
       "ios": {
         "image": "macos-tahoe-26.6-xcode-27.1"
       }

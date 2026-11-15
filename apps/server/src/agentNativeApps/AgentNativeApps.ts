@@ -4,8 +4,9 @@ import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
+  isTurnGrantApp,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -20,12 +21,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -42,6 +45,8 @@ import {
   type DeviceAuthorization,
 } from "./AgentNativeAppClient.ts";
 
+import type { TurnGrant } from "./TurnGrants.ts";
+
 export interface AgentNativeAppEntry {
   readonly app: string;
   readonly name: string;
@@ -51,6 +56,7 @@ export interface AgentNativeAppEntry {
 }
 
 export interface AppActionCaller {
+  readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -208,7 +214,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
@@ -380,7 +386,11 @@ const make = Effect.gen(function* () {
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
       }
-      return context.text;
+      const date = appDateContext(
+        yield* Clock.currentTimeMillis,
+        paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
+      return `${date}\n${context.text}`;
     }),
     list: () => entries,
     find: (app) => {
@@ -524,19 +534,23 @@ const make = Effect.gen(function* () {
       },
     ),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
-      const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+      const nextId = yield* random.uuidV4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;
+      const ownCalendar = paneContexts.get(entry.app);
       if (
         entry.app === "calendar" &&
         tool === "manage-event" &&
-        typeof args === "object" &&
-        args !== null &&
-        "calendarId" in args &&
-        args.calendarId === WORKSPACE_OWN_CALENDAR
+        Predicate.isObject(args) &&
+        (args.calendarId === WORKSPACE_OWN_CALENDAR ||
+          (ownCalendar?.calendarId &&
+            ((args.operation === "create" && args.calendarId === undefined) ||
+              (typeof args.calendarId === "string" &&
+                args.calendarId.trim().toLowerCase() ===
+                  ownCalendar.accountEmail?.trim().toLowerCase()))))
       ) {
-        const calendarId = paneContexts.get(entry.app)?.calendarId;
+        const calendarId = ownCalendar?.calendarId;
         if (!calendarId)
           return yield* new AgentNativeAppError({
             kind: "unavailable",
@@ -602,8 +616,20 @@ const make = Effect.gen(function* () {
         approval.state = "inFlight";
       }
       const grant = gated ? approval : undefined;
+      const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+      const context = yield* Effect.context<never>();
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, snapshot, fetch, signal),
+        callAppTool(
+          connection,
+          tool,
+          snapshot,
+          fetch,
+          signal,
+          turnGrant?.id,
+          turnGrant === undefined
+            ? undefined
+            : () => Effect.runPromiseWith(context)(turnGrant.isValid),
+        ),
       ).pipe(
         Effect.flatMap((result) =>
           Effect.gen(function* () {
@@ -630,7 +656,11 @@ const make = Effect.gen(function* () {
               );
               const clearanceFailed = existing?.item.clearanceFailed === true;
               const preCleared =
-                (!gated || grant !== undefined) && !reviewChanged && !clearanceFailed;
+                !isTurnGrantApp(entry.app, entry.url) &&
+                turnGrant === undefined &&
+                (!gated || grant !== undefined) &&
+                !reviewChanged &&
+                !clearanceFailed;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,

@@ -12,6 +12,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
     const box = el.getBoundingClientRect();
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
       return false;
+    // Positioned app roots can paint their children without giving body a layout height.
+    if (el === document.body) return true;
     return (
       style.display === "contents" ||
       (box.width > 0 &&
@@ -34,17 +36,29 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   };
   const walk = (el: Element, depth: number) => {
     if (!visible(el) || lines.join("\n").length >= limit) return;
+    // Hosted calendar skeletons label a plain div rather than a status region.
+    if (/^(loading|connecting)\b/i.test(clean(el.getAttribute("aria-label")))) loading = true;
     const role = el.getAttribute("role") ?? el.tagName.toLowerCase();
-    const id = ["data-thread-id", "data-mail-thread-id", "data-event-id", "data-draft-id"]
+    const selected = el.matches(
+      '[aria-selected="true"], [aria-current="page"], [aria-current="true"], [data-selected="true"], [data-highlighted="true"]',
+    );
+    const event = el.hasAttribute("data-event-id");
+    const day = event ? el.closest("[data-day]")?.getAttribute("data-day") : null;
+    const id = [
+      "data-thread-id",
+      "data-mail-thread-id",
+      "data-unread",
+      "data-event-id",
+      "data-draft-id",
+    ]
       .flatMap((attr) => {
+        // Opaque calendar IDs crowd the week out; selecting an event exposes its full ID.
+        if (attr === "data-event-id" && !selected) return [];
         const value = el.getAttribute(attr);
         return value ? [`${attr}=${value}`] : [];
       })
       .join(" ");
-    const selected = el.matches(
-      '[aria-selected="true"], [aria-current="page"], [aria-current="true"], [data-selected="true"], [data-highlighted="true"]',
-    );
-    const prefix = `${"  ".repeat(Math.min(depth, 3))}${role}${selected ? " [selected]" : ""}${id ? ` [${id}]` : ""}`;
+    const prefix = `${"  ".repeat(Math.min(depth, 3))}${role}${selected ? " [selected]" : ""}${day ? ` [${day}]` : ""}${id ? ` [${id}]` : ""}`;
     let href = "";
     if (el instanceof HTMLAnchorElement) {
       const url = new URL(el.href, location.href);
@@ -54,10 +68,10 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       )
         href = ` -> ${url.pathname.slice(mount.length) || "/"}${url.search}${url.hash}`;
     }
-    if (id || ["listitem", "row", "option"].includes(role)) {
+    if (id || event || ["listitem", "row", "option"].includes(role)) {
       const line = `${prefix}: ${clean(el.getAttribute("aria-label") ?? (el as HTMLElement).innerText).slice(0, 950)}${href}`;
       add(line);
-      if (el.hasAttribute("data-event-id")) eventLines.push(line);
+      if (event) eventLines.push(line);
       return;
     }
     if (
@@ -85,7 +99,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       if (node instanceof Element) walk(node, depth + (role === "dialog" ? 1 : 0));
       else if (node.nodeType === Node.TEXT_NODE) {
         const text = clean(node.textContent);
-        if (/^(connecting|loading)(?:…|\.\.\.)?$/i.test(text)) loading = true;
+        if (/^(connecting|loading)(?:…|\.\.\.)?$|^checking Gmail connection$/i.test(text))
+          loading = true;
         add(text);
       }
     }
@@ -93,6 +108,7 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   walk(document.body, 0);
   const text = lines.join("\n");
   const bytes = new TextEncoder().encode(text);
+  const authRoot = document.querySelector("#agent-native-auth-root");
   const screen =
     bytes.length <= limit
       ? text
@@ -101,6 +117,7 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
     url: location.href,
     title: document.title,
     screen: `<untrusted_app_content>\n${screen}\n</untrusted_app_content>`,
+    truncated: bytes.length > limit,
     conversationUnavailable: [...document.querySelectorAll("article[data-thread-source]")].some(
       (article) =>
         visible(article) &&
@@ -108,6 +125,9 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         !article.querySelector("[data-thread-message-focus]"),
     ),
     contentKey: eventLines.length ? eventLines.join("\n") : text,
+    pendingRequests:
+      (window as Window & { __agentNativePaneRequests?: { pending: number } })
+        .__agentNativePaneRequests?.pending ?? 0,
     busy:
       loading ||
       !!document.querySelector('[aria-busy="true"]') ||
@@ -117,8 +137,12 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
             '[data-mail-thread-id], article[data-thread-source], [contenteditable="true"]',
           ),
         ].some(visible) &&
-        !/no (results|messages|conversations)|inbox.{0,20}empty/i.test(document.body.innerText)) ||
+        !/no (results|messages|conversations)|inbox.{0,20}empty|\bmail is paused\b|inbox couldn[’']t be loaded/i.test(
+          text,
+        )) ||
       /^(loading|loading…|loading\.\.\.)$/i.test(clean(document.body.innerText)),
-    signIn: /\/(sign-in|signin|login)(\/|\?|$)/i.test(location.href),
+    signIn:
+      /\/(sign-in|signin|login)(\/|\?|$)/i.test(location.href) ||
+      (authRoot !== null && visible(authRoot)),
   };
 }
