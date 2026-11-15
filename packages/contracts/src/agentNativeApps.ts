@@ -11,7 +11,6 @@ export const TURN_GRANT_ALLOWLIST = [
       "manage-gmail-thread",
       "get-mail-split-config",
       "update-mail-split-config",
-      "send-gmail-message",
     ],
   },
 ] as const;
@@ -126,8 +125,9 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literal("mintTurnGrant")),
+  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext"])),
   toolDone: Schema.optional(Schema.String),
+  refreshPath: Schema.optional(Schema.String),
   app: Schema.String,
   baseUrl: Schema.String,
   path: Schema.optional(Schema.String),

@@ -1,3 +1,4 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -95,7 +96,7 @@ export const make = Effect.gen(function* () {
     yield* electronApp.setName(environment.displayName);
     yield* electronApp.setAboutPanelOptions({
       applicationName: environment.displayName,
-      applicationVersion: environment.appVersion,
+      applicationVersion: formatBuildVersion(environment.appVersion, environment.appBuiltAt),
       version: Option.getOrElse(commitHash, () => "unknown"),
       copyright: "Builder.io",
     });

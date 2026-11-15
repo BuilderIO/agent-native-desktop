@@ -46,6 +46,30 @@ it("does not fire on our own attribution, our repo, loopback URLs or the interna
   expect(internalIdentifiers[0].line).toContain("t3code-peer-link");
 });
 
+it("ignores the product name in code comments but not in strings or comment URLs", () => {
+  const { foreign } = leaksIn(
+    [
+      "  /** Patched in T3 Code: `grep` without blocking the JS thread. */",
+      "+   * Read scan progress without blocking the JS thread. Patched in T3 Code.",
+      "// Patched in T3 Code",
+      "You are a support engineer for T3 Code",
+      "// see https://github.com/pingdotgg/t3code/issues/1",
+    ].join("\n"),
+  );
+  expect(foreign.map((leak: { line: string }) => leak.line)).toEqual([
+    "You are a support engineer for T3 Code",
+    "// see https://github.com/pingdotgg/t3code/issues/1",
+  ]);
+});
+
+it("treats the bundled license list as attribution, not a leak", () => {
+  const { foreign, ownAttribution } = leaksIn(
+    '{"schemaVersion":1,"entries":[{"name":"T3 Code","sourceUrl":"https://github.com/pingdotgg/t3code","noticeText":"MIT License"}]}',
+  );
+  expect(foreign).toEqual([]);
+  expect(ownAttribution.length).toBe(1);
+});
+
 it("keeps an allowlist line visible instead of silently dropping it", () => {
   const { ownAttribution, foreign } = leaksIn(
     "upstream: pingdotgg/t3code compare with BuilderIO/agent-native-desktop",

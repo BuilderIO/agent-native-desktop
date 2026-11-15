@@ -1,3 +1,5 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
+import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo } from "react";
@@ -166,6 +168,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   return (
     <Link
       aria-label="Agent-Native home"
+      title={formatBuildVersion(APP_VERSION, APP_BUILT_AT)}
       className={cn(
         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",

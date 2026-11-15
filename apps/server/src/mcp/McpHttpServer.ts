@@ -32,10 +32,10 @@ import {
 const Chrome = createChromeRegistration(ChromeDependencies);
 
 import packageJson from "../../package.json" with { type: "json" };
-import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as PreviewCapture from "../preview/PreviewCapture.ts";
 import * as PreviewCaptureBrowser from "../preview/PreviewCaptureBrowser.ts";
 import * as PreviewScreenshotStore from "../preview/PreviewScreenshotStore.ts";
+import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";

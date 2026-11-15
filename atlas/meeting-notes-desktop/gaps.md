@@ -199,3 +199,32 @@ Related helper contract, corrected here: the helper used to emit a level only wh
 window (`MeetingLevels::paired()`), so a stalled system tap silenced the microphone level for the rest of the call.
 Each channel now reports on its own and the other side falls back to its last value/silence, matching the app-side
 meter's single gain `max(microphone, system)`.
+
+### A recording no longer ends because a status check went unanswered (11-13)
+
+The 30 s identity poll tolerates three consecutive failures, and the third one paused the recording: `pause()` stopped
+the level stream, suspended the recording and stopped the helper, then the failure reached the widget's terminal error
+state - the meter clearing first, then the `!` badge (`flow.ts:341-352`, `pause` at `flow.ts:96-104`). The counted
+failures included `MeetingIdentityUnavailableError`, which is the "nobody answered" case: a timeout, a 5xx, an
+unreadable body, a laptop that slept or roamed Wi-Fi mid-call. That is not the session saying the person went away, and
+the capture is local, so the call was ending for a reason unrelated to the meeting.
+
+Now only a definite answer from the session counts toward the pause: a refusal (401/403, which also fails the uploads)
+still retries and still pauses after three, a changed owner or a sign-out still revokes at once, and an unanswered check
+only logs `identity: check unavailable; keeping the recording` and retries on its next interval. Same shape as the upload
+retry rule: no answer is not a dead call, and the widget is told only when something is actually refused.
+
+### A capture stream that stops delivering frames is reported instead of recording silence (11-14)
+
+`SCStream` can stop delivering audio without an error the app can observe — system sleep, a display or audio-device
+change, permission churn. The helper kept running with a dead stream: the recording looked alive, wrote silence, and the
+dock's meter simply stopped, which is the other face of the report "the bars stop, become three static dots, then a
+yellow `!`". Nothing in the helper or the app noticed.
+
+Now the helper watches the frames its own handlers receive (`helper/src/audio.rs`, `spawn_stall_watch`): a live capture
+produces frames continuously, silence included, so a gap of 12 s means the stream itself stopped. It logs
+`capture stalled: no audio frames for Ns` on stderr and emits one `capture.audio.stalled` notification, re-arming per
+threshold. The app takes its existing recovery path (`flow.ts`): the recording is suspended with its journal kept, the
+failure is published, and the dock offers Retry — instead of a frozen meter and a silent loss of the rest of the call.
+A capture the user stopped underneath us is ignored (the cancelled flag wins), and a second report from the same dead
+stream changes nothing.

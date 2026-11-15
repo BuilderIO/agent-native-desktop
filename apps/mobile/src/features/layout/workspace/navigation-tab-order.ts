@@ -1,4 +1,10 @@
-export const NAVIGATION_TAB_ORDER = ["threads", "apps", "pullRequests", "usage"] as const;
+export const NAVIGATION_TAB_ORDER = [
+  "builder",
+  "threads",
+  "apps",
+  "pullRequests",
+  "usage",
+] as const;
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
 
 export function navigationCustomizationAvailable(
@@ -8,6 +14,7 @@ export function navigationCustomizationAvailable(
 }
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
+  builder: "Builder",
   threads: "Threads",
   apps: "Apps",
   pullRequests: "Pulls",

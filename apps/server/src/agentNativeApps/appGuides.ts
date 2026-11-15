@@ -4,15 +4,15 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: Read inbox/search in pane: /home; /search/<encoded q>; /thread/<id>. Reply: app_open click:"Reply",type:body;replace SAME draft. Send if asked: send-gmail-message.
+    text: `mail: Read inbox/search from pane: /home; /search/<encoded query>; /thread/<id>. Reply: app_open click:"Reply",type:body;replace SAME draft; never send.
 manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822 only.
-manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo:new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add".
+manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo:new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add". Check status.
 get-mail-split-config/update-mail-split-config; keep settings+revision; query splits, show:"/home". No priority sort.`,
-    tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"],
+    tools: ["manage-gmail-thread", "manage-gmail-draft"],
   },
   calendar: {
-    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read pane; truncated → list-events {from,to}. List by day+time. Own calendarId: cache/open day once. manage-event {operation:"create",calendarId,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times. list-events: no pane/full inventory.
-update-calendar-view-settings; existing prefs; no saved filters/groups.`,
+    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read pane; truncated → list-events {from,to}. Own: omit calendarId or use "workspace-own-calendar" after opening. Never use email IDs. manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
+update-calendar-view-settings; keep prefs; no saved filters.`,
     tools: ["list-events", "manage-event"],
   },
   tasks: {

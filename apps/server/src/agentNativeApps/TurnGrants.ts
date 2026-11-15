@@ -35,6 +35,12 @@ const decodeCall = Schema.decodeUnknownOption(
   }),
 );
 
+const decodeClaudeCall = Schema.decodeUnknownOption(
+  Schema.Struct({
+    "claudecode/toolUseId": Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+  }),
+);
+
 export interface HostedAppInvocation {
   readonly metadata: unknown;
   readonly arguments: unknown;
@@ -169,7 +175,7 @@ const make = Effect.gen(function* () {
         (session) =>
           session.id === runtimeSessionId &&
           session.providerInstanceId === invocation.thread?.providerInstanceId &&
-          session.driver === "codex" &&
+          (session.driver === "codex" || session.driver === "claudeAgent") &&
           (session.status === "ready" || session.status === "waiting" || active(session.status)),
       )
     )
@@ -212,22 +218,32 @@ const make = Effect.gen(function* () {
 
   const originatingInvocation = Effect.fn("TurnGrants.originatingInvocation")(
     function* (invocation: McpInvocationScope, toolCall: HostedAppInvocation) {
-      const decoded = decodeCall(toolCall.metadata);
+      const codex = decodeCall(toolCall.metadata);
+      const claude = decodeClaudeCall(toolCall.metadata);
+      const identity = Option.isSome(codex)
+        ? { driver: "codex" as const, ...codex.value }
+        : Option.isSome(claude)
+          ? { driver: "claudeAgent" as const, callId: claude.value["claudecode/toolUseId"] }
+          : undefined;
       if (
         !invocation.thread ||
         !invocation.capabilities.has("preview") ||
         !available ||
-        Option.isNone(decoded)
+        identity === undefined
       )
         return;
       const caller = invocation.thread;
-      const identity = decoded.value;
-      const key = encodeKey([
-        invocation.environmentId,
-        caller.threadId,
-        identity.threadId,
-        identity.callId,
-      ]);
+      const key = encodeKey(
+        identity.driver === "codex"
+          ? [invocation.environmentId, caller.threadId, identity.threadId, identity.callId]
+          : [
+              invocation.environmentId,
+              caller.threadId,
+              "claudeAgent",
+              caller.providerInstanceId,
+              identity.callId,
+            ],
+      );
       if (consumed.has(key) || consumed.size >= MAX_ENTRIES) return;
       const expectedInput = stableStringify(toolCall.arguments);
       const find = Effect.fn("TurnGrants.findOriginatingItem")(function* () {
@@ -249,20 +265,21 @@ const make = Effect.gen(function* () {
         );
         const matches = records.turnItems.filter(
           (item) =>
-            item.nativeItemRef?.driver === "codex" &&
+            item.nativeItemRef?.driver === identity.driver &&
             item.nativeItemRef.strength === "strong" &&
             item.nativeItemRef.nativeId === identity.callId &&
             records.providerThreads.some(
               (thread) =>
                 thread.id === item.providerThreadId &&
-                thread.driver === "codex" &&
+                thread.driver === identity.driver &&
                 thread.ownerNodeId === null &&
                 thread.providerSessionId !== null &&
                 (thread.status === "active" || thread.status === "idle") &&
                 thread.providerInstanceId === caller.providerInstanceId &&
                 thread.appThreadId === caller.threadId &&
-                thread.nativeThreadRef?.driver === "codex" &&
-                thread.nativeThreadRef?.nativeId === identity.threadId &&
+                thread.nativeThreadRef?.driver === identity.driver &&
+                (identity.driver === "claudeAgent" ||
+                  thread.nativeThreadRef.nativeId === identity.threadId) &&
                 thread.nativeThreadRef.strength === "strong",
             ),
         );
@@ -275,7 +292,10 @@ const make = Effect.gen(function* () {
           item.status !== "running" ||
           item.completedAt !== null ||
           item.runId === null ||
-          item.toolName !== "t3-code.agent_native_app_call" ||
+          item.toolName !==
+            (identity.driver === "codex"
+              ? "t3-code.agent_native_app_call"
+              : "mcp__t3-code__agent_native_app_call") ||
           Option.match(toolCall.decodeArguments(item.input), {
             onNone: () => true,
             onSome: (input) => stableStringify(input) !== expectedInput,
@@ -291,7 +311,7 @@ const make = Effect.gen(function* () {
           )!.providerSessionId!,
         };
       });
-      // Codex sends _meta.callId for the same native item it starts before the MCP request.
+      // Claude sends the assistant tool_use.id; its MCP credential supplies the thread scope.
       const afterSequence = yield* events.latestSequence({ threadId: caller.threadId });
       let runId = yield* find();
       if (runId === undefined) {

@@ -63,7 +63,9 @@ export function WorkspaceAppRail({
                   data-workspace-id={entry.workspaceId}
                   onClick={() => {
                     if (active) void closeWorkspaceApp();
-                    else void openWorkspaceApp(entry, mode);
+                    // The rail carries the layout that is showing; it does not decide the saved one, or a session-only
+                    // full width (a sidebar click) would be written down the first time any rail icon is used.
+                    else void openWorkspaceApp(entry, mode, { persist: false });
                   }}
                   className={`${controlClass}${active ? " bg-sidebar-row-active" : ""}`}
                 >

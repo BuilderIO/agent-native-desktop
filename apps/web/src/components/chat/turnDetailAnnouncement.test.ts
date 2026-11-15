@@ -2,6 +2,7 @@ import { MessageId, RunAttemptId, RunId, type ScreenReaderAnnouncements } from "
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { APP_BASE_NAME } from "../../branding";
 import type { TimelineAttempt, TimelineEntry, WorkLogEntry } from "../../session-logic";
 import {
   nextTurnDetailAnnouncement,

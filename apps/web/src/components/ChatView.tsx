@@ -1,3 +1,4 @@
+import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
@@ -3043,10 +3044,57 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const appChatRunningListeners = useRef(new Set<(running: boolean) => void>());
+  const deliverAppChat = useStableCallback(async (request: WorkspaceAppChatRequest) => {
+    if (
+      !canOperateThread ||
+      !composerRef.current ||
+      queuedRunEdit.isEditing ||
+      activePendingApproval ||
+      activePendingUserInput
+    )
+      return false;
+    if (request.submit && composerRef.current.getSendContext().multipleModelSelections !== null)
+      return false;
+    if (!composerRef.current.validateProviderInput(request.prompt)) return false;
+    promptRef.current = request.prompt;
+    setComposerDraftPrompt(composerDraftTarget, request.prompt);
+    composerRef.current.resetCursorState({ prompt: request.prompt, cursor: request.prompt.length });
+    if (request.reveal) composerRef.current.focusAtEnd();
+    if (!request.submit) return true;
+    return (await onSend(undefined, "auto", "foreground", undefined, "app")) === true;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes only the main adjacent composer to workspace guests, scoped to its environment
+  useLayoutEffect(() => {
+    if (embedded) return;
+    const listeners = appChatRunningListeners.current;
+    const unregister = registerWorkspaceAppChatTarget({
+      environmentId,
+      deliver: (request) =>
+        currentRouteThreadKeyRef.current === routeThreadKey
+          ? deliverAppChat(request)
+          : Promise.resolve(false),
+      subscribeRunning: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    });
+    return () => {
+      unregister();
+      for (const listener of listeners) listener(false);
+      listeners.clear();
+    };
+  }, [embedded, environmentId, routeThreadKey, deliverAppChat]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the adjacent thread's running transitions to the guest that submitted it
+  useLayoutEffect(() => {
+    for (const listener of appChatRunningListeners.current) listener(isWorking);
+  }, [isWorking]);
   const sendAppUpdate = async (prompt: string) => {
     promptRef.current = prompt;
     setComposerDraftPrompt(composerDraftTarget, prompt);
-    await onSend();
+    await onSend(undefined, "auto", "foreground", undefined, "app");
   };
   const sendAppUpdateStable = useStableCallback(sendAppUpdate);
   const sendPreviewAnnotation = (

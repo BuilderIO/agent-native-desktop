@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -60,8 +61,16 @@ describe("injected app schemas", () => {
         );
         expect(missing._tag).toBe("Failure");
         expect(outbound).not.toHaveBeenCalled();
-        yield* apps.rememberPaneContext(entry, { calendarId: "opaque-own-id" });
-        yield* apps.call(entry, connection, "manage-event", input, caller);
+        let resolutions = 0;
+        const firstCaller = {
+          ...caller,
+          resolveCalendarContext: Effect.sync(() => {
+            resolutions++;
+            return { calendarId: "opaque-own-id", accountEmail: "user@example.com" };
+          }),
+        };
+        yield* apps.call(entry, connection, "manage-event", input, firstCaller);
+        expect(resolutions).toBe(1);
         yield* apps.call(entry, connection, "manage-event", input, {
           ...caller,
           threadId: ThreadId.make("new-chat"),
@@ -73,12 +82,26 @@ describe("injected app schemas", () => {
           { ...input, calendarId: "explicit" },
           caller,
         );
+        for (const calendarId of ["user@example.com", " USER@EXAMPLE.COM ", undefined]) {
+          yield* apps.call(entry, connection, "manage-event", { ...input, calendarId }, caller);
+        }
+        yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, calendarId: "other@example.com" },
+          caller,
+        );
         yield* apps.rememberPaneContext(entry, { calendarId: "new-own-id" });
         yield* apps.call(entry, connection, "manage-event", input, caller);
         expect(sent).toEqual([
           { ...input, calendarId: "opaque-own-id" },
           { ...input, calendarId: "opaque-own-id" },
           { ...input, calendarId: "explicit" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "other@example.com" },
           { ...input, calendarId: "new-own-id" },
         ]);
         const held = yield* apps.call(
@@ -93,13 +116,99 @@ describe("injected app schemas", () => {
           calendarId: "new-own-id",
           attendees: ["guest@example.com"],
         });
-        expect(outbound).toHaveBeenCalledTimes(4);
+        expect(outbound).toHaveBeenCalledTimes(8);
         yield* apps.rememberPaneContext(entry, undefined);
         expect(
           (yield* Effect.exit(apps.call(entry, connection, "manage-event", input, caller)))._tag,
         ).toBe("Failure");
-        expect(outbound).toHaveBeenCalledTimes(4);
+        expect(outbound).toHaveBeenCalledTimes(8);
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([undefined, "workspace-own-calendar", " USER@EXAMPLE.COM "])(
+    "resolves a cold own-calendar target %s once for concurrent calls across threads",
+    (calendarId) =>
+      Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const started = yield* Deferred.make<void>();
+        const identity = yield* Deferred.make<{ calendarId: string; accountEmail: string }>();
+        let resolutions = 0;
+        const resolveCalendarContext = Effect.gen(function* () {
+          resolutions++;
+          yield* Deferred.succeed(started, undefined);
+          return yield* Deferred.await(identity);
+        });
+        const sent: unknown[] = [];
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)).params.arguments);
+          return response(success);
+        });
+        const input = { operation: "create", calendarId, attendees: [], sendUpdates: "none" };
+        const first = yield* apps
+          .call(entry, connection, "manage-event", input, {
+            ...caller,
+            resolveCalendarContext,
+          })
+          .pipe(Effect.forkChild);
+        yield* Effect.raceFirst(Deferred.await(started), Fiber.join(first));
+        expect(resolutions).toBe(1);
+        const second = yield* apps
+          .call(entry, connection, "manage-event", input, {
+            ...caller,
+            threadId: ThreadId.make("second"),
+            resolveCalendarContext,
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        expect(resolutions).toBe(1);
+        expect(sent).toHaveLength(0);
+        yield* Deferred.succeed(identity, {
+          calendarId: "own-id",
+          accountEmail: "user@example.com",
+        });
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        yield* apps.call(entry, connection, "manage-event", input, {
+          ...caller,
+          resolveCalendarContext,
+        });
+        expect(resolutions).toBe(1);
+        expect(sent).toEqual(Array.from({ length: 3 }, () => ({ ...input, calendarId: "own-id" })));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("bounds a stalled identity lookup and retries it on the next call", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const started = yield* Deferred.make<void>();
+      let resolutions = 0;
+      const resolveCalendarContext = Effect.gen(function* () {
+        resolutions++;
+        if (resolutions > 1) return { calendarId: "own-id", accountEmail: "user@example.com" };
+        yield* Deferred.succeed(started, undefined);
+        return yield* Effect.never;
+      });
+      const sent: unknown[] = [];
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).params.arguments);
+        return response(success);
+      });
+      const input = { operation: "create", calendarId: "workspace-own-calendar" };
+      const call = apps
+        .call(entry, connection, "manage-event", input, {
+          ...caller,
+          resolveCalendarContext,
+        })
+        .pipe(Effect.exit);
+      const pending = yield* call.pipe(Effect.forkChild);
+      yield* Effect.raceFirst(Deferred.await(started), Fiber.join(pending));
+      expect(resolutions).toBe(1);
+      yield* TestClock.adjust("10 seconds");
+      expect((yield* Fiber.join(pending))._tag).toBe("Failure");
+      expect(sent).toHaveLength(0);
+      expect((yield* call)._tag).toBe("Success");
+      expect(resolutions).toBe(2);
+      expect(sent).toEqual([{ ...input, calendarId: "own-id" }]);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect(
@@ -188,14 +297,27 @@ describe("exact app action approvals", () => {
   it.effect.each([
     { app: "calendar", basePath: "/calendar-2", gated: false, turnGrant: false, preCleared: false },
     { app: "calendar", basePath: "/calendar-2", gated: true, turnGrant: false, preCleared: false },
+    ...[
+      { app: "calendar", basePath: "/calendar-2", tool: "manage-event", gated: false },
+      { app: "calendar", basePath: "/calendar", tool: "manage-event", gated: true },
+      { app: "calendar", basePath: "/calendar-2", tool: "delete-event", gated: true },
+      { app: "mail", basePath: "/mail-2", tool: "send-gmail-message", gated: true },
+    ].map((scenario) => ({
+      ...scenario,
+      input: { operation: "delete", calendarId: "calendar", eventId: "event" },
+      turnGrant: false,
+      preCleared: scenario.basePath === "/calendar",
+    })),
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
   ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
     Effect.gen(function* () {
       const app = { ...entry, app: scenario.app, url: `${entry.url}${scenario.basePath}` };
-      const tool = scenario.gated ? "send-email" : "create-draft";
-      const input = scenario.gated ? args : { body: "draft" };
+      const tool =
+        "tool" in scenario ? scenario.tool : scenario.gated ? "send-email" : "create-draft";
+      const input =
+        "input" in scenario ? scenario.input : scenario.gated ? args : { body: "draft" };
       const url = `${app.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
       using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
         response({
@@ -206,6 +328,7 @@ describe("exact app action approvals", () => {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       if (scenario.gated) {
         const first = (yield* apps.call(app, connection, tool, input, caller)).actionApproval!;
+        expect(first).toBeDefined();
         yield* apps.decideActionApproval(
           {
             threadId: caller.threadId,
@@ -224,6 +347,7 @@ describe("exact app action approvals", () => {
           ? { turnGrant: Effect.succeed({ id: "turn-grant", isValid: Effect.succeed(true) }) }
           : {}),
       });
+      expect(result.actionApproval).toBeUndefined();
       expect(result.preCleared).toBe(scenario.preCleared);
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),

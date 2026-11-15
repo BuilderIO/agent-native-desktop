@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { DEFAULT_MODEL } from "@t3tools/contracts";
 
 import {
   applyPreferredCodexDefaultModel,

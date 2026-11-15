@@ -9,6 +9,7 @@ import {
   isClipsCaptureSession,
   prepareDisplayCaptureIntent,
 } from "../../native/DisplayCaptureIntent.ts";
+import type { DesktopIpcInvokeEvent } from "../DesktopIpc.ts";
 
 const CHANNEL = "desktop:prepare-display-capture";
 
@@ -23,9 +24,10 @@ class DisplayCaptureIntentError extends Schema.TaggedError<DisplayCaptureIntentE
 
 export const prepareDisplayCaptureIntentMethod = {
   channel: CHANNEL,
-  handler: (raw: unknown, event?: { sender: { id: number }; senderFrame?: unknown }) =>
+  handler: (raw: unknown, event?: DesktopIpcInvokeEvent) =>
     Effect.tryPromise({
       try: async () => {
+        // The IPC layer types senderFrame as unknown; it is validated against the owning webContents below.
         const frame = event?.senderFrame as WebFrameMain | null | undefined;
         if (!frame || frame.isDestroyed() || frame !== frame.top || !isClipsAppUrl(frame.url))
           throw new Error("Display capture intent rejected");

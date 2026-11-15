@@ -110,7 +110,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
     .invoke<WorkspaceAppPaneResult>({
       scope,
       operation: "workspaceApp",
-      timeoutMs: 6000,
+      timeoutMs: 15_000,
       updateCurrentTab: false,
       input: {
         app: entry.app,
@@ -138,9 +138,17 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
 const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   tool: string,
+  args: unknown,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   if (!invocation.thread) return;
+  const startAt =
+    typeof args === "object" && args !== null && "startAt" in args ? args.startAt : undefined;
+  const day =
+    entry.app === "calendar" && tool === "manage-event" && typeof startAt === "string"
+      ? startAt.match(/^(\d{4})-(\d{2})-(\d{2})T/)
+      : undefined;
+  const refreshPath = day ? `/day/${day[1]}/${day[2]}/${day[3]}` : undefined;
   const scope = yield* McpInvocationContext.requireThreadScope(
     invocation,
     "Refreshing an app pane",
@@ -149,9 +157,14 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
   return yield* broker.invoke<WorkspaceAppPaneResult>({
     scope,
     operation: "workspaceApp",
-    input: { app: entry.app, baseUrl: entry.url, toolDone: tool },
+    input: {
+      app: entry.app,
+      baseUrl: entry.url,
+      toolDone: tool,
+      ...(refreshPath ? { refreshPath } : {}),
+    },
     updateCurrentTab: false,
-    timeoutMs: 3500,
+    timeoutMs: 8000,
   });
 });
 
@@ -219,6 +232,21 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const grants = yield* TurnGrants.TurnGrants;
   const metadata = yield* McpInvocationContext.toolRequestMetadata;
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const resolveCalendarContext = Effect.fn("AgentNativeAppsToolkit.resolveCalendarContext")(
+    function* () {
+      if (!invocation.thread) return undefined;
+      const pane = yield* broker.invoke<WorkspaceAppPaneResult>({
+        scope: { ...invocation, thread: invocation.thread },
+        operation: "workspaceApp",
+        input: { app: entry.app, baseUrl: entry.url, operation: "readContext" },
+        updateCurrentTab: false,
+        timeoutMs: 3500,
+      });
+      return "status" in pane ? undefined : pane.context;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
   const turnGrant = yield* grants.prepare(
     invocation,
     entry,
@@ -239,6 +267,7 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
     requestNamespace: invocation.requestNamespace,
     providerInstanceId: invocation.thread?.providerInstanceId,
     ...(turnGrant === undefined ? {} : { turnGrant }),
+    resolveCalendarContext: resolveCalendarContext(),
   };
 });
 
@@ -503,7 +532,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (show !== undefined) {
         const valid = yield* Effect.try({
           try: () => resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
-          catch: () => "invalid" as const,
+          catch: () => undefined,
         }).pipe(Effect.option);
         if (Option.isNone(valid))
           return yield* new OrchestratorMcpFailure({
@@ -614,7 +643,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         (show !== undefined || definition?.annotations?.readOnlyHint !== true)
       ) {
         const showResult = Effect.gen(function* () {
-          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool);
+          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
           const data = result.structured ?? parseJson(result.text);
           const id =
             typeof data === "object" && data !== null && "id" in data && typeof data.id === "string"
@@ -677,7 +706,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const { entry } = yield* findApp(app);
       const valid = yield* Effect.try({
         try: () => resolveWorkspaceAppPath(entry.url, path),
-        catch: () => "invalid" as const,
+        catch: () => undefined,
       }).pipe(Effect.option);
       if (Option.isNone(valid)) {
         return {

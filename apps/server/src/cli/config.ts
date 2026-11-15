@@ -520,6 +520,12 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     desktopTelemetryFd,
     desktopTelemetryControlFd,
     ...(desktopAppUpdate === undefined ? {} : { desktopAppUpdate }),
+    ...(bootstrap?.desktopAppVersion === undefined
+      ? {}
+      : { desktopAppVersion: bootstrap.desktopAppVersion }),
+    ...(bootstrap?.desktopAppBuiltAt === undefined
+      ? {}
+      : { desktopAppBuiltAt: bootstrap.desktopAppBuiltAt }),
     desktopBrowserFd,
     desktopBrowserControlFd,
     desktopNativeFd,

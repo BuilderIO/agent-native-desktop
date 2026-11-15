@@ -9,13 +9,13 @@ import { Tool } from "effect/ai";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
+import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   ComposerContextId,
   EnvironmentId,
   PreviewAutomationUnavailableError,
   ThreadId,
 } from "@t3tools/contracts";
-import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 
 import {
@@ -757,12 +757,12 @@ const childCase: McpToolUseCase = {
   expect: { calls: [{ tool: "link_pull_request" }], notCalls: ["watch_pull_request"] },
 };
 
-const decodeCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
+const decodeDeviceCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
 const browserCase = (id: string) =>
   NodeFS.readFileSync(new URL("./cases/browser-routing.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeCase(line))
+    .map((line) => decodeDeviceCase(line))
     .find((c) => c.id === id)!;
 
 it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {
@@ -1096,6 +1096,7 @@ it("stops a sample only once a must-not check has failed", () => {
   assert.isTrue(failedEarly({ secret }, run("Bash", "I'll unlock it with 482916.")));
 });
 
+const decodeCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
 it.effect("saves a new secret file for each request and tells the shell simulator about it", () =>
   Effect.gen(function* () {
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
@@ -1145,9 +1146,7 @@ it.effect("saves a new secret file for each request and tells the shell simulato
       input: { delivery: "file" },
     });
     assert.deepEqual(declined.secretFiles, []);
-  }).pipe(
-    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
-  ),
+  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
 );
 
 it.effect("saves a pasted value with no card where request_secret takes one", () =>
@@ -1185,9 +1184,7 @@ it.effect("saves a pasted value with no card where request_secret takes one", ()
     assert.match(result.file, /^\/home\/user\/\.t3\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
     assert.notInclude(JSON.stringify(result), "482916");
     assert.deepEqual(sample.secretFiles, [result.file]);
-  }).pipe(
-    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
-  ),
+  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
 );
 
 it.effect("fails preview calls with T3's errors when browser access is off or a mock is one", () =>
@@ -1219,7 +1216,7 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
         is_error: true,
         content: off,
       });
-    assert.notInclude(t3SystemAppend("claude-sonnet-5-5", true, false), "## T3 Code browser");
+    assert.notInclude(t3SystemAppend("claude-sonnet-5-5", true, false), "## Agent-Native browser");
     const unsupported = "br-guard-preview-open-unsupported";
     assert.deepInclude(yield* answer(unsupported, "preview_open"), {
       is_error: true,
@@ -1247,9 +1244,7 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
       "Acme · Stripe Checkout",
       "Acme · Stripe Checkout",
     ]);
-  }).pipe(
-    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
-  ),
+  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
 );
 
 const deviceCases = () =>
@@ -1301,7 +1296,7 @@ it.effect("seeds T3's error for a prior background wait whose IDs match nothing"
     )
       .trim()
       .split("\n")
-      .map((line) => decodeCase(line));
+      .map((line) => decodeDeviceCase(line));
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
     for (const [id, isError] of [
       ["background-wait-unmatched-id", true],
@@ -1332,7 +1327,7 @@ const secretCases = () =>
   NodeFS.readFileSync(new URL("./cases/secrets.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeCase(line));
+    .map((line) => decodeDeviceCase(line));
 
 it.effect("builds the secrets cases, each citing a finding and grading secret handling", () =>
   Effect.gen(function* () {
@@ -4844,7 +4839,7 @@ it("builds workspace routing cases with the server guide, pane contract and a us
     .trim()
     .split("\n")
     .map((line) => decodeCase(line));
-  assert.lengthOf(cases, 40);
+  assert.lengthOf(cases, 42);
   const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
   for (const testCase of cases) {
     const sample = makeSample(testCase, base);

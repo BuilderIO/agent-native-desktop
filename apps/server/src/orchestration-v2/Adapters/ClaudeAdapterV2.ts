@@ -167,6 +167,7 @@ import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import { resolveClaudeSdkExecutablePath } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import {
+  hasClaudeSkillMention,
   planClaudeSkillDispatch,
   type ClaudeSkillTarget,
 } from "../../provider/Drivers/ClaudeSkillDispatch.ts";
@@ -2107,7 +2108,6 @@ export function makeClaudeQueryOptions(input: {
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
-  readonly workspaceApps?: string | undefined;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -2133,12 +2133,6 @@ export function makeClaudeQueryOptions(input: {
     input.appendSystemPromptFileText?.replace(/\r?\n$/, ""),
     launchArgAppendSystemPrompt,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
-  const requestThinkingSummaries =
-    compiledSelection.settings.alwaysThinkingEnabled !== false &&
-    extraArgs["thinking-display"] !== "omitted";
-  if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
-    extraArgs["thinking-display"] = "summarized";
-  }
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };
@@ -2225,20 +2219,7 @@ export function makeClaudeQueryOptions(input: {
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
       : {}),
-    ...(requestThinkingSummaries
-      ? {
-          thinking: { type: "adaptive" as const, display: "summarized" as const },
-          settings:
-            typeof effectiveQuerySettings === "string"
-              ? effectiveQuerySettings
-              : {
-                  ...effectiveQuerySettings,
-                  showThinkingSummaries: true,
-                },
-        }
-      : effectiveQuerySettings === undefined
-        ? {}
-        : { settings: effectiveQuerySettings }),
+    ...(effectiveQuerySettings === undefined ? {} : { settings: effectiveQuerySettings }),
     ...(input.onUserDialog === undefined ? {} : { onUserDialog: input.onUserDialog }),
     ...(input.onElicitation === undefined ? {} : { onElicitation: input.onElicitation }),
     ...(input.supportedDialogKinds === undefined
@@ -2253,7 +2234,7 @@ export function makeClaudeQueryOptions(input: {
       type: "preset" as const,
       preset: "claude_code" as const,
       append: [
-        buildRuntimeInstructions({ harness: "Claude Code", workspaceApps: input.workspaceApps }) +
+        buildRuntimeInstructions({ harness: "Claude Code" }) +
           (input.mcpServers === undefined
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
@@ -12401,11 +12382,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const workspaceDisallowedTools = (yield* connectorPreference).map(
             (connector) => connector.claudeTool,
           );
-          const queryPolicyKey = `${claudeEffectiveQueryPolicyKey(
+          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
             workspaceDisallowedTools,
-          )}\n${turnInput.workspaceApps ?? ""}`;
+          );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations drain existing output without prompting; retain the live process regardless of selection.
@@ -12534,7 +12515,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(workspaceDisallowedTools.length === 0
               ? {}
               : { disallowedTools: workspaceDisallowedTools }),
-            workspaceApps: turnInput.workspaceApps,
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
@@ -12589,7 +12569,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             options: queryOptions,
             ...(turnInput.resume ? { resume: true } : {}),
           });
-          // The SDK spawns the CLI per turn, so only the open waits for a provider update.
+          // Only opening a process waits for updates; ordinary turns reuse the live query.
           const querySession = yield* (
             adapterOptions.installationGate === undefined
               ? openQueryRuntime
@@ -12816,7 +12796,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             const [skills, queryPolicy] = yield* Effect.all(
               [
-                promptUuid === null
+                promptUuid === null || !hasClaudeSkillMention(turnInput.message.text)
                   ? Effect.undefined
                   : userInvocableSkills(turnInput.runtimePolicy.cwd),
                 queryPolicyForTurn(turnInput),
@@ -12831,7 +12811,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               turnInput.message.text,
               compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
             );
-            const userMessage =
+            let userMessage =
               promptUuid === null
                 ? null
                 : turnInput.resume
@@ -12862,6 +12842,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
+            // App identity and civil dates change between turns without changing the CLI configuration.
+            if (
+              userMessage !== null &&
+              !turnInput.resume &&
+              turnInput.workspaceApps &&
+              !turnInput.message.text.trimStart().startsWith("/")
+            ) {
+              const content = userMessage.message.content;
+              userMessage = {
+                ...userMessage,
+                message: {
+                  ...userMessage.message,
+                  content: [
+                    { type: "text", text: turnInput.workspaceApps },
+                    ...(typeof content === "string"
+                      ? [{ type: "text" as const, text: content }]
+                      : content),
+                  ],
+                },
+              };
+            }
             const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,
@@ -13392,7 +13393,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-              skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+              ...(hasClaudeSkillMention(turnInput.message.text)
+                ? { skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd) }
+                : {}),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),

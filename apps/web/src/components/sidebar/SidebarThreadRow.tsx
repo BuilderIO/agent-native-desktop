@@ -1075,6 +1075,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {thread.title}
     </span>
   );
+  const accessibleTitle = isRenaming ? null : <span className="sr-only">{thread.title}</span>;
   // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
   // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
   // scratch thread shows neither - never the "No project" placeholder.
@@ -1284,6 +1285,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+              {accessibleTitle}
               {multiline ? null : (
                 <SidebarThreadLeadingIcon
                   thread={thread}

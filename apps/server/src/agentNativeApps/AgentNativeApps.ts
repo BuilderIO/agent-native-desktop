@@ -7,6 +7,7 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
+  TURN_GRANT_ALLOWLIST,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -21,12 +22,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -55,6 +58,7 @@ export interface AgentNativeAppEntry {
 
 export interface AppActionCaller {
   readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
+  readonly resolveCalendarContext?: Effect.Effect<WorkspaceAppPaneContext | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -240,6 +244,35 @@ const make = Effect.gen(function* () {
   >();
   const read = new Set<string>();
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
+  const calendarResolutions = new Map<string, Effect.Effect<void>>();
+  const resolveOwnCalendar = Effect.fn("AgentNativeApps.resolveOwnCalendar")(function* (
+    entry: AgentNativeAppEntry,
+    caller: AppActionCaller,
+  ) {
+    if (paneContexts.get(entry.app)?.calendarId || !caller.resolveCalendarContext) return;
+    let pending = calendarResolutions.get(entry.url);
+    if (!pending) {
+      pending = yield* Effect.cached(
+        caller.resolveCalendarContext.pipe(
+          Effect.timeoutOption("10 seconds"),
+          Effect.map(Option.getOrUndefined),
+          Effect.tap((context) =>
+            Effect.sync(() => {
+              if (!context?.calendarId) {
+                // A guest that was still loading may answer on the next call.
+                calendarResolutions.delete(entry.url);
+                return;
+              }
+              if (!paneContexts.get(entry.app)?.calendarId) paneContexts.set(entry.app, context);
+            }),
+          ),
+          Effect.asVoid,
+        ),
+      );
+      calendarResolutions.set(entry.url, pending);
+    }
+    yield* pending;
+  });
   const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
   const appReviews = new Map<string, AppReview>();
@@ -384,7 +417,11 @@ const make = Effect.gen(function* () {
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
       }
-      return context.text;
+      const date = appDateContext(
+        yield* Clock.currentTimeMillis,
+        paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
+      return `${date}\n${context.text}`;
     }),
     list: () => entries,
     find: (app) => {
@@ -532,26 +569,36 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;
-      if (
-        entry.app === "calendar" &&
-        tool === "manage-event" &&
-        typeof args === "object" &&
-        args !== null &&
-        "calendarId" in args &&
-        args.calendarId === WORKSPACE_OWN_CALENDAR
-      ) {
-        const calendarId = paneContexts.get(entry.app)?.calendarId;
-        if (!calendarId)
-          return yield* new AgentNativeAppError({
-            kind: "unavailable",
-            message:
-              "Open Calendar once to select your own calendar before using its cached handle.",
-          });
-        resolvedArgs = { ...args, calendarId };
+      if (entry.app === "calendar" && tool === "manage-event" && Predicate.isObject(args)) {
+        const ownTarget =
+          args.calendarId === WORKSPACE_OWN_CALENDAR ||
+          (args.operation === "create" && args.calendarId === undefined);
+        if (ownTarget || (typeof args.calendarId === "string" && args.calendarId.includes("@")))
+          yield* resolveOwnCalendar(entry, caller);
+        const ownCalendar = paneContexts.get(entry.app);
+        if (
+          ownTarget ||
+          (typeof args.calendarId === "string" &&
+            args.calendarId.trim().toLowerCase() ===
+              ownCalendar?.accountEmail?.trim().toLowerCase())
+        ) {
+          const calendarId = ownCalendar?.calendarId;
+          if (!calendarId)
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The signed-in Calendar guest could not resolve your own calendar.",
+            });
+          resolvedArgs = { ...args, calendarId };
+        }
       }
       const serialized = canonicalJson(resolvedArgs ?? {});
       const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
-      const gated = appActionAsksThePerson(tool, snapshot);
+      const hostedReview =
+        isTurnGrantApp(entry.app, entry.url) &&
+        TURN_GRANT_ALLOWLIST.some(
+          (policy) => policy.app === entry.app && policy.tools.some((allowed) => allowed === tool),
+        );
+      const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
       if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
         return yield* new AgentNativeAppError({
           kind: "arguments_too_large",

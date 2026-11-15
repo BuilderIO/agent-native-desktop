@@ -1108,7 +1108,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           // configuration cannot succeed, and an endless loop keeps the window on a failure page.
           // A backend that was once ready keeps its current retry behaviour (a later crash may be
           // transient, and the user is not looking at a startup error).
-          if (options?.neverReady === true) {
+          if (options?.neverReady === true && attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
             yield* SubscriptionRef.update(state, (latest) => ({
               ...latest,
               desiredRunning: false,
