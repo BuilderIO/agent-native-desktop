@@ -1,3 +1,4 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
@@ -1251,7 +1252,12 @@ function ConnectionsSettingsContent({
                     <ServerUpdateProgress state={primaryServerUpdateState} />
                   ) : (
                     [
-                      primaryServerConfig?.environment.serverVersion ?? null,
+                      primaryServerConfig
+                        ? formatBuildVersion(
+                            primaryServerConfig.environment.serverVersion,
+                            primaryServerConfig.environment.serverBuildTime,
+                          )
+                        : null,
                       primaryEnvironment?.displayUrl ?? null,
                     ]
                       .filter((value): value is string => value !== null)

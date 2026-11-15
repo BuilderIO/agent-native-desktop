@@ -533,6 +533,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
 
     const bootstrap = {
       mode: "desktop" as const,
+      desktopAppVersion: environment.appVersion,
+      ...(environment.appBuiltAt === undefined
+        ? {}
+        : { desktopAppBuiltAt: environment.appBuiltAt }),
       noBrowser: true,
       port: backendExposure.port,
       t3Home: environment.baseDir,
@@ -605,6 +609,8 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
 
   const bootstrap = {
     mode: "desktop" as const,
+    desktopAppVersion: environment.appVersion,
+    ...(environment.appBuiltAt === undefined ? {} : { desktopAppBuiltAt: environment.appBuiltAt }),
     noBrowser: true,
     port: input.port,
     // Omit t3Home to keep the Linux backend from sharing the primary's Windows SQLite file.

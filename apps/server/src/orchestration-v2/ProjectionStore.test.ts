@@ -11288,3 +11288,54 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 });
+
+it.effect("blocks idle updates on any live run or pending input, including archived threads", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    assert.isFalse(yield* store.hasUpdateBlockingWork);
+    const threadId = yield* addRolledBackRecoveryCandidate("idle-update");
+    yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = '2026-11-15T00:00:00Z' WHERE thread_id = ${threadId}`;
+    for (const status of [
+      "preparing",
+      "starting",
+      "running",
+      "waiting",
+      "completed",
+      "failed",
+      "cancelled",
+      "interrupted",
+      "rolled_back",
+      "queued",
+    ]) {
+      yield* sql`UPDATE orchestration_v2_projection_runs SET status = ${status} WHERE thread_id = ${threadId}`;
+      assert.equal(
+        yield* store.hasUpdateBlockingWork,
+        ["preparing", "starting", "running", "waiting"].includes(status),
+        status,
+      );
+    }
+    const now = yield* DateTime.now;
+    for (const status of ["pending", "resolved"] as const) {
+      yield* store.apply({
+        id: EventId.make(`idle-update:${status}`),
+        type: "runtime-request.updated",
+        threadId,
+        nodeId: NodeId.make("idle-update:node"),
+        occurredAt: now,
+        payload: {
+          id: RuntimeRequestId.make("idle-update:input"),
+          nodeId: NodeId.make("idle-update:node"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status,
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: status === "pending" ? null : now,
+        },
+      });
+      assert.equal(yield* store.hasUpdateBlockingWork, status === "pending");
+    }
+  }).pipe(Effect.provide(layerTest)),
+);

@@ -1,11 +1,30 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
+  appActionApprovalMessage,
+  parseAppActionApprovalMessage,
   appCallRefreshKey,
   describeAppActionApproval,
   createApprovalRefreshKey as createSharedApprovalRefreshKey,
   approvalEntryFromProjectedItem,
   type ApprovalRefreshEntry as TimelineEntry,
 } from "./appActionApproval.ts";
+
+it("round trips app approval follow-ups and rejects other messages", () => {
+  for (const decision of ["approve", "deny"] as const) {
+    for (const [tool, app] of [
+      ["manage-event", "calendar"],
+      ["custom tool", "custom.app"],
+    ] as const) {
+      const text = appActionApprovalMessage(decision, tool, app);
+      expect(parseAppActionApprovalMessage(text)).toEqual({ decision, tool, app });
+      expect(parseAppActionApprovalMessage(`${text}\n`)).toBeNull();
+      expect(parseAppActionApprovalMessage(`Please ${text}`)).toBeNull();
+    }
+  }
+  expect(
+    parseAppActionApprovalMessage("Approved manage-event in calendar. Do not run it."),
+  ).toBeNull();
+});
 
 describe("app action descriptions", () => {
   it.each([

@@ -1,4 +1,7 @@
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
+import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+import { resolveOriginAppLabel } from "../../lib/originAppLabel";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
@@ -269,6 +272,8 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
 
 function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const approval = parseAppActionApprovalMessage(row.message.text);
+  if (approval) return <AppApprovalStatus approval={approval} />;
   return ctx.workflowOpening?.messageId === row.message.id ? (
     <WorkflowOpeningBlock
       opening={ctx.workflowOpening}
@@ -279,6 +284,20 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
     <AutomationMessageRow row={row} />
   ) : (
     <UserTimelineRow row={row} />
+  );
+}
+
+function AppApprovalStatus({
+  approval,
+}: {
+  approval: NonNullable<ReturnType<typeof parseAppActionApprovalMessage>>;
+}) {
+  const entries = useWorkspaceAppEntries();
+  const appName = resolveOriginAppLabel(entries, approval.app)?.displayName ?? approval.app;
+  return (
+    <div className="py-1 text-center text-xs text-muted-foreground">
+      {approval.decision === "approve" ? "✓ Approved" : "✕ Denied"} · {appName}
+    </div>
   );
 }
 
