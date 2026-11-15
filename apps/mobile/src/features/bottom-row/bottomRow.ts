@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { useChatBackend } from "../agent-native-chat/chatBackend";
-import { useFloatingWorkspaceTabs } from "../workspace/useSystemWorkspaceTabBar";
+import { useFloatingWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 
 /** Height of the tab pill and of the chat bar beside it when it holds one line. */
 export const BOTTOM_ROW_HEIGHT = 62;

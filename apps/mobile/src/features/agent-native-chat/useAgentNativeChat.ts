@@ -117,9 +117,9 @@ export function useAgentNativeChat() {
         else setError("Google sign-in did not finish. Try again.");
       } catch (cause) {
         handleFailure(cause);
-      } finally {
-        patchSharedChat({ signingIn: false });
       }
+      // Not a `finally`: React Compiler cannot lower try/finally, and the catch above absorbs errors.
+      patchSharedChat({ signingIn: false });
     },
     send: async (text: string) => {
       setError(null);

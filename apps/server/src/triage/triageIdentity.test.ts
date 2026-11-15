@@ -25,6 +25,7 @@ const TRIAGE_PATHS = {
   settingsPath: "/tmp/state/settings.json",
   logsDir: "/tmp/state/logs",
   serviceLogPath: "/tmp/state/logs/service.log",
+  relayClientLogPath: "/tmp/state/logs/relay-client.ndjson",
   desktopBackendLogGlob: "/tmp/state/logs/backend-*.log",
   sourceCacheDir: "/tmp/state/source",
   userDataDir: "/tmp/userdata",

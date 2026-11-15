@@ -8,7 +8,7 @@ import {
   useChatBackend,
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
-import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { SettingsCogHeaderItem } from "../bottom-row/SettingsCog";
 import { AppTile } from "./AppsHomeSection";
 import { setPendingApp } from "./companionStore";

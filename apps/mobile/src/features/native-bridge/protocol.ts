@@ -28,6 +28,7 @@ const decodeResult = Object.fromEntries(
   ]),
 ) as Record<NativeMethod, (input: unknown) => unknown>;
 
+// @effect-diagnostics-next-line extendsNativeError:off - surfaces to React callers as a native Error.
 export class BridgeError extends Error {
   constructor(
     readonly code: NativeErrorCode,

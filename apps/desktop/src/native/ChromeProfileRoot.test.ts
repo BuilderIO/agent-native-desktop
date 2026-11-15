@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Exercises native path selection without Electron.
-import * as NodeTest from "node:test";
+import { test } from "vite-plus/test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodePath from "node:path";
 import { chromeProfileRoot } from "./ChromeProfileRoot.ts";
 
-NodeTest.test("Chrome discovery uses host app-data and isolates proof runs", () => {
+test("Chrome discovery uses host app-data and isolates proof runs", () => {
   const input = {
     platform: "darwin" as const,
     appData: "/host/app-data",

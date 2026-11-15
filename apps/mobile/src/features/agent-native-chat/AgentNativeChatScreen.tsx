@@ -26,7 +26,7 @@ import {
   useBottomRowMetrics,
 } from "../bottom-row/bottomRow";
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
-import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { companionKey } from "../workspace-apps/companionStore";
 import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
@@ -225,6 +225,7 @@ export function AgentNativeChatScreen() {
             onRemoveDraftImage={noop}
             onStopThread={chat.stop}
             onResumeQueue={null}
+            offersSideChat={false}
             onSendMessage={async () => {
               const text = getComposerDraftSnapshot(DRAFT_KEY).text.trim();
               if (text.length === 0) return null;

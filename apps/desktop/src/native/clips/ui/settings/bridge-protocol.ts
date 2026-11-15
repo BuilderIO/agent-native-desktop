@@ -91,6 +91,7 @@ const messages = {
   outcome_uncertain:
     "The change may have been saved. Reload settings to check before trying again.",
 };
+// @effect-diagnostics-next-line extendsNativeError:off - crosses the settings bridge as a plain Error with a failure code.
 export class SettingsRequestError extends Error {
   readonly code: string;
   constructor(code: string, message?: string) {

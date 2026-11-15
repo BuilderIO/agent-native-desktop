@@ -5,8 +5,8 @@ import {
   startNewAgentNativeChat,
   useActiveAgentNativeThread,
 } from "../agent-native-chat/chatBackend";
-import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
-import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { reduceNavigation, type NavEvent, type NavMode } from "./appNavigation";
 import { pagerProgress } from "./appPager";
 import { setAppSurfaceVisible } from "./appViewSurface";

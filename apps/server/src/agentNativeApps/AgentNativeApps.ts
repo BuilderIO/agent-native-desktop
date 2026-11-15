@@ -4,7 +4,7 @@ import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
   AppActionApprovalId,
@@ -212,7 +212,7 @@ const request = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
@@ -528,7 +528,7 @@ const make = Effect.gen(function* () {
       },
     ),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
-      const nextId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+      const nextId = yield* random.uuidV4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -299,7 +300,7 @@ it.effect("saves only inside each thread's artifact directory even with hostile 
         Layer.provideMerge(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-capture-save-test-" }),
         ),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
     Effect.scoped,

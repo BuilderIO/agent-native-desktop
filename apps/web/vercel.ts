@@ -53,5 +53,12 @@ export const config: VercelConfig = {
     // this repo deploys no hosted web project, and the previous routes forwarded a whole hostname to another
     // project's production channels. See scripts/vercel-config-hosts.test.ts.
   ],
-  rewrites: [routes.rewrite("/(.*)", "/index.html")],
+  rewrites: [
+    // Apple fetches it without an extension; the .json file is served as application/json.
+    routes.rewrite(
+      "/.well-known/apple-app-site-association",
+      "/.well-known/apple-app-site-association.json",
+    ),
+    routes.rewrite("/(.*)", "/index.html"),
+  ],
 };

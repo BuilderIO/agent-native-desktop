@@ -24,8 +24,8 @@ import { useAgentNativeChat } from "../agent-native-chat/useAgentNativeChat";
 import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
-import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
-import { WorkspaceSidebarTabs } from "../workspace/WorkspaceSidebarTabs";
+import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { WorkspaceSidebarTabs } from "../layout/workspace/WorkspaceSidebarTabs";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import {
   AGENT_NATIVE_DRAFT_KEY,

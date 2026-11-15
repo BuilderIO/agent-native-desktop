@@ -17,7 +17,7 @@ import {
   withdrawAppSurface,
 } from "./appViewSurface";
 import { useAppForeground } from "../../lib/appState";
-import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import {
   companionKey,
   setCompanionMode,
