@@ -1,9 +1,8 @@
-import { act, useLayoutEffect, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { useLayoutEffect, useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { act, fakeTimers, render } from "../test/render";
 import { usePanelPresence } from "./panelAnimations";
 
-let root: Root;
 let observed: ReturnType<typeof usePanelPresence<{ label: string }>>;
 function Probe({
   open,
@@ -26,31 +25,23 @@ function Probe({
   });
   return null;
 }
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.useFakeTimers();
-  root = createRoot(document.createElement("div"));
-});
-afterEach(async () => {
-  await act(() => root.unmount());
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
 it("converges with fresh values and retains the last open value until exit finishes", async () => {
-  await act(() => root.render(<Probe open />));
+  using _timers = fakeTimers();
+  await using screen = await render(<Probe open />, { router: false });
   expect(observed).toEqual({ present: true, value: { label: "panel" } });
-  await act(() => root.render(<Probe open label="updated" />));
-  await act(() => root.render(<Probe open={false} label="closed" />));
+  await screen.rerender(<Probe open label="updated" />);
+  await screen.rerender(<Probe open={false} label="closed" />);
   expect(observed).toEqual({ present: true, value: { label: "updated" } });
   await act(() => vi.advanceTimersByTime(150));
   expect(observed).toEqual({ present: false, value: null });
 });
 it("does not retain a different thread's panel and closes immediately without animation", async () => {
-  await act(() => root.render(<Probe open />));
-  await act(() => root.render(<Probe open={false} scope="two" />));
+  using _timers = fakeTimers();
+  await using screen = await render(<Probe open />, { router: false });
+  await screen.rerender(<Probe open={false} scope="two" />);
   expect(observed).toEqual({ present: false, value: null });
-  await act(() => root.render(<Probe open scope="two" label="second" />));
+  await screen.rerender(<Probe open scope="two" label="second" />);
   expect(observed.value).toEqual({ label: "second" });
-  await act(() => root.render(<Probe open={false} scope="two" animated={false} />));
+  await screen.rerender(<Probe open={false} scope="two" animated={false} />);
   expect(observed).toEqual({ present: false, value: null });
 });
