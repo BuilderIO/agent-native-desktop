@@ -62,6 +62,14 @@ it("ignores the product name in code comments but not in strings or comment URLs
   ]);
 });
 
+it("treats the bundled license list as attribution, not a leak", () => {
+  const { foreign, ownAttribution } = leaksIn(
+    '{"schemaVersion":1,"entries":[{"name":"T3 Code","sourceUrl":"https://github.com/pingdotgg/t3code","noticeText":"MIT License"}]}',
+  );
+  expect(foreign).toEqual([]);
+  expect(ownAttribution.length).toBe(1);
+});
+
 it("keeps an allowlist line visible instead of silently dropping it", () => {
   const { ownAttribution, foreign } = leaksIn(
     "upstream: pingdotgg/t3code compare with BuilderIO/agent-native-desktop",
