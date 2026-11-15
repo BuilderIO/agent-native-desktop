@@ -1,6 +1,6 @@
-export interface MeetingPageRecordingSender<Frame extends object = object> {
+export interface MeetingPageRecordingSender {
   readonly sender: { readonly id: number };
-  readonly senderFrame?: Frame | null;
+  readonly senderFrame?: unknown;
 }
 
 type MainWindow = {
@@ -36,10 +36,10 @@ export function createMeetingPageRecordingOwner<
   readonly selectedNote: () => string;
 }) {
   return {
-    authorize(sender: MeetingPageRecordingSender<Frame>, noteId: string): () => boolean {
+    authorize(sender: MeetingPageRecordingSender, noteId: string): () => boolean {
       const main = options.mainWindow();
       const contents = options.fromId(sender.sender.id);
-      const frame = sender.senderFrame;
+      const frame = sender.senderFrame as Frame | null | undefined;
       const epoch = options.bindingEpoch();
       const current = () =>
         options.isLive() &&

@@ -23,10 +23,10 @@ class DisplayCaptureIntentError extends Schema.TaggedError<DisplayCaptureIntentE
 
 export const prepareDisplayCaptureIntentMethod = {
   channel: CHANNEL,
-  handler: (raw: unknown, event?: { sender: { id: number }; senderFrame?: WebFrameMain | null }) =>
+  handler: (raw: unknown, event?: { sender: { id: number }; senderFrame?: unknown }) =>
     Effect.tryPromise({
       try: async () => {
-        const frame = event?.senderFrame;
+        const frame = event?.senderFrame as WebFrameMain | null | undefined;
         if (!frame || frame.isDestroyed() || frame !== frame.top || !isClipsAppUrl(frame.url))
           throw new Error("Display capture intent rejected");
         const contents = Electron.webContents.fromFrame(frame);

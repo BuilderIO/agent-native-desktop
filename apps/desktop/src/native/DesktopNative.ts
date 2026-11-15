@@ -333,6 +333,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // samples whether the app base dir already existed, and the durable marker here
   // records the decision. Only a fresh packaged install may enable startup, and the
   // decision is persisted before the OS call so a failed save cannot re-register.
+  // @effect-diagnostics-next-line processEnvInEffect:off -- The boot script hands this one-shot provenance in the process environment.
   const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
   const baseDirPreexisting: boolean | "unknown" =
     baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
@@ -348,6 +349,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const firstLaunch = resolveFirstLaunchProvenance({
     marker: firstLaunchMarker,
     baseDirPreexisting,
+    // @effect-diagnostics-next-line processEnvInEffect:off -- Isolated QA runs are selected by the launching shell, before Config exists.
     isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
   });
   const startupLogin = resolveStartupLogin({

@@ -2,6 +2,7 @@ import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
 import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
+import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -59,7 +60,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     <ProjectFavicon project={props.project} className="size-4 shrink-0" />
   ) : null;
   const promptPreview =
-    replaceComposerContextReferences(composer.prompt, (occurrence) => occurrence.label)
+    assistantCitationsToPlainText(
+      replaceComposerContextReferences(composer.prompt, (occurrence) => occurrence.label),
+    )
       .trim()
       .split("\n", 1)[0] ?? "";
   // images mirrors persistedAttachments once rehydration finishes; before
@@ -107,8 +110,8 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   return (
     <li className="list-none">
       <div
-        role="treeitem"
-        tabIndex={-1}
+        role="button"
+        tabIndex={0}
         data-sidebar-row={`draft:${draftId}`}
         aria-label={accessibility.label}
         aria-current={accessibility.current}

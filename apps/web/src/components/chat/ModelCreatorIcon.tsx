@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Bot } from "lucide-react";
 
 import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
 import type { ModelCreatorFamily } from "./modelCreatorFamily";
@@ -25,5 +25,5 @@ export function ModelCreatorIcon({
 
 /** The routes that belong to no creator (Auto, Pi default) keep a neutral glyph rather than anyone's logo. */
 export function NeutralModelIcon({ className }: { readonly className?: string }) {
-  return <Sparkles className={className} aria-hidden="true" strokeWidth={1.7} />;
+  return <Bot className={className} aria-hidden="true" strokeWidth={1.7} />;
 }

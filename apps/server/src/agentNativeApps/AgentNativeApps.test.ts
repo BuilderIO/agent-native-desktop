@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
@@ -29,7 +30,7 @@ const caller = {
 const args = { operation: { type: "invite", attendees: ["a@example.com"], eventId: "event" } };
 const testLayer = Layer.merge(AgentNativeApps.layer, AppActionApprovalState.layer).pipe(
   Layer.provide(Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone })),
-  Layer.provide(NodeServices.layer),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const response = (result: unknown) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
@@ -141,7 +142,7 @@ describe("injected app schemas", () => {
                     : Effect.succeedNone,
               }),
             ),
-            Layer.provide(NodeServices.layer),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         ),
       ),
@@ -1282,7 +1283,7 @@ it.effect("keeps mint failures headerless and redacts grants before app results 
       {},
       {
         ...caller,
-        turnGrant: Effect.sync(() => undefined),
+        turnGrant: Effect.undefined,
       },
     );
     expect(failedMint.text).toBe("google_calendar_paused without grant");

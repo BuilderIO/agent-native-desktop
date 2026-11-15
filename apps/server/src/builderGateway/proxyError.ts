@@ -36,6 +36,7 @@ export interface AnthropicErrorPayload {
   readonly code?: string;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off -- Thrown to the Anthropic SDK client, which reads it as a plain Error.
 export class BuilderProxyError extends Error {
   readonly errorType: AnthropicErrorType;
   readonly status: number;

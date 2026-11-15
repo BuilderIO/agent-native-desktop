@@ -555,7 +555,7 @@ describe("per-turn app grants", () => {
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provide(
             McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
-              Layer.provideMerge(McpServer.McpServer.layer),
+              Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
               Layer.provide(
                 Layer.mock(ThreadManagement.ThreadManagementService)({
                   getThreadShell: (threadId) =>

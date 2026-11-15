@@ -7,10 +7,11 @@ import { Button } from "../../ui/button";
 import { SettingsRow } from "../settingsLayout";
 
 const companionWarningsQuery = Atom.make(
-  Effect.tryPromise(
-    async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
+  Effect.tryPromise({
+    try: async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
       window.desktopBridge?.native.companionWarnings() ?? [],
-  ),
+    catch: () => "unavailable" as const,
+  }),
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
 
 /**
