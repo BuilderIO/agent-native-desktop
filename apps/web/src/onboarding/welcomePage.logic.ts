@@ -27,7 +27,7 @@ const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
  * projects turn on, lists an agent it could not load as off, which Turn on cannot fix, and can pass
  * a CLI whose version it knows is broken.
  */
-export function welcomeAgentState(
+function welcomeAgentState(
   provider: ServerProvider,
   settings: ComputerSettings | null | undefined,
 ) {
@@ -88,7 +88,7 @@ export function turnedOnInstance(instance: ProviderInstanceConfig): ProviderInst
 }
 
 /** A CLI the server knows is too old or otherwise broken for Agent-Native; Settings updates it. */
-export function isBrokenVersion(provider: ServerProvider) {
+function isBrokenVersion(provider: ServerProvider) {
   return provider.installed && provider.compatibilityAdvisory?.status === "broken";
 }
 
