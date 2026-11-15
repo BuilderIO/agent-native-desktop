@@ -61,8 +61,9 @@ jobs:
 
       - name: Typecheck the server
         working-directory: src
-        run: pnpm --filter t3 exec tsc --noEmit
+        # The repo typechecks with effect-tsgo; `tsc` is no longer installed, so the old invocation failed in 0.1 s without a diagnostic.
+        run: pnpm --filter t3 run typecheck
 
       - name: Typecheck the web UI
         working-directory: src
-        run: pnpm --filter @t3tools/web exec tsc --noEmit
+        run: pnpm --filter @t3tools/web exec effect-tsgo tsrs --noEmit
