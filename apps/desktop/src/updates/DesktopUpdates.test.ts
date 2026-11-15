@@ -188,6 +188,32 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("auto-applies a pending update on the minute after local work becomes idle", () => {
+    let busy = true;
+    const installed = Deferred.makeUnsafe<void>();
+    const harness = makeHarness({
+      idleSeconds: 600,
+      checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      pauseBackends: Effect.sync(() => !busy),
+      quitAndInstall: Deferred.succeed(installed, undefined).pipe(Effect.asVoid),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        assert.equal((yield* updates.getState).status, "downloaded");
+        yield* TestClock.adjust("1 minute");
+        assert.equal(harness.quitAndInstalls(), 0);
+        busy = false;
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(installed);
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
     // The reason text names OUR setting now (brand rule: user-visible copy must not show another project's identifier).
     // This case keeps using the pre-rename variable on purpose, so the fallback stays covered by the same assertion.

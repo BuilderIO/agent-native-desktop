@@ -1,3 +1,6 @@
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
+import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
+import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -375,6 +378,8 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+  const updateSafety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -795,7 +800,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const installDownloadedUpdate = (expectedVersion?: string) =>
+  const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
         const actionCompletions = yield* PubSub.subscribe(finishedUpdateActions);
@@ -870,6 +875,10 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
+          if (automatic)
+            yield* logUpdaterInfo("auto-applying downloaded update", {
+              version: downloadedVersion,
+            });
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,
@@ -913,6 +922,7 @@ export const make = Effect.gen(function* () {
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
+    automatic = false,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -922,7 +932,7 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }
-    const result = yield* installDownloadedUpdate(expectedVersion);
+    const result = yield* installDownloadedUpdate(expectedVersion, automatic);
     return {
       accepted: result.accepted,
       completed: result.completed,
@@ -931,7 +941,45 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const autoApply = Effect.scoped(
+    Effect.gen(function* () {
+      const state = yield* Ref.get(updateStateRef);
+      if (
+        state.status !== "downloaded" ||
+        state.downloadedVersion === null ||
+        Option.isSome(yield* activeUpdateAction)
+      )
+        return;
+      if (
+        !shouldAutoApplyUpdate({
+          enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
+          busy: false,
+          idleSeconds: yield* powerMonitor.getSystemIdleTime,
+          allWindowsHidden: yield* electronWindow.allHiddenOrMinimized,
+        })
+      )
+        return;
+      if (!(yield* updateSafety.pauseBackends)) return;
+      yield* installWithExpectedVersion(state.downloadedVersion, true);
+    }),
+  ).pipe(
+    Effect.timeoutOption("20 seconds"),
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : logUpdaterWarning("Could not check whether an update can be auto-applied.", {
+            cause: describeUpdateErrorCause(cause),
+          }),
+    ),
+  );
+
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    yield* Effect.sleep("1 minute").pipe(
+      Effect.andThen(autoApply),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
       Effect.andThen(checkForUpdates("startup")),
       Effect.catchCause((cause) => {
