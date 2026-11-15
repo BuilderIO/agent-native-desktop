@@ -77,20 +77,25 @@ describe("workspace IPC integration", () => {
             },
           ),
         );
-        const ipc = DesktopIpc.make({
-          removeHandler: (channel) => {
-            removed.push(channel);
-            listeners.delete(channel);
+        const ipc = DesktopIpc.make(
+          {
+            removeHandler: (channel) => {
+              removed.push(channel);
+              listeners.delete(channel);
+            },
+            handle: (channel, listener) => {
+              listeners.set(channel, listener);
+            },
+            removeAllListeners: () => {},
+            on: () => {},
           },
-          handle: (channel, listener) => {
-            listeners.set(channel, listener);
-          },
-          removeAllListeners: () => {},
-          on: () => {},
-        });
+          // The handlers under test check their own sender.
+          () => Effect.succeed(true),
+        );
         const env = {
           path: { join: (...parts: string[]) => parts.join("/") },
           stateDir: "/not-used",
+          resourcesPath: "/not-used/resources",
         } as DesktopEnvironment.DesktopEnvironment["Service"];
         const invoke = (channel: string, event: DesktopIpc.DesktopIpcInvokeEvent, raw?: unknown) =>
           listeners.get(channel)!(event, raw);

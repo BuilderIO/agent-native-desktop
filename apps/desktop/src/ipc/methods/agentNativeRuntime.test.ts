@@ -90,17 +90,21 @@ function withIpc(
       const listeners = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
       const removed: string[] = [];
       const service = yield* Effect.promise(makeWorkspaceService);
-      const ipc = DesktopIpc.make({
-        removeHandler: (channel) => {
-          removed.push(channel);
-          listeners.delete(channel);
+      const ipc = DesktopIpc.make(
+        {
+          removeHandler: (channel) => {
+            removed.push(channel);
+            listeners.delete(channel);
+          },
+          handle: (channel, listener) => {
+            listeners.set(channel, listener);
+          },
+          removeAllListeners: () => {},
+          on: () => {},
         },
-        handle: (channel, listener) => {
-          listeners.set(channel, listener);
-        },
-        removeAllListeners: () => {},
-        on: () => {},
-      });
+        // The handlers under test check their own sender.
+        () => Effect.succeed(true),
+      );
       const owner = options.window ?? win;
       const env = {
         path: { join: (...parts: string[]) => parts.join("/") },
