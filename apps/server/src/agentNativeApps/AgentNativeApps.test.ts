@@ -176,15 +176,21 @@ describe("injected app schemas", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("bounds a stalled identity lookup and does not repeat it in the session", () =>
+  it.effect("bounds a stalled identity lookup and retries it on the next call", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       const started = yield* Deferred.make<void>();
       let resolutions = 0;
       const resolveCalendarContext = Effect.gen(function* () {
         resolutions++;
+        if (resolutions > 1) return { calendarId: "own-id", accountEmail: "user@example.com" };
         yield* Deferred.succeed(started, undefined);
         return yield* Effect.never;
+      });
+      const sent: unknown[] = [];
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).params.arguments);
+        return response(success);
       });
       const input = { operation: "create", calendarId: "workspace-own-calendar" };
       const call = apps
@@ -196,10 +202,12 @@ describe("injected app schemas", () => {
       const pending = yield* call.pipe(Effect.forkChild);
       yield* Effect.raceFirst(Deferred.await(started), Fiber.join(pending));
       expect(resolutions).toBe(1);
-      yield* TestClock.adjust("4 seconds");
+      yield* TestClock.adjust("10 seconds");
       expect((yield* Fiber.join(pending))._tag).toBe("Failure");
-      expect((yield* call)._tag).toBe("Failure");
-      expect(resolutions).toBe(1);
+      expect(sent).toHaveLength(0);
+      expect((yield* call)._tag).toBe("Success");
+      expect(resolutions).toBe(2);
+      expect(sent).toEqual([{ ...input, calendarId: "own-id" }]);
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -254,12 +254,16 @@ const make = Effect.gen(function* () {
     if (!pending) {
       pending = yield* Effect.cached(
         caller.resolveCalendarContext.pipe(
-          Effect.timeoutOption("4 seconds"),
+          Effect.timeoutOption("10 seconds"),
           Effect.map(Option.getOrUndefined),
           Effect.tap((context) =>
             Effect.sync(() => {
-              if (context?.calendarId && !paneContexts.get(entry.app)?.calendarId)
-                paneContexts.set(entry.app, context);
+              if (!context?.calendarId) {
+                // A guest that was still loading may answer on the next call.
+                calendarResolutions.delete(entry.url);
+                return;
+              }
+              if (!paneContexts.get(entry.app)?.calendarId) paneContexts.set(entry.app, context);
             }),
           ),
           Effect.asVoid,
