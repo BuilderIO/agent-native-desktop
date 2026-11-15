@@ -1012,6 +1012,17 @@ it.each([
   ["Read thread", false, false, "false", undefined, false],
   ["Unread thread", false, false, "true", undefined, false],
   ["Loading…", true, true, undefined, undefined, false],
+  ["Checking Gmail connection", false, true, undefined, undefined, false],
+  [
+    "November 2026. 8 AM 9 AM 10 AM 11 AM 12 PM",
+    false,
+    true,
+    undefined,
+    undefined,
+    false,
+    false,
+    "Loading events",
+  ],
   ["Inbox", true, true, undefined, undefined, false],
   ["No conversations", true, false, undefined, undefined, false],
   [
@@ -1026,7 +1037,7 @@ it.each([
   ["Welcome. Sign in with Google", false, false, undefined, undefined, false, true],
 ])(
   "reads visible content readiness: %s",
-  async (text, inbox, busy, unread, eventId, selected, auth = false) => {
+  async (text, inbox, busy, unread, eventId, selected, auth = false, ariaLabel?: string) => {
     const { workspaceAppScreen } = await import("./workspaceAppScreen");
     class Element {
       tagName = "BODY";
@@ -1036,6 +1047,7 @@ it.each([
         return selector === "[data-day]" && eventId ? { getAttribute: () => "2026-11-14" } : null;
       }
       getAttribute(name: string) {
+        if (name === "aria-label") return ariaLabel ?? null;
         if (name === "data-mail-thread-id" && unread !== undefined) return "test-thread";
         if (name === "data-unread") return unread ?? null;
         if (name === "data-event-id") return eventId ?? null;
