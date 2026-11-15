@@ -997,60 +997,122 @@ it.each([0, 1])(
   },
 );
 
-it("keeps rendered screen readiness separate from background requests", async () => {
-  const { workspaceAppScreen } = await import("./workspaceAppScreen");
-  class Element {
-    tagName = "BODY";
-    innerText = "Calendar | Focus time 15:00-16:00".repeat(3);
-    childNodes = [{ nodeType: 3, textContent: this.innerText }];
-    closest() {
-      return null;
+it.each([
+  ["Calendar | Focus time 15:00-16:00".repeat(3), false, false, undefined, undefined, false],
+  [
+    "Mail is paused. Gmail requests resume when the account limit clears.",
+    true,
+    false,
+    undefined,
+    undefined,
+    false,
+  ],
+  ["Inbox couldn’t be loaded. gmail_rate_limited", true, false, undefined, undefined, false],
+  ["Decks Home Create Recent decks", false, false, undefined, undefined, false],
+  ["Read thread", false, false, "false", undefined, false],
+  ["Unread thread", false, false, "true", undefined, false],
+  ["Loading…", true, true, undefined, undefined, false],
+  ["Inbox", true, true, undefined, undefined, false],
+  ["No conversations", true, false, undefined, undefined, false],
+  [
+    "Event with a long opaque ID, 3 PM",
+    false,
+    false,
+    undefined,
+    "gcal_event_" + "x".repeat(8000),
+    false,
+  ],
+  ["Selected event, 3 PM", false, false, undefined, "gcal_event_selected", true],
+  ["Welcome. Sign in with Google", false, false, undefined, undefined, false, true],
+])(
+  "reads visible content readiness: %s",
+  async (text, inbox, busy, unread, eventId, selected, auth = false) => {
+    const { workspaceAppScreen } = await import("./workspaceAppScreen");
+    class Element {
+      tagName = "BODY";
+      innerText = text;
+      childNodes = [{ nodeType: 3, textContent: this.innerText }];
+      closest(selector: string) {
+        return selector === "[data-day]" && eventId ? { getAttribute: () => "2026-11-14" } : null;
+      }
+      getAttribute(name: string) {
+        if (name === "data-mail-thread-id" && unread !== undefined) return "test-thread";
+        if (name === "data-unread") return unread ?? null;
+        if (name === "data-event-id") return eventId ?? null;
+        return null;
+      }
+      hasAttribute(name: string) {
+        return name === "data-event-id" && eventId !== undefined;
+      }
+      matches() {
+        return selected;
+      }
+      getBoundingClientRect() {
+        return {
+          width: 800,
+          height: text.startsWith("Decks") ? 0 : 600,
+          top: 0,
+          left: 0,
+          bottom: 600,
+          right: 800,
+        };
+      }
     }
-    getAttribute() {
-      return null;
+    vi.stubGlobal("Element", Element);
+    for (const name of ["HTMLAnchorElement", "HTMLInputElement", "HTMLTextAreaElement"])
+      vi.stubGlobal(name, function StubElement() {});
+    vi.stubGlobal(
+      "Node",
+      Object.assign(function StubNode() {}, { TEXT_NODE: 3 }),
+    );
+    vi.stubGlobal("getComputedStyle", () => ({
+      display: "block",
+      visibility: "visible",
+      opacity: "1",
+    }));
+    vi.stubGlobal("innerHeight", 600);
+    vi.stubGlobal("innerWidth", 800);
+    vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
+    vi.stubGlobal("window", { __agentNativePaneRequests: { pending: 1 } });
+    vi.stubGlobal("document", {
+      body: new Element(),
+      title: "Calendar",
+      querySelectorAll: () => [],
+      querySelector: (selector: string) =>
+        (selector === "[data-inbox-shell]" && inbox) ||
+        (selector === "#agent-native-auth-root" && auth)
+          ? new Element()
+          : null,
+    });
+    const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
+    expect(screen.busy).toBe(busy);
+    expect(screen.signIn).toBe(auth);
+    expect(screen.contentKey).toContain(text);
+    if (unread !== undefined) expect(screen.screen).toContain(`data-unread=${unread}`);
+    if (eventId) {
+      expect(screen.screen).toContain("2026-11-14");
+      expect(screen.truncated).toBe(false);
+      expect(screen.screen.includes(`data-event-id=${eventId}`)).toBe(selected);
     }
-    hasAttribute() {
-      return false;
-    }
-    matches() {
-      return false;
-    }
-    getBoundingClientRect() {
-      return { width: 800, height: 600, top: 0, left: 0, bottom: 600, right: 800 };
-    }
-  }
-  vi.stubGlobal("Element", Element);
-  for (const name of ["HTMLAnchorElement", "HTMLInputElement", "HTMLTextAreaElement"])
-    vi.stubGlobal(name, function StubElement() {});
-  vi.stubGlobal(
-    "Node",
-    Object.assign(function StubNode() {}, { TEXT_NODE: 3 }),
-  );
-  vi.stubGlobal("getComputedStyle", () => ({
-    display: "block",
-    visibility: "visible",
-    opacity: "1",
-  }));
-  vi.stubGlobal("innerHeight", 600);
-  vi.stubGlobal("innerWidth", 800);
-  vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
-  vi.stubGlobal("window", { __agentNativePaneRequests: { pending: 1 } });
-  vi.stubGlobal("document", {
-    body: new Element(),
-    title: "Calendar",
-    querySelectorAll: () => [],
-    querySelector: () => null,
-  });
-  const screen = workspaceAppScreen("https://example.invalid/calendar", 8000);
-  expect(screen.busy).toBe(false);
-  expect(screen.contentKey).toContain("Focus time");
-});
+  },
+);
 
 it("keeps same-view opens idle, refines in place, and fences a superseded navigation", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
   let url = `${entry.url}/home?folder=drafts&account=steve%40example.com`;
-  const executeJavaScript = vi.fn(async (_script: string) => undefined);
+  let finishNavigation!: () => void;
+  let startNavigation!: () => void;
+  const navigationStarted = new Promise<void>((resolve) => {
+    startNavigation = resolve;
+  });
+  const navigationFinished = new Promise<void>((resolve) => {
+    finishNavigation = resolve;
+  });
+  const executeJavaScript = vi.fn(async (_script: string) => {
+    startNavigation();
+    await navigationFinished;
+  });
   const loadURL = vi.fn(async () => undefined);
   const guest = { getURL: () => url, executeJavaScript, loadURL };
   vi.stubGlobal("document", {
@@ -1062,7 +1124,12 @@ it("keeps same-view opens idle, refines in place, and fences a superseded naviga
   expect(executeJavaScript).not.toHaveBeenCalled();
   expect(await app.showWorkspaceAppBesideChat(entry)).toBe(true);
   expect(executeJavaScript).not.toHaveBeenCalled();
-  expect(await app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`)).toBe(true);
+  const navigating = app.showWorkspaceAppBesideChat(entry, `${entry.url}/home`);
+  await navigationStarted;
+  expect(app.useWorkspaceAppNavigating(entry)).toBe(true);
+  finishNavigation();
+  expect(await navigating).toBe(true);
+  expect(app.useWorkspaceAppNavigating(entry)).toBe(false);
   expect(executeJavaScript).toHaveBeenCalledTimes(1);
   expect(executeJavaScript.mock.calls[0]?.[0]).toContain("account=steve%40example.com");
   expect(loadURL).not.toHaveBeenCalled();

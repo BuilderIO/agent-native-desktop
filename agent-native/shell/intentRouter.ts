@@ -67,6 +67,9 @@ export function classifyAppIntent(
     deepLink,
   });
 
+  const mailFilter = currentApp === "mail" ? text.match(/^filter for (.+?)[?.!]*$/)?.[1] : null;
+  if (mailFilter) return intent("mail", "search", `/search/${encodeURIComponent(mailFilter)}`);
+
   if (
     /\b(?:meeting notes?|notes from (?:my |the |our )?(?:last |latest |previous )?meeting|(?:decide|decided|decisions|discuss|discussed)\b.*\b(?:standup|stand-up|meeting)|(?:standup|stand-up) notes|meeting (?:recap|summary|minutes)|summarize (?:my |the |our )?(?:last |latest )?meeting)\b/.test(
       text,

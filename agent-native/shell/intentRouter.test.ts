@@ -118,6 +118,10 @@ describe("classifyAppIntent", () => {
     ["and next week?", "calendar", "/week/2026/11/21"],
     ["show me Monday", "calendar", "/day/2026/11/16"],
     ["tomorrow", "mail", null],
+    ["filter for GitHub", "mail", "/search/github"],
+    ["filter for from:github.com", "mail", "/search/from%3Agithub.com"],
+    ["filter for Sarah Jones", "mail", "/search/sarah%20jones"],
+    ["filter for GitHub", "calendar", null],
     ["what should I cook tomorrow?", "calendar", null],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);

@@ -920,6 +920,18 @@ export async function decideWorkspaceAppApproval(
 
 const initialAppUrls = new Map<string, string>();
 let appNavigationRequest = 0;
+const navigatingAppViews = new Map<string, number>();
+
+export function useWorkspaceAppNavigating(entry: ShellAppEntry) {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => navigatingAppViews.has(shellAppKey(entry)),
+    () => false,
+  );
+}
 
 function sameAppView(left: string, right: string): boolean {
   const canonical = (value: string) => {
@@ -973,17 +985,36 @@ export async function showWorkspaceAppBesideChat(
   }
   const navigationRequest = target ? ++appNavigationRequest : appNavigationRequest;
   const key = shellAppKey(entry);
+  const existingGuest = guestFor(entry);
+  try {
+    const current = existingGuest?.getURL?.();
+    if (target && current && current !== "about:blank" && !sameAppView(current, target))
+      navigatingAppViews.set(key, navigationRequest);
+    else navigatingAppViews.delete(key);
+  } catch {
+    navigatingAppViews.delete(key);
+  }
+  const finishNavigation = () => {
+    if (navigatingAppViews.get(key) === navigationRequest) {
+      navigatingAppViews.delete(key);
+      notify();
+    }
+  };
   // A cold guest starts at the requested view, avoiding a base-page load and its provider reads.
   if (target && !guestFor(entry)) initialAppUrls.set(key, target);
   const receipt = await openWorkspaceApp(entry, "panel");
   if (!receipt || receipt.generation !== selectionRequest) {
     if (initialAppUrls.get(key) === target) initialAppUrls.delete(key);
+    finishNavigation();
     return false;
   }
   if (!target) return true;
   const targetUrl = target;
   const guest = guestFor(entry);
-  if (!guest) return true;
+  if (!guest) {
+    finishNavigation();
+    return true;
+  }
   const navigate = async (): Promise<boolean> => {
     await workspaceAppCapabilitySettled(guest, 4000);
     if (receipt.generation !== selectionRequest || navigationRequest !== appNavigationRequest)
@@ -1022,7 +1053,14 @@ export async function showWorkspaceAppBesideChat(
       // These apps use React Router, just like the pane tool's existing in-document navigation.
       if (guest.executeJavaScript) {
         await guest.executeJavaScript(
-          `(() => { history.pushState(null, "", ${JSON.stringify(destination.href)}); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
+          `(async () => {
+            (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
+            const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+            const previous = snapshot().contentKey;
+            history.pushState(null, "", ${JSON.stringify(destination.href)});
+            window.dispatchEvent(new PopStateEvent("popstate"));
+            await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous);
+          })()`,
         );
       } else {
         await guest.loadURL?.(destination.href);
@@ -1033,7 +1071,7 @@ export async function showWorkspaceAppBesideChat(
     }
     return true;
   };
-  return navigate();
+  return navigate().finally(finishNavigation);
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
@@ -1881,7 +1919,9 @@ export function WorkspaceAppSurface({
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;
-  const isPending = environmentId !== null && readyKey !== key && errorMessage === null;
+  const navigating = useWorkspaceAppNavigating(entry);
+  const isPending =
+    environmentId !== null && (readyKey !== key || navigating) && errorMessage === null;
   const modeLabel = mode === "fullPage" ? "Open chat" : "Hide chat";
   const openThisAppChat = () => {
     if (mode === "fullPage") {
@@ -2032,7 +2072,7 @@ export function WorkspaceAppSurface({
           // Keep the native guest compositable while waiting for its first paint.
           <div
             role="status"
-            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/95 text-sm text-muted-foreground"
+            className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
           >
             <IconLoader2
               size={16}
