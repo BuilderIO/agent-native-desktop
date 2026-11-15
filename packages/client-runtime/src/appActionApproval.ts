@@ -11,6 +11,18 @@ export const appActionApprovalMessage = (
     ? `Approved ${tool} in ${app}. Run it again now with the same arguments.`
     : `Denied ${tool} in ${app}. Do not run it.`;
 
+export const parseAppActionApprovalMessage = (text: string) => {
+  const match =
+    /^(Approved|Denied) ([\s\S]*?) in ([\s\S]*)\. (?:Run it again now with the same arguments\.|Do not run it\.)$/.exec(
+      text,
+    );
+  if (!match) return null;
+  const decision = match[1] === "Approved" ? "approve" : "deny";
+  const tool = match[2]!;
+  const app = match[3]!;
+  return appActionApprovalMessage(decision, tool, app) === text ? { decision, tool, app } : null;
+};
+
 interface ApprovalToolItem {
   readonly type: string;
   readonly toolName?: string | null | undefined;
