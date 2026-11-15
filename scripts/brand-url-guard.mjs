@@ -22,7 +22,13 @@ export const UPSTREAM_PATTERNS = [
 export const INTERNAL_IDENTIFIER_PATTERN = /\bt3code\b/i;
 
 /** Anything we do own: a hit mentioning our own org or product is not a leak. */
-export const OWN_MARKERS = [/BuilderIO\/agent-native/i, /agent-native-desktop/i, /Agent-Native/];
+export const OWN_MARKERS = [
+  /BuilderIO\/agent-native/i,
+  /agent-native-desktop/i,
+  /Agent-Native/,
+  // The bundled open-source license list must name upstream: its MIT license requires the attribution.
+  /"noticeText":/,
+];
 
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".cache"]);
 
