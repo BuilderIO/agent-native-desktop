@@ -9,11 +9,13 @@ import {
   withMessageContext,
   deriveAvailableRevertTurnCounts,
   deriveThreadPendingBackgroundTasks,
+  resolveDraftHeroState,
 } from "./ChatView.logic";
 import {
   isThreadEnvironmentLocked,
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
+  resolveRightPanelOpen,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
@@ -1394,6 +1396,51 @@ describe("deriveAvailableRevertTurnCounts", () => {
   });
 });
 
+describe("resolveDraftHeroState", () => {
+  const draftHeroInput = {
+    isLocalDraftThread: true,
+    hasTimelineEntries: false,
+    isWorking: false,
+    draftHeroDockRequested: false,
+    backgroundSubmissionPending: false,
+  } as const;
+
+  it("shows the hero for a fresh local draft thread", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput })).toBe(true);
+  });
+
+  it("still respects the existing hero guards", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput, hasTimelineEntries: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, isWorking: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, draftHeroDockRequested: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, hasWorktreeSetupCard: true })).toBe(false);
+    expect(resolveDraftHeroState({ ...draftHeroInput, isLocalDraftThread: false })).toBe(false);
+  });
+
+  it("suppresses the hero while an app panel shares the window", () => {
+    expect(resolveDraftHeroState({ ...draftHeroInput, appPanelCompact: true })).toBe(false);
+    // The compact panel also overrides the background-submission hero, so no centered composer appears.
+    expect(
+      resolveDraftHeroState({
+        ...draftHeroInput,
+        isLocalDraftThread: false,
+        backgroundSubmissionPending: true,
+        appPanelCompact: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps the background-submission hero when no app panel is docked", () => {
+    expect(
+      resolveDraftHeroState({
+        ...draftHeroInput,
+        isLocalDraftThread: false,
+        backgroundSubmissionPending: true,
+      }),
+    ).toBe(true);
+  });
+});
+
 describe("deriveThreadPendingBackgroundTasks", () => {
   const base = makeThreadProjectionFixture();
   const run = (ordinal: number, status: string) => ({
@@ -1520,5 +1567,17 @@ describe("Open in for the host environment", () => {
         }),
       ).toBe(visible);
     }
+  });
+});
+
+describe("resolveRightPanelOpen", () => {
+  it("never opens a right panel beside an open app", () => {
+    expect(resolveRightPanelOpen({ chatBesideApp: true, requestedOpen: true })).toBe(false);
+    expect(resolveRightPanelOpen({ chatBesideApp: true, requestedOpen: false })).toBe(false);
+  });
+
+  it("keeps the requested panel state in plain chat", () => {
+    expect(resolveRightPanelOpen({ chatBesideApp: false, requestedOpen: true })).toBe(true);
+    expect(resolveRightPanelOpen({ chatBesideApp: false, requestedOpen: false })).toBe(false);
   });
 });

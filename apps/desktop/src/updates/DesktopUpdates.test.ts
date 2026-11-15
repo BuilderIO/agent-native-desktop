@@ -2,6 +2,8 @@ import * as NodeModule from "node:module";
 
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
+import { AppImageUpdater } from "electron-updater";
+import type { AppAdapter } from "electron-updater/out/AppAdapter.js";
 import { computeReleaseNotes } from "electron-updater/out/providers/GitHubProvider.js";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -102,9 +104,96 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("honours our own opt-out name, and says so in the reason users read", () => {
+    const harness = makeHarness({ env: { AGENT_NATIVE_DISABLE_AUTO_UPDATE: "true" } });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const state = yield* updates.getState;
+        assert.equal(state.enabled, false);
+        assert.equal(
+          state.message,
+          "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.",
+        );
+        assert.equal(
+          /T3CODE_/.test(state.message ?? ""),
+          false,
+          "a user-visible reason must not name the pre-rename setting",
+        );
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect.each([false, true])(
+    "installs on quit only after download completes (%s)",
+    (downloaded) => {
+      const quitListeners: Array<(exitCode: number) => void> = [];
+      let installs = 0;
+      class QuitTestUpdater extends AppImageUpdater {
+        downloadCompleted() {
+          this.addQuitHandler();
+        }
+        override install() {
+          installs += 1;
+          return true;
+        }
+      }
+      const updater = new QuitTestUpdater(null, {
+        version: "1.2.3",
+        name: "test",
+        isPackaged: true,
+        appUpdateConfigPath: "/unused/app-update.yml",
+        userDataPath: "/unused/userdata",
+        baseCachePath: "/unused/cache",
+        whenReady: () => Promise.resolve(),
+        relaunch: () => {},
+        quit: () => {},
+        onQuit: (listener) => quitListeners.push(listener),
+      } satisfies AppAdapter);
+      updater.logger = null;
+      const harness = makeHarness({
+        setAutoInstallOnAppQuit: (value) =>
+          Effect.sync(() => {
+            updater.autoInstallOnAppQuit = value;
+          }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* DesktopUpdates.DesktopUpdates).configure;
+          if (downloaded) updater.downloadCompleted();
+          assert.equal(installs, 0);
+          for (const listener of quitListeners) listener(0);
+          assert.equal(installs, downloaded ? 1 : 0);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("downloads an offered update without restarting the app", () => {
+    // Steve, on a machine that showed "update available" every five minutes: the update never arrived.
+    // With autoDownload false nothing fetches until a control asks, so an offer can sit there forever.
+    const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.deepEqual(
+          harness.autoDownloadValues(),
+          [true],
+          "configuration must ask the updater to fetch an offered release",
+        );
+        assert.equal(harness.quitAndInstalls(), 0, "fetching must not restart the app");
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
+    // The reason text names OUR setting now (brand rule: user-visible copy must not show another project's identifier).
+    // This case keeps using the pre-rename variable on purpose, so the fallback stays covered by the same assertion.
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
-    const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    const reason =
+      "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.";
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -121,6 +210,35 @@ describe("DesktopUpdates", () => {
         assert.equal(changed.message, reason);
         assert.equal(harness.sentStates.at(-1)?.message, reason);
         assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("keeps an isolated QA operator opt-out disabled without calling the updater", () => {
+    const harness = makeHarness({
+      env: {
+        T3CODE_DISABLE_AUTO_UPDATE: "1",
+        AGENT_NATIVE_ISOLATED: "1",
+        AGENT_NATIVE_QA_UPDATE_PROFILE: "qa-night",
+      },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const state = yield* updates.getState;
+        assert.equal(state.enabled, false);
+        assert.equal(state.status, "disabled");
+        assert.equal((yield* updates.check("web-ui")).checked, false);
+        const download = yield* updates.download;
+        assert.equal(download.accepted, false);
+        assert.equal(download.completed, false);
+        const install = yield* updates.installPrepared("1.2.4");
+        assert.equal(install.accepted, false);
+        assert.equal(install.completed, false);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
       }),
     ).pipe(Effect.provide(harness.layer));
   });

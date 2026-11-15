@@ -7,6 +7,7 @@ export class CalendarUnavailableError extends Error {
 
 type Session = { fetch(url: string, init?: RequestInit): Promise<Response> };
 export type CalendarMeeting = {
+  notificationEligible?: boolean;
   id: string;
   title: string;
   scheduledStart: string;
@@ -87,6 +88,9 @@ export async function readMeetingCalendar<S extends Session>(options: {
         title: e.title,
         scheduledStart: e.startTime,
         scheduledEnd: e.endTime,
+        ...(e.notificationEligible === undefined
+          ? {}
+          : { notificationEligible: e.notificationEligible === true }),
       });
     }
     if (!data.hasMore)
@@ -116,10 +120,12 @@ const maxNameLength = 500;
 const maxWindowMs = 8 * 24 * 60 * 60 * 1000;
 
 export type CalendarSnapshotEvent = {
+  notificationEligible?: boolean;
   id: string;
   title: string;
   scheduledStart: string;
   scheduledEnd: string;
+  calendarId?: string;
   joinUrl?: string;
   location?: string;
   documentId?: string;
@@ -239,6 +245,13 @@ function parseSnapshotEvent(value: unknown): CalendarSnapshotEvent {
     scheduledEnd,
     allDay,
   };
+  if (value.calendarId !== undefined) {
+    if (typeof value.calendarId !== "string" || !value.calendarId || value.calendarId.length > 1000)
+      throw new CalendarUnavailableError("Invalid calendar event");
+    event.calendarId = value.calendarId;
+  }
+  if (value.notificationEligible !== undefined)
+    event.notificationEligible = value.notificationEligible === true;
   const joinUrl = safeJoinUrl(value.joinUrl);
   if (joinUrl) event.joinUrl = joinUrl;
   if (typeof value.location === "string")

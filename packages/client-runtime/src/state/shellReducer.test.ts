@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Project, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
@@ -9,6 +9,8 @@ import {
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
 } from "./shellReducer.ts";
+
+import { presentThreadShell } from "./models.ts";
 
 const repositoryIdentity = {
   canonicalKey: "github.com/example/repo",
@@ -29,6 +31,47 @@ const otherIdentity = {
 };
 
 describe("applyShellStreamEvent", () => {
+  it("projects transient app holds without advancing the durable cursor and clears on reconnect", () => {
+    const approval = { id: "hold", headline: "Send an email to Steve" };
+    const initial = { ...v2ShellSnapshot, snapshotSequence: 9 };
+    const silent = applyShellStreamEvent(initial, {
+      kind: "thread.app-approvals",
+      threadId: v2ThreadShell.id,
+      approvals: [{ ...approval, preCleared: true }],
+    });
+    expect(
+      presentThreadShell(EnvironmentId.make("env"), silent.threads[0]!).hasPendingApprovals,
+    ).toBe(false);
+    const pending = applyShellStreamEvent(silent, {
+      kind: "thread.app-approvals",
+      threadId: v2ThreadShell.id,
+      approvals: [approval],
+    });
+    expect(pending.snapshotSequence).toBe(9);
+    expect(
+      presentThreadShell(EnvironmentId.make("env"), pending.threads[0]!).hasPendingApprovals,
+    ).toBe(true);
+    const replayed = applyShellStreamEvent(pending, {
+      kind: "thread.updated",
+      sequence: 10,
+      location: "active",
+      thread: { ...v2ThreadShell, title: "Updated" },
+    });
+    expect(replayed.threads[0]?.pendingAppActionApprovals).toEqual([approval]);
+    const resolved = applyShellStreamEvent(replayed, {
+      kind: "thread.app-approvals",
+      threadId: v2ThreadShell.id,
+      approvals: [],
+    });
+    expect(
+      presentThreadShell(EnvironmentId.make("env"), resolved.threads[0]!).hasPendingApprovals,
+    ).toBe(false);
+    const reset = applyShellStreamEvent(replayed, { kind: "app-approvals.snapshot", threads: [] });
+    expect(
+      presentThreadShell(EnvironmentId.make("env"), reset.threads[0]!).hasPendingApprovals,
+    ).toBe(false);
+  });
+
   it("ignores stale project updates without mutating the snapshot", () => {
     const snapshotWithProject = {
       ...v2ShellSnapshot,

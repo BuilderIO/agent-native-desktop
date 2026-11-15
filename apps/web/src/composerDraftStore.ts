@@ -416,6 +416,8 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The workspace app a draft was started beside, carried onto the thread when it is created. */
+  originApp: Schema.optionalKey(Schema.NullOr(Schema.String)),
   checkoutPullRequest: Schema.optionalKey(
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
@@ -515,6 +517,8 @@ export interface DraftSessionState {
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
+  /** The workspace app this draft was started beside, carried onto the thread when it is created. */
+  originApp?: string | null;
   /** Linked to the thread when the draft is sent on this branch. */
   checkoutPullRequest?: DraftCheckoutPullRequest;
   promotedTo?: ScopedThreadRef | null;
@@ -587,6 +591,7 @@ interface ComposerDraftStoreState {
       startFromOrigin?: boolean;
       runtimeMode?: RuntimeMode;
       interactionMode?: ProviderInteractionMode;
+      originApp?: string | null;
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
@@ -1662,6 +1667,7 @@ function createDraftThreadState(
     interactionMode?: ProviderInteractionMode;
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
+    originApp?: string | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
   },
 ): DraftThreadState {
@@ -1687,6 +1693,15 @@ function createDraftThreadState(
       : options.startFromOrigin;
   const environmentSelection =
     options?.environmentSelection ?? existingThread?.environmentSelection;
+  // A draft is not a chat yet: it has no messages, so it follows whichever app the pane is showing.
+  // Only a thread that was actually created keeps its app for good (that is enforced server-side, at
+  // creation), which is what stops an app from reusing someone else's chat.
+  const nextOriginApp =
+    options?.originApp === undefined
+      ? projectChanged
+        ? null
+        : (existingThread?.originApp ?? null)
+      : (options.originApp ?? null);
   const checkoutPullRequest = resolveCheckoutPullRequest(
     existingThread,
     options?.checkoutPullRequest,
@@ -1716,6 +1731,7 @@ function createDraftThreadState(
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
     startFromOrigin: nextStartFromOrigin,
+    ...(nextOriginApp === null ? {} : { originApp: nextOriginApp }),
     ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
     promotedTo: null,
   };
@@ -1768,6 +1784,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
+    (left.originApp ?? null) === (right.originApp ?? null) &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );

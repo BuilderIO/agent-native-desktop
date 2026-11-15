@@ -79,6 +79,179 @@ function withIpc(
 }
 
 describe("native IPC", () => {
+  effectIt.effect(
+    "routes note-page recording to the native helper without a browser capture",
+    () => {
+      const meetingRecording = vi.fn(async () => ({ state: "recording", active: true }));
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "qa-note",
+            }),
+          ).resolves.toEqual({ state: "recording", active: true });
+          expect(meetingRecording).toHaveBeenCalledOnce();
+          await expect(
+            invoke("desktop:meeting-page-recording", valid, {
+              command: "start",
+              noteId: "",
+            }),
+          ).rejects.toThrow();
+          expect(meetingRecording).toHaveBeenCalledOnce();
+        },
+        {
+          meetingRecording,
+          calendarStatus: async () => "granted",
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => "granted",
+          requestInputMonitoringAccess: async () => {},
+        },
+      );
+    },
+  );
+  effectIt.effect("creates a titled note only from the trusted root main frame", () => {
+    const newMeetingNote = vi.fn(async (_title: string) => {});
+    return withIpc(
+      undefined,
+      async (invoke) => {
+        for (const event of [
+          { sender: { id: 8 }, senderFrame: frame },
+          { sender: { id: 7 }, senderFrame: otherFrame },
+        ]) {
+          await expect(
+            invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, event, {
+              title: "QA-capture-20261104 QA test",
+            }),
+          ).rejects.toBeDefined();
+        }
+        expect(newMeetingNote).not.toHaveBeenCalled();
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, {
+            title: "QA-capture-20261104 QA test",
+          }),
+        ).resolves.toBeUndefined();
+        expect(newMeetingNote).toHaveBeenCalledWith("QA-capture-20261104 QA test");
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, { title: "" }),
+        ).rejects.toBeDefined();
+        await expect(
+          invoke(Channels.NATIVE_NEW_MEETING_NOTE_CHANNEL, valid, { title: `bad\nname` }),
+        ).rejects.toBeDefined();
+        expect(newMeetingNote).toHaveBeenCalledOnce();
+      },
+      {
+        calendarStatus: async () => "granted",
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => "granted",
+        requestInputMonitoringAccess: async () => {},
+        newMeetingNote,
+      },
+    );
+  });
+  effectIt.effect("sets voice enable intent only for the trusted main frame", () => {
+    let enabled = false;
+    const setVoiceEnabled = vi.fn(async (value: boolean) => {
+      enabled = value;
+    });
+    const preferences = {
+      version: 1,
+      mode: "local",
+      modelId: "cohere",
+      allowCloudFallback: false,
+      cleanupEnabled: false,
+      dictionary: [],
+      language: "en",
+    };
+    return withIpc(
+      undefined,
+      async (invoke) => {
+        for (const event of [
+          { sender: { id: 8 }, senderFrame: frame },
+          { sender: { id: 7 }, senderFrame: otherFrame },
+        ]) {
+          await expect(invoke("desktop:native-voice-enabled", event, true)).rejects.toBeDefined();
+        }
+        expect(setVoiceEnabled).not.toHaveBeenCalled();
+        await expect(invoke("desktop:native-voice-enabled", valid, "true")).rejects.toBeDefined();
+        expect(await invoke("desktop:native-voice-enabled", valid, true)).toMatchObject({
+          status: "ok",
+          enabled: true,
+        });
+        expect(await invoke("desktop:native-voice-enabled", valid, false)).toMatchObject({
+          status: "ok",
+          enabled: false,
+        });
+        expect(setVoiceEnabled.mock.calls.map(([value]) => value)).toEqual([true, false]);
+      },
+      {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => true,
+        requestInputMonitoringAccess: async () => {},
+        voicePreferences: async () => preferences,
+        updateVoicePreferences: async () => preferences,
+        voiceStatus: () => ({ enabled, state: enabled ? "ready" : "disabled" }),
+        setVoiceEnabled,
+      },
+    );
+  });
+  effectIt.effect(
+    "exposes the microphone list and persists launch at login for the trusted frame",
+    () => {
+      const microphones = [{ id: "mic-1", name: "Built-in Microphone" }];
+      let launchAtLogin = false;
+      const setLaunchAtLogin = vi.fn((value: boolean) => {
+        launchAtLogin = value;
+      });
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
+      };
+      return withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, {
+              sender: { id: 7 },
+              senderFrame: otherFrame,
+            }),
+          ).rejects.toBeDefined();
+          expect(await invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, valid, undefined)).toEqual(
+            { status: "ok", microphones },
+          );
+          await expect(
+            invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, "true"),
+          ).rejects.toBeDefined();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, true),
+          ).toMatchObject({ status: "ok", launchAtLogin: true });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, false),
+          ).toMatchObject({ status: "ok", launchAtLogin: false });
+          expect(setLaunchAtLogin.mock.calls.map(([value]) => value)).toEqual([true, false]);
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => true,
+          requestInputMonitoringAccess: async () => {},
+          voicePreferences: async () => preferences,
+          updateVoicePreferences: async () => preferences,
+          voiceStatus: () => ({ enabled: true, state: "ready", launchAtLogin }),
+          setVoiceEnabled: async () => {},
+          setLaunchAtLogin,
+          voiceMicrophones: async () => microphones,
+        },
+      );
+    },
+  );
   effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
     withIpc(undefined, async (invoke) => {
       expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);
@@ -92,6 +265,15 @@ describe("native IPC", () => {
       await expect(
         invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid, { guestId: 9 }),
       ).rejects.toThrow();
+      expect(await invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, valid, 999)).toBe(false);
+      for (const event of [
+        { sender: { id: 7 } },
+        { sender: { id: 8 }, senderFrame: frame },
+        { sender: { id: 7 }, senderFrame: otherFrame },
+      ])
+        await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, event, 9)).rejects.toThrow();
+      for (const raw of [-1, 0, "9", { guestId: 9 }])
+        await expect(invoke(Channels.WORKSPACE_APP_CLOSE_CHANNEL, valid, raw)).rejects.toThrow();
     }),
   );
   effectIt.effect("guards voice preferences by the main frame and rejects invalid inputs", () =>
@@ -181,9 +363,11 @@ describe("native IPC", () => {
         async (invoke) => {
           expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
             status: "unavailable",
+            unavailableReason: "runtime-unavailable",
           });
           expect(await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences)).toEqual({
             status: "unavailable",
+            unavailableReason: "runtime-unavailable",
           });
         },
         {
@@ -197,6 +381,88 @@ describe("native IPC", () => {
         },
       );
     }),
+  );
+  effectIt.effect(
+    "classifies only exact known voice failure messages and redacts everything else",
+    () => {
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
+      };
+      const base = {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => null,
+        requestInputMonitoringAccess: async () => {},
+        updateVoicePreferences: async (value: unknown) => value,
+        voiceStatus: () => ({ state: "Voice disabled", enabled: false }),
+      };
+      const known: ReadonlyArray<readonly [string, string]> = [
+        ["Meeting session unavailable", "session-not-open"],
+        ["Desktop window unavailable", "session-not-open"],
+        ["Close the other app workspace before using native controls", "session-ambiguous"],
+        ["Open this app and sign in first", "session-not-open"],
+        ["Sign in to Voice first", "authentication-required"],
+        ["Voice session unavailable", "session-not-open"],
+        ["Open an authenticated Voice workspace first", "authentication-required"],
+        ["Voice session changed", "session-changed"],
+        ["Voice unavailable", "session-not-open"],
+        ["Invalid voice preferences", "settings-invalid"],
+        ["A workspace and account are required for voice preferences", "authentication-required"],
+        ["Invalid voice setup completion", "settings-invalid"],
+        ["A workspace and account are required for voice setup", "authentication-required"],
+      ];
+      return Effect.gen(function* () {
+        for (const [message, unavailableReason] of known) {
+          yield* withIpc(
+            undefined,
+            async (invoke) => {
+              expect(await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid)).toEqual({
+                status: "unavailable",
+                unavailableReason,
+              });
+              expect(
+                await invoke(Channels.NATIVE_VOICE_UPDATE_CHANNEL, valid, preferences),
+              ).toEqual({ status: "unavailable", unavailableReason });
+            },
+            {
+              ...base,
+              voicePreferences: async () => {
+                throw new Error(message);
+              },
+              updateVoicePreferences: async () => {
+                throw new Error(message);
+              },
+            },
+          );
+        }
+        const sensitive = "opaque credential marker: fixture-value";
+        yield* withIpc(
+          undefined,
+          async (invoke) => {
+            const result = await invoke(Channels.NATIVE_VOICE_PREFERENCES_CHANNEL, valid);
+            expect(result).toEqual({
+              status: "unavailable",
+              unavailableReason: "runtime-unavailable",
+            });
+            expect(JSON.stringify(result)).not.toContain("credential");
+            expect(JSON.stringify(result)).not.toContain("opaque");
+            expect(JSON.stringify(result)).not.toContain("fixture-value");
+          },
+          {
+            ...base,
+            voicePreferences: async () => {
+              throw new Error(sensitive);
+            },
+          },
+        );
+      });
+    },
   );
   effectIt.effect("returns unavailable without a registry and unreadable on registry failure", () =>
     Effect.gen(function* () {
@@ -309,6 +575,83 @@ describe("native IPC", () => {
       });
     }),
   );
+  effectIt.effect(
+    "keeps the legacy opener when the native service has no recorder capability",
+    () =>
+      Effect.gen(function* () {
+        electron.openExternal.mockReset().mockResolvedValue(undefined);
+        yield* withIpc(
+          undefined,
+          async (invoke) => {
+            await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
+            expect(electron.openExternal).toHaveBeenCalledExactlyOnceWith("clips://open", {
+              activate: false,
+            });
+          },
+          {
+            calendarStatus: async () => null,
+            requestCalendarAccess: async () => {},
+            inputMonitoringStatus: async () => null,
+            requestInputMonitoringAccess: async () => {},
+          },
+        );
+      }),
+  );
+  effectIt.effect("prefers the native recorder capability and never falls back after failure", () =>
+    Effect.gen(function* () {
+      electron.openExternal.mockReset().mockResolvedValue(undefined);
+      const openRecorder = vi.fn(async () => {});
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          await invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid);
+          expect(openRecorder).toHaveBeenCalledOnce();
+          expect(electron.openExternal).not.toHaveBeenCalled();
+          openRecorder.mockRejectedValueOnce(new Error("recorder failed"));
+          await expect(invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, valid)).rejects.toThrow();
+          expect(openRecorder).toHaveBeenCalledTimes(2);
+          expect(electron.openExternal).not.toHaveBeenCalled();
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => null,
+          requestInputMonitoringAccess: async () => {},
+          openRecorder,
+        },
+      );
+    }),
+  );
+  effectIt.effect("denies untrusted senders before the native recorder host call", () =>
+    Effect.gen(function* () {
+      const openRecorder = vi.fn(async () => {});
+      yield* withIpc(
+        undefined,
+        async (invoke) => {
+          await expect(
+            invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, {
+              sender: { id: 7 },
+              senderFrame: otherFrame,
+            }),
+          ).rejects.toThrow();
+          await expect(
+            invoke(Channels.NATIVE_OPEN_CLIPS_CHANNEL, {
+              sender: { id: 8 },
+              senderFrame: frame,
+            }),
+          ).rejects.toThrow();
+          expect(openRecorder).not.toHaveBeenCalled();
+        },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => null,
+          requestInputMonitoringAccess: async () => {},
+          openRecorder,
+        },
+      );
+    }),
+  );
   effectIt.effect("uses the permission helper only for the trusted main frame", () =>
     Effect.gen(function* () {
       const calendar = vi.fn(async () => {});
@@ -330,7 +673,6 @@ describe("native IPC", () => {
           expect(await invoke(Channels.NATIVE_LIST_PERMISSIONS_CHANNEL, valid)).toEqual({
             status: "ok",
             rows: [
-              { appId: "app", appName: "App", permission: "calendar", state: "denied" },
               { appId: "app", appName: "App", permission: "input-monitoring", state: "granted" },
             ],
           });
@@ -343,9 +685,11 @@ describe("native IPC", () => {
           ).rejects.toThrow();
           expect(input).not.toHaveBeenCalled();
           await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "input-monitoring");
-          await invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "calendar");
+          await expect(
+            invoke(Channels.NATIVE_PERMISSION_HELP_CHANNEL, valid, "calendar"),
+          ).rejects.toThrow();
           expect(input).toHaveBeenCalledOnce();
-          expect(calendar).toHaveBeenCalledOnce();
+          expect(calendar).not.toHaveBeenCalled();
         },
         {
           calendarStatus: async () => ({ status: "ok", granted: false, permission: "denied" }),
@@ -402,6 +746,26 @@ describe("guided voice setup IPC", () => {
               command: { type: "open" },
             }),
           ).toEqual({ status: "ok" });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "progress",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "shortcut", shortcut: "fn" },
+              },
+            }),
+          ).toEqual({ status: "ok" });
+          const calls = setup.mock.calls.length;
+          await expect(
+            invoke(Channels.NATIVE_VOICE_SETUP_CHANNEL, valid, {
+              operationId: "forged-completion",
+              command: {
+                type: "saveProgress",
+                value: { version: 1, step: "complete", shortcut: "fn" },
+              },
+            }),
+          ).rejects.toThrow();
+          expect(setup.mock.calls.length).toBe(calls);
           const event = { type: "key" as const, shortcut: "fn" as const, phase: "down" as const };
           emit?.(event);
           expect(window.webContents.send).toHaveBeenCalledWith(

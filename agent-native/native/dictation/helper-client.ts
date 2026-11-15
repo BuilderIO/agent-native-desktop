@@ -5,6 +5,7 @@ import * as NodeStringDecoder from "node:string_decoder";
 
 type HelperCommand =
   | "isReady"
+  | "listMicrophones"
   | "getInputMonitoringStatus"
   | "requestInputMonitoring"
   | "getAccessibilityStatus"

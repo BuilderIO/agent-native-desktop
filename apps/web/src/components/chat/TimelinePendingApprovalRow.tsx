@@ -10,7 +10,11 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
-import { WorkLogRow } from "./WorkLog";
+import {
+  TimelineApprovalRow,
+  TimelineApprovalBody,
+  TimelineApprovalSecondary,
+} from "./TimelineApproval";
 
 const APPROVAL_PRESENTATION = {
   command: { icon: "terminal", label: "Command approval", detailLabel: "Command" },
@@ -40,7 +44,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
   return (
-    <WorkLogRow
+    <TimelineApprovalRow
       role="group"
       aria-label={presentation.label}
       data-v2-item-type="approval_request"
@@ -64,12 +68,12 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         </code>
       }
     >
-      <div className="ms-7.5 flex min-w-0 flex-col gap-1 pb-1 text-xs">
+      <TimelineApprovalBody>
         {approval.appName ? (
-          <span className="text-muted-foreground wrap-anywhere">{approval.appName}</span>
+          <TimelineApprovalSecondary>{approval.appName}</TimelineApprovalSecondary>
         ) : null}
         {approval.reason ? (
-          <span className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</span>
+          <TimelineApprovalSecondary>{approval.reason}</TimelineApprovalSecondary>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {canRespond ? (
@@ -116,7 +120,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
             </Popover>
           ) : null}
         </div>
-      </div>
-    </WorkLogRow>
+      </TimelineApprovalBody>
+    </TimelineApprovalRow>
   );
 });

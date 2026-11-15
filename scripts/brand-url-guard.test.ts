@@ -1,0 +1,83 @@
+// The built-bundle guard needs its own guard: it must catch what actually shipped in 0.2.297 (another project's URLs,
+// vendor org, product name, public domain) and it must not fire on our own attribution, our own repo, a loopback URL
+// that happens to contain our internal identifier, or the internal `@t3tools/*` package scope.
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { expect, it } from "vite-plus/test";
+
+// @ts-expect-error -- plain .mjs module, no types shipped
+import { classify, findLeaks } from "./brand-url-guard.mjs";
+
+const leaksIn = (text: string) => classify(findLeaks(text, "bundle.js"));
+
+it("catches every identifier family that shipped in 0.2.297", () => {
+  const { foreign } = leaksIn(
+    [
+      'const u = "https://github.com/their-org/their-repo";'.replace(
+        "their-org/their-repo",
+        "pingdotgg/t3code",
+      ),
+      '"https://raw.githubusercontent.com/pingdotgg/t3code/main/x.json"',
+      "Search existing issues in pingdotgg/t3code",
+      "You are a support engineer for T3 Code",
+      '? "(app.t3.codes)" : undefined',
+    ].join("\n"),
+  );
+  expect(foreign.length).toBe(5);
+});
+
+it("does not fire on our own attribution, our repo, loopback URLs or the internal package scope", () => {
+  const { foreign, ownAttribution, internalIdentifiers } = leaksIn(
+    [
+      "You are a support engineer for Agent-Native (https://github.com/BuilderIO/agent-native-desktop)",
+      'const MODEL_MANIFEST_URL = "https://raw.githubusercontent.com/BuilderIO/agent-native-desktop-releases/main/m.json";',
+      'const LINK_REDIRECT_URI = "http://127.0.0.1/t3code-peer-link";',
+      'import { x } from "@t3tools/contracts";',
+    ].join("\n"),
+  );
+  expect(foreign).toEqual([]);
+  expect(ownAttribution.length).toBe(0);
+  // The loopback URL carries our internal identifier: reported, never a failure. The `@t3tools/*` package scope is
+  // not a product identifier at all, so it is not even counted.
+  expect(internalIdentifiers.length).toBe(1);
+  expect(internalIdentifiers[0].line).toContain("t3code-peer-link");
+});
+
+it("keeps an allowlist line visible instead of silently dropping it", () => {
+  const { ownAttribution, foreign } = leaksIn(
+    "upstream: pingdotgg/t3code compare with BuilderIO/agent-native-desktop",
+  );
+  expect(foreign).toEqual([]);
+  expect(ownAttribution.length).toBe(1);
+});
+
+it("exits 1 on a built dir with a leak and 0 on a clean one", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "brand-guard-"));
+  const script = NodePath.join(import.meta.dirname, "brand-url-guard.mjs");
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "leaky.js"),
+    'fetch("https://github.com/pingdotgg/t3code");',
+  );
+  const failed = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+  expect(failed.status).toBe(1);
+  expect(failed.stderr).toContain("pingdotgg");
+
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "leaky.js"),
+    'fetch("https://github.com/BuilderIO/agent-native-desktop");',
+  );
+  const clean = spawnSync(process.execPath, [script, dir], { encoding: "utf8" });
+  expect(clean.status).toBe(0);
+  expect(clean.stdout).toContain("0 leak(s)");
+
+  // A path that does not exist is a usage error, not a clean result.
+  expect(
+    spawnSync(process.execPath, [script, NodePath.join(dir, "nope")], { encoding: "utf8" }).status,
+  ).toBe(2);
+  expect(spawnSync(process.execPath, [script], { encoding: "utf8" }).status).toBe(2);
+  NodeFS.rmSync(dir, { recursive: true, force: true });
+});

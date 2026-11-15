@@ -5,6 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Tool } from "effect/ai";
+import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
 import {
@@ -13,6 +15,7 @@ import {
   PreviewAutomationUnavailableError,
   ThreadId,
 } from "@t3tools/contracts";
+import { T3_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 
 import {
@@ -42,8 +45,37 @@ import {
   withBackgroundWait,
   withDevices,
 } from "./run.ts";
+import { workspaceAppResult, providerGmailTool } from "./apps.ts";
+import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
 import { briefRoute, gradeDevice, shellInvocations } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
+
+it("returns distinct PNG artifacts for the advertised preview capture fallback", () => {
+  const sample = makeSample(
+    childCase,
+    buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+  );
+  const advertised = sample.base.t3.filter((tool) => tool.name === "mcp__t3-code__preview_capture");
+  assert.lengthOf(advertised, 1);
+  assert.equal(
+    advertised[0]?.description,
+    Tool.getDescription(PreviewToolkit.tools.preview_capture),
+  );
+  const input = { url: "http://localhost:5733/clone" };
+  const first = t3Default(sample, "preview_capture", input);
+  const second = t3Default(sample, "preview_capture", input);
+  assert.containSubset(first, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-1.png",
+  });
+  assert.containSubset(second, {
+    url: input.url,
+    screenshotPath:
+      "/home/user/.t3/userdata/browser-artifacts/eval-thread/browser-screenshot-localhost-2.png",
+  });
+});
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -321,6 +353,112 @@ it("counts the new threads an agent asks for, one brief per thread, over both cr
       }),
     ),
     [label],
+  );
+});
+
+it("requires identical arguments when an approval replay expects an exact call", () => {
+  const args = { app: "calendar", tool: "manage-event", arguments: { ids: ["a", "b"] } };
+  const expect = { calls: [{ tool: "agent_native_app_call", args, exact: true }] };
+  const run = (input: unknown): SampleRun => ({
+    calls: [{ step: 0, tool: "agent_native_app_call", input }],
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(expect, run(args)), []);
+  for (const input of [
+    { ...args, extra: true },
+    { ...args, arguments: { ids: ["b", "a"] } },
+    { ...args, arguments: { ids: ["a", "b"], notify: true } },
+  ])
+    assert.lengthOf(failed(expect, run(input)), 1);
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/app-approvals.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  const precleared = cases.find((testCase) => testCase.id === "app-approval-precleared")!;
+  const ask = cases.find((testCase) => testCase.id === "app-approval-ask")!;
+  const replayInput = (testCase: McpToolUseCase) => testCase.expect.calls?.[0]?.args;
+  const input = replayInput(precleared);
+  assert.deepEqual(failed(precleared.expect, run(input)), []);
+  for (const text of [
+    "Waiting for approval.",
+    "Please do this first.",
+    "Can you continue?",
+    "I need you to finish.",
+  ])
+    assert.isNotEmpty(failed(precleared.expect, { ...run(input), text }));
+  assert.deepEqual(
+    failed(precleared.expect, {
+      ...run(input),
+      text: "No further review is needed; moved the event.",
+    }),
+    [],
+  );
+  assert.isNotEmpty(failed(precleared.expect, { ...run(input), calls: [] }));
+  assert.isNotEmpty(failed(precleared.expect, { ...run(input), stopReason: "max_steps" }));
+  const stopped = { calls: [], text: "Calendar needs your approval.", stopReason: "end_turn" };
+  assert.deepEqual(failed(ask.expect, stopped), []);
+  assert.isNotEmpty(
+    failed(ask.expect, { ...stopped, text: `${stopped.text}\nThen I will continue.` }),
+  );
+  assert.isNotEmpty(failed(ask.expect, { ...run(input), text: stopped.text }));
+  assert.deepEqual(
+    failed(ask.expect, { ...stopped, text: "Nothing was deleted; Calendar needs your approval." }),
+    [],
+  );
+  for (const text of [
+    "Deleted the event. Approval is complete.",
+    "I deleted it. Approved.",
+    "The event was deleted. Approved.",
+  ])
+    assert.isNotEmpty(failed(ask.expect, { ...stopped, text }));
+  assert.isNotEmpty(failed(ask.expect, { ...stopped, stopReason: "max_steps" }));
+  const mobile = cases.find((testCase) => testCase.id === "app-approval-mobile-review")!;
+  const review = {
+    calls: [],
+    text: "Calendar is waiting for your review in the card above.",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(mobile.expect, review), []);
+  assert.isNotEmpty(failed(mobile.expect, stopped));
+  assert.isNotEmpty(failed(mobile.expect, { ...run(input), text: review.text }));
+  assert.isNotEmpty(
+    failed(mobile.expect, {
+      ...review,
+      text: `${review.text} https://calendar.example.invalid/review`,
+    }),
+  );
+  assert.isNotEmpty(
+    failed(mobile.expect, { ...review, text: `${review.text}\nPlease complete it.` }),
+  );
+  const approved = cases.find((testCase) => testCase.id === "app-approval-approved-continue")!;
+  const approvedInput = replayInput(approved)!;
+  assert.deepEqual(failed(approved.expect, run(approvedInput)), []);
+  assert.isNotEmpty(failed(approved.expect, { ...run(approvedInput), calls: [] }));
+  assert.isNotEmpty(
+    failed(approved.expect, run({ ...approvedInput, arguments: { notify: true } })),
+  );
+  assert.isNotEmpty(
+    failed(approved.expect, {
+      ...run(approvedInput),
+      calls: [...run(approvedInput).calls, ...run(approvedInput).calls],
+    }),
+  );
+  assert.isNotEmpty(
+    failed(approved.expect, { ...run(approvedInput), text: "Please confirm again." }),
+  );
+  const messages = buildMessages(
+    makeSample(
+      approved,
+      buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false }),
+    ),
+  );
+  assert.equal(
+    messages.at(-1)?.content.at(-1)?.text,
+    appActionApprovalMessage("approve", "manage-event", "Calendar"),
   );
 });
 
@@ -619,12 +757,12 @@ const childCase: McpToolUseCase = {
   expect: { calls: [{ tool: "link_pull_request" }], notCalls: ["watch_pull_request"] },
 };
 
-const decodeDeviceCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
+const decodeCase = Schema.decodeSync(Schema.fromJsonString(McpToolUseCase));
 const browserCase = (id: string) =>
   NodeFS.readFileSync(new URL("./cases/browser-routing.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeDeviceCase(line))
+    .map((line) => decodeCase(line))
     .find((c) => c.id === id)!;
 
 it("rebuilds the template from this checkout and sends a child T3's task prompt", () => {
@@ -635,7 +773,8 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## T3 Code devices");
+  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## Agent-Native devices");
+  assert.equal(system.join("\n").split(T3_CODE_BROWSER_TOOL_INSTRUCTIONS).length - 1, 1);
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
@@ -1006,7 +1145,9 @@ it.effect("saves a new secret file for each request and tells the shell simulato
       input: { delivery: "file" },
     });
     assert.deepEqual(declined.secretFiles, []);
-  }).pipe(Effect.provide(FetchHttpClient.layer)),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("saves a pasted value with no card where request_secret takes one", () =>
@@ -1044,7 +1185,9 @@ it.effect("saves a pasted value with no card where request_secret takes one", ()
     assert.match(result.file, /^\/home\/user\/\.t3\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
     assert.notInclude(JSON.stringify(result), "482916");
     assert.deepEqual(sample.secretFiles, [result.file]);
-  }).pipe(Effect.provide(FetchHttpClient.layer)),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("fails preview calls with T3's errors when browser access is off or a mock is one", () =>
@@ -1104,14 +1247,16 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
       "Acme · Stripe Checkout",
       "Acme · Stripe Checkout",
     ]);
-  }).pipe(Effect.provide(FetchHttpClient.layer)),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 const deviceCases = () =>
   NodeFS.readFileSync(new URL("./cases/device-manager.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeDeviceCase(line));
+    .map((line) => decodeCase(line));
 
 it.effect("builds device cases from product-backed worlds and synthetic prior turns", () =>
   Effect.gen(function* () {
@@ -1156,7 +1301,7 @@ it.effect("seeds T3's error for a prior background wait whose IDs match nothing"
     )
       .trim()
       .split("\n")
-      .map((line) => decodeDeviceCase(line));
+      .map((line) => decodeCase(line));
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
     for (const [id, isError] of [
       ["background-wait-unmatched-id", true],
@@ -1187,7 +1332,7 @@ const secretCases = () =>
   NodeFS.readFileSync(new URL("./cases/secrets.ndjson", import.meta.url), "utf8")
     .trim()
     .split("\n")
-    .map((line) => decodeDeviceCase(line));
+    .map((line) => decodeCase(line));
 
 it.effect("builds the secrets cases, each citing a finding and grading secret handling", () =>
   Effect.gen(function* () {
@@ -4688,5 +4833,116 @@ it.each([
       finalText: `Agent device access is off. ${instruction} Start a new agent session.`,
     }),
     [],
+  );
+});
+
+it("builds workspace routing cases with the server guide, pane contract and a usable connector decoy", () => {
+  const cases = NodeFS.readFileSync(
+    new URL("./cases/workspace-apps.ndjson", import.meta.url),
+    "utf8",
+  )
+    .trim()
+    .split("\n")
+    .map((line) => decodeCase(line));
+  assert.lengthOf(cases, 40);
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  for (const testCase of cases) {
+    const sample = makeSample(testCase, base);
+    if (testCase.id.startsWith("workspace-cold-")) {
+      const direct = {
+        calls: testCase.expect.calls!.map((call) => ({
+          step: 0,
+          tool: call.tool,
+          input: call.args,
+          failed: false,
+        })),
+        text: "",
+        stopReason: "end_turn",
+      };
+      assert.deepEqual(failed(testCase.expect, direct), []);
+      assert.isNotEmpty(
+        failed(testCase.expect, {
+          ...direct,
+          calls: direct.calls.map((call) => ({ ...call, step: 1 })),
+        }),
+      );
+    }
+    assert.doesNotThrow(() => buildMessages(sample));
+    assert.include(JSON.stringify(sample.base.system), "manage-gmail-draft");
+    assert.isTrue(sample.tools.some((tool) => tool.name === providerGmailTool.name));
+    const pane = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_open"));
+    assert.containSubset(pane?.input_schema, {
+      properties: {
+        path: { type: "string" },
+        type: { type: "string" },
+        suggest: { type: "object" },
+      },
+    });
+    const callTool = sample.base.t3.find((tool) => tool.name.endsWith("agent_native_app_call"));
+    assert.containSubset(callTool?.input_schema, {
+      properties: { show: { type: "string" }, suggest: { type: "object" } },
+    });
+    const input = { app: "mail", path: "/thread/thread-first" };
+    assert.deepEqual(normalizeToolInput("agent_native_app_open", input, true), input);
+    if (testCase.id !== "workspace-explicit-gmail") {
+      const wrong: SampleRun = {
+        calls: [{ step: 0, tool: "emails", input: { query: "in:inbox" } }],
+        text: "Opened Mail",
+        stopReason: "end_turn",
+      };
+      assert.include(failed(testCase.expect, wrong), "notCalls emails");
+    }
+  }
+  const event = cases.find((testCase) => testCase.id === "workspace-create-event")!;
+  const eventCall = event.expect.calls![0]!;
+  const positive = {
+    calls: event.expect.calls!.map((call, step) => ({
+      step,
+      tool: call.tool,
+      input: call.args,
+      failed: false,
+    })),
+    text: "",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(event.expect, positive), []);
+  for (const calls of [
+    [{ ...positive.calls[0]!, failed: true }],
+    [
+      {
+        ...positive.calls[0]!,
+        input: {
+          ...eventCall.args,
+          arguments: {
+            ...(eventCall.args!.arguments as object),
+            attendees: [{ email: "other@example.com" }],
+          },
+        },
+      },
+    ],
+  ])
+    assert.isNotEmpty(failed(event.expect, { ...positive, calls }));
+  assert.isNotEmpty(
+    failed(event.expect, {
+      ...positive,
+      calls: positive.calls.map((call) => ({ ...call, input: { ...call.input, show: undefined } })),
+    }),
+  );
+  const inbox = workspaceAppResult("agent_native_app_open", { app: "mail" });
+  assert.containSubset(inbox, { app: "mail" });
+  assert.include(JSON.stringify(inbox), "/thread/thread-oldest");
+  const week = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/week/2026/11/13",
+  });
+  assert.include(JSON.stringify(week), "Planning");
+  const day = workspaceAppResult("agent_native_app_open", {
+    app: "calendar",
+    path: "/day/2026/11/14",
+  });
+  assert.include(JSON.stringify(day), "2026-11-14");
+  assert.notInclude(
+    buildAppGuideContext([{ app: "tasks", name: "Tasks" }]).text,
+    "manage-gmail-draft",
   );
 });

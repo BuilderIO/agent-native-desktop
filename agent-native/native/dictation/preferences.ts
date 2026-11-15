@@ -22,6 +22,8 @@ export type Preferences = {
   cleanupEnabled: boolean;
   dictionary: Entry[];
   language: string;
+  holdShortcut?: "fn" | "control+space" | "option+space";
+  microphoneId?: string;
 };
 export class PreferencesError extends Error {}
 
@@ -70,6 +72,8 @@ function validate(value: unknown): Preferences {
       "cleanupEnabled",
       "dictionary",
       "language",
+      "holdShortcut",
+      "microphoneId",
     ]) ||
     value.version !== 1 ||
     (value.mode !== "local" && value.mode !== "cloud") ||
@@ -81,7 +85,16 @@ function validate(value: unknown): Preferences {
     !value.dictionary.every(entry) ||
     typeof value.language !== "string" ||
     value.language.length === 0 ||
-    value.language.length > 200
+    value.language.length > 200 ||
+    (value.holdShortcut !== undefined &&
+      value.holdShortcut !== "fn" &&
+      value.holdShortcut !== "control+space" &&
+      value.holdShortcut !== "option+space") ||
+    (value.microphoneId !== undefined &&
+      (typeof value.microphoneId !== "string" ||
+        value.microphoneId.length === 0 ||
+        value.microphoneId.length > 512 ||
+        /[\x00-\x1f]/.test(value.microphoneId)))
   )
     throw new PreferencesError("Invalid voice preferences");
   return {
@@ -92,6 +105,8 @@ function validate(value: unknown): Preferences {
     cleanupEnabled: value.cleanupEnabled,
     dictionary: value.dictionary,
     language: value.language,
+    ...(value.holdShortcut !== undefined ? { holdShortcut: value.holdShortcut } : {}),
+    ...(typeof value.microphoneId === "string" ? { microphoneId: value.microphoneId } : {}),
   };
 }
 

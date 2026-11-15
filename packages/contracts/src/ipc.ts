@@ -1180,22 +1180,61 @@ export const DesktopVoicePreferencesSchema = Schema.Struct({
     }),
   ),
   language: Schema.String,
+  holdShortcut: Schema.optionalKey(Schema.Literals(["fn", "control+space", "option+space"])),
+  microphoneId: Schema.optionalKey(Schema.String),
 });
 export type DesktopVoicePreferences = typeof DesktopVoicePreferencesSchema.Type;
+export const DesktopVoiceUnavailableReasonSchema = Schema.Literals([
+  "session-not-open",
+  "session-ambiguous",
+  "authentication-required",
+  "session-changed",
+  "settings-invalid",
+  "runtime-unavailable",
+]);
+export type DesktopVoiceUnavailableReason = typeof DesktopVoiceUnavailableReasonSchema.Type;
 export type DesktopVoiceResult =
-  | { readonly status: "unavailable" }
+  | {
+      readonly status: "unavailable";
+      readonly unavailableReason?: DesktopVoiceUnavailableReason;
+    }
   | {
       readonly status: "ok";
       readonly preferences: DesktopVoicePreferences;
       readonly state: string;
       readonly enabled: boolean;
       readonly setupRequired?: boolean;
+      readonly launchAtLogin?: boolean;
       readonly error?: string;
     };
+export type DesktopVoiceMicrophone = { readonly id: string; readonly name: string };
+export type DesktopVoiceMicrophonesResult =
+  | {
+      readonly status: "unavailable";
+      readonly unavailableReason?: DesktopVoiceUnavailableReason;
+    }
+  | { readonly status: "ok"; readonly microphones: readonly DesktopVoiceMicrophone[] };
 
 const VoiceSetupShortcut = Schema.Literals(["fn", "control+space", "option+space"]);
 const VoiceSetupCompletion = Schema.Struct({
   version: Schema.Literal(1),
+  shortcut: VoiceSetupShortcut,
+});
+const VoiceSetupProgress = Schema.Struct({
+  version: Schema.Literal(1),
+  step: Schema.Literals(["welcome", "microphone", "accessibility", "shortcut", "practice"]),
+  shortcut: VoiceSetupShortcut,
+});
+const VoiceSetupSavedProgress = Schema.Struct({
+  version: Schema.Literal(1),
+  step: Schema.Literals([
+    "welcome",
+    "microphone",
+    "accessibility",
+    "shortcut",
+    "practice",
+    "complete",
+  ]),
   shortcut: VoiceSetupShortcut,
 });
 const VoiceSetupAttempt = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128));
@@ -1214,6 +1253,7 @@ export const DesktopVoiceSetupCommandSchema = Schema.Union([
     attempt: VoiceSetupAttempt,
   }),
   Schema.Struct({ type: Schema.Literal("saveCompletion"), value: VoiceSetupCompletion }),
+  Schema.Struct({ type: Schema.Literal("saveProgress"), value: VoiceSetupProgress }),
 ]);
 export type DesktopVoiceSetupCommand = typeof DesktopVoiceSetupCommandSchema.Type;
 export const DesktopVoiceSetupRequestSchema = Schema.Union([
@@ -1221,9 +1261,11 @@ export const DesktopVoiceSetupRequestSchema = Schema.Union([
   Schema.Struct({ abortOperationId: VoiceSetupAttempt }),
 ]);
 export const DesktopVoiceSetupResultSchema = Schema.Struct({
+  appBundlePath: Schema.optional(Schema.String),
   status: Schema.Literals(["ok", "unavailable", "error"]),
   message: Schema.optional(Schema.String),
   completion: Schema.optional(Schema.NullOr(VoiceSetupCompletion)),
+  progress: Schema.optional(Schema.NullOr(VoiceSetupSavedProgress)),
   permissions: Schema.optional(
     Schema.Struct({
       microphone: Schema.Literals(["granted", "denied", "unknown", "unavailable"]),
@@ -1234,6 +1276,13 @@ export const DesktopVoiceSetupResultSchema = Schema.Struct({
 });
 export type DesktopVoiceSetupResult = typeof DesktopVoiceSetupResultSchema.Type;
 export const DesktopVoiceSetupEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("modelProgress"),
+    modelId: Schema.String,
+    state: Schema.Literals(["downloading", "verifying", "ready"]),
+    downloadedBytes: Schema.optionalKey(Schema.Number),
+    totalBytes: Schema.optionalKey(Schema.Number),
+  }),
   Schema.Struct({
     type: Schema.Literal("key"),
     shortcut: VoiceSetupShortcut,
@@ -1279,6 +1328,9 @@ export interface DesktopBridge {
   appShortcuts: AppShortcutsBridge;
   native: {
     closeWorkspaceApps: () => Promise<boolean>;
+    closeWorkspaceApp: (guestId: number) => Promise<boolean>;
+    onAppMemoryPressure: (listener: () => void) => () => void;
+    onWorkspaceAppClosed: (listener: (guestId: number) => void) => () => void;
     menuBarPreferences: () => Promise<{
       meetings: boolean;
       clips: boolean;
@@ -1296,14 +1348,29 @@ export interface DesktopBridge {
     abortVoiceSetup: (operationId: string) => Promise<DesktopVoiceSetupResult>;
     onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
+    setVoiceEnabled: (enabled: boolean) => Promise<DesktopVoiceResult>;
+    setLaunchAtLogin: (enabled: boolean) => Promise<DesktopVoiceResult>;
+    voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;
+    /** Floating overlays report the pointer entering or leaving their card, so a click lands. */
+    reportFloatingHover: (inside: boolean) => void;
     listPermissions: () => Promise<NativePermissionList>;
     openPermissionHelp: (permission: NativePermission) => Promise<void>;
     openClips: () => Promise<void>;
+    newMeetingNote: (title: string) => Promise<void>;
     onOpenApp: (
       listener: (
-        appId: "calendar" | "voice" | "meeting-notes" | "clips" | "chat" | "native-settings",
+        appId:
+          | "calendar"
+          | "voice"
+          | "meeting-notes"
+          | "clips"
+          | "chat"
+          | "native-settings"
+          // A native Voice setup request opens the Voice app itself so its own settings,
+          // not the global native settings page, can show the guided setup.
+          | "voice-settings",
       ) => void,
     ) => () => void;
   };

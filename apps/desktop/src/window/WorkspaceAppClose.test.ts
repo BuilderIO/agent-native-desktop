@@ -3,6 +3,8 @@ import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   closeWorkspaceGuests,
+  closeWorkspaceGuest,
+  observeWorkspaceGuestClosed,
   hasWorkspaceGuests,
   protectWorkspaceWindowClose,
   registerWorkspaceGuest,
@@ -111,4 +113,46 @@ describe("workspace app unload protection", () => {
     expect(owner.close).not.toHaveBeenCalled();
     expect(guest.isDestroyed()).toBe(false);
   });
+});
+
+it("closes only the requested registered guest and honors its veto", async () => {
+  const first = fixture();
+  const other = fixture("dirty");
+  expect(await closeWorkspaceGuest(first.owner as unknown as BrowserWindow, first.guest.id)).toBe(
+    true,
+  );
+  expect(other.guest.close).not.toHaveBeenCalled();
+  expect(await closeWorkspaceGuest(other.owner as unknown as BrowserWindow, other.guest.id)).toBe(
+    false,
+  );
+  expect(other.guest.isDestroyed()).toBe(false);
+  expect(other.bypass).not.toHaveBeenCalled();
+});
+it("rejects foreign and unknown guest targets", async () => {
+  const first = fixture();
+  const other = fixture();
+  other.guest.id = 72;
+  expect(await closeWorkspaceGuest(first.owner as unknown as BrowserWindow, other.guest.id)).toBe(
+    false,
+  );
+  expect(await closeWorkspaceGuest(first.owner as unknown as BrowserWindow, 999)).toBe(false);
+  expect(first.guest.close).not.toHaveBeenCalled();
+  expect(other.guest.close).not.toHaveBeenCalled();
+});
+
+it("reports successfully destroyed guests even when a later guest vetoes closure", async () => {
+  const first = fixture();
+  const other = fixture("dirty");
+  other.guest.id = 72;
+  const closed: number[] = [];
+  const stop = observeWorkspaceGuestClosed((_owner, guestId) => closed.push(guestId));
+  try {
+    expect(await closeWorkspaceGuests()).toBe(false);
+    expect(closed).toEqual([71]);
+    expect(first.guest.isDestroyed()).toBe(true);
+    expect(other.guest.isDestroyed()).toBe(false);
+    expect(other.bypass).not.toHaveBeenCalled();
+  } finally {
+    stop();
+  }
 });

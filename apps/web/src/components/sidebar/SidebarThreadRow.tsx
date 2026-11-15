@@ -1,3 +1,7 @@
+import { SidebarThreadLeadingIcon } from "./SidebarThreadLeadingIcon";
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
+import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
+import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
 import { useAtomMount } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -1071,6 +1075,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {thread.title}
     </span>
   );
+  // Per-app chats (Steve 11/4: "if its tied to an app, like Mail, ideally we show the app icon and name
+  // there too"): an app thread shows its app's icon and name instead of the project's, a plain or
+  // scratch thread shows neither - never the "No project" placeholder.
+  const originAppEntry = resolveOriginAppLabel(workspaceAppEntries(), thread.originApp);
+  const metaLabel = resolveThreadMetaLabel({
+    originAppName: originAppEntry?.displayName ?? null,
+    projectDisplayName: props.projectDisplayName,
+    scratchProjectTitle: SCRATCH_PROJECT_TITLE,
+  });
+  const metaIcon = originAppEntry ? (
+    <span
+      aria-hidden
+      data-origin-app={thread.originApp}
+      className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-3"
+    >
+      <AppIcon entry={originAppEntry} />
+    </span>
+  ) : props.project && metaLabel ? (
+    <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+  ) : null;
 
   const prBadgeShape = supportsMultiplePullRequests
     ? resolveThreadPullRequestBadge(thread.pullRequests)
@@ -1260,18 +1284,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-              {inFolder ? null : (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center transition-opacity",
-                    (!props.isActive || variantAction === "unsettle") &&
-                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                  )}
-                >
-                  {props.project ? (
-                    <ProjectFavicon project={props.project} className="size-4" />
-                  ) : null}
-                </span>
+              {multiline ? null : (
+                <SidebarThreadLeadingIcon
+                  thread={thread}
+                  providerEntryByInstanceId={props.providerEntryByInstanceId}
+                />
               )}
               {draftIndicator}
               {title}
@@ -1456,17 +1473,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
-              {props.project ? (
-                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-              ) : null}
+              {metaIcon}
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
               {pinIndicator}
-              {props.projectDisplayName ? (
+              {metaLabel ? (
                 <span
                   className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
                 >
-                  {props.projectDisplayName}
+                  {metaLabel}
                 </span>
               ) : (
                 <span className="flex-1" />

@@ -178,6 +178,168 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("new note accepts a caller title and preserves the configured default", async () => {
+  const bodies: string[] = [];
+  const session = {
+    fetch: async (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Response.json({ note: { id: `qa-created-${bodies.length}` } });
+    },
+  };
+  const host = createMeetingMenuSession({
+    origin: "https://example.invalid",
+    session: () => session,
+    identity: async () => "qa",
+    readCalendar: async () => ({
+      events: [],
+      providerState: { connectionCount: 1, needsConnection: false, partial: false },
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86400000).toISOString(),
+    }),
+    detection: {
+      permission: async () => "denied",
+      enable: async () => {},
+      revoke: async () => {},
+      updateCalendar: async () => {},
+    },
+    publish() {},
+    openNote() {},
+    newNoteTitle: "Existing default",
+    startRecordingNote: async () => {},
+    onError() {},
+  });
+  await host.refresh();
+  await host.newNote("QA-capture-20261104 QA test");
+  await host.newNote();
+  NodeAssert.deepEqual(
+    bodies.map((body) => JSON.parse(body)),
+    [{ title: "QA-capture-20261104 QA test" }, { title: "Existing default" }],
+  );
+  await host.dispose();
+});
+
+NodeTest.test("new-note retries reuse only the note for the same requested title", async () => {
+  const bodies: string[] = [];
+  const opened: string[] = [];
+  let attempts = 0;
+  const session = {
+    fetch: async (_url: string, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Response.json({ note: { id: `qa-created-${bodies.length}` } });
+    },
+  };
+  const host = createMeetingMenuSession({
+    origin: "https://example.invalid",
+    session: () => session,
+    identity: async () => "qa",
+    readCalendar: async () => ({
+      events: [],
+      providerState: { connectionCount: 1, needsConnection: false, partial: false },
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86400000).toISOString(),
+    }),
+    detection: {
+      permission: async () => "denied",
+      enable: async () => {},
+      revoke: async () => {},
+      updateCalendar: async () => {},
+    },
+    publish() {},
+    openNote(id) {
+      opened.push(id);
+    },
+    startRecordingNote: async () => {
+      if (++attempts <= 2) throw new Error("Permission denied");
+    },
+    onError() {},
+  });
+  await host.refresh();
+  await NodeAssert.rejects(host.newNote("QA-capture-first"));
+  await NodeAssert.rejects(host.newNote("QA-capture-first"));
+  await host.newNote("QA-capture-second");
+  NodeAssert.deepEqual(
+    bodies.map((body) => JSON.parse(body)),
+    [{ title: "QA-capture-first" }, { title: "QA-capture-second" }],
+  );
+  NodeAssert.deepEqual(opened, ["qa-created-1", "qa-created-1", "qa-created-2"]);
+  await host.dispose();
+});
+
+NodeTest.test("in-flight new-note work coalesces only requests with the same title", async () => {
+  let resolveCreate!: (response: Response) => void;
+  let enteredCreate!: () => void;
+  let releaseStart!: () => void;
+  let enteredStart!: () => void;
+  const createEntered = new Promise<void>((resolve) => {
+    enteredCreate = resolve;
+  });
+  const startEntered = new Promise<void>((resolve) => {
+    enteredStart = resolve;
+  });
+  const startGate = new Promise<void>((resolve) => {
+    releaseStart = resolve;
+  });
+  let creates = 0;
+  let starts = 0;
+  const session = {
+    fetch: async (_url: string, init?: RequestInit) => {
+      creates++;
+      NodeAssert.deepEqual(JSON.parse(String(init?.body)), { title: "QA-capture-first" });
+      enteredCreate();
+      return await new Promise<Response>((resolve) => {
+        resolveCreate = resolve;
+      });
+    },
+  };
+  const host = createMeetingMenuSession({
+    origin: "https://example.invalid",
+    session: () => session,
+    identity: async () => "qa",
+    readCalendar: async () => ({
+      events: [],
+      providerState: { connectionCount: 1, needsConnection: false, partial: false },
+      endAfter: new Date(now).toISOString(),
+      startBefore: new Date(now + 86400000).toISOString(),
+    }),
+    detection: {
+      permission: async () => "denied",
+      enable: async () => {},
+      revoke: async () => {},
+      updateCalendar: async () => {},
+    },
+    publish() {},
+    openNote() {},
+    startRecordingNote: async () => {
+      starts++;
+      enteredStart();
+      await startGate;
+    },
+    onError() {},
+  });
+  await host.refresh();
+  const first = host.newNote("QA-capture-first");
+  await createEntered;
+  NodeAssert.strictEqual(host.newNote("QA-capture-first"), first);
+  const differentDuringCreate = NodeAssert.rejects(
+    host.newNote("QA-capture-second"),
+    /Another note creation is in progress/,
+  );
+  resolveCreate(Response.json({ note: { id: "qa-created-1" } }));
+  await startEntered;
+  NodeAssert.strictEqual(host.newNote("QA-capture-first"), first);
+  const differentDuringStart = NodeAssert.rejects(
+    host.newNote("QA-capture-second"),
+    /Another note creation is in progress/,
+  );
+  releaseStart();
+  await first;
+  await differentDuringCreate;
+  await differentDuringStart;
+  NodeAssert.equal(creates, 1);
+  NodeAssert.equal(starts, 1);
+  await host.dispose();
+});
+
 NodeTest.test(
   "a late enable is torn down after revocation and disposal publishes no new state",
   async () => {

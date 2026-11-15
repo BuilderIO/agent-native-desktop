@@ -486,3 +486,24 @@ NodeTest.test("mixed page health never masks an incomplete or disconnected provi
     else NodeAssert.equal((await result).providerState.partial, true);
   }
 });
+
+NodeTest.test(
+  "both calendar readers retain only a literal positive notification classification",
+  async () => {
+    for (const flag of [true, false, "true", undefined]) {
+      const event = {
+        ...row("eligibility"),
+        ...(flag === undefined ? {} : { notificationEligible: flag }),
+      };
+      const session = { fetch: async () => Response.json(snapshotPage({ events: [event] })) };
+      const legacy = await readMeetingCalendar(snapshotOptions(session));
+      const snapshot = await readMeetingCalendarSnapshot(snapshotOptions(session));
+      for (const mapped of [legacy[0], snapshot.events[0]]) {
+        NodeAssert.equal(
+          mapped?.notificationEligible,
+          flag === undefined ? undefined : flag === true,
+        );
+      }
+    }
+  },
+);

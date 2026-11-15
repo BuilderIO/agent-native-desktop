@@ -1,3 +1,4 @@
+import { readMeetingAppIcon } from "./app-icon.ts";
 import {
   bootMeetingAuxiliary,
   type MeetingAuxiliaryOptions,
@@ -24,10 +25,30 @@ export type MeetingElectronHost = {
   };
   Menu: { buildFromTemplate(entries: MenuEntry[]): unknown };
   screen: {
+    on?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
+    removeListener?(
+      event: "display-added" | "display-removed" | "display-metrics-changed",
+      listener: () => void,
+    ): unknown;
     getCursorScreenPoint(): Point;
-    getDisplayNearestPoint(point: Point): { workArea: Rectangle };
+    getDisplayNearestPoint(point: Point): { workArea: Rectangle; bounds: Rectangle };
   };
 };
+
+export function meetingWidgetDisplay(screen: MeetingElectronHost["screen"]) {
+  let anchor: Point | undefined;
+  return () => {
+    const display = screen.getDisplayNearestPoint(anchor ?? screen.getCursorScreenPoint());
+    anchor = {
+      x: display.bounds.x + Math.round(display.bounds.width / 2),
+      y: display.bounds.y + Math.round(display.bounds.height / 2),
+    };
+    return display;
+  };
+}
 /** Install from the desktop lifecycle after app ready. All account and app navigation
  * callbacks come from the existing trusted shell. No cookie or credentials are copied.
  */
@@ -35,9 +56,16 @@ export function bootMeetingDesktopElectron(
   options: Omit<DesktopMeetingOptions, "createSurfaces"> & {
     electron: MeetingElectronHost;
     trayIcon: string;
+    /** The host supplies a preload and registers pointer IPC for these windows. */
+    createFloatingWindow?(config: SurfaceWindowOptions): SurfaceWindow;
     trayFeed?: Omit<MeetingSurfacesOptions["tray"], "destroy"> & { release(): void };
     backgroundProof?: boolean;
     platform?: string;
+    log?(line: string): void;
+    /** Opens the meeting link a notice offers to join. */
+    openJoinUrl?(url: string): void | Promise<void>;
+    /** Whether the client the join link points at is already in a call (see MeetingSurfacesOptions). */
+    meetingClientInCall?(): Promise<boolean>;
     auxiliary?: Pick<MeetingAuxiliaryOptions, "actions" | "isOwnerCurrent">;
   },
 ) {
@@ -45,6 +73,7 @@ export function bootMeetingDesktopElectron(
   let sampling: ReturnType<typeof setInterval> | undefined;
   let auxiliary: MeetingAuxiliary | undefined;
   let terminated = false;
+  let stopGeometry = () => {};
   function auxiliarySurfaces() {
     if (terminated || !options.auxiliary) throw new Error("Meeting auxiliary surfaces unavailable");
     auxiliary ??= bootMeetingAuxiliary({
@@ -65,29 +94,14 @@ export function bootMeetingDesktopElectron(
   }
   const desktop = createMeetingDesktop({
     ...options,
-    onState(state) {
-      const active = state === "recording" || state === "stopping";
-      if (options.auxiliary && (active || auxiliary)) {
-        void (active ? auxiliarySurfaces() : auxiliary)
-          ?.showListening({ active })
-          .catch((error) => {
-            try {
-              options.onError(
-                error instanceof Error ? error : new Error("Listening notice unavailable"),
-              );
-            } catch {
-              /* Reporting must not reject a lifecycle callback. */
-            }
-          });
-      }
-      options.onState?.(state);
-    },
     onRevoked() {
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       options.onRevoked?.();
     },
     createSurfaces({ actions, isOwnerCurrent }) {
+      const widgetDisplay = meetingWidgetDisplay(electron.screen);
       const feed = options.trayFeed;
       const tray = feed
         ? {
@@ -105,18 +119,42 @@ export function bootMeetingDesktopElectron(
               destroy: () => native.destroy(),
             };
           })();
-      return bootMeetingSurfaces({
+      const surfaces = bootMeetingSurfaces({
         ...(options.platform === undefined ? {} : { platform: options.platform }),
-        createWindow: (config) => new electron.BrowserWindow(config),
+        ...(options.log === undefined ? {} : { log: options.log }),
+        ...(options.openJoinUrl === undefined ? {} : { openJoinUrl: options.openJoinUrl }),
+        ...(options.meetingClientInCall === undefined
+          ? {}
+          : { meetingClientInCall: options.meetingClientInCall }),
+        createWindow: (config) =>
+          options.createFloatingWindow?.(config) ?? new electron.BrowserWindow(config),
         tray,
         actions,
         isOwnerCurrent,
+        cursorPoint: () => electron.screen.getCursorScreenPoint(),
+        widgetDisplay,
+        compactCallOffers: options.compactCallOffers === true,
+        readMeetingAppIcon: (key) => readMeetingAppIcon(key, options.platform),
         workArea: () =>
           electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).workArea,
+        displayBounds: () =>
+          electron.screen.getDisplayNearestPoint(electron.screen.getCursorScreenPoint()).bounds,
         ...(options.backgroundProof === undefined
           ? {}
           : { backgroundProof: options.backgroundProof }),
       });
+      stopGeometry();
+      if (electron.screen.on && electron.screen.removeListener) {
+        const events = ["display-added", "display-removed", "display-metrics-changed"] as const;
+        const refresh = () => {
+          if (!terminated) surfaces.refreshGeometry?.();
+        };
+        for (const event of events) electron.screen.on(event, refresh);
+        stopGeometry = () => {
+          for (const event of events) electron.screen.removeListener?.(event, refresh);
+        };
+      }
+      return surfaces;
     },
   });
   function stopSampling() {
@@ -147,12 +185,15 @@ export function bootMeetingDesktopElectron(
     },
     async dispose() {
       terminated = true;
+      stopGeometry();
       stopSampling();
       clearAuxiliary();
       await desktop.dispose();
     },
   };
 }
+
+export { meetingSettingsAdapter } from "./desktop.ts";
 
 export { bootMeetingImagePreview, type MeetingImagePreviewOptions } from "./image-preview.ts";
 
@@ -167,6 +208,7 @@ export {
   type MeetingAuxiliaryOptions,
   type PermissionKind,
   type PermissionStatuses,
+  type MeetingSetupState,
   type PresenceState,
   type PrivacyState,
 } from "./auxiliary.ts";
@@ -182,5 +224,8 @@ export {
 export { createMeetingMenuSession } from "./menubar-session.ts";
 
 export { meetingProviderIcon } from "./provider-icons.ts";
+export { meetingAppJoinLink, meetingAppInstalled } from "./join-link.ts";
 
 export { readMeetingIdentity } from "./identity.ts";
+
+export { type MeetingPreferences } from "./preferences.ts";

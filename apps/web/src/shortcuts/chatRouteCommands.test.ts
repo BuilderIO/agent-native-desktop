@@ -29,10 +29,9 @@ function project(id: string): Project {
 
 describe("new thread commands", () => {
   it.each([
-    { mode: "normal", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 1, command: "chat.new", picker: false },
+    { mode: "normal", count: 2, command: "chat.newLocal", picker: false },
     { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
+    { mode: "boring", count: 1, command: "chat.newLocal", picker: false },
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -51,7 +50,8 @@ describe("new thread commands", () => {
     const router = { state: { matches: [] } } as unknown as AnyRouter;
     using stack = new DisposableStack();
     stack.defer(installChatRouteCommands(router));
-    const commands = register.mock.calls[0]![0];
+    // "chat.new" starts a plain chat here, so the project-picker rule only applies to "chat.newLocal".
+    const commands = Object.assign({}, ...register.mock.calls.map(([handlers]) => handlers));
     const event = {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),

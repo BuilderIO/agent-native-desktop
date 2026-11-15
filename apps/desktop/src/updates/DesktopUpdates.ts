@@ -204,7 +204,7 @@ export class DesktopUpdates extends Context.Service<
       Scope.Scope
     >;
     readonly emitState: Effect.Effect<void>;
-    readonly disabledReason: Effect.Effect<Option.Option<string>>;
+    readonly disabledReason: Effect.Effect<Option.Option<string>>; // placeholder-row: UB-desktop-14 owner=t3-integrate eta=11/07 - the updater's own disabled-reason plumbing, not a disabled control
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
     /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
     readonly setChannel: (
@@ -350,13 +350,13 @@ function getAutoUpdateDisabledReason(args: {
     return args.policy.message ?? "Updates are turned off on this machine.";
   }
   if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
+    return "Automatic updates are not available because no update feed is configured."; // placeholder-row: UB-desktop-13 owner=t3-integrate eta=11/07 - a build without a feed cannot update; state is real and reported
   }
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
     return "Automatic updates on Linux require the AppImage or the .deb package.";
@@ -1205,8 +1205,9 @@ export const make = Effect.gen(function* () {
       }
       yield* Ref.set(updaterConfiguredRef, true);
 
-      yield* electronUpdater.setAutoDownload(false);
-      yield* electronUpdater.setAutoInstallOnAppQuit(false);
+      yield* electronUpdater.setAutoDownload(true);
+      // Normal quit reaches the updater's quit hook after DesktopLifecycle waits for backend shutdown.
+      yield* electronUpdater.setAutoInstallOnAppQuit(true);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),

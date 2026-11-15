@@ -226,8 +226,10 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  groupIsScratchOnly,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
+import { SCRATCH_PROJECT_TITLE } from "./settings/ProjectSettingsPanel.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { isSidebarHiddenThread } from "./Sidebar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
@@ -896,7 +898,7 @@ function OpenCommandPaletteDialog(props: {
           kind: "action" as const,
           value: NEW_THREAD_NO_PROJECT_VALUE,
           searchTerms: ["no project", "without project", "none"],
-          title: "No project",
+          title: "New chat",
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
           run: () => startScratchThread(scratchTargetEnvironmentId),
@@ -1285,6 +1287,10 @@ function OpenCommandPaletteDialog(props: {
     if (firstOption) startNewProject(firstOption.environmentId, null);
   };
 
+  // The scratch project is not a project: no name to show, no project-scoped actions to offer for it.
+  const isScratchEntry = (project: { readonly environmentId: EnvironmentId }) =>
+    isScratchProject(project as never, scratchWorkspaceRootFor(project.environmentId));
+
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
@@ -1293,7 +1299,14 @@ function OpenCommandPaletteDialog(props: {
       currentProject?.title ??
       null;
 
-    if (activeProjectTitle) {
+    const preferredEntry = projectPickerEntries.find((entry) => entry.isPreferred);
+    const preferredProject = preferredEntry?.targetProject;
+    const activeProjectIsScratch =
+      preferredProject !== undefined
+        ? isScratchEntry(preferredProject)
+        : currentProject !== undefined && isScratchEntry(currentProject);
+
+    if (activeProjectTitle && !activeProjectIsScratch) {
       actionItems.push({
         kind: "action",
         value: "action:new-thread",
@@ -1333,7 +1346,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:new-thread-without-project",
       searchTerms: ["new thread", "no project", "without project", "none", "chat"],
-      title: "New thread without a project",
+      title: "New chat",
       icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.newWithoutProject",
       run: () => startScratchThread(scratchTargetEnvironmentId),
@@ -1346,7 +1359,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:triage",
       searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
       title: "Triage an issue",
-      description: "An agent investigates a T3 Code problem and helps file an issue",
+      description: "An agent investigates an Agent-Native problem and helps file an issue",
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
@@ -1722,7 +1735,11 @@ function OpenCommandPaletteDialog(props: {
           ),
         )
       : null) ?? null;
-  if (currentProjectGroup && canPinProjectGroup(currentProjectGroup)) {
+  if (
+    currentProjectGroup &&
+    !groupIsScratchOnly(currentProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE) &&
+    canPinProjectGroup(currentProjectGroup)
+  ) {
     actionItems.push({
       kind: "action",
       value: "action:project-pin",
@@ -1738,7 +1755,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
-  if (contextualProjectGroup) {
+  if (
+    contextualProjectGroup &&
+    !groupIsScratchOnly(contextualProjectGroup, isScratchEntry, SCRATCH_PROJECT_TITLE)
+  ) {
     actionItems.push({
       kind: "action",
       value: "action:project-settings",

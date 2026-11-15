@@ -92,6 +92,7 @@ import {
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
+import { isRegisteredAppSession } from "@agent-native/shell/authPolicy";
 
 export type PreviewNavStatus =
   | { kind: "Idle" }
@@ -1596,11 +1597,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           altKey: input.alt,
         });
       if (forwarded && host) {
+        // An app tab is also a workspace app guest, whose own listener may already have sent this chord.
+        const alreadySent = event.defaultPrevented;
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
         if (PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
         event.preventDefault();
-        if (!input.isAutoRepeat) {
+        if (!input.isAutoRepeat && !alreadySent) {
           if (
             forwarded.command === "workspace.focusNext" ||
             forwarded.command === "workspace.focusPrevious" ||
@@ -3388,6 +3391,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
 
   // Only serve the tab armed by startRecording; pages must not capture independently.
   const installDisplayMediaRequestHandler = (session: Session) => {
+    // App sessions own a handler that serves their recorders; replacing it would deny every app capture again.
+    if (isRegisteredAppSession(session)) return;
     if (displayMediaHandlerSessions.has(session)) return;
     displayMediaHandlerSessions.add(session);
     session.setDisplayMediaRequestHandler((request, callback) => {
@@ -3721,6 +3726,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       Effect.sync(() => {
         forwardedShortcuts = shortcuts;
       }),
+    forwardedShortcuts: () => forwardedShortcuts,
     startRecording,
     closePictureInPicture,
     stopFindInPage,
@@ -3886,6 +3892,8 @@ export class PreviewManager extends Context.Service<
     readonly setForwardedShortcuts: (
       shortcuts: ReadonlyArray<PreviewForwardedShortcut>,
     ) => Effect.Effect<void>;
+    /** The chords the renderer last registered, read synchronously inside a key event. */
+    readonly forwardedShortcuts: () => ReadonlyArray<PreviewForwardedShortcut>;
     readonly getBrowserSession: (
       scope?: string,
       persistent?: boolean,
@@ -4058,6 +4066,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   return PreviewManager.of({
     setMainWindow: operations.setMainWindow,
     setForwardedShortcuts: operations.setForwardedShortcuts,
+    forwardedShortcuts: operations.forwardedShortcuts,
     getBrowserSession: Effect.fn("PreviewManager.getBrowserSession")(
       function* (scope, persistent, namespace) {
         const session = yield* browserSession

@@ -22,6 +22,9 @@ import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
+import * as DesktopServerExposure from "./DesktopServerExposure.ts";
+import * as DesktopBackendPortSelection from "./DesktopBackendPortSelection.ts";
+import * as NetService from "@t3tools/shared/Net";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -120,6 +123,8 @@ export const layer = Layer.effect(
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const fileSystem = yield* FileSystem.FileSystem;
     const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+    const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+    const net = yield* NetService.NetService;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -178,7 +183,7 @@ export const layer = Layer.effect(
           );
           yield* electronDialog.showErrorBox(
             "WSL backend is still unavailable",
-            `${reason}\n\nT3 Code will use the Windows backend for this launch and retry WSL the next time the app starts.`,
+            `${reason}\n\nAgent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.`,
           );
           yield* appSettings.applyWslWindowsFallbackInMemory;
           return true;
@@ -189,7 +194,7 @@ export const layer = Layer.effect(
         });
         yield* electronDialog.showErrorBox(
           "WSL backend couldn't start",
-          `${reason}\n\nFalling back to the Windows backend so T3 Code can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.`,
+          `${reason}\n\nFalling back to the Windows backend so Agent-Native can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.`,
         );
         // Clear wslOnly too so enabling WSL cannot restore a failed mode.
         // Keep the in-memory fallback if persistence fails.
@@ -206,6 +211,24 @@ export const layer = Layer.effect(
         return true;
       },
     );
+
+    // A start that lost a port race can never succeed on the port it lost: ask for a fresh one
+    // before the retry. Never fails the exit path - the restart has to happen regardless.
+    const reselectPrimaryPort = Effect.fn("desktop.backendPool.reselectPrimaryPort")(function* () {
+      const current = yield* serverExposure.backendConfig;
+      const free = yield* DesktopBackendPortSelection.findFreeBackendPort().pipe(
+        Effect.provideService(NetService.NetService, net),
+      );
+      if (Option.isNone(free) || free.value === current.port) return;
+      yield* serverExposure.configureFromSettings({ port: free.value });
+      yield* logBackendPoolWarning(
+        "moved the primary backend to a free port after a failed start",
+        {
+          from: current.port,
+          to: free.value,
+        },
+      );
+    });
 
     const primary = yield* DesktopBackendManager.makeBackendInstance({
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
@@ -231,6 +254,9 @@ export const layer = Layer.effect(
           Effect.andThen(desktopWindow.handleBackendNotReady),
         ),
       onPreflightFailed: handlePrimaryPreflightFailure,
+      // A start that lost a port race can never succeed on the port it lost: ask for a fresh one
+      // before the retry. Never fails the exit path - the restart has to happen regardless.
+      onExitBeforeReady: reselectPrimaryPort,
       onStateDirOwned: () =>
         DesktopHomeOwner.readLiveHomeOwner().pipe(
           Effect.flatMap((owner) =>

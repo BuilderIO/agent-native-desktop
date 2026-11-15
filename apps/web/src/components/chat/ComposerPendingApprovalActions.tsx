@@ -3,7 +3,7 @@ import {
   type ProviderApprovalOption,
   type RuntimeRequestId,
 } from "@t3tools/contracts";
-import { memo } from "react";
+import { memo, type ComponentProps } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -66,25 +66,16 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             </span>
           </>
         );
-        const button =
-          presentation === "inline" ? (
-            <InlineButton
-              key={option.decision}
-              {...buttonProps}
-              tone={option.decision === "accept" ? "default" : "muted"}
-            >
-              {content}
-            </InlineButton>
-          ) : (
-            <Button
-              key={option.decision}
-              {...buttonProps}
-              size="xs"
-              variant={option.decision === "accept" ? "default" : "outline"}
-            >
-              {content}
-            </Button>
-          );
+        const button = (
+          <ApprovalActionButton
+            key={option.decision}
+            {...buttonProps}
+            presentation={presentation}
+            primary={option.decision === "accept"}
+          >
+            {content}
+          </ApprovalActionButton>
+        );
         return option.warning ? (
           <Tooltip key={option.decision}>
             <TooltipTrigger render={button} />
@@ -139,3 +130,18 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
     </>
   );
 });
+
+export function ApprovalActionButton({
+  presentation = "composer",
+  primary = false,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "size" | "variant" | "className" | "style"> & {
+  presentation?: "composer" | "inline";
+  primary?: boolean;
+}) {
+  return presentation === "inline" ? (
+    <InlineButton {...props} tone={primary ? "default" : "muted"} />
+  ) : (
+    <Button {...props} size="xs" variant={primary ? "default" : "outline"} />
+  );
+}
