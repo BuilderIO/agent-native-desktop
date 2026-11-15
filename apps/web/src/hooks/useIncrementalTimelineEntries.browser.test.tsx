@@ -1,9 +1,8 @@
-import { act, useLayoutEffect, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { useLayoutEffect, useState } from "react";
+import { expect, it } from "vite-plus/test";
+import { render } from "../../test/render";
 import { useIncrementalTimelineEntries } from "./useIncrementalTimelineEntries";
 
-let renderer: Root | undefined;
 let entries: ReturnType<typeof useIncrementalTimelineEntries>;
 function Probe({ threadKey }: { threadKey: string }) {
   // oxlint-disable-next-line t3code/no-manual-memo -- Exercise fresh caller inputs rather than compiler-stabilized references.
@@ -22,21 +21,13 @@ function Probe({ threadKey }: { threadKey: string }) {
   });
   return null;
 }
-beforeEach(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
-afterEach(async () => {
-  await act(() => renderer?.unmount());
-  vi.unstubAllGlobals();
-});
 it("converges with fresh input collections during render retries and reuses committed rows", async () => {
-  await act(() => {
-    renderer = createRoot(document.createElement("div"));
-    renderer.render(<Probe threadKey="first" />);
-  });
+  await using screen = await render(<Probe threadKey="first" />, { router: false });
   expect(entries).toEqual([]);
   const first = entries;
-  await act(() => renderer!.render(<Probe threadKey="first" />));
+  await screen.rerender(<Probe threadKey="first" />);
   expect(entries).toBe(first);
-  await act(() => renderer!.render(<Probe threadKey="second" />));
+  await screen.rerender(<Probe threadKey="second" />);
   expect(entries).toEqual([]);
   expect(entries).not.toBe(first);
 });

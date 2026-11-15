@@ -21,6 +21,8 @@ export function useIncrementalTimelineEntries(
   threadKey: string | null,
   input: TimelineEntriesInput,
 ): TimelineEntriesProjection["entries"] {
+  // oxlint-disable-next-line t3code/no-manual-memo -- Inputs are freshly allocated each render and the identity-reuse cache lives in a ref the compiler cannot model.
+  "use no memo";
   const committed = useRef<{
     threadKey: string | null;
     projection: TimelineEntriesProjection;
@@ -35,6 +37,7 @@ export function useIncrementalTimelineEntries(
       : deriveTimelineEntriesFromVisibleTurnItemsWithState(input, previous);
   // Inputs may be freshly allocated each render. Cache committed projections
   // without scheduling another render, and never retain an abandoned render.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publishes the committed projection to a ref after commit so abandoned renders never replace the identity-reuse cache.
   useLayoutEffect(() => {
     committed.current = { threadKey, projection };
   });

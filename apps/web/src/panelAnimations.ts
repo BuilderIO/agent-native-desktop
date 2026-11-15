@@ -45,10 +45,13 @@ export function usePanelPresence<T>(
   scopeKey: string | null,
   durationMs: PanelAnimationDurationMs,
 ): { present: boolean; value: T | null } {
+  // oxlint-disable-next-line t3code/no-manual-memo -- Callers pass fresh values every render, so the retained value lives in a ref the compiler cannot model; compiling this hook would turn that into a render loop.
+  "use no memo";
   const [present, setPresent] = useState(open);
   const retained = useRef<{ scopeKey: string | null; value: T | null } | null>(null);
   // Exit animations retain the last committed open value. Fresh caller objects
   // must not schedule another render, and abandoned renders must not replace it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publishes the last committed open value to a ref after commit so abandoned renders never replace the value an exit animation shows.
   useLayoutEffect(() => {
     if (open) retained.current = { scopeKey, value };
   }, [open, scopeKey, value]);

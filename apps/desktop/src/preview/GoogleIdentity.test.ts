@@ -1,16 +1,22 @@
 import type { Cookie, CookiesSetDetails, Session } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { session } from "electron";
 import { CRM_ORIGIN, registerAppNavigationReporter } from "@agent-native/shell/authPolicy";
 
-vi.mock("electron", () => ({ BrowserWindow: {}, session: { fromPartition: vi.fn() } }));
+vi.mock("electron", () => ({
+  app: { on: () => {}, removeListener: () => {} },
+  BrowserWindow: {},
+  session: { fromPartition: vi.fn() },
+}));
 
 import { copyGoogleCookies, googleCookieDetails } from "./GoogleIdentity.ts";
 import * as BrowserSession from "./BrowserSession.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 
 const domainCookie: Cookie = {
@@ -61,7 +67,9 @@ function navigationFixture() {
         onBeforeRequest: (listener: typeof handler) => {
           handler = listener;
         },
+        onBeforeSendHeaders: vi.fn(),
       },
+      storagePath: null,
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
     } as unknown as Session;
@@ -93,7 +101,9 @@ function navigationFixture() {
         ),
       );
     return { sharedCookies, appCookies, app, request, detach };
-  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, dialog)));
+  }).pipe(
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, dialog, ElectronApp.layer)),
+  );
 }
 
 function withNavigationFixture(
