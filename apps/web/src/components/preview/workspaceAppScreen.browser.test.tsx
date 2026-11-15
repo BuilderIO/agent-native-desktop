@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   workspaceAppScreen,
   workspaceAppContext,
+  waitForWorkspaceAppContext,
   waitForWorkspaceAppScreen,
   WORKSPACE_APP_SCREEN_LIMIT,
 } from "@agent-native/shell";
@@ -88,6 +89,14 @@ it("reads only the owner's primary calendar id and rendered timezone without app
   });
   await screen.rerender(<button id="calendar-agenda-toggle-invalid">Unknown</button>);
   expect(workspaceAppContext()).toEqual({});
+  const hydrated = waitForWorkspaceAppContext(workspaceAppContext, 1000);
+  await screen.rerender(
+    <button id={`calendar-agenda-toggle-${encoded("user@example.com")}`}>Mine</button>,
+  );
+  expect(await hydrated).toEqual({
+    calendarId: encoded("user@example.com"),
+    accountEmail: "user@example.com",
+  });
 });
 
 it("returns a ready page while decorative attributes keep changing", async () => {

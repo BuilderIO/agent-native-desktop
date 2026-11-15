@@ -68,7 +68,13 @@ describe("runPaneRequest", () => {
   });
 
   it("refuses clicks, paths outside the app, and a refresh with nothing mounted", async () => {
-    const host = hostFor(guestReturning(snapshot()), null);
+    const host = { ...hostFor(guestReturning(snapshot()), null), show: vi.fn(async () => null) };
+    expect(
+      await runPaneRequest({ ...input, operation: "readContext" }, "Tasks", host),
+    ).toMatchObject({
+      code: "pane_not_available",
+    });
+    expect(host.show).not.toHaveBeenCalled();
     expect(await runPaneRequest({ ...input, click: "Add" }, "Tasks", host)).toMatchObject({
       code: "invalid_request",
     });

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Serialized guest code has no Effect runtime.
 // Read rendered identifiers only; never fetch app data to prepare a model turn.
 export function workspaceAppContext() {
   const timeZone =
@@ -33,4 +34,32 @@ export function workspaceAppContext() {
   const teamId = teams[0]?.dataset.teamId;
   if (teams.length === 1 && teamId) return { teamId };
   return {};
+}
+
+// Serialized into a preloaded guest whose sidebar may still be hydrating.
+export function waitForWorkspaceAppContext(
+  read: () => ReturnType<typeof workspaceAppContext>,
+  timeoutMs: number,
+) {
+  return new Promise<ReturnType<typeof workspaceAppContext>>((resolve) => {
+    const finish = () => {
+      const context = read();
+      if (!("calendarId" in context) || !context.calendarId) return;
+      clearTimeout(timer);
+      observer.disconnect();
+      resolve(context);
+    };
+    const observer = new MutationObserver(finish);
+    const timer = setTimeout(() => {
+      observer.disconnect();
+      resolve(read());
+    }, timeoutMs);
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["id"],
+    });
+    finish();
+  });
 }
