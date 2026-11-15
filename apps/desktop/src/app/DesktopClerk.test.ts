@@ -164,6 +164,9 @@ describe("DesktopClerk", () => {
         `setPath:userData:${userData}`,
         "requestSingleInstanceLock",
         "on:second-instance",
+        // Added with the open-file buffering fix: a file opened before configure must not be
+        // dropped, so the listener registers up front like second-instance and open-url.
+        "on:open-file",
         "on:open-url",
         "createClerkBridge",
       ]);
@@ -212,6 +215,47 @@ describe("DesktopClerk", () => {
       );
     },
   );
+
+  it.effect("delivers a file opened before configure instead of dropping it", () => {
+    storageMock.mockReturnValue(storageAdapter);
+    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const received: string[] = [];
+    const recordingWebLinks = DesktopWebLinks.DesktopWebLinks.of({
+      receive: (url: string) =>
+        Effect.sync(() => {
+          received.push(url);
+        }),
+      setRendererReady: () => Effect.void,
+    });
+    const electronApp = {
+      on: (name: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(name, listener);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+
+    return Effect.gen(function* () {
+      const clerk = yield* DesktopClerk.DesktopClerk;
+      // A file handed to the app can arrive before sign-in is configured; it must not be dropped.
+      listeners.get("open-file")?.({ preventDefault: () => undefined }, "/tmp/qa-notice.html");
+      assert.deepEqual(received, []);
+
+      yield* clerk.configure;
+      yield* Effect.yieldNow;
+      assert.deepEqual(received, ["file:///tmp/qa-notice.html"]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronWindow.ElectronWindow, {
+        currentMainOrFirst: Effect.succeedSome({
+          reveal: () => Effect.void,
+        }),
+      } as unknown as ElectronWindow.ElectronWindow["Service"]),
+      Effect.provideService(DesktopWebLinks.DesktopWebLinks, recordingWebLinks),
+    );
+  });
 
   it.effect("delivers each queued startup link once, before later links", () => {
     storageMock.mockReturnValue(storageAdapter);
@@ -366,7 +410,7 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
       }).toString();
       const request = {
         authorizationUrl: authorize.toString(),
-        returnUrl: "https://app.t3.codes/welcome#agents:remote-one",
+        returnUrl: "https://labs.agent-native.com/welcome#agents:remote-one",
         environmentId: EnvironmentId.make("remote-one"),
         instanceId: ProviderInstanceId.make("work"),
         flowId: "flow-one",

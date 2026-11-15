@@ -128,6 +128,42 @@ const makePersistenceHarness = Effect.fn("test.makeShellPersistenceHarness")(fun
 });
 
 describe("environment shell synchronization", () => {
+  it.effect(
+    "retains a hold arriving before its thread and rejects stale approvals in durable replay",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makePersistenceHarness(() => Effect.void);
+        const threadId = ThreadId.make("held-before-shell");
+        const approvals = [{ id: "hold", headline: "Send an email to Steve" }];
+        yield* h.send({ kind: "thread.app-approvals", threadId, approvals }, () => true);
+        const pending = yield* h.send(
+          {
+            kind: "thread.updated",
+            sequence: 2,
+            location: "active",
+            thread: { ...v2ThreadShell, id: threadId },
+          },
+          (snapshot) => snapshot.snapshotSequence === 2,
+        );
+        expect(
+          pending.threads.find((thread) => thread.id === threadId)?.pendingAppActionApprovals,
+        ).toEqual(approvals);
+        yield* h.send({ kind: "thread.app-approvals", threadId, approvals: [] }, () => true);
+        const replayed = yield* h.send(
+          {
+            kind: "thread.updated",
+            sequence: 3,
+            location: "active",
+            thread: { ...v2ThreadShell, id: threadId, pendingAppActionApprovals: approvals },
+          },
+          (snapshot) => snapshot.snapshotSequence === 3,
+        );
+        expect(
+          replayed.threads.find((thread) => thread.id === threadId)?.pendingAppActionApprovals,
+        ).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect.each([
     { bufferSize: Infinity, expectedSequences: [51], existingRows: false },
     { bufferSize: Infinity, expectedSequences: [51], existingRows: true },
@@ -879,6 +915,7 @@ describe("environment shell synchronization", () => {
 
       // Both transports must omit, or omitted children would come back through the socket.
       expect(yield* Queue.take(subscribeInputs)).toMatchObject({
+        appActionApprovals: true,
         afterSequence: 1,
         omitIdleSubagents: true,
         omitOlderSettled: true,

@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+      # Team PRs target team-dmg, not main, and for a pull_request GitHub runs the workflow from the BASE branch. This file asks for Blacksmith runners
+      # (blacksmith-2/4/8vcpu-ubuntu-2404, blacksmith-6vcpu-macos-26) that this repository does not have: with it enabled, all ten of its jobs sat queued
+      # for over an hour on 11-12 PR #363. The repository's required PR check is therefore .github/workflows/pr-required.yml (typecheck on
+      # ubuntu-latest), and this workflow stays disabled until a runner provider is actually configured. The push filter is kept accurate for that day.
+      - team-dmg
 
 permissions:
   contents: read
@@ -110,8 +115,20 @@ jobs:
       - name: Check generated Expo GraphQL operations
         run: vp run --filter t3 generate --check
 
+      # The bundle guard only ever sees the asar, and the deploy configs are not in it: they are Vercel project
+      # configs whose host routes and redirects decide what a deploy would publish. Both named another project's
+      # production hosts until 11/6, so they are scanned here as source, with the same guard and the same rules.
+      - name: Check deploy configs for another project's hosts
+        run: node scripts/brand-url-guard.mjs apps/web/vercel.ts apps/marketing/vercel.ts
+
       - name: Check
         run: vp check
+
+      # agent-native/native's tests were run by nothing: the package script listed 2 of its 65 test files
+      # (local/*.test.ts, audio/*.test.ts) and no CI job ran either kind, so voice setup, meetings surfaces, the calendar
+      # tray, clips, permissions and the computer bridge tests could all break without anything going red.
+      - name: Test agent-native native package
+        run: vp run --filter @agent-native/native test
 
   build:
     permissions:

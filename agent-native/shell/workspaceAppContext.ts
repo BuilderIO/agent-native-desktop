@@ -1,0 +1,36 @@
+// Read rendered identifiers only; never fetch app data to prepare a model turn.
+export function workspaceAppContext() {
+  const timeZone =
+    document
+      .querySelector('[data-time-zone-role="primary"][data-time-zone-track]')
+      ?.getAttribute("data-time-zone-track") ?? undefined;
+  for (const element of document.querySelectorAll('[id^="calendar-agenda-toggle-"]')) {
+    const calendarId = decodeURIComponent(element.id.slice("calendar-agenda-toggle-".length));
+    if (!calendarId.startsWith("gcal_calendar_")) continue;
+    try {
+      const encoded = calendarId
+        .slice("gcal_calendar_".length)
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+      const identity: unknown = JSON.parse(atob(encoded));
+      if (
+        typeof identity !== "object" ||
+        identity === null ||
+        !("accountId" in identity) ||
+        !("calendarId" in identity) ||
+        typeof identity.accountId !== "string" ||
+        identity.accountId !== identity.calendarId
+      )
+        continue;
+      return { calendarId, accountEmail: identity.accountId, ...(timeZone ? { timeZone } : {}) };
+    } catch {
+      continue;
+    }
+  }
+  const teams = [...document.querySelectorAll<HTMLElement>("[data-team-id]")].filter((element) =>
+    element.querySelector('button[aria-controls^="team-sidebar-"][aria-expanded="true"]'),
+  );
+  const teamId = teams[0]?.dataset.teamId;
+  if (teams.length === 1 && teamId) return { teamId };
+  return {};
+}

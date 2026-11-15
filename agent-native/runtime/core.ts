@@ -14,6 +14,35 @@ export type Connection = Readonly<{
   workspaceId: string;
   kind: "hosted" | "local-private";
 }>;
+export const CLIPS_BETA_ORIGIN = "https://beta.clips.agent-native.com";
+export const LABS_ORIGIN = "https://labs.agent-native.com";
+/**
+ * The Clips app base URL for a bound authority, or undefined when it is not a
+ * Clips app: beta gives Clips its own host, while on Labs every app shares one
+ * authority so Clips lives at `/clips`. This is the one place that maps a hosted
+ * authority to the Clips app, so the companion capability stays Clips-only there.
+ */
+export function clipsAppBase(authority: string): string | undefined {
+  if (authority === CLIPS_BETA_ORIGIN) return CLIPS_BETA_ORIGIN;
+  if (authority === LABS_ORIGIN) return `${LABS_ORIGIN}/clips`;
+  return undefined;
+}
+/** True when `url` is the Clips app base or a path below it. */
+export function clipsUrlUnderBase(url: string, base: string): boolean {
+  try {
+    const target = new URL(url);
+    const parsed = new URL(base);
+    const prefix = parsed.pathname.replace(/\/$/, "");
+    return (
+      target.origin === parsed.origin &&
+      !target.username &&
+      !target.password &&
+      (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`))
+    );
+  } catch {
+    return false;
+  }
+}
 export type Identity = Readonly<{
   authority: string;
   workspaceId: string;

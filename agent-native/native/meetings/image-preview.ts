@@ -1,3 +1,4 @@
+import { surfaceStyles } from "./surface-styles.ts";
 import {
   configureMeetingPanel,
   meetingPanelOptions,
@@ -159,7 +160,7 @@ export function bootMeetingImagePreview(options: MeetingImagePreviewOptions) {
             width,
             height,
           });
-          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}img{display:block;width:100%;height:100%;object-fit:contain;border-radius:12px}</style><img alt="Note preview" src="data:image/png;base64,${source}">`;
+          const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>${surfaceStyles}body{padding:0;overflow:hidden}img{display:block;width:100%;height:100%;object-fit:contain;border-radius:12px}</style><img alt="Note preview" src="data:image/png;base64,${source}">`;
           try {
             await view.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
             if (!current()) {

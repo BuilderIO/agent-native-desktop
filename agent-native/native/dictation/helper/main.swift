@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
@@ -6,6 +7,7 @@ import Foundation
 private var tap: CFMachPort?
 private var tapSource: CFRunLoopSource?
 private var fnHeld = false
+private var holdShortcut = HoldShortcutState()
 private var controlHeld = false
 private var pastes = PasteRegistry()
 
@@ -24,21 +26,35 @@ private func stopHotkeys() {
     tap = nil
     tapSource = nil
     fnHeld = false
+    holdShortcut = HoldShortcutState(shortcut: holdShortcut.shortcut)
     controlHeld = false
 }
 
 private let eventCallback: CGEventTapCallBack = { _, type, event, _ in
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        if holdShortcut.held {
+            emit(["event": "hotkeyUp", "hotkey": holdShortcut.shortcut.rawValue])
+            holdShortcut = HoldShortcutState(shortcut: holdShortcut.shortcut)
+        }
         if let port = tap { CGEvent.tapEnable(tap: port, enable: true) }
         return Unmanaged.passUnretained(event)
     }
     let key = event.getIntegerValueField(.keyboardEventKeycode)
+    if type == .flagsChanged || type == .keyDown || type == .keyUp {
+        let kind: HoldKeyEvent.Kind = type == .flagsChanged ? .flags : type == .keyDown ? .down : .up
+        let input = HoldKeyEvent(kind: kind, key: key,
+            fn: event.flags.contains(.maskSecondaryFn), control: event.flags.contains(.maskControl),
+            option: event.flags.contains(.maskAlternate), command: event.flags.contains(.maskCommand),
+            repeatKey: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        if let held = holdShortcut.consume(input) {
+            emit(["event": held ? "hotkeyDown" : "hotkeyUp", "hotkey": holdShortcut.shortcut.rawValue])
+        }
+    }
     if type == .flagsChanged {
         if key == 63 {
             let held = event.flags.contains(.maskSecondaryFn)
             if held != fnHeld {
                 fnHeld = held
-                emit(["event": held ? "hotkeyDown" : "hotkeyUp", "hotkey": "fn"])
             }
         } else if key == 59 || key == 62 {
             let held = event.flags.contains(.maskControl)
@@ -62,19 +78,23 @@ private let eventCallback: CGEventTapCallBack = { _, type, event, _ in
 }
 
 private func setHotkeys(_ id: String, _ value: Any?) {
-    guard let hotkeys = value as? [String], hotkeys.isEmpty || hotkeys == ["fn"] else {
-        fail(id, "Only the Fn hold hotkey is supported"); return
+    guard let hotkeys = value as? [String], hotkeys.isEmpty ||
+        (hotkeys.count == 1 && HoldShortcut(rawValue: hotkeys[0]) != nil) else {
+        fail(id, "Unsupported hold shortcut"); return
     }
-    stopHotkeys()
-    if hotkeys.isEmpty { reply(id, true); return }
+    if hotkeys.isEmpty { stopHotkeys(); reply(id, true); return }
     let mask = (CGEventMask(1) << CGEventType.flagsChanged.rawValue) |
-               (CGEventMask(1) << CGEventType.keyDown.rawValue)
+               (CGEventMask(1) << CGEventType.keyDown.rawValue) |
+               (CGEventMask(1) << CGEventType.keyUp.rawValue)
     guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
                                        options: .listenOnly, eventsOfInterest: mask,
                                        callback: eventCallback, userInfo: nil),
           let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
         fail(id, "Unable to listen for hotkeys; check Input Monitoring permission"); return
     }
+    // Keep the existing binding until its replacement is fully allocated.
+    stopHotkeys()
+    holdShortcut = HoldShortcutState(shortcut: HoldShortcut(rawValue: hotkeys[0])!)
     tap = port
     tapSource = source
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
@@ -226,6 +246,9 @@ private func handle(_ line: String) {
           let id = request["uuid"] as? String, let command = request["command"] as? String else { return }
     switch command {
     case "isReady": reply(id, true)
+    case "listMicrophones":
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+        reply(id, discovery.devices.map { ["id": $0.uniqueID, "name": $0.localizedName] })
     case "getInputMonitoringStatus": reply(id, CGPreflightListenEventAccess())
     case "requestInputMonitoring": reply(id, CGRequestListenEventAccess())
     case "getScreenCaptureStatus": reply(id, CGPreflightScreenCaptureAccess())

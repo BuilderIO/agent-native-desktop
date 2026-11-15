@@ -12,14 +12,16 @@ import { HostedEmptyState } from "../components/HostedEmptyState";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { resolveEmptyWorkspaceHome } from "../lib/emptyWorkspaceHome";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
   useProjects,
   useVisibleThreadShells,
 } from "../state/entities";
-import { useEnvironments } from "../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -43,6 +45,11 @@ function IndexDraftLanding() {
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { scratchEnvironmentId, openScratchProject } = useScratchProject();
+  const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
+  const scratchRequestedRef = useRef<string | null>(null);
+  const [scratchFailed, setScratchFailed] = useState(false);
 
   const mostRecentProject =
     sortScopedProjectsForSidebar(
@@ -74,6 +81,30 @@ function IndexDraftLanding() {
       });
   }, [attempt, handleNewThread, mostRecentProject]);
 
+  const emptyHome = resolveEmptyWorkspaceHome({
+    bootstrapped,
+    scratchEnvironmentId: scratchTargetEnvironmentId,
+    scratchFailed,
+  });
+  const shouldOpenScratch = mostRecentProject === null && emptyHome === "open-scratch";
+
+  // Nothing to open yet: create the no-project workspace and let the effect above start its draft.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one scratch project per environment; the draft effect opens it once it exists
+  useEffect(() => {
+    if (
+      !shouldOpenScratch ||
+      scratchTargetEnvironmentId === null ||
+      scratchRequestedRef.current === scratchTargetEnvironmentId ||
+      !isStillOnIndex()
+    ) {
+      return;
+    }
+    scratchRequestedRef.current = scratchTargetEnvironmentId;
+    void openScratchProject(scratchTargetEnvironmentId).then((project) => {
+      if (project === null) setScratchFailed(true);
+    });
+  }, [shouldOpenScratch, openScratchProject, scratchTargetEnvironmentId]);
+
   if (mostRecentProject !== null) {
     return startState.failed ? (
       <DraftStartError
@@ -87,7 +118,7 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  return emptyHome === "add-project" ? <NoProjectsHero /> : null;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

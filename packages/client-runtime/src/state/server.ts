@@ -852,6 +852,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly omitRefreshedProviders?: boolean;
   },
 ) {
+  const unsupportedApprovalSessions = new WeakSet<RpcSession>();
   const configScheduler = createAtomCommandScheduler();
   const updateScheduler = createAtomCommandScheduler();
   const configConcurrency = {
@@ -1362,6 +1363,30 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    appActionApprovals: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:app-action-approvals",
+      tag: WS_METHODS.appActionApprovalsList,
+      idleTtlMs: 0,
+      execute: Effect.fn("Server.appActionApprovals")(function* (input) {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
+        if (session && unsupportedApprovalSessions.has(session)) return [];
+        return yield* request(WS_METHODS.appActionApprovalsList, input).pipe(
+          Effect.catchCause((cause) => {
+            if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
+            const error = Cause.squash(cause);
+            const message = error instanceof Error ? error.message : error;
+            if (session && message === `Unknown request tag: ${WS_METHODS.appActionApprovalsList}`)
+              unsupportedApprovalSessions.add(session);
+            return Effect.succeed([]);
+          }),
+        );
+      }),
+    }),
+    decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:decide-app-action-approval",
+      tag: WS_METHODS.appActionApprovalDecide,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,
@@ -1569,6 +1594,16 @@ export function createServerEnvironmentAtoms<R, E>(
               : Result.failVoid,
           ),
         ),
+    }),
+    connectBuilder: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:connect-builder",
+      tag: WS_METHODS.providerBuilderConnect,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    disconnectBuilder: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:disconnect-builder",
+      tag: WS_METHODS.providerBuilderDisconnect,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
     consumeResetCredit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:consume-reset-credit",

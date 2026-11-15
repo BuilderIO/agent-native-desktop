@@ -2,7 +2,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { createLocalVoiceEngine } from "./local.ts";
+import { createLocalVoiceEngine, wrapPcmAudio } from "./local.ts";
 
 const dirs: string[] = [];
 const engines: ReturnType<typeof createLocalVoiceEngine>[] = [];
@@ -117,6 +117,38 @@ it("cancels a request even if model resolution ignores its signal", async () => 
   );
   for (let i = 0; i < 20; i++) await Promise.resolve();
   expect(outcome).toBe("rejected");
+});
+
+it("wraps raw pcm in a float32 wav container", () => {
+  const wav = wrapPcmAudio(Buffer.alloc(4), 16_000, 1);
+  expect(wav.length).toBe(48);
+  expect(wav.subarray(0, 4).toString("ascii")).toBe("RIFF");
+  expect(wav.readUInt16LE(20)).toBe(3);
+  expect(wav.readUInt16LE(22)).toBe(1);
+  expect(wav.readUInt32LE(24)).toBe(16_000);
+  expect(wav.readUInt32LE(40)).toBe(4);
+});
+
+it("transcribes raw pcm bytes by writing a temporary wav", async () => {
+  const instance = engine(await fixture());
+  expect(instance.busy()).toBe(false);
+  await expect(
+    instance.transcribeBytes(
+      { audio: Buffer.alloc(8), format: "pcm", sampleRate: 16_000, channels: 1, language: "en" },
+      signal(),
+    ),
+  ).resolves.toBe("result");
+  expect(instance.busy()).toBe(false);
+});
+
+it("rejects raw pcm without a sample rate", async () => {
+  const instance = engine(await fixture());
+  await expect(
+    instance.transcribeBytes(
+      { audio: Buffer.alloc(4), format: "pcm", channels: 1, language: "en" },
+      signal(),
+    ),
+  ).rejects.toThrow();
 });
 
 it("rejects pending warm when disposed during model resolution", async () => {

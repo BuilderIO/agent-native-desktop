@@ -1,3 +1,5 @@
+import { AppToolDisclosure } from "./AppToolDisclosure";
+export { AppToolDisclosure } from "./AppToolDisclosure";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import {
@@ -12,6 +14,7 @@ import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
+import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -93,7 +96,7 @@ function StructuredValue({
   );
 }
 
-function useFetchedTurnItem(
+function useResolvedTurnItem(
   projectedItem: OrchestrationV2ProjectedTurnItem,
   environmentId: EnvironmentId,
   source: TurnItemSource | undefined,
@@ -114,6 +117,21 @@ function useFetchedTurnItem(
   );
   const fetchedItem = detail.data?.item;
   const item = fetchedItem?.type === wireItem.type ? fetchedItem : wireItem;
+  return { item, wireItem, fetches, detail };
+}
+
+function useFetchedTurnItem(
+  projectedItem: OrchestrationV2ProjectedTurnItem,
+  environmentId: EnvironmentId,
+  source: TurnItemSource | undefined,
+  skip = false,
+) {
+  const { item, wireItem, fetches, detail } = useResolvedTurnItem(
+    projectedItem,
+    environmentId,
+    source,
+    skip,
+  );
   return {
     item,
     output: {
@@ -226,7 +244,40 @@ function ToolCallBody(
   );
 }
 
+export function AppToolInspector({
+  summary,
+  showTitle = true,
+  ...props
+}: V2ItemInspectorProps & {
+  readonly summary: NonNullable<ReturnType<typeof describeAppTool>>;
+  readonly showTitle?: boolean;
+}) {
+  const { item } = useResolvedTurnItem(props.projectedItem, props.environmentId, props.source);
+  const fetchedSummary =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
+  return (
+    <AppToolDisclosure summary={fetchedSummary ?? summary} showTitle={showTitle}>
+      <RawV2ItemInspector {...props} />
+    </AppToolDisclosure>
+  );
+}
+
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
+  const item = props.projectedItem.item;
+  const summary =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
+  return summary ? (
+    <AppToolInspector key={item.id} {...props} summary={summary} />
+  ) : (
+    <RawV2ItemInspector {...props} />
+  );
+});
+
+const RawV2ItemInspector = memo(function RawV2ItemInspector(props: V2ItemInspectorProps) {
   // Command rows stream their output, including the final output, from the server.
   const environmentStreamsOutput = useCommandOutputStreaming(props.environmentId);
   const streamsOutput =

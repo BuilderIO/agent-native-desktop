@@ -89,6 +89,8 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly interactionMode: ProviderInteractionMode;
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  /** The workspace app this thread was started from (Steve 11/4 per-app chats); null/absent = plain. */
+  readonly originApp?: string | null;
 }
 
 export interface ThreadCommandInput extends CommandMetadata {
@@ -166,6 +168,8 @@ interface StartThreadBootstrap {
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
+    /** The workspace app this draft was started beside, carried onto the thread it launches. */
+    readonly originApp?: string | null;
   };
   readonly prepareWorktree?: {
     readonly requireWorktree?: boolean;
@@ -472,6 +476,9 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     commandId: yield* allocateCommandId(input),
     createdBy: "user",
     creationSource: input.creationSource ?? "web",
+    ...(input.originApp === undefined || input.originApp === null
+      ? {}
+      : { originApp: input.originApp }),
     threadId: input.threadId,
     projectId: input.projectId,
     title: input.title,
@@ -786,6 +793,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       threadId: input.threadId,
       ...(bootstrap === undefined ? { reuseExistingThread: true } : {}),
       projectId: thread.projectId,
+      ...(bootstrap?.originApp == null ? {} : { originApp: bootstrap.originApp }),
       title: input.titleSeed ?? thread.title,
       generateTitle: input.titleSeed !== undefined,
       modelSelection: input.modelSelection ?? thread.modelSelection,

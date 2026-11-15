@@ -966,6 +966,22 @@ describe("PreviewManager", () => {
         expect(focus).toHaveBeenCalledOnce();
         expect(send).toHaveBeenCalledTimes(2);
         send.mockClear();
+        preventDefault.mockClear();
+        yield* manager.setForwardedShortcuts([
+          { command: "workspaceApp.toggleChat", shortcut: parseKeybindingShortcut("mod+.")! },
+        ]);
+        beforeInput({ preventDefault } as never, { ...key, key: ".", shift: false } as never);
+        expect(preventDefault).toHaveBeenCalledOnce();
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+          "desktop:menu-action",
+          "workspaceApp.toggleChat",
+        );
+        yield* manager.setForwardedShortcuts([]);
+        preventDefault.mockClear();
+        send.mockClear();
+        beforeInput({ preventDefault } as never, { ...key, key: ".", shift: false } as never);
+        expect(preventDefault).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
         yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
         Object.assign(newer.webContents, { focusedFrame: null });

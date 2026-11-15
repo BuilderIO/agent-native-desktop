@@ -6,6 +6,32 @@ import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
+  it.each([
+    ["appActionApproval.list", { threadId: "thread-1" }],
+    [
+      "appActionApproval.decide",
+      {
+        threadId: "thread-1",
+        id: "approval-1",
+        app: "calendar",
+        tool: "invite-event-participants",
+        arguments: {
+          eventId: "demo-nonexistent-event-000",
+          emails: ["sewell.steve@gmail.com"],
+          sendUpdates: "all",
+        },
+        decision: "deny",
+      },
+    ],
+  ])("registers %s for thread-scoped approval cards", (tag, payload) => {
+    const request = WsRpcGroup.requests.get(tag);
+    expect(request, `${tag} is not registered`).toBeDefined();
+    if (request === undefined) return;
+    const decode = Schema.decodeUnknownExit(request.payloadSchema);
+    expect(Exit.isSuccess(decode(payload))).toBe(true);
+    expect(Exit.isFailure(decode({ ...payload, threadId: undefined }))).toBe(true);
+  });
+
   it("rejects server-internal commands sent to dispatchCommand", () => {
     const dispatchCommand = WsRpcGroup.requests.get(ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
     if (dispatchCommand === undefined) throw new Error("dispatchCommand is not registered");

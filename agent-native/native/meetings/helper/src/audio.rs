@@ -3,6 +3,7 @@ use crate::capture_audio_bus::{
 };
 use crate::chunk_audio::{pcm_spec, ChunkSink, PcmConverter};
 use crate::echo_guard::EchoGuard;
+use crate::meeting_levels::{MeetingAudioLevels, MeetingLevels};
 use crate::system_audio::macos::{self, RawSckAudioCapture};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
@@ -20,6 +21,20 @@ fn level_source(source: &str) -> &str {
     } else {
         source
     }
+}
+
+fn levels_event(levels: MeetingAudioLevels) -> Value {
+    json!({
+        "jsonrpc":"2.0",
+        "method":"capture.audio.levels",
+        "params":{
+            "microphone":levels.microphone_rms,
+            "system":levels.system_rms,
+            "systemEnabled":levels.system_enabled,
+            "microphoneMuted":levels.microphone_muted,
+            "systemMuted":levels.system_muted
+        }
+    })
 }
 
 struct Sink {
@@ -187,13 +202,23 @@ pub(crate) fn start(
             None
         };
         let guard = Arc::new(EchoGuard::new());
+        let levels = Arc::new(Mutex::new(MeetingLevels::new(capture_system)));
         let mic_sink = microphone.clone();
         let mic_guard = guard.clone();
         let mic_event = event.clone();
+        let mic_levels = levels.clone();
+        let mic_levels_event = event.clone();
         let mut_mic_window = Arc::new(Mutex::new(Vec::<f32>::new()));
         let microphone_callback: AudioCallback = Arc::new(move |samples, rate| {
             if let Ok(mut sink) = mic_sink.lock() {
                 sink.push(samples);
+            }
+            let windows = mic_levels
+                .lock()
+                .map(|mut state| state.push_microphone(samples, rate))
+                .unwrap_or_default();
+            for levels in windows {
+                mic_levels_event(levels_event(levels));
             }
             if (rate - 48_000.0).abs() < 1.0 {
                 if let Ok(mut window) = mut_mic_window.lock() {
@@ -214,11 +239,20 @@ pub(crate) fn start(
         });
         let system_sink = system.clone();
         let system_guard = guard.clone();
+        let system_levels = levels.clone();
+        let system_levels_event = event.clone();
         let system_callback: Option<AudioCallback> = system_sink.map(|sink| {
             Arc::new(move |samples: &[f32], rate: f64| {
                 system_guard.note_playback(samples, rate);
                 if let Ok(mut sink) = sink.lock() {
                     sink.push(samples);
+                }
+                let windows = system_levels
+                    .lock()
+                    .map(|mut state| state.push_system(samples, rate))
+                    .unwrap_or_default();
+                for levels in windows {
+                    system_levels_event(levels_event(levels));
                 }
             }) as AudioCallback
         });
@@ -424,6 +458,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn paired_level_event_uses_the_bounded_native_protocol_shape() {
+        let event = levels_event(MeetingAudioLevels {
+            microphone_rms: 0.25,
+            system_rms: 0.5,
+            system_enabled: true,
+            microphone_muted: None,
+            system_muted: None,
+        });
+        assert_eq!(event["method"], "capture.audio.levels");
+        assert_eq!(event["params"]["microphone"], 0.25);
+        assert_eq!(event["params"]["system"], 0.5);
+        assert_eq!(event["params"]["systemEnabled"], true);
+        assert_eq!(event["params"]["microphoneMuted"], Value::Null);
+        assert_eq!(event["params"]["systemMuted"], Value::Null);
+        assert!(event["params"].get("recordingId").is_none());
+    }
+
     #[test]
     fn pcm_is_finalized_to_a_private_wav_file() {
         let path = std::env::temp_dir().join(format!("capture-sink-{}.wav", std::process::id()));

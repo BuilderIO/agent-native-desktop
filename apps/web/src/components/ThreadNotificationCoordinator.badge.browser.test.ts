@@ -114,6 +114,7 @@ const thread = {
   title: "Test thread",
   archivedAt: null as string | null,
   hasPendingApprovals: false,
+  pendingAppActionApprovals: [] as { id: string; headline: string; preCleared?: boolean }[],
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
   session: null as { status: string } | null,
@@ -158,6 +159,7 @@ function toV2ThreadShell(input: typeof thread) {
       : input.hasPendingApprovals
         ? { id: input.pendingRequestId, kind: "command", createdAt: SHELL_NOW }
         : null,
+    pendingAppActionApprovals: input.pendingAppActionApprovals,
     latestVisibleMessage: null,
     latestUserMessageAt: null,
     hasActionableProposedPlan: false,
@@ -259,6 +261,34 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     expect(notification.close).toHaveBeenCalled();
   },
 );
+
+it("notifies once per app hold with its friendly headline and closes resolved notifications", async () => {
+  await using app = setup();
+  app.start();
+  const first = { id: "hold-1", headline: "Send an email to Steve" };
+  const second = { id: "hold-2", headline: "Delete this note" };
+  state.shells.set("one", shell({ pendingAppActionApprovals: [{ ...first, preCleared: true }] }));
+  expect(state.sound).not.toHaveBeenCalled();
+  expect(state.toast).not.toHaveBeenCalled();
+  state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
+  state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
+  expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([first.headline]);
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  state.shells.set("one", shell({ pendingAppActionApprovals: [first, second] }));
+  expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([
+    first.headline,
+    second.headline,
+  ]);
+  state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
+  expect(TestNotification.sent[1]!.close).toHaveBeenCalled();
+  expect(TestNotification.sent).toHaveLength(2);
+  state.shells.set("one", shell());
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+  state.shells.set("one", shell({ pendingAppActionApprovals: [second] }));
+  state.shells.set("one", { status: "live", snapshot: Option.some({ threads: [] }) });
+  expect(TestNotification.sent.at(-1)!.close).toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
 
 it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   "notifies once per %s request, not again as queued runs start behind it",

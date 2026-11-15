@@ -1,4 +1,7 @@
+// @effect-diagnostics globalTimers:off nodeBuiltinImport:off -- the proof harness schedules retries and reads argv outside the Effect runtime.
 import { app, BrowserWindow, globalShortcut } from "electron";
+
+import { proofProjectActivationRequest, proofProjectRoot } from "./proofProject";
 import * as NodeInspector from "node:inspector";
 
 const accelerator = "CommandOrControl+Alt+Shift+F11";
@@ -145,6 +148,27 @@ export function installMainHarness(): void {
   };
   app.once("before-quit", cleanup);
   app.once("will-quit", cleanup);
+  // A proof launch that names a project folder asks the renderer to open it through the app's
+  // OWN activation path - the same request a Finder "open with" or a deep link produces - so a
+  // proof profile can reach thread-level rows without a native folder picker.
+  const proofProject = proofProjectRoot(process.argv, require("node:fs"));
+  if (proofProject !== null) {
+    void app.whenReady().then(async () => {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window === undefined) continue;
+        window.webContents.send(
+          "desktop:app-activation-request",
+          proofProjectActivationRequest(
+            `proof-project-${attempt}`,
+            proofProject,
+            require("node:os").platform(),
+          ),
+        );
+      }
+    });
+  }
   void app
     .whenReady()
     .then(() => {

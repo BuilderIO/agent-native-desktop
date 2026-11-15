@@ -17,7 +17,7 @@ mod chunk_audio;
 #[cfg(target_os = "macos")]
 mod echo_guard;
 #[cfg(target_os = "macos")]
-mod eventkit;
+mod meeting_levels;
 #[cfg(target_os = "macos")]
 mod meetings;
 #[cfg(target_os = "macos")]
@@ -47,6 +47,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(target_os = "macos")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_MESSAGE_BYTES: u64 = 64 * 1024;
 type Client = Arc<Mutex<UnixStream>>;
@@ -198,6 +200,8 @@ mod voice_arm_guard_tests {
             stop_error: None,
             _lease: None,
         })));
+        let level = voice_level(&state, &other).unwrap_err();
+        assert_eq!(level["message"], "capture belongs to another connection");
         let mark = voice_mark(&state, &other).unwrap_err();
         let unmark = voice_unmark(&state, &other).unwrap_err();
         let stop = voice_stop(&state, &other).unwrap_err();
@@ -246,6 +250,7 @@ fn dispatch(
         "capture.audio.stop" => stop_audio(state, owner),
         "capture.voice.arm" => guard_voice_arm(fake_capture, || voice_arm(state, owner, &request)),
         "capture.voice.mark" => voice_mark(state, owner),
+        "capture.voice.level" => voice_level(state, owner),
         "capture.voice.unmark" => voice_unmark(state, owner),
         "capture.voice.start" => voice_start(state, owner, &request),
         "capture.voice.stop" => voice_stop(state, owner),
@@ -321,13 +326,23 @@ fn update_meeting_calendar(watcher: &mut WatcherState, request: &Value) -> Resul
         .ok_or_else(
             || json!({"code":-32602,"message":"meetings must be an array of at most 200 items"}),
         )?;
+    let lead_seconds = match request
+        .get("params")
+        .and_then(|p| p.get("notificationLeadSeconds"))
+    {
+        None => 60,
+        Some(value) => value
+            .as_i64()
+            .filter(|value| [0, 60, 300, 600].contains(value))
+            .ok_or_else(|| json!({"code":-32602,"message":"invalid notification lead time"}))?,
+    };
     let meetings = serde_json::from_value(Value::Array(events.clone()))
         .map_err(|_| json!({"code":-32602,"message":"invalid meetings"}))?;
     let watcher = watcher
         .as_ref()
         .ok_or_else(|| json!({"code":-32000,"message":"meeting detection not active"}))?;
     watcher
-        .update_calendar(owner.to_string(), meetings)
+        .update_calendar(owner.to_string(), meetings, lead_seconds)
         .map_err(|message| json!({"code":-32603,"message":message}))?;
     Ok(json!({"updated":true}))
 }
@@ -352,30 +367,12 @@ fn remove_meeting_calendar(_: &mut WatcherState, _: &Value) -> Result<Value, Val
 }
 
 fn calendar_status() -> Value {
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::permission_state();
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<&str, String> = Err("Calendar requires macOS".into());
-    match result {
-        Ok(permission) => {
-            json!({"status":"ok", "granted":permission == "granted", "permission":permission})
-        }
-        Err(reason) => json!({"status":"unavailable", "reason":reason}),
-    }
+    // Older clients must never fall back to an OS calendar or mistake this for a grant.
+    json!({"status":"unavailable", "granted":false, "reason":"Connect a calendar provider in your workspace"})
 }
 
 fn calendar_request_access() -> Value {
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::request_access_impl();
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<bool, String> = Err("Calendar requires macOS".into());
-    match result {
-        Ok(true) => json!({"status":"ok"}),
-        Ok(false) => {
-            json!({"status":"unavailable", "kind":"denied", "reason":"Calendar access denied"})
-        }
-        Err(reason) => json!({"status":"unavailable", "reason":reason}),
-    }
+    calendar_status()
 }
 
 fn calendar_list(request: &Value) -> Result<Value, Value> {
@@ -385,14 +382,10 @@ fn calendar_list(request: &Value) -> Result<Value, Value> {
         .and_then(Value::as_u64)
         .filter(|hours| (1..=720).contains(hours))
         .ok_or_else(|| json!({"code":-32602,"message":"withinHours must be between 1 and 720"}))?;
-    #[cfg(target_os = "macos")]
-    let result = eventkit::macos::list_events_impl(hours as u32);
-    #[cfg(not(target_os = "macos"))]
-    let result: Result<Vec<Value>, String> = {
-        let _ = hours;
-        Err("Calendar requires macOS".into())
-    };
-    Ok(calendar_result(result))
+    let _ = hours;
+    Ok(calendar_result::<Value>(Err(
+        "Connect a calendar provider in your workspace".into(),
+    )))
 }
 
 fn calendar_result<T: serde::Serialize>(result: Result<Vec<T>, String>) -> Value {
@@ -400,6 +393,50 @@ fn calendar_result<T: serde::Serialize>(result: Result<Vec<T>, String>) -> Value
         Ok(events) => json!({"status":"ok", "events":events}),
         Err(reason) => json!({"status":"unavailable", "reason":reason}),
     }
+}
+
+fn bind_meeting_levels_recording_id(
+    mut message: Value,
+    recording_id: Option<&str>,
+) -> Option<Value> {
+    if message.get("method").and_then(Value::as_str) != Some("capture.audio.levels") {
+        return Some(message);
+    }
+    let recording_id = recording_id?;
+    let params = message.get_mut("params")?.as_object_mut()?;
+    params.insert("recordingId".into(), json!(recording_id));
+    Some(message)
+}
+
+#[cfg(target_os = "macos")]
+fn requested_recording_id(request: &Value) -> Result<Option<String>, Value> {
+    match request
+        .get("params")
+        .and_then(|params| params.get("recordingId"))
+    {
+        None => Ok(None),
+        Some(Value::String(id)) if valid_recording_id(id) => Ok(Some(id.clone())),
+        Some(_) => Err(json!({"code":-32602,"message":"invalid recording ID"})),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn valid_recording_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.len() != 36
+        || bytes[8] != b'-'
+        || bytes[13] != b'-'
+        || bytes[18] != b'-'
+        || bytes[23] != b'-'
+    {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(index, byte)| match index {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        14 => *byte == b'4',
+        19 => matches!(*byte, b'8' | b'9' | b'a' | b'b'),
+        _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(byte),
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -410,6 +447,7 @@ fn start_audio(
     owner: &Arc<()>,
     fake_capture: bool,
 ) -> Result<Value, Value> {
+    let recording_id = requested_recording_id(request)?;
     let directory = request
         .get("params")
         .and_then(|p| p.get("outputDir"))
@@ -447,7 +485,13 @@ fn start_audio(
             }
         }
     });
+    let event_recording_id = recording_id.clone();
     let event = Arc::new(move |message| {
+        let Some(message) =
+            bind_meeting_levels_recording_id(message, event_recording_id.as_deref())
+        else {
+            return;
+        };
         let _ = tx.try_send(message);
     });
     #[cfg(feature = "fake-capture")]
@@ -462,6 +506,14 @@ fn start_audio(
         audio::start(Path::new(directory), capture_system, chunked, event)
     };
     let capture = capture.map_err(|message| json!({"code":-32000,"message":message}))?;
+    // This is the helper's acknowledgement-time wall clock, recorded only
+    // after audio::start has successfully returned. It is not sample PTS.
+    // A clock read failure must not invalidate an already-running capture.
+    let capture_started_at_unix_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+        .filter(|timestamp| (1..=9_007_199_254_740_991).contains(timestamp));
     let handles = capture.handles();
     *active = Some(Session {
         owner: owner.clone(),
@@ -470,7 +522,11 @@ fn start_audio(
         stop_error: None,
         _lease: lease,
     });
-    Ok(json!({"handles":handles}))
+    let mut result = json!({"handles":handles});
+    if let Some(timestamp) = capture_started_at_unix_ms {
+        result["captureStartedAtUnixMs"] = json!(timestamp);
+    }
+    Ok(result)
 }
 
 #[cfg(target_os = "macos")]
@@ -531,7 +587,16 @@ fn voice_arm(state: &State, owner: &Arc<()>, request: &Value) -> Result<Value, V
     if active.is_some() {
         return Err(voice_error("capture already active"));
     }
-    let voice = voice_preroll::VoiceCapture::arm(Path::new(root)).map_err(voice_error)?;
+    let device = match request.get("params").and_then(|p| p.get("microphoneId")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value))
+            if !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control) =>
+        {
+            Some(value.as_str())
+        }
+        _ => return Err(json!({"code":-32602,"message":"invalid microphone selection"})),
+    };
+    let voice = voice_preroll::VoiceCapture::arm(Path::new(root), device).map_err(voice_error)?;
     *active = Some(Session {
         owner: owner.clone(),
         capture: None,
@@ -559,6 +624,15 @@ fn with_voice<T>(
         .as_mut()
         .ok_or_else(|| voice_error("audio capture active"))?;
     f(voice).map_err(voice_error)
+}
+#[cfg(target_os = "macos")]
+fn voice_level(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
+    let level = with_voice(state, owner, |voice| voice.level())?;
+    Ok(json!({"level":level}))
+}
+#[cfg(not(target_os = "macos"))]
+fn voice_level(_: &State, _: &Arc<()>) -> Result<Value, Value> {
+    Err(json!({"code":-32000,"message":"voice capture is unavailable"}))
 }
 #[cfg(target_os = "macos")]
 fn voice_mark(state: &State, owner: &Arc<()>) -> Result<Value, Value> {
@@ -766,12 +840,17 @@ mod detection_tests {
 mod calendar_tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn helper_calendar_status_has_usage_descriptions() {
+    fn helper_calendar_endpoints_never_request_or_grant_local_access() {
         let status = calendar_status();
-        assert_eq!(status["status"], "ok");
-        assert!(status["granted"].is_boolean());
+        assert_eq!(status["status"], "unavailable");
+        assert_eq!(status["granted"], false);
+        assert_eq!(calendar_request_access(), status);
+        let listed = calendar_list(&json!({"params":{"withinHours":24}})).unwrap();
+        assert_eq!(listed["status"], "unavailable");
+        assert!(listed.get("events").is_none());
+        assert_eq!(listed["reason"], status["reason"]);
+        assert!(calendar_list(&json!({"params":{"withinHours":0}})).is_err());
     }
 
     #[test]
@@ -786,6 +865,66 @@ mod calendar_tests {
             calendar_result::<Value>(Ok(vec![])),
             json!({"status":"ok", "events":[]})
         );
+    }
+}
+
+#[cfg(test)]
+mod meeting_levels_protocol_tests {
+    use super::*;
+
+    fn levels_event() -> Value {
+        json!({
+            "jsonrpc":"2.0",
+            "method":"capture.audio.levels",
+            "params":{
+                "microphone":0.25,
+                "system":0.5,
+                "systemEnabled":true,
+                "microphoneMuted":null,
+                "systemMuted":null
+            }
+        })
+    }
+
+    #[test]
+    fn paired_levels_are_bound_to_the_validated_recording_id() {
+        let id = "00000000-0000-4000-8000-000000000001";
+        let message = bind_meeting_levels_recording_id(levels_event(), Some(id)).unwrap();
+        assert_eq!(message["params"]["recordingId"], id);
+    }
+
+    #[test]
+    fn legacy_requests_suppress_paired_levels_but_keep_old_events() {
+        assert!(bind_meeting_levels_recording_id(levels_event(), None).is_none());
+        let peak = json!({
+            "jsonrpc":"2.0",
+            "method":"capture.audio.level",
+            "params":{"source":"microphone","level":0.5}
+        });
+        assert_eq!(
+            bind_meeting_levels_recording_id(peak.clone(), None),
+            Some(peak)
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn optional_recording_id_accepts_the_router_uuid_shape_and_rejects_other_values() {
+        let id = "00000000-0000-4000-8000-000000000001";
+        assert_eq!(
+            requested_recording_id(&json!({"params":{"recordingId":id}})).unwrap(),
+            Some(id.into())
+        );
+        assert_eq!(requested_recording_id(&json!({"params":{}})).unwrap(), None);
+        for value in [
+            json!("00000000-0000-4000-7000-000000000001"),
+            json!("00000000-0000-3000-8000-000000000001"),
+            json!("00000000-0000-4000-8000-00000000000A"),
+            json!(42),
+            Value::Null,
+        ] {
+            assert!(requested_recording_id(&json!({"params":{"recordingId":value}})).is_err());
+        }
     }
 }
 

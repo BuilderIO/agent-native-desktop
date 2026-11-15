@@ -2943,3 +2943,24 @@ it.effect("replays an accepted send after the project disables the instance", ()
     }
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerFiles)));
 });
+
+it.effect(
+  "keeps the app a launch was started from, so an app chat's thread stays that app's",
+  () => {
+    // Steve 11/4 per-app chats: a draft started beside Mail carries originApp, and the first send
+    // launches the thread - the app has to survive that launch or the row can never show "Mail".
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const result = yield* launches.launch({
+        ...launchInput({
+          command: "command:origin-app",
+          thread: "thread:origin-app",
+          message: "Reply",
+        }),
+        originApp: '["beta","mail"]',
+      });
+      assert.equal(result.projection.thread.originApp, '["beta","mail"]');
+    }).pipe(Effect.provide(harness.layer));
+  },
+);

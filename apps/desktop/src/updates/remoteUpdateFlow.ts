@@ -32,7 +32,7 @@ function isInstallableDesktopUpdateState(state: DesktopUpdateState): boolean {
 export function nextRemoteDesktopUpdateStep(
   state: DesktopUpdateState,
   attempts: RemoteDesktopUpdateAttempts,
-  disabledReason: string | null,
+  disabledReason: string | null, // placeholder-row: UB-desktop-15 owner=t3-integrate eta=11/07 - same plumbing on the remote update step machine
 ): RemoteDesktopUpdateStep {
   if (!state.enabled || state.status === "disabled") {
     return {
