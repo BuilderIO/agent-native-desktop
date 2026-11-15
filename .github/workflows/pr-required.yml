@@ -61,8 +61,7 @@ jobs:
 
       - name: Typecheck the server
         working-directory: src
-        # The repo typechecks with effect-tsgo now; `tsc` is no longer installed, so the old
-        # invocation failed in 0.1 s without a diagnostic. Run the package's own script.
+        # The repo typechecks with effect-tsgo; `tsc` is no longer installed, so the old invocation failed in 0.1 s without a diagnostic.
         run: pnpm --filter t3 run typecheck
 
       - name: Typecheck the web UI
