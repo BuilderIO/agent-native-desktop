@@ -94,6 +94,19 @@ const DesktopUpdateInstallRecord = Schema.fromJsonString(
 );
 const decodeInstallRecord = Schema.decodeUnknownEffect(DesktopUpdateInstallRecord);
 const encodeInstallRecord = Schema.encodeEffect(DesktopUpdateInstallRecord);
+const encodeUpdateStatus = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      installedVersion: Schema.String,
+      buildTime: Schema.NullOr(Schema.String),
+      downloadedVersion: Schema.NullOr(Schema.String),
+      pendingSince: Schema.NullOr(Schema.String),
+      pendingMs: Schema.Number,
+      checkedAt: Schema.NullOr(Schema.String),
+      reportedAt: Schema.String,
+    }),
+  ),
+);
 
 const decodeAppUpdateYmlConfig = Schema.decodeUnknownEffect(AppUpdateYmlConfig);
 const decodeUpdateInfo = Schema.decodeUnknownEffect(UpdateInfo);
@@ -422,6 +435,40 @@ export const make = Effect.gen(function* () {
   const stateChanges = yield* PubSub.sliding<DesktopUpdateState>(16);
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
   const stateMutex = yield* Semaphore.make(1);
+  const pendingDownloadRef = yield* Ref.make<{
+    readonly version: string;
+    readonly at: number;
+  } | null>(null);
+  const statusPath = environment.path.join(environment.stateDir, "updates-status.json");
+  const writeUpdateStatus = Effect.gen(function* () {
+    const state = yield* Ref.get(updateStateRef);
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const previous = yield* Ref.get(pendingDownloadRef);
+    const pending =
+      state.downloadedVersion === null
+        ? null
+        : previous?.version === state.downloadedVersion
+          ? previous
+          : { version: state.downloadedVersion, at: nowMs };
+    yield* Ref.set(pendingDownloadRef, pending);
+    const contents = yield* encodeUpdateStatus({
+      installedVersion: environment.appVersion,
+      buildTime: environment.appBuiltAt ?? null,
+      downloadedVersion: state.downloadedVersion,
+      pendingSince: pending === null ? null : DateTime.formatIso(DateTime.makeUnsafe(pending.at)),
+      pendingMs: pending === null ? 0 : Math.max(0, nowMs - pending.at),
+      checkedAt: state.checkedAt,
+      reportedAt: DateTime.formatIso(now),
+    });
+    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+    yield* fileSystem.writeFileString(`${statusPath}.tmp`, contents);
+    yield* fileSystem.rename(`${statusPath}.tmp`, statusPath);
+  }).pipe(
+    Effect.catch((error) =>
+      logUpdaterWarning("Could not write desktop update status.", { errorTag: error._tag }),
+    ),
+  );
 
   const emitState = Ref.get(updateStateRef).pipe(
     Effect.flatMap((state) => electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, state)),
@@ -430,7 +477,10 @@ export const make = Effect.gen(function* () {
   const setState = (state: DesktopUpdateState): Effect.Effect<void> =>
     stateMutex
       .withPermits(1)(
-        Ref.set(updateStateRef, state).pipe(Effect.andThen(PubSub.publish(stateChanges, state))),
+        Ref.set(updateStateRef, state).pipe(
+          Effect.andThen(PubSub.publish(stateChanges, state)),
+          Effect.andThen(writeUpdateStatus),
+        ),
       )
       .pipe(Effect.andThen(emitState));
 
@@ -944,6 +994,7 @@ export const make = Effect.gen(function* () {
   const autoApply = Effect.scoped(
     Effect.gen(function* () {
       const state = yield* Ref.get(updateStateRef);
+      if (state.downloadedVersion !== null) yield* stateMutex.withPermits(1)(writeUpdateStatus);
       if (
         state.status !== "downloaded" ||
         state.downloadedVersion === null ||
