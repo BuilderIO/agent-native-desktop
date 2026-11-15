@@ -223,7 +223,7 @@ yellow `!`". Nothing in the helper or the app noticed.
 
 Now the helper watches the frames its own handlers receive (`helper/src/audio.rs`, `spawn_stall_watch`): a live capture
 produces frames continuously, silence included, so a gap of 12 s means the stream itself stopped. It logs
-`capture stalted: no audio frames for Ns` on stderr and emits one `capture.audio.stalled` notification, re-arming per
+`capture stalled: no audio frames for Ns` on stderr and emits one `capture.audio.stalled` notification, re-arming per
 threshold. The app takes its existing recovery path (`flow.ts`): the recording is suspended with its journal kept, the
 failure is published, and the dock offers Retry — instead of a frozen meter and a silent loss of the rest of the call.
 A capture the user stopped underneath us is ignored (the cancelled flag wins), and a second report from the same dead
