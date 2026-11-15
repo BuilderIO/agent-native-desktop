@@ -9758,7 +9758,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("reports the settings directory of a reused Claude query", () =>
+  it.effect("reuses Claude with fresh app context and the original settings directory", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -9783,8 +9783,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         [1, first],
         [2, second],
       ] as const) {
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
+        yield* harness.runtime.startTurn({
+          ...makeClaudeTestTurnInput({
             threadId: harness.threadId,
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
@@ -9797,9 +9797,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               cwd,
             }),
           }),
-        );
+          workspaceApps: `Calendar context ${ordinal}`,
+        });
         if (ordinal === 1) firstOptions = harness.getOpenedOptions();
         else assert.strictEqual(harness.getOpenedOptions(), firstOptions);
+        assert.include(
+          JSON.stringify(harness.offeredMessages.at(-1)?.message.content),
+          `Calendar context ${ordinal}`,
+        );
         yield* Queue.offer(
           harness.sdkMessages,
           usageSnapshotFrame(

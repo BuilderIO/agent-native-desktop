@@ -247,6 +247,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
         yield* runtime.resumeThread({ providerThread, threadId });
         const expected = {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+          [T3_THREAD_ENV_KEY]: threadId,
           ...(listFails
             ? {}
             : { "apps.mail-from-list.enabled": false, "apps.calendar-from-list.enabled": false }),
@@ -266,7 +267,10 @@ describe("CodexAdapterV2 workspace connectors", () => {
           modelSelection: CODEX_TEST_MODEL_SELECTION,
           runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         });
-        assert.deepEqual(calls.at(-1)?.params.config, CodexAdapterV2.CODEX_THREAD_CONFIG);
+        assert.deepEqual(calls.at(-1)?.params.config, {
+          ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+          [T3_THREAD_ENV_KEY]: threadId,
+        });
       }),
     ).pipe(
       Effect.provide(
@@ -296,7 +300,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
 });
 
 describe("CodexAdapterV2 assistant message streaming", () => {
-  it.effect("flushes buffered text synchronously before item and turn completion", () =>
+  it.effect("emits first text immediately, batches later deltas, and flushes completion", () =>
     Effect.gen(function* () {
       const updates = yield* Ref.make<ReadonlyArray<ProviderTextDeltaUpdate>>([]);
       const coalescer = yield* makeProviderTextDeltaCoalescer({
@@ -304,7 +308,13 @@ describe("CodexAdapterV2 assistant message streaming", () => {
         emit: (update) => Ref.update(updates, (current) => [...current, update]),
       });
 
-      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: "item final" });
+      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: "item" });
+      assert.deepEqual(yield* Ref.get(updates), [
+        { turnId: "turn-1", itemId: "message-1", text: "item", completed: false },
+      ]);
+      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: " final" });
+      assert.equal((yield* Ref.get(updates)).length, 1);
+      yield* TestClock.adjust("50 millis");
       const completedText = yield* coalescer.complete({
         turnId: "turn-1",
         itemId: "message-1",
@@ -314,13 +324,14 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 
       assert.equal(completedText, "item final");
       assert.deepEqual(yield* Ref.get(updates), [
+        { turnId: "turn-1", itemId: "message-1", text: "item", completed: false },
+        { turnId: "turn-1", itemId: "message-1", text: "item final", completed: false },
         { turnId: "turn-1", itemId: "message-1", text: "item final", completed: true },
+        { turnId: "turn-1", itemId: "message-2", text: "turn final", completed: false },
         { turnId: "turn-1", itemId: "message-2", text: "turn final", completed: true },
       ]);
-      yield* Effect.yieldNow;
       yield* TestClock.adjust("50 millis");
-      yield* Effect.yieldNow;
-      assert.equal((yield* Ref.get(updates)).length, 2);
+      assert.equal((yield* Ref.get(updates)).length, 5);
     }),
   );
 });
