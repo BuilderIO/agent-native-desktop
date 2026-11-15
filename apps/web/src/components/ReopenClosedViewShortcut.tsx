@@ -1,3 +1,4 @@
+import { useWorkspaceApp } from "@agent-native/shell";
 import { useAtomValue } from "@effect/atom-react";
 import {
   scopeProjectRef,
@@ -60,6 +61,7 @@ const isGlobalPullRequests = (ref: ScopedThreadRef) =>
   scopedThreadKey(ref) === scopedThreadKey(PULL_REQUESTS_PANEL_REF);
 
 export function ReopenClosedViewShortcut() {
+  const workspaceApp = useWorkspaceApp();
   const navigate = useNavigate();
   const params = useParams({ strict: false });
   const target = resolveThreadRouteTarget(params);
@@ -211,6 +213,7 @@ export function ReopenClosedViewShortcut() {
     const commands = [
       ...(hasHistory ? (["view.reopenClosed"] as const) : []),
       ...PREVIEW_FORWARDED_COMMANDS,
+      ...(workspaceApp === null ? [] : (["workspaceApp.toggleChat", "chat.new"] as const)),
     ];
     void preview
       .setForwardedShortcuts(
@@ -225,7 +228,7 @@ export function ReopenClosedViewShortcut() {
     return () => {
       void preview.setForwardedShortcuts([]).catch(() => undefined);
     };
-  }, [hasHistory, keybindings, terminalOpen]);
+  }, [hasHistory, keybindings, terminalOpen, workspaceApp]);
 
   return null;
 }

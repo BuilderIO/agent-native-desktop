@@ -24,7 +24,10 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
       const local: ShellAppEntry[] = [];
       if (state.status === "ok")
         for (const row of state.rows) {
-          if (row.metadata.connection.kind !== "local-private" || row.snapshot.status !== "ok")
+          if (
+            row.metadata.connection.kind !== "local-private" ||
+            (row.snapshot.status !== "ok" && row.snapshot.status !== "loading")
+          )
             continue;
           for (const app of row.snapshot.apps) {
             if (!app.profileId) continue;

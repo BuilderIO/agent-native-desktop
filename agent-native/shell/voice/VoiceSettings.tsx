@@ -21,6 +21,8 @@ export type VoicePreferences = {
   cleanupEnabled: boolean;
   dictionary: VoiceDictionaryEntry[];
   language: string;
+  holdShortcut?: "fn" | "control+space" | "option+space";
+  microphoneId?: string;
 };
 export type VoiceSettingsProps = {
   preferences: VoicePreferences;
@@ -28,6 +30,10 @@ export type VoiceSettingsProps = {
   localError?: string | null;
   supportedModelIds?: readonly VoiceModel[];
   apps?: readonly { id: string; name: string }[];
+  microphones?: readonly { id: string; name: string }[];
+  onRefreshMicrophones?: () => void;
+  launchAtLogin?: boolean;
+  onLaunchAtLoginChange?: (enabled: boolean) => void;
 };
 
 const defaultSupportedModels: readonly VoiceModel[] = [
@@ -56,6 +62,10 @@ export function VoiceSettings({
   localError,
   supportedModelIds = defaultSupportedModels,
   apps = [],
+  microphones = [],
+  onRefreshMicrophones,
+  launchAtLogin = false,
+  onLaunchAtLoginChange,
 }: VoiceSettingsProps) {
   const id = useId();
   const [spoken, setSpoken] = useState("");
@@ -92,6 +102,68 @@ export function VoiceSettings({
         <h2 id={`${id}-title`}>Voice settings</h2>
         <p>Choose how your speech is transcribed and how words are written.</p>
       </header>
+      <fieldset className="voice-settings__section">
+        <legend>Recording</legend>
+        <div className="voice-field">
+          <label htmlFor={`${id}-shortcut`}>Hold-to-talk shortcut</label>
+          <select
+            id={`${id}-shortcut`}
+            value={preferences.holdShortcut ?? "fn"}
+            onChange={(event) =>
+              update({
+                holdShortcut: event.target.value as NonNullable<VoicePreferences["holdShortcut"]>,
+              })
+            }
+          >
+            <option value="fn">Fn</option>
+            <option value="control+space">Control + Space</option>
+            <option value="option+space">Option + Space</option>
+          </select>
+        </div>
+        <div className="voice-field">
+          <label htmlFor={`${id}-microphone`}>Microphone</label>
+          <select
+            id={`${id}-microphone`}
+            value={preferences.microphoneId ?? "default"}
+            onChange={(event) => {
+              const { microphoneId: _previous, ...rest } = preferences;
+              onChange(
+                event.target.value === "default"
+                  ? rest
+                  : { ...rest, microphoneId: event.target.value },
+              );
+            }}
+          >
+            <option value="default">System default</option>
+            {preferences.microphoneId &&
+              !microphones.some((device) => device.id === preferences.microphoneId) && (
+                <option value={preferences.microphoneId}>
+                  Selected microphone (not connected)
+                </option>
+              )}
+            {microphones.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {onRefreshMicrophones && (
+          <button type="button" onClick={onRefreshMicrophones}>
+            Refresh microphones
+          </button>
+        )}
+        {onLaunchAtLoginChange && (
+          <label className="voice-choice">
+            <input
+              type="checkbox"
+              checked={launchAtLogin}
+              onChange={(event) => onLaunchAtLoginChange(event.target.checked)}
+            />
+            <span>Launch at login</span>
+          </label>
+        )}
+      </fieldset>
       <fieldset className="voice-settings__section">
         <legend>Transcription</legend>
         <label className="voice-choice">

@@ -1,4 +1,7 @@
+// @effect-diagnostics globalTimers:off nodeBuiltinImport:off -- the proof harness schedules retries and reads argv outside the Effect runtime.
 import { app, BrowserWindow, globalShortcut } from "electron";
+
+import { proofProjectActivationRequest, proofProjectRoot } from "./proofProject";
 import * as NodeInspector from "node:inspector";
 
 const accelerator = "CommandOrControl+Alt+Shift+F11";
@@ -7,6 +10,16 @@ let registration: "pending" | "registered" | "failed" | "cleaned" | "disabled" =
 let failure: string | null = null;
 let lastToggle: { source: "os" | "direct"; windowId: number } | null = null;
 let installed = false;
+type AppShortcutsProofDriver = {
+  inspect: () => unknown;
+  invoke: (accelerator: string) => Promise<string>;
+  prepare: (state: {
+    visible: boolean;
+    frontmost: boolean;
+    appKey: string | null;
+  }) => Promise<void>;
+};
+let appShortcutsDriver: AppShortcutsProofDriver | undefined;
 
 function eligibleWindow(id?: number): BrowserWindow {
   const windows = BrowserWindow.getAllWindows();
@@ -106,7 +119,27 @@ export function installMainHarness(): void {
   Object.defineProperty(globalThis, "__agentNativeProof", {
     configurable: false,
     writable: false,
-    value: Object.freeze({ inspect, toggleOwnedWindow: (id: number) => toggle("direct", id) }),
+    value: Object.freeze({
+      inspect,
+      toggleOwnedWindow: (id: number) => toggle("direct", id),
+      attachAppShortcuts: (driver: AppShortcutsProofDriver) => {
+        if (!process.argv.includes("--agent-native-background-proof"))
+          throw new Error("Background proof required");
+        if (appShortcutsDriver) throw new Error("Shortcut proof already attached");
+        appShortcutsDriver = driver;
+      },
+      appShortcuts: Object.freeze({
+        inspect: () => appShortcutsDriver?.inspect() ?? null,
+        invoke: (key: string) => {
+          if (!appShortcutsDriver) throw new Error("Shortcut proof unavailable");
+          return appShortcutsDriver.invoke(key);
+        },
+        prepare: (state: { visible: boolean; frontmost: boolean; appKey: string | null }) => {
+          if (!appShortcutsDriver) throw new Error("Shortcut proof unavailable");
+          return appShortcutsDriver.prepare(state);
+        },
+      }),
+    }),
   });
   const cleanup = () => {
     if (registration === "registered") globalShortcut.unregister(accelerator);
@@ -115,6 +148,27 @@ export function installMainHarness(): void {
   };
   app.once("before-quit", cleanup);
   app.once("will-quit", cleanup);
+  // A proof launch that names a project folder asks the renderer to open it through the app's
+  // OWN activation path - the same request a Finder "open with" or a deep link produces - so a
+  // proof profile can reach thread-level rows without a native folder picker.
+  const proofProject = proofProjectRoot(process.argv, require("node:fs"));
+  if (proofProject !== null) {
+    void app.whenReady().then(async () => {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const window = BrowserWindow.getAllWindows()[0];
+        if (window === undefined) continue;
+        window.webContents.send(
+          "desktop:app-activation-request",
+          proofProjectActivationRequest(
+            `proof-project-${attempt}`,
+            proofProject,
+            require("node:os").platform(),
+          ),
+        );
+      }
+    });
+  }
   void app
     .whenReady()
     .then(() => {

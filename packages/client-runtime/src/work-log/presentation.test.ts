@@ -6,10 +6,106 @@ import * as DateTime from "effect/DateTime";
 import {
   resolveWorkEntryToolPresentation,
   toolItemForDisplay,
+  summarizeToolGroup,
+  workEntryAppTool,
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
 } from "./presentation.js";
+
+describe("workspace app tool groups", () => {
+  const appEntry = (app: string, name: string): WorkLogPresentationEntry => ({
+    id: `${app}-${name}`,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    tone: "tool",
+    label: "Agent native app call",
+    itemType: "dynamic_tool",
+    toolLifecycleStatus: "completed",
+    toolSource: { key: "mcp:t3-code", name: "t3 code", kind: "integration" },
+    toolData: {
+      toolName: name,
+      input: { app, tool: "list-issues" },
+      output: { status: "ok", structured: { issues: [1, 2] } },
+    },
+  });
+
+  it.each([
+    ["calendar", "manage-event", "create", "Calendar · Created event"],
+    ["calendar", "manage-event", "update", "Calendar · Updated event"],
+    ["tasks", "create-issue", undefined, "Tasks · Created issue"],
+  ])("summarizes a combined write and pane result for %s", (app, tool, operation, summary) => {
+    const entry = appEntry(app, "agent_native_app_call");
+    const combined = {
+      ...entry,
+      toolData: {
+        toolName: "agent_native_app_call",
+        input: { app, tool, arguments: { operation }, show: "/item/{id}" },
+        output: { status: "ok", pane: { app, screen: "New item" } },
+      },
+    };
+    expect(summarizeToolGroup([combined])).toMatchObject({ summary, hasFailure: false });
+    expect(
+      workEntryAppTool({
+        ...combined,
+        toolData: {
+          ...combined.toolData,
+          output: { status: "ok", pane: { status: "error", code: "pane_not_available" } },
+        },
+      })?.outcome,
+    ).toBe("Saved; pane unavailable");
+    for (const status of ["error", "needs_approval"]) {
+      const unwritten = workEntryAppTool({
+        ...combined,
+        toolData: { ...combined.toolData, output: { status, code: "paused" } },
+      });
+      expect(unwritten?.title).not.toBe(summary);
+      expect(unwritten?.outcome).not.toBe("Done");
+    }
+  });
+
+  it.each([
+    "t3-code.agent_native_app_call",
+    "mcp__t3-code__agent_native_app_call",
+    "t3-code-thread_agent_native_app_call",
+    "mcp__t3-code-thread__agent_native_app_call",
+    "Running agent_native_app_call",
+    "agent_native_app_call",
+  ])("names app calls before their provider's integration source: %s", (name) => {
+    const tasks = appEntry("tasks", name);
+    expect(summarizeToolGroup([tasks])).toEqual({
+      summary: "Tasks · Listed issues",
+      hasFailure: false,
+    });
+    expect(summarizeToolGroup([tasks, tasks]).summary).toBe("Used Tasks");
+    expect(summarizeToolGroup([tasks, appEntry("mail", name)]).summary).toBe("Used Tasks and Mail");
+    expect(
+      summarizeToolGroup([tasks, appEntry("mail", name), appEntry("calendar", name)]).summary,
+    ).toBe("Used Tasks, Mail, and Calendar");
+    expect(workEntryAppTool(tasks)?.outcome).toBe("2 results");
+    const { toolSource: _source, ...unsourced } = tasks;
+    expect(summarizeToolGroup([unsourced]).summary).toBe("Tasks · Listed issues");
+    expect(
+      summarizeToolGroup([
+        {
+          ...tasks,
+          toolData: {
+            server: "t3-code",
+            tool: "agent_native_app_call",
+            arguments: { app: "tasks", tool: "list-issues" },
+          },
+        },
+      ]).summary,
+    ).toBe("Tasks · Listed issues");
+    expect(
+      summarizeToolGroup([{ ...tasks, tone: "error", toolLifecycleStatus: "failed" }]).hasFailure,
+    ).toBe(true);
+    const nonApp = { ...tasks, toolData: { toolName: "other_tool" } };
+    expect(summarizeToolGroup([nonApp]).summary).toBe("Used t3 code integration");
+    expect(summarizeToolGroup([tasks, nonApp]).summary).toBe(
+      "Used Tasks and used t3 code integration",
+    );
+  });
+});
 
 function commandItem(
   fields: Partial<Extract<OrchestrationV2TurnItem, { type: "command_execution" }>> = {},

@@ -1,0 +1,6 @@
+html[data-recorder-ui="true"] :is(#popover, #controls, #bubble) {
+  display: none !important;
+}
+html[data-recorder-ui="false"] #recorder-root {
+  display: none;
+}

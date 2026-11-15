@@ -81,6 +81,7 @@ import {
   filterTerminalContextsWithText,
   type TerminalContextDraft,
 } from "../../lib/terminalContext";
+import { appViewContextForSend } from "../../lib/appViewContext";
 import {
   collectInlineContextIds,
   ensureInlineContextReferences,
@@ -765,8 +766,9 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    const appView = appViewContextForSend(promptForSend);
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -821,6 +823,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        appViews: appView ? [appView.record] : [],
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
@@ -1254,6 +1257,10 @@ export function useComposerSend(input: ComposerSendInput) {
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
+                      // Per-app chats: the draft recorded the app it was started beside.
+                      ...(draftThread?.originApp == null
+                        ? {}
+                        : { originApp: draftThread.originApp }),
                     },
                   }
                 : {}),

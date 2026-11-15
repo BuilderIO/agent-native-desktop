@@ -25,6 +25,8 @@ import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
+import { ModelCreatorIcon, NeutralModelIcon } from "./ModelCreatorIcon";
+import { isCreatorlessModel, resolveModelCreatorFamily } from "./modelCreatorFamily";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
@@ -177,6 +179,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : triggerTitle;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+  // The trigger carries the same rule as the rows: the model's creator, not the reseller that sells it.
+  const activeCreatorFamily = resolveModelCreatorFamily({
+    slug: selectedModel?.slug,
+    name: selectedModel?.name,
+  });
+  const activeCreatorless =
+    activeCreatorFamily === null &&
+    isCreatorlessModel({ slug: selectedModel?.slug, name: selectedModel?.name });
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -377,22 +387,50 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               className="flex shrink-0 items-center -space-x-1"
               aria-hidden="true"
             >
-              {selectedEntries
-                .slice(0, 3)
-                .map((selection) =>
-                  selection.entry ? (
-                    <ProviderInstanceIcon
-                      key={`${selection.instanceId}:${selection.model}`}
-                      driverKind={selection.entry.driverKind}
-                      displayName={selection.entry.displayName}
-                      accentColor={selection.entry.accentColor}
-                      acpRegistryAgentId={selection.entry.acpRegistryAgentId}
-                      acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
-                      className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
-                      iconClassName="size-4"
-                    />
-                  ) : null,
-                )}
+              {selectedEntries.slice(0, 3).map((selection) => {
+                if (!selection.entry) return null;
+                // Steve 11/5: the mark names the model's creator, not the reseller that sells it.
+                const family = resolveModelCreatorFamily({
+                  slug: selection.model,
+                  name: selection.entry.models?.find((model) => model.slug === selection.model)
+                    ?.name,
+                });
+                const creatorless =
+                  family === null && isCreatorlessModel({ slug: selection.model });
+                const chip =
+                  "rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))";
+                return family ? (
+                  <span
+                    key={`${selection.instanceId}:${selection.model}`}
+                    data-model-creator-icon={family}
+                    className={cn("flex size-4 items-center justify-center", chip)}
+                  >
+                    <ModelCreatorIcon family={family} className="size-4" />
+                  </span>
+                ) : creatorless ? (
+                  <span
+                    key={`${selection.instanceId}:${selection.model}`}
+                    data-model-creator-icon="neutral"
+                    className={cn(
+                      "flex size-4 items-center justify-center text-muted-foreground",
+                      chip,
+                    )}
+                  >
+                    <NeutralModelIcon className="size-4" />
+                  </span>
+                ) : (
+                  <ProviderInstanceIcon
+                    key={`${selection.instanceId}:${selection.model}`}
+                    driverKind={selection.entry.driverKind}
+                    displayName={selection.entry.displayName}
+                    accentColor={selection.entry.accentColor}
+                    acpRegistryAgentId={selection.entry.acpRegistryAgentId}
+                    acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
+                    className={cn("size-4", chip)}
+                    iconClassName="size-4"
+                  />
+                );
+              })}
               {selectedEntries.length > 3 ? (
                 <span className="relative z-30 flex size-4 items-center justify-center rounded-full bg-(--chat-composer-glass-surface,var(--background)) text-3xs ring-2 ring-(--chat-composer-glass-surface,var(--background))">
                   +{selectedEntries.length - 3}
@@ -402,21 +440,40 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
-              <ProviderInstanceIcon
-                driverKind={activeEntry.driverKind}
-                displayName={activeEntry.displayName}
-                accentColor={activeEntry.accentColor}
-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
-                showBadge={showInstanceBadge}
-                className="size-4"
-                iconClassName={cn("size-4", props.activeProviderIconClassName)}
-                indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
-                badgeClassName={cn(
-                  "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
-                  size === "xs" && "shadow-none",
-                )}
-              />
+              {activeCreatorFamily ? (
+                <span
+                  data-model-creator-icon={activeCreatorFamily}
+                  className="flex size-4 shrink-0 items-center justify-center"
+                >
+                  <ModelCreatorIcon
+                    family={activeCreatorFamily}
+                    className={cn("size-4", props.activeProviderIconClassName)}
+                  />
+                </span>
+              ) : activeCreatorless ? (
+                <span
+                  data-model-creator-icon="neutral"
+                  className="flex size-4 shrink-0 items-center justify-center text-muted-foreground"
+                >
+                  <NeutralModelIcon className={cn("size-4", props.activeProviderIconClassName)} />
+                </span>
+              ) : (
+                <ProviderInstanceIcon
+                  driverKind={activeEntry.driverKind}
+                  displayName={activeEntry.displayName}
+                  accentColor={activeEntry.accentColor}
+                  acpRegistryAgentId={activeEntry.acpRegistryAgentId}
+                  acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
+                  showBadge={showInstanceBadge}
+                  className="size-4"
+                  iconClassName={cn("size-4", props.activeProviderIconClassName)}
+                  indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
+                  badgeClassName={cn(
+                    "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs",
+                    size === "xs" && "shadow-none",
+                  )}
+                />
+              )}
             </span>
           ) : null}
           {props.isComposerOwned ? (

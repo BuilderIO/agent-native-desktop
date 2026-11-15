@@ -6,6 +6,8 @@ import {
   bootMeetingPermissionSpotlight,
   type PermissionKind,
   type PermissionStatuses,
+  type MeetingSetupState,
+  type MeetingPreferences,
 } from "@agent-native/native/meeting-desktop-electron";
 import type { SettingsWindow } from "../permissions/MacSettingsWindow.ts";
 
@@ -24,7 +26,23 @@ export function createMeetingDesktopHost(options: {
   backgroundProof: boolean;
   owner(): Owner | undefined;
   permissions(): Promise<PermissionStatuses>;
+  setup?: {
+    read(): Promise<MeetingSetupState>;
+    connectCalendar(isCurrent: () => boolean): void | Promise<void>;
+    enableNotifications(isCurrent: () => boolean): Promise<void>;
+  };
+  settings?: {
+    read(): Promise<MeetingPreferences>;
+    update(input: MeetingPreferences, isCurrent: () => boolean): Promise<MeetingPreferences>;
+    openCalendars(isCurrent: () => boolean): void | Promise<void>;
+  };
   capturePermissions(): Omit<PermissionStatuses, "calendar">;
+  /**
+   * True while a meeting recording is running. A permission flap during a recording must not tear the
+   * surfaces and the recording down — the original only reprograms content protection and keeps going.
+   */
+  recording?(): boolean;
+  onPermissionsChanged?(): void;
   openPermissionSettings(kind: PermissionKind, isCurrent: () => boolean): Promise<void>;
   closePermissionSettings(): void;
   watchSettings(changed: (value: SettingsWindow) => void, unavailable: () => void): () => void;
@@ -140,25 +158,67 @@ export function createMeetingDesktopHost(options: {
           spotlightDeadline.unref();
         },
         async recheckPermissions() {
-          const statuses = await options.permissions();
-          if (current()) await auxiliary.showPermissions(statuses);
+          await showPermissions();
         },
+        ...(options.settings
+          ? {
+              updateMeetingPreferences: async (input: MeetingPreferences) => {
+                if (!current()) throw new Error("Meeting session changed");
+                const result = await options.settings!.update(input, current);
+                if (!current()) throw new Error("Meeting session changed");
+                return result;
+              },
+              connectCalendar: () => {
+                if (current()) return options.settings!.openCalendars(current);
+              },
+            }
+          : {}),
+        ...(options.setup
+          ? {
+              connectCalendar: () => {
+                if (current()) return options.setup!.connectCalendar(current);
+              },
+              async enableNotifications() {
+                if (!current()) return;
+                await options.setup!.enableNotifications(current);
+                if (current()) await showPermissions();
+              },
+            }
+          : {}),
         openNotes: () => {
           if (current()) options.openNotes();
         },
       },
     });
-    const permissions = JSON.stringify(options.capturePermissions());
+    async function showPermissions() {
+      const statuses = await options.permissions();
+      if (!current()) return;
+      let setup: MeetingSetupState | undefined;
+      if (options.setup) {
+        try {
+          setup = await options.setup.read();
+        } catch {
+          setup = { calendar: "unavailable", notifications: "unknown" };
+        }
+      }
+      if (current()) await auxiliary.showPermissions(statuses, undefined, setup, "status");
+    }
+    let permissions = JSON.stringify(options.capturePermissions());
     const monitor = setInterval(() => {
       if (!current()) {
         refreshOwner();
         return;
       }
       try {
-        if (JSON.stringify(options.capturePermissions()) !== permissions) {
-          invalidate();
-          options.onRevoked();
+        const next = JSON.stringify(options.capturePermissions());
+        if (next === permissions) return;
+        if (options.recording?.() === true) {
+          permissions = next;
+          options.onPermissionsChanged?.();
+          return;
         }
+        invalidate();
+        options.onRevoked();
       } catch (error) {
         invalidate();
         options.onRevoked();
@@ -172,10 +232,11 @@ export function createMeetingDesktopHost(options: {
       current,
       auxiliary,
       preview,
-      async showPermissions() {
-        const statuses = await options.permissions();
-        if (!current()) return;
-        await auxiliary.showPermissions(statuses);
+      showPermissions,
+      async showSettings() {
+        if (!options.settings) throw new Error("Meeting settings unavailable");
+        const snapshot = await options.settings.read();
+        if (current()) await auxiliary.showSettings(snapshot);
       },
       dispose() {
         clearInterval(monitor);
@@ -225,15 +286,11 @@ export function createMeetingDesktopHost(options: {
     },
     refreshOwner,
     showPermissions: () => get().showPermissions(),
+    showSettings: () => get().showSettings(),
     async showPreview(anchor: Rect) {
       const run = get();
       const image = await run.owner.contents.capturePage();
       if (run.current()) await run.preview.show(image.toPNG(), anchor);
-    },
-    async setListening(active: boolean) {
-      if (!active && !bound) return;
-      const run = active ? get() : bound;
-      await run?.auxiliary.showListening({ active });
     },
     dispose() {
       closed = true;

@@ -1,5 +1,7 @@
 import { installDesktopNative } from "../native/DesktopNative.ts";
+import { prepareDisplayCaptureIntentMethod } from "./methods/displayCaptureIntent.ts";
 import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
+import { installAppShortcuts } from "../shortcuts/DesktopAppShortcuts.ts";
 import { installNativeIpc } from "./methods/native.ts";
 import * as Effect from "effect/Effect";
 
@@ -91,9 +93,17 @@ import {
 
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
+  yield* ipc.handle(prepareDisplayCaptureIntentMethod);
   yield* installNotificationBadge();
   const agentNative = yield* installAgentNativeRuntime();
+  let activateRecorder: (() => Promise<void>) | undefined;
+  yield* installAppShortcuts(agentNative.workspaces, async () => {
+    if (!activateRecorder) return false;
+    await activateRecorder();
+    return true;
+  });
   const native = yield* installDesktopNative();
+  activateRecorder = native?.openRecorder;
   yield* installNativeIpc(agentNative.runtime.nativeApps, native);
   yield* PreviewIpc.installPreviewEventForwarding();
 

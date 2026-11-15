@@ -1,0 +1,136 @@
+import { useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { workspaceAppInteract } from "@agent-native/shell";
+import { render } from "../../../test/render";
+
+it("refuses consequential controls, including submit buttons with innocuous labels", async () => {
+  const onClick = vi.fn();
+  await using screen = await render(
+    <form onSubmit={(event) => event.preventDefault()}>
+      {[
+        "Send",
+        "Send later",
+        "Submit",
+        "Invite",
+        "Delete",
+        "Share",
+        "Post",
+        "Publish",
+        "Trash",
+        "Archive",
+        "Accept",
+        "Maybe",
+        "Unsubscribe",
+        "Save",
+        "Remove",
+        "Discard",
+      ].map((label) => (
+        <button key={label} type="button" onClick={onClick}>
+          {label}
+        </button>
+      ))}
+      <button type="submit" onClick={onClick}>
+        OK
+      </button>
+    </form>,
+  );
+  for (const label of [
+    "Send",
+    "Send later",
+    "Submit",
+    "Invite",
+    "Delete",
+    "Share",
+    "Post",
+    "Publish",
+    "Trash",
+    "Archive",
+    "Accept",
+    "Maybe",
+    "Unsubscribe",
+    "Save",
+    "Remove",
+    "Discard",
+    "OK",
+  ]) {
+    expect((await workspaceAppInteract(location.origin, label)).ok).toBe(false);
+  }
+  expect(onClick).not.toHaveBeenCalled();
+  expect(screen.container.textContent).toContain("Send");
+});
+
+it("replaces the focused rich-text body with input events without submitting", async () => {
+  const onInput = vi.fn();
+  const onSubmit = vi.fn();
+  await using screen = await render(
+    <form onSubmit={onSubmit}>
+      <div
+        role="textbox"
+        aria-label="Reply body"
+        contentEditable
+        suppressContentEditableWarning
+        onInput={onInput}
+      >
+        Old draft
+      </div>
+    </form>,
+  );
+  expect(
+    await workspaceAppInteract(location.origin, "Reply body", "Thanks, I'll look tomorrow."),
+  ).toEqual({ ok: true });
+  expect(screen.getByRole("textbox").element().textContent).toBe("Thanks, I'll look tomorrow.");
+  expect(onInput).toHaveBeenCalled();
+  expect(await workspaceAppInteract(location.origin, undefined, "Thanks!")).toEqual({ ok: true });
+  expect(screen.getByRole("textbox").element().textContent).toBe("Thanks!");
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("types into controlled text fields and refuses passwords and external links", async () => {
+  const onInput = vi.fn();
+  await using screen = await render(
+    <main>
+      <input aria-label="Title" defaultValue="Before" onInput={onInput} />
+      <textarea aria-label="Description" defaultValue="Before" onInput={onInput} />
+      <input aria-label="Password" type="password" />
+      <a href="https://example.invalid">Outside</a>
+    </main>,
+  );
+  for (const label of ["Title", "Description"]) {
+    expect(await workspaceAppInteract(location.origin, label, "After")).toEqual({ ok: true });
+    expect(
+      (
+        screen.getByRole("textbox", { name: label }).element() as
+          | HTMLInputElement
+          | HTMLTextAreaElement
+      ).value,
+    ).toBe("After");
+  }
+  expect(onInput).toHaveBeenCalledTimes(2);
+  expect((await workspaceAppInteract(location.origin, "Password", "secret")).ok).toBe(false);
+  expect((await workspaceAppInteract(location.origin, "Outside")).ok).toBe(false);
+});
+
+it("waits for an editor opened by the optional click before typing", async () => {
+  function Draft() {
+    const [editing, setEditing] = useState(false);
+    return editing ? (
+      <div
+        role="textbox"
+        contentEditable
+        suppressContentEditableWarning
+        ref={(node) => node?.focus()}
+      >
+        Old draft
+      </div>
+    ) : (
+      <button type="button" onClick={() => setEditing(true)}>
+        Reply
+      </button>
+    );
+  }
+  await using screen = await render(<Draft />);
+  expect(await workspaceAppInteract(location.origin, "Reply", "Replacement body")).toEqual({
+    ok: true,
+  });
+  expect(screen.getByRole("textbox").element().textContent).toBe("Replacement body");
+});

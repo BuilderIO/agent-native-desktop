@@ -4,10 +4,31 @@ name: Desktop team DMG
 # a throwaway keychain and Apple ID notarization. Without those secrets it still
 # builds, ad-hoc, under an artifact name that says not to share it.
 on:
+  # workflow_dispatch is for the isolated QA proof build only (background_proof=true); a push to
+  # team-dmg never selects it, so the team build step, artifact name and publish behaviour are the
+  # same as before for every ordinary merge.
   workflow_dispatch:
+    inputs:
+      background_proof:
+        description: "Build the notarized Agent-Native Proof app (com.agentnative.nativeproof) instead of the team app"
+        type: boolean
+        default: false
   push:
     branches:
       - team-dmg
+
+# Merges land faster than one notarized build takes, so a queued run per merge piles
+# up behind a stale tip and the queue then cancels itself out of order (2026-11-04:
+# six queued, all "failures" were cancellations). Keep one run per ref.
+#
+# Deliberately NOT cancel-in-progress: measured on 2026-11-04, a merge every few
+# minutes cancelled every running build, so from 14:16Z to 08:40Z no build finished
+# and team-latest stopped advancing. Instead, a build that has a runner drops the
+# QUEUED runs for older heads (see the first step), so the tip's own build is next in
+# line instead of behind a queue that grows faster than it drains, and no build that
+# is already running is ever thrown away.
+concurrency:
+  group: desktop-team-dmg-${{ github.ref }}
 
 permissions:
   contents: read
@@ -16,9 +37,31 @@ jobs:
   dmg:
     runs-on: macos-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
+      # Cancelling queued runs for older heads needs this; nothing else uses it.
+      actions: write
     env:
       APPLE_TEAM_ID: W3PMF2T3MW
     steps:
+      # Runs before the build so the queue is shortest when it matters. Only QUEUED
+      # runs are dropped, and never the branch tip, so this frees the line for the
+      # tip's own build without wasting a build that already has a runner.
+      - name: Drop queued builds for older heads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$REF_NAME" --jq .commit.sha)
+          queued=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/desktop-team-dmg.yml/runs?status=queued&per_page=50" \
+            --jq ".workflow_runs[] | select(.head_branch == \"$REF_NAME\") | select(.head_sha != \"$tip\") | .id")
+          for id in $queued; do
+            echo "dropping queued run $id (head is not the tip)"
+            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || true
+          done
+
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
       - name: Checkout
@@ -115,11 +158,38 @@ jobs:
           SIGNED: ${{ steps.signing.outputs.signed }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          # Steve 11/3 chose a public update feed: installs read releases from this public, downloads-only repository.
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: BuilderIO/agent-native-desktop-releases
+          # scripts/build-desktop-artifact.ts switches appId to com.agentnative.nativeproof (plus
+          # LSUIElement) when this is true, so the screen-recording permission flow can be proven from
+          # a clean TCC state without ever resetting Steve's com.agentnative.app entry.
+          AGENT_NATIVE_BACKGROUND_PROOF: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          args=(--platform mac --target dmg --arch arm64 --verbose)
+          # Every team build is newer than the last, so installed apps see it as an update.
+          args=(--platform mac --target dmg --arch arm64 --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}")
           [[ "$SIGNED" == "true" ]] && args+=(--signed)
           vp run dist:desktop:artifact "${args[@]}"
+
+      # Team builds land by direct pushes, so ci.yml's preload check never sees them; a preload that
+      # requires anything but "electron" opens to a blank "Something went wrong" window.
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
+      # The app inside is notarized, but an unsigned DMG fails Gatekeeper on a
+      # downloaded copy before the app is ever reached.
+      - name: Sign, notarize and staple the DMG
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
+          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple "$dmg"
 
       - name: Verify what a teammate receives
         if: steps.signing.outputs.signed == 'true'
@@ -127,6 +197,8 @@ jobs:
         run: |
           set -euo pipefail
           dmg=$(ls release/*.dmg | head -1)
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
           mount="$RUNNER_TEMP/team-dmg"
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
           app=$(ls -d "$mount"/*.app | head -1)
@@ -135,12 +207,70 @@ jobs:
           codesign -d --entitlements - "$app" | grep -q com.apple.security.device.audio-input
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=4 "$app"
+          # What a teammate receives must name nobody else. Scanning the built bundle, not the source: in 0.2.297 this
+          # found another project's URLs and product name that only exist once the server bundle is generated, and
+          # 0.2.302 was the first merged-main build to report zero. An unreadable path exits 2, so a moved asar fails
+          # this step instead of silently passing it.
+          node scripts/brand-url-guard.mjs "$app/Contents/Resources/app.asar"
           hdiutil detach "$mount"
+
+      # Connecting Builder.io must need nothing installed, so the app carries the runtime and the
+      # app's own binary -- Node under ELECTRON_RUN_AS_NODE -- runs it.
+      - name: Verify the bundled Builder.io runtime
+        if: steps.signing.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(ls release/*.dmg | head -1)
+          mount="$RUNNER_TEMP/builder-runtime"
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          app=$(ls -d "$mount"/*.app | head -1)
+          runtime="$app/Contents/Resources/builder-runtime"
+          ls -laR "$runtime" | head -40
+          entry=$(find "$runtime" -type f -path '*/dist/bundle/*' -name cli.js -print -quit)
+          test -n "$entry"
+          executable=$(defaults read "$app/Contents/Info.plist" CFBundleExecutable)
+          version=$(ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/$executable" "$entry" --version)
+          test "$version" = "1.5.0"
+          # The runtime can leave a short-lived helper holding the mount; detaching must not decide the check.
+          hdiutil detach "$mount" || hdiutil detach "$mount" -force
 
       - name: Upload DMG
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: Agent-Native-arm64-${{ steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share' }}
+          name: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'Agent-Native-Proof-arm64-notarized-QA-only' || format('Agent-Native-arm64-{0}', steps.signing.outputs.signed == 'true' && 'notarized' || 'UNSIGNED-do-not-share') }}
           path: release/*.dmg
           if-no-files-found: error
           retention-days: 14
+
+      # One link that always serves the newest notarized build, because each
+      # run's artifact has its own URL and expires after 14 days.
+      - name: Publish to the team-latest download
+        # Never for the proof build: installed apps update from team-latest, and nobody may end up on
+        # a background (LSUIElement) proof app.
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/team-dmg' && !(github.event_name == 'workflow_dispatch' && inputs.background_proof)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Builds of consecutive merges finish in any order; an older one must not replace the newer download.
+          tip=$(gh api "repos/$GH_REPO/branches/team-dmg" --jq .commit.sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "team-dmg moved to ${tip::10}; its own build publishes team-latest, so ${GITHUB_SHA::10} does not."
+            exit 0
+          fi
+          dmg=$(ls release/*.dmg | head -1)
+          cp "$dmg" "$RUNNER_TEMP/Agent-Native-arm64.dmg"
+          notes="Newest notarized team build: commit ${GITHUB_SHA::10}, run ${GITHUB_RUN_ID}, $(date -u +%Y-%m-%dT%H:%MZ)."
+          if gh release view team-latest >/dev/null 2>&1; then
+            gh release edit team-latest --notes "$notes"
+          else
+            gh release create team-latest --prerelease --target "$GITHUB_SHA" --title "Agent-Native team build" --notes "$notes"
+          fi
+          gh release upload team-latest "$RUNNER_TEMP/Agent-Native-arm64.dmg" --clobber
+          # The update files ride along so the public feed can mirror this exact build (zip, blockmaps, latest-mac.yml).
+          shopt -s nullglob
+          update_files=(release/*.zip release/*.blockmap release/latest-mac.yml)
+          (( ${#update_files[@]} )) && gh release upload team-latest "${update_files[@]}" --clobber

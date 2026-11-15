@@ -287,6 +287,13 @@ On a phone, tap the floating preview's corner dot to show its controls, then
 **Pop into separate window** to keep watching in picture-in-picture over other
 apps.
 
+For requested screenshots, agents can use `preview_capture` if preview snapshots
+keep failing or a PNG file is needed. It captures one local HTTP(S) loopback page
+on the environment's machine in a fresh signed-out profile and saves the PNG in
+that thread's browser artifacts directory. It cannot capture public or private-network
+pages, and redirects must stay on loopback. Open a preview tab first to install
+Chrome; `t3 browser setup` handles Linux prerequisites. Capture never installs it.
+
 ### Local servers
 
 The browser lists ports held by processes your terminals and agents started.

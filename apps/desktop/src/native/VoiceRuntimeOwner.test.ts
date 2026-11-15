@@ -31,7 +31,10 @@ it("uses verified workspace identity and disposes the old runtime on cookie or a
   try {
     await owner.get();
     expect(made[0]!.scope).toEqual({ workspaceId: "org", accountId: "u1" });
+    const firstIdentity = await owner.authorize(new AbortController().signal);
     user = "u2";
+    await expect(owner.get(firstIdentity.key)).rejects.toThrow("Voice session changed");
+    expect(made).toHaveLength(1);
     await owner.get();
     expect(made[0]!.dispose).toHaveBeenCalledOnce();
     expect(made[1]!.scope).toEqual({ workspaceId: "org", accountId: "u2" });

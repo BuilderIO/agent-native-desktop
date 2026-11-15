@@ -74,7 +74,11 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_FILE_CHANGE_TOOLS,
+  PI_T3_SERVICE_TIER_COMMAND,
+  T3_PI_WORKSPACE_APPS_FILE_ENV,
+} from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -482,13 +486,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const extensionPath = yield* provideCacheFs(
         materializePiT3McpExtension(host.paths.providerStatusCacheDir),
       );
+      const workspaceAppsFile = yield* provideCacheFs(
+        fileSystem.makeTempFile({
+          directory: host.paths.providerStatusCacheDir,
+          prefix: "pi-workspace-apps-",
+        }),
+      );
+      yield* Effect.addFinalizer(() => fileSystem.remove(workspaceAppsFile).pipe(Effect.ignore));
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
-        environment: options.environment,
+        environment: { ...options.environment, [T3_PI_WORKSPACE_APPS_FILE_ENV]: workspaceAppsFile },
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
@@ -3107,6 +3118,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 Effect.ignore,
               );
             }
+            yield* fileSystem
+              .writeFileString(workspaceAppsFile, turnInput.workspaceApps ?? "")
+              .pipe(
+                Effect.mapError(() => protocolError("Could not update Pi workspace app context")),
+              );
             // Resolve attachments before turn installation so failures cannot strand activeTurn.
             // Inject instructions through before_agent_start; wrapping user text breaks slash-command expansion.
             const compactCommand = continuation

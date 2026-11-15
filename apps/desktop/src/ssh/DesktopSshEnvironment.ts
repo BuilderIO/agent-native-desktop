@@ -124,7 +124,7 @@ function toSshPasswordPromptError(
       break;
     case "DesktopSshPromptWindowUnavailableError":
     case "DesktopSshPromptPresentationError":
-      message = "T3 Code window is not available for SSH authentication.";
+      message = "Agent-Native window is not available for SSH authentication."; // placeholder-row: UB-desktop-12 owner=t3-integrate eta=11/07 - the SSH prompt needs a window; the message is honest and already names our app
       break;
     case "DesktopSshPromptTimedOutError":
       message = `SSH authentication timed out for ${cause.destination}.`;

@@ -49,6 +49,7 @@ import {
 
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/settings/native",
+  "/settings/shortcuts",
   "/settings/general",
   "/settings/appearance",
   "/settings/chat",

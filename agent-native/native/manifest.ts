@@ -2,6 +2,7 @@
 // Computer observation and control require distinct, host-reviewed authority.
 export const nativeCapabilities = [
   "chrome.pair",
+  "audio.input@1",
   "clips.record@1",
   // Desktop-only computer grants do not inherit screen or dictation permissions.
   "computer.observe@1",

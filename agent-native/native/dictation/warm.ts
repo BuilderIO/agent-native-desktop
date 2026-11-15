@@ -7,17 +7,36 @@ export function createWarmVoiceCapture(options: {
   executable: string;
   stateDir: string;
   currentSession?(): object;
+  microphoneId?(): string | undefined;
   identity(): Promise<{ session: object; key: string }>;
   createCapture?: (executable: string, stateDir: string) => Capture;
   onError(error: unknown): void;
+  onLevel?(level: number): void;
 }) {
-  let current: { capture: Capture; session: object; key: string; recording: boolean } | undefined;
+  let current:
+    | {
+        capture: Capture;
+        session: object;
+        key: string;
+        recording: boolean;
+        microphoneId: string | undefined;
+      }
+    | undefined;
   let loading: Promise<void> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
+  let levelPoll: ReturnType<typeof setInterval> | undefined;
+  let levelEpoch = 0;
+  const stopLevel = () => {
+    levelEpoch++;
+    if (levelPoll) clearInterval(levelPoll);
+    levelPoll = undefined;
+    options.onLevel?.(0);
+  };
   let failedStop: Error | undefined;
   const close = async (expected = current) => {
     if (current !== expected) return;
+    stopLevel();
     if (poll) clearInterval(poll);
     poll = undefined;
     const owner = current;
@@ -50,7 +69,8 @@ export function createWarmVoiceCapture(options: {
     if (failedStop) throw failedStop;
     if (current) {
       await validate();
-      return;
+      if (current?.microphoneId === options.microphoneId?.()) return;
+      await close(current);
     }
     if (loading) return loading;
     const load = async () => {
@@ -60,13 +80,19 @@ export function createWarmVoiceCapture(options: {
       await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       const outputRoot = await NodeFSP.realpath(root);
       if (disposed) throw new Error("Warm microphone closed");
+      if (options.currentSession && options.currentSession() !== identity.session)
+        throw new Error("Voice session changed");
       const capture =
         options.createCapture?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
-      const owner = { capture, ...identity, recording: false };
+      const microphoneId = options.microphoneId?.();
+      const owner = { capture, ...identity, recording: false, microphoneId };
       current = owner;
       try {
-        await capture.request("capture.voice.arm", { outputRoot });
+        await capture.request("capture.voice.arm", {
+          outputRoot,
+          ...(microphoneId ? { microphoneId } : {}),
+        });
         await validate();
         if (current !== owner || disposed) throw new Error("Warm microphone changed");
         let checking = false;
@@ -101,9 +127,45 @@ export function createWarmVoiceCapture(options: {
       if (method === "capture.audio.start") {
         owner.recording = true;
         await owner.capture.request("capture.voice.start", params, check);
+        if (options.onLevel) {
+          stopLevel();
+          const epoch = levelEpoch;
+          let reading = false;
+          levelPoll = setInterval(() => {
+            if (reading || current !== owner || !owner.recording || disposed) return;
+            try {
+              if (options.currentSession && options.currentSession() !== owner.session)
+                throw new Error("Voice session changed");
+            } catch (error) {
+              void close(owner).catch(options.onError);
+              options.onError(error);
+              return;
+            }
+            reading = true;
+            void owner.capture
+              .request("capture.voice.level", {})
+              .then((result) => {
+                if (current !== owner || !owner.recording || disposed || levelEpoch !== epoch)
+                  return;
+                const level = (result as { level?: unknown } | null)?.level;
+                if (typeof level === "number" && Number.isFinite(level))
+                  options.onLevel?.(Math.max(0, Math.min(1, level)));
+              })
+              .catch(() => {
+                if (current === owner && owner.recording && !disposed && levelEpoch === epoch)
+                  options.onLevel?.(0);
+              })
+              .finally(() => {
+                reading = false;
+              });
+          }, 100);
+          levelPoll.unref();
+        }
         return undefined;
       }
       if (method === "capture.audio.stop") {
+        stopLevel();
+        owner.recording = false;
         let result: unknown;
         try {
           result = await owner.capture.request("capture.voice.stop", {}, check);
@@ -123,6 +185,8 @@ export function createWarmVoiceCapture(options: {
       if (failedStop) throw failedStop;
       const owner = current;
       if (!owner?.recording) return;
+      stopLevel();
+      owner.recording = false;
       try {
         await owner.capture.request("capture.voice.stop", {});
       } catch (error) {
@@ -138,11 +202,17 @@ export function createWarmVoiceCapture(options: {
   return {
     enable,
     async mark() {
+      // A failed device refresh can leave an enabled flow without an armed host.
+      // Retry that selected device on the next press; never silently use the default.
+      if (!current && !disposed) await enable();
       const owner = current;
       if (disposed || !owner) throw new Error("Enable voice before dictating");
-      if (options.currentSession && options.currentSession() !== owner.session) {
-        await close(owner);
-        throw new Error("Voice session changed");
+      try {
+        if (options.currentSession && options.currentSession() !== owner.session)
+          throw new Error("Voice session changed");
+      } catch (error) {
+        await close(owner).catch(options.onError);
+        throw error;
       }
       await owner.capture.request("capture.voice.mark", {});
       if (current !== owner || disposed) throw new Error("Voice session changed");

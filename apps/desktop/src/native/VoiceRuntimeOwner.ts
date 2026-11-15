@@ -86,7 +86,7 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
       identity: { workspaceId, accountId },
     };
   }
-  async function get(): Promise<T> {
+  async function get(expectedKey?: string): Promise<T> {
     let result: T | undefined;
     const run = async () => {
       if (closed) throw new Error("Voice unavailable");
@@ -95,6 +95,8 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
       try {
         session = options.session();
         identity = await scope(session);
+        if (expectedKey !== undefined && identity.key !== expectedKey)
+          throw new Error("Voice session changed");
       } catch (error) {
         if (active) invalidate();
         throw error;
@@ -160,7 +162,21 @@ export function createVoiceRuntimeOwner<T extends { dispose(): Promise<void> }>(
   }
   return {
     get,
+    async authorize(signal: AbortSignal) {
+      signal.throwIfAborted();
+      const owner = await scope(options.session());
+      signal.throwIfAborted();
+      return { key: owner.key, scope: owner.identity };
+    },
     invalidate,
+    async retire(runtime: T) {
+      if (active?.runtime === runtime) invalidate();
+      await retiring;
+    },
+    async suspend() {
+      invalidate();
+      await retiring;
+    },
     async dispose() {
       closed = true;
       invalidate();

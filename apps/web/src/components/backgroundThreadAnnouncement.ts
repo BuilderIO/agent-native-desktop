@@ -1,3 +1,4 @@
+import { visibleAppActionApprovals } from "@t3tools/client-runtime/app-action-approval";
 import type { OrchestrationV2RunStatus, RunId } from "@t3tools/contracts";
 
 import type { SidebarThreadSummary } from "../types";
@@ -12,6 +13,7 @@ export interface BackgroundThreadSnapshot {
   readonly request: "approval" | "input" | null;
   /** Null for a subagent's request, which the parent's shell only knows by kind. */
   readonly requestId: string | null;
+  readonly appApprovalIds?: ReadonlyArray<string> | undefined;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
   /** The run doing work now, which can be older than a queued run cancelled while it ran. */
@@ -26,11 +28,24 @@ export function resolveBackgroundThreadRequest(
     SidebarThreadSummary,
     "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
   > & {
-    readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
+    readonly source: Pick<
+      SidebarThreadSummary["source"],
+      "pendingRuntimeRequest" | "pendingAppActionApprovals"
+    >;
   },
-): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
-  if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
+): Pick<BackgroundThreadSnapshot, "request" | "requestId" | "appApprovalIds"> {
+  const approvals = visibleAppActionApprovals(thread.source.pendingAppActionApprovals);
+  const ownRequestId = approvals.at(-1)?.id ?? thread.source.pendingRuntimeRequest?.id ?? null;
+  if (thread.hasPendingApprovals)
+    return {
+      request: "approval",
+      requestId: ownRequestId,
+      ...(approvals.length > 0
+        ? {
+            appApprovalIds: approvals.map((approval) => approval.id),
+          }
+        : {}),
+    };
   if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
   if (thread.pendingSubagentRequest === "user_input") return { request: "input", requestId: null };
@@ -38,6 +53,7 @@ export function resolveBackgroundThreadRequest(
 }
 
 interface BackgroundThreadMemoryEntry {
+  readonly appApprovalIds?: ReadonlyArray<string> | undefined;
   readonly request: BackgroundThreadSnapshot["request"];
   readonly requestId: string | null;
   /** The last run whose ending is known, so each run's ending is announced once. */
@@ -64,12 +80,15 @@ export function nextBackgroundThreadAnnouncement(
     memory.set(thread.key, {
       request: thread.request,
       requestId: thread.requestId,
+      appApprovalIds: thread.appApprovalIds,
       settledRunId: settled ? thread.runId : (before?.settledRunId ?? null),
     });
     if (before === undefined || thread.key === openThreadKey || thread.snoozed) continue;
     if (
       thread.request !== null &&
-      (thread.request !== before.request || thread.requestId !== before.requestId)
+      (thread.appApprovalIds !== undefined
+        ? thread.appApprovalIds.some((id) => !before.appApprovalIds?.includes(id))
+        : thread.request !== before.request || thread.requestId !== before.requestId)
     ) {
       announcements.push(`${THREAD_STATUS_TEXT[thread.request]}: ${thread.title}`);
     }

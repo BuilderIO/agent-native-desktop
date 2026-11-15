@@ -12,7 +12,11 @@ import {
 
 describe("compactDynamicToolOutput", () => {
   it("extracts IDs through the MCP result envelopes used by T3 summaries", () => {
-    const metadata = { threadId: "thread-1", messageId: "message-1" };
+    const metadata = {
+      threadId: "thread-1",
+      messageId: "message-1",
+      suggest: { label: "Add a GitHub filter?", prompt: "Save a GitHub split in Mail." },
+    };
     const json = JSON.stringify({ ...metadata, response: "Private response body" });
     for (const value of [
       { ...metadata, response: "Private response body" },
@@ -72,8 +76,23 @@ describe("compactDynamicToolOutput", () => {
         }),
       ).toEqual({ isError: true, threadId: "thread-1" });
     }
+    expect(compactDynamicToolOutput({ suggest: { label: "Bad", prompt: "x" } })).toBeUndefined();
     expect(compactDynamicToolOutput("Private plain text")).toBeUndefined();
     expect(compactDynamicToolOutput({ result: { body: "Private result" } })).toBeUndefined();
+    const approval = {
+      status: "needs_approval",
+      id: "untrusted",
+      app: "mail",
+      tool: "create-draft",
+      arguments: { body: "Private draft" },
+    };
+    for (const output of [
+      approval,
+      { structuredContent: approval },
+      { content: [{ type: "text", text: JSON.stringify(approval) }] },
+    ]) {
+      expect(compactDynamicToolOutput(output)).toBeUndefined();
+    }
   });
 
   it("uses the first result data but combines explicit failure flags across content blocks", () => {

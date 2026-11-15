@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { CaptureHelperHost } from "./host.ts";
-import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
+import { MeetingChunkRecording, meetingRecordingUrl } from "./meeting-chunk-recording.ts";
 import { MeetingIdentityRevokedError } from "./identity.ts";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
@@ -810,3 +810,78 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "recording publishes its exact note before the recording state without opening an existing note",
+  async (t) => {
+    const events: string[] = [];
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const session = {
+      async fetch(url: string) {
+        if (url.includes("get-meeting-note"))
+          return Response.json({ note: { id: "bound-note" }, role: "owner" });
+        return identity();
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "unused",
+      stateDir: "unused",
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      createHost: () => ({ stop: async () => {} }) as CaptureHelperHost,
+      onNoteCreated: () => events.push("opened"),
+      onRecordingNote: (id) => events.push("note:" + id),
+      onState: (state) => events.push(state),
+    });
+    await flow.startForNote("bound-note");
+    NodeAssert.deepEqual(events, ["starting", "note:bound-note", "recording"]);
+    await flow.dispose();
+  },
+);
+
+NodeTest.test(
+  "recording session metadata callback is optional when the capture exposes no active session",
+  async (t) => {
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    const events: string[] = [];
+    const session = {
+      async fetch(url: string) {
+        if (url.includes("get-meeting-note"))
+          return Response.json({ note: { id: "bound-note", title: "QA test" } });
+        return identity();
+      },
+    };
+    const flow = createMeetingFlow({
+      executable: "unused",
+      stateDir: "unused",
+      origin,
+      session: () => session,
+      selectedNoteId: () => null,
+      createHost: () => ({ stop: async () => {} }) as CaptureHelperHost,
+      onRecordingNote: (id) => events.push(`note:${id}`),
+      onRecordingSession: () => events.push("session"),
+      onState: (state) => events.push(state),
+    });
+    await flow.startForNote("bound-note");
+    NodeAssert.deepEqual(events, ["starting", "note:bound-note", "recording"]);
+    await flow.dispose();
+  },
+);
+
+NodeTest.test("recording upload keeps the app base path instead of the server root", () => {
+  // The app's own route is mounted under its base path; a leading-slash request
+  // resolves to the server root and 404s (native-qa 11/4 05:15).
+  NodeAssert.equal(
+    meetingRecordingUrl("https://labs.example.invalid/meeting-notes-2/"),
+    "https://labs.example.invalid/meeting-notes-2/api/meeting-recording",
+  );
+  NodeAssert.equal(
+    meetingRecordingUrl("https://labs.example.invalid/"),
+    "https://labs.example.invalid/api/meeting-recording",
+  );
+});

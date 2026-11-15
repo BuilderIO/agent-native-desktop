@@ -102,6 +102,63 @@ describe("rightPanelStore", () => {
     expect(useClosedViewStore.getState().entries).toEqual([]);
   });
 
+  it("keeps one tab per workspace app and moves it to a deep link", () => {
+    const store = useRightPanelStore.getState();
+    store.openWorkspaceApp(refA, {
+      appId: "calendar",
+      url: "https://labs.agent-native.com/calendar-2",
+      tabId: "tab-1",
+      title: "Calendar",
+    });
+    store.openWorkspaceApp(refA, {
+      appId: "calendar",
+      url: "https://labs.agent-native.com/calendar-2/event/42",
+      tabId: "tab-1",
+    });
+    store.openWorkspaceApp(refA, {
+      appId: "mail",
+      url: "https://labs.agent-native.com/mail-2",
+      tabId: "tab-2",
+      title: "Mail",
+    });
+
+    const surfaces = selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      refA,
+    ).surfaces;
+    expect(surfaces.map((surface) => surface.id)).toEqual(["app:calendar", "app:mail"]);
+    expect(surfaces[0]).toMatchObject({
+      kind: "app",
+      appId: "calendar",
+      url: "https://labs.agent-native.com/calendar-2/event/42",
+      tabId: "tab-1",
+    });
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
+      "app:mail",
+    );
+  });
+
+  it("drops an app surface whose preview session is gone and keeps a session-less one", () => {
+    const store = useRightPanelStore.getState();
+    store.openWorkspaceApp(refA, {
+      appId: "calendar",
+      url: "https://labs.agent-native.com/calendar-2",
+      tabId: "tab-1",
+    });
+    store.openWorkspaceApp(refA, {
+      appId: "mail",
+      url: "https://labs.agent-native.com/mail-2",
+      tabId: null,
+    });
+
+    store.reconcileWorkspaceAppSurfaces(refA, []);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.map(
+        (surface) => surface.id,
+      ),
+    ).toEqual(["app:mail"]);
+  });
+
   it("ignores session tabs without browser snapshots and records the empty browser tab", () => {
     const store = useRightPanelStore.getState();
     store.openBrowser(refA, "tab-1");
