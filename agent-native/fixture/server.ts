@@ -1,11 +1,12 @@
-import { createServer } from "node:http";
-import { readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeHttp from "node:http";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 type RecordItem = { id: string; kind: "contact" | "task"; title: string };
-const dataPath = resolve(
-  process.env.AN_FIXTURE_DATA ?? `${dirname(fileURLToPath(import.meta.url))}/data.json`,
+const dataPath = NodePath.resolve(
+  process.env.AN_FIXTURE_DATA ??
+    `${NodePath.dirname(NodeURL.fileURLToPath(import.meta.url))}/data.json`,
 );
 const marker = "an-fixture-synthetic-account";
 const html = (kind: string) => `<!doctype html><meta charset="utf-8"><title>${kind} fixture</title>
@@ -22,16 +23,16 @@ document.querySelector('#logout').onclick=async()=>{await fetch('/logout',{metho
 
 async function load(): Promise<RecordItem[]> {
   try {
-    return JSON.parse(await readFile(dataPath, "utf8")) as RecordItem[];
+    return JSON.parse(await NodeFSP.readFile(dataPath, "utf8")) as RecordItem[];
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw e;
   }
 }
 async function save(rows: RecordItem[]) {
-  await writeFile(dataPath, `${JSON.stringify(rows, null, 2)}\n`, { mode: 0o600 });
+  await NodeFSP.writeFile(dataPath, `${JSON.stringify(rows, null, 2)}\n`, { mode: 0o600 });
 }
-const server = createServer(async (req, res) => {
+const server = NodeHttp.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1:4173");
   res.setHeader("Cache-Control", "no-store");
   if (req.method === "GET" && ["/apps/crm", "/apps/tasks"].includes(url.pathname)) {

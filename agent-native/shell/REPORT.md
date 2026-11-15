@@ -1,6 +1,7 @@
 # S1 workspace app correction
 
 Changed paths:
+
 - `agent-native/shell/WorkspaceApps.tsx` (new): catalog-keyed selection, persistence, subscription, and full-page guest surface.
 - `agent-native/shell/index.ts`: exports the workspace app API.
 - `agent-native/shell/appProfile.ts`: catalog lookup for legacy profile labels and CRM display name.
