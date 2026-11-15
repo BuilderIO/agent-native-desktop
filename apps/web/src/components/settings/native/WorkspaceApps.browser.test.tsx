@@ -334,10 +334,12 @@ it("keeps the loading status through DOM readiness and hides it only after first
   const guest = loadedGuest(screen.container, entry);
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () =>
-      new Promise<boolean>((resolve) => {
-        resolvePaint = resolve;
-      }),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => {
+            resolvePaint = resolve;
+          })
+        : Promise.resolve(true),
   });
   // The native guest keeps its real source; readiness never comes from the attribute alone.
   expect(guest.getAttribute("src")).toBe(entry.url);
@@ -382,6 +384,16 @@ it("completes readiness on did-finish-load when dom-ready never arrives", async 
 
 it("shows an honest Retry instead of a blank pane when the guest cannot confirm paint", async () => {
   installBridge();
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "executeJavaScript")!;
+  using _execute = {
+    [Symbol.dispose]() {
+      Object.defineProperty(HTMLElement.prototype, "executeJavaScript", descriptor);
+    },
+  };
+  Object.defineProperty(HTMLElement.prototype, "executeJavaScript", {
+    configurable: true,
+    value: undefined,
+  });
   const entry = entries[0]!;
   await using screen = await render(
     <WorkspaceAppHost environmentId={"env-1" as EnvironmentId} getConfig={getConfig} />,
@@ -391,7 +403,6 @@ it("shows an honest Retry instead of a blank pane when the guest cannot confirm 
     await openWorkspaceApp(entry);
   });
   const guest = loadedGuest(screen.container, entry);
-  Object.defineProperty(guest, "executeJavaScript", { configurable: true, value: undefined });
   await act(async () => {
     guest.dispatchEvent(new Event("dom-ready"));
     await Promise.resolve();
@@ -429,6 +440,47 @@ it("reports a visible Retry when a guest that reported readiness never paints", 
   const alert = appSurface(screen.container, entry).querySelector('[role="alert"]');
   expect(alert?.textContent).toContain(entry.displayName);
   expect(alert?.querySelector("button")?.textContent).toBe("Retry");
+});
+
+it("keeps a preloaded surface hidden without probing paint until its first reveal", async () => {
+  installBridge();
+  const entry = entries[0]!;
+  // This fixture drives a standalone surface, without navigation.
+  await using screen = await render(
+    <WorkspaceAppSurface
+      entry={entry}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      active={false}
+      visible={false}
+    />,
+    { router: false },
+  );
+  using _timers = fakeTimers();
+  const guest = loadedGuest(screen.container, entry);
+  const execute = vi.fn(async (_code: string) => true);
+  Object.defineProperty(guest, "executeJavaScript", { configurable: true, value: execute });
+  await act(async () => {
+    guest.dispatchEvent(new Event("dom-ready"));
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+  expect(execute.mock.calls.some(([code]) => code.includes("PerformanceObserver"))).toBe(false);
+  expect(execute.mock.calls.some(([code]) => code.includes("const next = true"))).toBe(true);
+  expect(appSurface(screen.container, entry).querySelector('[role="alert"]')).toBeNull();
+  await screen.rerender(
+    <WorkspaceAppSurface
+      entry={entry}
+      environmentId={"env-1" as EnvironmentId}
+      getConfig={getConfig}
+      active
+      visible
+    />,
+  );
+  await flushFirstPaint();
+  expect(execute.mock.calls.some(([code]) => code.includes("PerformanceObserver"))).toBe(true);
+  expect(execute.mock.calls.some(([code]) => code.includes("const next = false"))).toBe(true);
+  expect(loadedGuest(screen.container, entry)).toBe(guest);
+  expect(appSurface(screen.container, entry).querySelector('[role="status"]')).toBeNull();
 });
 
 it("keeps a ready guest mounted without replaying loading on an away/back switch", async () => {
@@ -507,7 +559,10 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
   const paints: Array<(value: boolean) => void> = [];
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => paints.push(resolve))
+        : Promise.resolve(true),
   });
 
   // The app redirects to sign-in: a new main-frame document must replay the

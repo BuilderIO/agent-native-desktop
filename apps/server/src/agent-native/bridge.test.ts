@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
@@ -36,7 +37,7 @@ it.effect("rechecks the real provider bearer and current run with explicit host 
           getDescriptor: Effect.die("unused"),
         }),
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
     const issued = yield* registry.issue({
       threadId: ThreadId.make("thread"),
@@ -150,7 +151,7 @@ it.effect("omits native tools without a host", () =>
       Effect.provide(
         McpHttpServer.layerNativeToolkit.pipe(
           Layer.provide(threadLayer),
-          Layer.provideMerge(McpServer.McpServer.layer),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         ),
       ),
     ),
@@ -175,7 +176,7 @@ it.effect("registers native tools when a host is injected", () =>
               execute: async () => ({ status: "unavailable" }),
             }),
           ),
-          Layer.provideMerge(McpServer.McpServer.layer),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         ),
       ),
     ),

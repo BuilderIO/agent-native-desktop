@@ -1,0 +1,137 @@
+// @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
+import { describe, expect, it } from "vite-plus/test";
+import { classifyAppIntent } from "./intentRouter";
+
+const now = new Date(2026, 10, 14, 23, 45);
+
+describe("classifyAppIntent", () => {
+  it.each([
+    ["what do I need to do?", "tasks", "my-list", "/my-issues"],
+    ["what do I have to get done today?", "tasks", "my-list", "/my-issues"],
+    ["what does my day look like?", "calendar", "day", "/day/2026/11/14"],
+    ["show calendar December 2", "calendar", "day", "/day/2026/12/02"],
+    ["my schedule on Jan 3rd 2027", "calendar", "day", "/day/2027/01/03"],
+    ["summarize my last meeting", "meeting-notes", "my-notes", "/my-notes"],
+    ["what's on my todo list", "tasks", "my-list", "/my-issues"],
+    ["show my tasks", "tasks", "my-list", "/my-issues"],
+    ["what's on my plate?", "tasks", "my-list", "/my-issues"],
+    ["open my issues", "tasks", "my-list", "/my-issues"],
+    ["my to-do list please", "tasks", "my-list", "/my-issues"],
+    ["show my to do list", "tasks", "my-list", "/my-issues"],
+    ["any overdue tasks?", "tasks", "my-list", "/my-issues"],
+    ["what do I have going on today", "calendar", "day", "/day/2026/11/14"],
+    ["what's on today?", "calendar", "day", "/day/2026/11/14"],
+    ["anything happening tomorrow?", "calendar", "day", "/day/2026/11/15"],
+    ["what's on my calendar this week", "calendar", "week", "/week/2026/11/14"],
+    ["show my schedule tomorrow", "calendar", "day", "/day/2026/11/15"],
+    ["open my calender", "calendar", "day", "/day/2026/11/14"],
+    ["today's agenda", "calendar", "day", "/day/2026/11/14"],
+    ["show appointments on Monday", "calendar", "day", "/day/2026/11/16"],
+    ["am I free tomorrow?", "calendar", "day", "/day/2026/11/15"],
+    ["am I busy today?", "calendar", "day", "/day/2026/11/14"],
+    ["meetings next week", "calendar", "week", "/week/2026/11/21"],
+    ["calendar last week", "calendar", "week", "/week/2026/11/07"],
+    ["calendar yesterday", "calendar", "day", "/day/2026/11/13"],
+    ["schedule 2026-12-31", "calendar", "day", "/day/2026/12/31"],
+    ["what's in my inbox", "mail", "inbox", "/home"],
+    ["check my in box", "mail", "inbox", "/home"],
+    [
+      "what's in my inbox — do not send, archive, delete, create or edit anything",
+      "mail",
+      "inbox",
+      "/home",
+    ],
+    ["show my inbox; never draft replies", "mail", "inbox", "/home"],
+    [
+      "any emails from Sarah? Do not create or send anything.",
+      "mail",
+      "search",
+      "/search/from%3Asarah",
+    ],
+    ["any emails from Sarah?", "mail", "search", "/search/from%3Asarah"],
+    ["mail from Sarah Jones about Q4", "mail", "search", "/search/from%3A%22sarah%20jones%22"],
+    ["email from sarah@example.com", "mail", "search", "/search/from%3Asarah%40example.com"],
+    ["any e-mails from José?", "mail", "search", "/search/from%3Ajos%C3%A9"],
+    ["draft a reply to Sarah", "mail", "drafts", "/home?folder=drafts"],
+    ["open the draft", "mail", "drafts", "/home?folder=drafts"],
+    ["show my drafts", "mail", "drafts", "/home?folder=drafts"],
+    ["reply to the latest email", "mail", "drafts", "/home?folder=drafts"],
+    ["compose an email", "mail", "compose", "/home?compose=1"],
+    ["write an email to Sarah", "mail", "compose", "/home?compose=1"],
+    ["new email", "mail", "compose", "/home?compose=1"],
+    ["show analytics", "analytics", "dashboard", "/home"],
+    ["how are signups trending", "analytics", "dashboard", "/home"],
+    ["what is our retention?", "analytics", "dashboard", "/home"],
+    ["show conversion metrics", "analytics", "dashboard", "/home"],
+    ["open the dashboard", "analytics", "dashboard", "/home"],
+    ["how are sign-ups doing?", "analytics", "dashboard", "/home"],
+    ["make a deck about Q4", "slides", "decks", "/"],
+    ["show my decks", "slides", "decks", "/"],
+    ["draft a presentation", "slides", "decks", "/"],
+    ["open my slides", "slides", "decks", "/"],
+    ["notes from my last meeting", "meeting-notes", "my-notes", "/my-notes"],
+    ["what did we decide in the standup", "meeting-notes", "my-notes", "/my-notes"],
+    ["show meeting notes", "meeting-notes", "my-notes", "/my-notes"],
+    ["meeting recap please", "meeting-notes", "my-notes", "/my-notes"],
+    ["what decisions did we make in the meeting", "meeting-notes", "my-notes", "/my-notes"],
+    ["  WHAT’S IN MY INBOX?  ", "mail", "inbox", "/home"],
+  ])("%s → %s/%s", (message, appId, view, deepLink) => {
+    expect(classifyAppIntent(message, now)).toEqual({ appId, view, deepLink });
+  });
+
+  it.each([
+    "hello",
+    "what is 2 + 2?",
+    "tell me a joke",
+    "explain photosynthesis",
+    "thanks",
+    "now show me tomorrow",
+    "today",
+    "what should I cook today?",
+    "draft a poem",
+    "draft a reply to this question",
+    "draft a roadmap",
+    "draft a project plan",
+    "calendar February 30",
+    "write a task scheduler in Rust",
+    "write a novel",
+    "shuffle a deck of cards",
+    "design a wooden deck",
+    "implement a task runner",
+    "explain the event loop",
+    "write a calendar component",
+    "fix the inbox API",
+    "test the analytics function",
+    "don't open my calendar",
+    "do not switch to mail",
+    "/calendar",
+    "```tasks```",
+    "https://example.com/mail",
+    "schedule 2026-02-30",
+    "schedule 2026-13-01",
+  ])("leaves the pane alone: %s", (message) => {
+    expect(classifyAppIntent(message, now)).toBeNull();
+  });
+
+  it.each([
+    ["now show me tomorrow", "calendar", "/day/2026/11/15"],
+    ["and next week?", "calendar", "/week/2026/11/21"],
+    ["show me Monday", "calendar", "/day/2026/11/16"],
+    ["tomorrow", "mail", null],
+    ["filter for GitHub", "mail", "/search/github"],
+    ["filter for from:github.com", "mail", "/search/from%3Agithub.com"],
+    ["filter for Sarah Jones", "mail", "/search/sarah%20jones"],
+    ["filter for GitHub", "calendar", null],
+    ["what should I cook tomorrow?", "calendar", null],
+  ])("scopes follow-up %s to %s", (message, current, path) => {
+    expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
+  });
+
+  it("uses local dates across month/year boundaries and caps input", () => {
+    expect(classifyAppIntent("calendar tomorrow", new Date(2026, 11, 31, 23))?.deepLink).toBe(
+      "/day/2027/01/01",
+    );
+    expect(classifyAppIntent("calendar", new Date(Number.NaN))).toBeNull();
+    expect(classifyAppIntent("tasks ".repeat(1000), now)).toBeNull();
+  });
+});

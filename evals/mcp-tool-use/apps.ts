@@ -142,7 +142,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     }),
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, layer).pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(liveThreadsLayer),
         Layer.provide(apps),
         Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),

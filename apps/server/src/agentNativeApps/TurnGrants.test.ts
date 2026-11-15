@@ -340,8 +340,13 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("per-turn app grants", () => {
-  it("never includes any Mail tool in the grant allowlist", () => {
-    expect(TURN_GRANT_ALLOWLIST.map(({ app }) => app)).not.toContain("mail");
+  it("grants Mail only its listed tools", () => {
+    expect(TURN_GRANT_ALLOWLIST.find(({ app }) => app === "mail")?.tools).toEqual([
+      "manage-gmail-draft",
+      "manage-gmail-thread",
+      "get-mail-split-config",
+      "update-mail-split-config",
+    ]);
   });
   it.effect.each(
     (
@@ -363,6 +368,13 @@ describe("per-turn app grants", () => {
           "list-gmail-labels",
           "anything",
         ].map((tool) => ["mail", tool, "/calendar-2", false] as const),
+        ["mail", "manage-gmail-draft", "/mail-2", true],
+        ["mail", "manage-gmail-thread", "/mail-2", true],
+        ["mail", "get-mail-split-config", "/mail-2", true],
+        ["mail", "update-mail-split-config", "/mail-2", true],
+        ["mail", "list-gmail-labels", "/mail-2", false],
+        ["mail", "manage-gmail-draft", "/mail", false],
+        ["mail", "list-events", "/mail-2", false],
       ] satisfies ReadonlyArray<readonly [string, string, string, boolean]>
     ).map(([appId, tool, path, allowed]) => ({ appId, tool, path, allowed })),
   )("gates $appId $tool at $path before minting", ({ appId, tool, path, allowed }) =>
@@ -541,7 +553,7 @@ describe("per-turn app grants", () => {
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provide(
             McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
-              Layer.provideMerge(McpServer.McpServer.layer),
+              Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
               Layer.provide(
                 Layer.mock(ThreadManagement.ThreadManagementService)({
                   getThreadShell: (threadId) =>
