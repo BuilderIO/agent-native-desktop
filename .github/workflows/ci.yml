@@ -437,7 +437,29 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          DEBUG: vitest:browser:playwright,vite:deps
+        run: |
+          diagnostics="$RUNNER_TEMP/web-test-resources.log"
+          (
+            while :; do
+              date -u '+%Y-%m-%dT%H:%M:%SZ'
+              for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; do
+                if [ -r "$file" ]; then printf '%s\n' "$file"; cat "$file"; fi
+              done
+              df -h "$RUNNER_TEMP"
+              ps -eo pid,ppid,rss,vsz,comm | awk 'NR == 1 || /chrome|chromium|node|vp/'
+              sleep 10
+            done
+          ) > "$diagnostics" 2>&1 &
+          monitor_pid=$!
+          set +e
+          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          result=$?
+          kill "$monitor_pid" 2>/dev/null
+          wait "$monitor_pid" 2>/dev/null
+          if [ "$result" -ne 0 ]; then cat "$diagnostics"; fi
+          exit "$result"
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of

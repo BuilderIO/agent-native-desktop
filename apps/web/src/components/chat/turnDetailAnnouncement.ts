@@ -8,7 +8,6 @@ import {
   timelineEntryStartsResponse,
 } from "./MessagesTimeline.logic";
 import { markdownPlainText } from "./timelineMinimapItems";
-import { APP_BASE_NAME } from "../../branding";
 
 export interface TurnMessage {
   readonly id: string;

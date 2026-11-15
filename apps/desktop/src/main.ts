@@ -264,7 +264,7 @@ const layerDesktopApplication = Layer.mergeAll(
 const layerDesktopClerk = DesktopClerk.layer.pipe(
   Layer.provide(DesktopPreReadyFileSystem.layer),
   Layer.provideMerge(ElectronShell.layer),
-  Layer.provideMerge(layerDesktopEnvironment),
+  Layer.provideMerge(layerDesktopEnvironment.pipe(Layer.provide(DesktopPreReadyFileSystem.layer))),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(ElectronApp.layer),
 );

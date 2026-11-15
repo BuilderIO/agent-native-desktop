@@ -97,6 +97,7 @@ function createDesktopClerkBridge(stateDir: string, isDevelopment: boolean, user
     renderer: {
       scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
       host: ElectronProtocol.DESKTOP_HOST,
+      ...(!isDevelopment ? { privileges: { codeCache: true } } : {}),
     },
   });
 }

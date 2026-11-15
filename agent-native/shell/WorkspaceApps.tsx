@@ -581,12 +581,9 @@ export interface WorkspaceAppSelectionReceipt {
 }
 
 /**
- * Settle the layout for an open. Only a control where the person is choosing a layout (the pane's Open/Hide chat button, the
- * chat toggle shortcut) may persist one; an open that merely carries the layout that is showing, or that a program opens,
- * passes `persist: false`. `persist: false` is for a control that shows an app full width *now* without rewriting the
- * choice the person saved for their next launch (Steve 11/4 12:29: switching apps must keep the chat state they left; the
- * delegate text asked only for the immediate full-width result, and persisting it leaked into the rail and the
- * app shortcuts, measured 11-13 in chat-col-probe-0.2.462.json).
+ * Persist layout only when a control explicitly chooses it. Pass `persist: false` for
+ * opens that carry the current layout, including app switches and program opens, so
+ * they affect this open without changing the next-launch preference.
  */
 export function applyWorkspaceAppLayout(
   mode: WorkspaceAppMode,
