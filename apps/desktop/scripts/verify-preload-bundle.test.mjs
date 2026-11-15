@@ -24,7 +24,9 @@ describe("desktop preload bundle verifier", () => {
 
   it("accepts a preload that registers a window listener at load", () => {
     assert.doesNotThrow(() =>
-      verifyPreloadBundle(`${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`),
+      verifyPreloadBundle(
+        `${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`,
+      ),
     );
   });
 
@@ -89,6 +91,18 @@ describe("desktop preload bundle verifier", () => {
         require("node:events");
         require("node:timers");
         require("node:url");
+      `),
+    );
+  });
+
+  it("runs a preload that reads the page's DOM while loading", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(`
+        ${validPreload}
+        const report = () => document.fullscreenElement;
+        report();
+        document.addEventListener("fullscreenchange", report);
+        window.addEventListener("resize", report);
       `),
     );
   });
