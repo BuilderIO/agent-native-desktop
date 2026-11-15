@@ -580,10 +580,25 @@ export interface WorkspaceAppSelectionReceipt {
   readonly generation: number;
 }
 
+/**
+ * Settle the layout for an open. `persist: false` is for a control that shows an app full width *now* without rewriting the
+ * choice the person saved for their next launch (Steve 11/4 12:29: switching apps must keep the chat state they left; the
+ * delegate text behind #366 asked only for the immediate full-width result, and persisting it leaked into the rail and the
+ * app shortcuts, measured 11-13 in chat-col-probe-0.2.462.json).
+ */
+export function applyWorkspaceAppLayout(
+  mode: WorkspaceAppMode,
+  options?: { persist?: boolean },
+): void {
+  if (options?.persist === false) applyWorkspaceAppMode(mode);
+  else setWorkspaceAppMode(mode);
+}
+
 /** The receipt when this call committed the selection, null when something superseded it. */
 export async function openWorkspaceApp(
   entry: ShellAppEntry,
   mode?: WorkspaceAppMode,
+  options?: { persist?: boolean },
 ): Promise<WorkspaceAppSelectionReceipt | null> {
   // An app shortcut or an app-pane switch must not change whether the chat is open, so the sticky
   // layout wins unless the caller names one explicitly.
@@ -594,7 +609,7 @@ export async function openWorkspaceApp(
   if (hasPerGuestClose()) {
     const request = nextSelectionRequest();
     setCacheError(null);
-    setWorkspaceAppMode(mode);
+    applyWorkspaceAppLayout(mode, options);
     const key = shellAppKey(validated);
     const pending = retiringApps.get(key);
     if (pending) await pending;
@@ -631,7 +646,7 @@ export async function openWorkspaceApp(
   if (selected && shellAppKey(selected) !== shellAppKey(validated)) {
     if (!(await allowLegacyAppClose()) || request !== selectionRequest) return null;
   }
-  setWorkspaceAppMode(mode);
+  applyWorkspaceAppLayout(mode, options);
   setSelected(validated);
   return { appId: validated.appId, generation: request };
 }
