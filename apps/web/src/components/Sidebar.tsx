@@ -3658,7 +3658,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </TooltipProvider>
           ) : null}
         </SidebarGroup>
-        {/* Full width now, as the sidebar list has done since #366, but never rewriting the layout the person saved for
+        {/* Full width now, as the sidebar list does, but never rewriting the layout the person saved for
             their next launch: the chat column they left closed must stay closed, and a click here must not decide it. */}
         <AppCatalog
           entries={shellAppEntries}

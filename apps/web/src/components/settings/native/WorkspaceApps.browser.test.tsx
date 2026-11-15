@@ -936,7 +936,7 @@ it("renders a spinner beside the named loading status while the guest is pending
   expect(spinner?.getAttribute("class") ?? "").toContain("animate-spin");
 });
 
-it("keeps the pending loading overlay translucent so the native guest is not fully occluded", async () => {
+it("covers the native guest with an opaque loading overlay so a stale pane never shows through", async () => {
   installBridge();
   const entry = entries[0]!;
   await using screen = await render(
@@ -951,14 +951,11 @@ it("keeps the pending loading overlay translucent so the native guest is not ful
   // Keep the named loading indicator visible while checking the backdrop.
   expect(status.textContent).toContain(`Loading ${entry.displayName}`);
   expect(status.querySelector("svg")).not.toBeNull();
-  // Assert the compiled utility, not the class name: the overlay must leave the
-  // guest partly visible instead of fully occluding its first paint.
+  // Assert the compiled utility, not the class name: while an app navigates, the previous pane must not show through.
   const background = getComputedStyle(status).backgroundColor;
   const alpha = computedBackgroundAlpha(background);
-  const detail = `pending loading overlay backdrop must be translucent, computed background was "${background}" (alpha ${alpha})`;
-  expect(alpha, detail).toBeGreaterThan(0);
-  expect(alpha, detail).toBeLessThan(1);
-  expect(alpha, detail).toBeGreaterThanOrEqual(0.9);
+  const detail = `pending loading overlay backdrop must be opaque, computed background was "${background}" (alpha ${alpha})`;
+  expect(alpha, detail).toBe(1);
 });
 
 it("latches a main-frame load failure across an error document and recovers on Retry", async () => {

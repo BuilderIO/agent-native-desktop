@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-// A click in the sidebar's app list opens the app full width (PR #366) but must not rewrite the layout the person saved:
+// A click in the sidebar's app list opens the app full width but must not rewrite the layout the person saved:
 // Steve 11/4 12:29 asked that the chat state survive switching apps, and persisting the full-width transition leaked into
 // the rail and the app shortcuts (measured on 0.2.462 in t3-tracks/shell-ux/chat-col-probe-0.2.462.json). This pins both
 // sides of that seam: a session-only layout changes what renders, and a persisted one also writes the key.
