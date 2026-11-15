@@ -107,6 +107,11 @@ jobs:
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
+        # knip fans its plugins out to workers, and on this runner that worker died with
+        # ERR_WORKER_OUT_OF_MEMORY after ~43 s while the same command finishes here. The heap is
+        # the limit, not the scan, so give it room instead of trimming what gets checked.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: vp run knip:check
 
       - name: Check generated GitHub GraphQL operations
