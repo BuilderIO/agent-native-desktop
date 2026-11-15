@@ -1,6 +1,8 @@
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
+import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
+import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
   IconArrowLeft,
@@ -24,7 +26,11 @@ import {
   type ReactElement,
   type CSSProperties,
 } from "react";
-import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
+import {
+  isWorkspaceAppApprovalUrl,
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts";
 import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
 import type {
   WorkspaceAppPaneInput,
@@ -39,6 +45,8 @@ import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chat
 import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
+import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
+import { useWorkspaceAppUiCapability } from "./workspaceAppUiCapability";
 const storageKey = "agent-native.workspace-app";
 const headerButton =
   "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [-webkit-app-region:no-drag]";
@@ -699,8 +707,6 @@ export async function authorizeWorkspaceAppDevice(
   return false;
 }
 
-const APPROVAL_REVIEW_PATH = /\/mcp\/approvals\/[0-9a-f-]{36}$/i;
-
 /** How a decision on an app's held action ended. `unavailable` means no signed-in page could send it. */
 export type WorkspaceAppApprovalOutcome =
   | "approved"
@@ -709,25 +715,20 @@ export type WorkspaceAppApprovalOutcome =
   | "unavailable"
   | "already_decided";
 
-function workspaceAppApprovalGuests(reviewUrl: string, environmentId?: EnvironmentId) {
-  let review: URL;
-  try {
-    review = new URL(reviewUrl);
-  } catch {
-    return [];
-  }
-  const appEntry = workspaceAppEntries().find((entry) => {
-    try {
-      const appUrl = new URL(entry.url);
-      return (
-        appUrl.origin === review.origin &&
-        review.pathname.startsWith(`${appUrl.pathname.replace(/\/$/, "")}/`)
-      );
-    } catch {
-      return false;
-    }
-  });
-  if (!appEntry || !APPROVAL_REVIEW_PATH.test(review.pathname)) return [];
+function workspaceAppApprovalGuests(
+  reviewUrl: string,
+  environmentId?: EnvironmentId,
+  app?: string,
+) {
+  const appEntry = workspaceAppEntries().find(
+    (entry) =>
+      (app === undefined || entry.appId === app) && isWorkspaceAppApprovalUrl(entry.url, reviewUrl),
+  );
+  if (!appEntry)
+    throw new Error(
+      "Refused to open this review: its URL does not match the configured app approval endpoint.",
+    );
+  const review = new URL(reviewUrl);
   if (typeof document === "undefined") return [];
   const guests: WorkspaceAppGuest[] = [];
   for (const guest of document.querySelectorAll<WorkspaceAppGuest>("webview")) {
@@ -775,8 +776,15 @@ export function useWorkspaceAppApprovalAvailable(
         unsubscribePreview?.();
       };
     },
-    () =>
-      reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0,
+    () => {
+      try {
+        return (
+          reviewUrl === undefined || workspaceAppApprovalGuests(reviewUrl, environmentId).length > 0
+        );
+      } catch {
+        return false;
+      }
+    },
     () => false,
   );
 }
@@ -789,19 +797,22 @@ export function useWorkspaceAppApprovalAvailable(
 export async function decideWorkspaceAppApproval(
   reviewUrl: string,
   decision: "approve" | "deny",
-  environmentId?: EnvironmentId,
+  environmentId: EnvironmentId | undefined,
+  app: string,
 ): Promise<WorkspaceAppApprovalOutcome> {
-  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId);
+  const guests = workspaceAppApprovalGuests(reviewUrl, environmentId, app);
   if (guests.length === 0) return "unavailable";
   const review = new URL(reviewUrl);
   const script = `(async () => {
-    const url = ${JSON.stringify(review.pathname)};
-    const read = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
+    if (location.origin !== ${JSON.stringify(review.origin)}) return "unavailable";
+    const url = ${JSON.stringify(review.href)};
+    const read = await fetch(url, { credentials: "same-origin", redirect: "error", headers: { accept: "application/json" } });
     if (!read.ok) return "unavailable";
     const view = await read.json();
     if (view.state !== "pending") return view.state === "expired" || view.state === "closed" ? "expired" : "already_decided";
     const sent = await fetch(url, {
       method: "POST",
+      redirect: "error",
       credentials: "same-origin",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ decision: ${JSON.stringify(decision)}, csrfToken: view.csrfToken }),
@@ -872,6 +883,32 @@ export async function showWorkspaceAppBesideChat(
 }
 
 let retryPaneRead: (() => Promise<WorkspaceAppPaneResult>) | null = null;
+
+const CALENDAR_TRUNCATED_NOTE =
+  'The screen was cut off. For a complete answer call agent_native_app_call {app:"calendar",tool:"list-events",arguments:{from,to}} for the shown range, then list events by day with times.';
+
+export async function mintWorkspaceAppPaneTurnGrant(
+  input: WorkspaceAppPaneInput,
+): Promise<WorkspaceAppTurnGrantResult> {
+  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  if (!entry || !desktopNative()) return { code: "pane_not_available" };
+  try {
+    if (!guestFor(entry)) {
+      const opened = await readWorkspaceAppPane({ app: input.app, baseUrl: input.baseUrl });
+      if ("status" in opened)
+        return {
+          code: opened.code === "sign_in_required" ? "sign_in_required" : "pane_not_available",
+        };
+    }
+    const guest = guestFor(entry);
+    if (!guest?.executeJavaScript) return { code: "pane_not_available" };
+    return (await guest.executeJavaScript(
+      `(${mintWorkspaceAppTurnGrant.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify({ ...TURN_GRANT_MINT, body: TURN_GRANT_MINT.body() })})`,
+    )) as WorkspaceAppTurnGrantResult;
+  } catch {
+    return { code: "pane_not_available" };
+  }
+}
 
 /** Uses only the foreground workspace guest, never the preview browser's cookie jar. */
 export async function readWorkspaceAppPane(
@@ -1083,6 +1120,7 @@ export async function readWorkspaceAppPane(
       url: current.url,
       title: current.title,
       screen: current.screen,
+      ...(current.truncated && input.app === "calendar" ? { note: CALENDAR_TRUNCATED_NOTE } : {}),
       context: (await guest.executeJavaScript(
         `(${workspaceAppContext.toString()})()`,
       )) as ReturnType<typeof workspaceAppContext>,
@@ -1381,6 +1419,8 @@ export function WorkspaceAppSurface({
   useEffect(() => loadConfig(), [loadConfig]);
   const current = result?.key === key ? result : null;
   useRegisterGuest(entry, guestRef, current?.partition);
+  useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
+  useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
   useLayoutEffect(() => {
     const guest = guestRef.current;
     if (!guest || !current?.partition) return;

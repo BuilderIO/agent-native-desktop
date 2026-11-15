@@ -10,7 +10,7 @@ import { createAppReviewCoordinator } from "@t3tools/client-runtime/state/appRev
 export function startPreClearedAppReviews(registry: AtomRegistry.AtomRegistry): () => void {
   const coordinate = createAppReviewCoordinator(
     registry,
-    (url, target) => decideWorkspaceAppApproval(url, "approve", target.environmentId),
+    (url, target, app) => decideWorkspaceAppApproval(url, "approve", target.environmentId, app),
     (request, target, reviewOutcome) =>
       runAtomCommand(
         registry,

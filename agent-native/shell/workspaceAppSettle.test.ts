@@ -26,6 +26,7 @@ it("does not return a cached screen while the pane is fetching fresh data", asyn
       pendingRequests: requests.pending,
       signIn: false,
       conversationUnavailable: false,
+      truncated: false,
     })).then(() => {
       finished = true;
     });
@@ -94,6 +95,7 @@ it("bounds background request waiting without waiting for the rendering deadline
       pendingRequests: requests.pending,
       signIn: false,
       conversationUnavailable: false,
+      truncated: false,
     })).then(() => {
       finished = true;
     });
@@ -162,6 +164,7 @@ it.each(["loading", "unchanged"])("keeps the rendering deadline for a %s screen"
         pendingRequests: 1,
         signIn: false,
         conversationUnavailable: false,
+        truncated: false,
       }),
       state === "unchanged" ? "old" : undefined,
     ).then(() => {

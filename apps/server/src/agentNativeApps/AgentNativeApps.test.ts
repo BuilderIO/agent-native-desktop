@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
@@ -29,7 +30,7 @@ const caller = {
 const args = { operation: { type: "invite", attendees: ["a@example.com"], eventId: "event" } };
 const testLayer = Layer.merge(AgentNativeApps.layer, AppActionApprovalState.layer).pipe(
   Layer.provide(Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone })),
-  Layer.provide(NodeServices.layer),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const response = (result: unknown) =>
   new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
@@ -141,7 +142,7 @@ describe("injected app schemas", () => {
                     : Effect.succeedNone,
               }),
             ),
-            Layer.provide(NodeServices.layer),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         ),
       ),
@@ -181,6 +182,58 @@ describe("exact app action approvals", () => {
       yield* TestClock.adjust("5 minutes");
       expect(yield* PubSub.take(changes)).toEqual({ threadId: caller.threadId, approvals: [] });
       expect(state.get(caller.threadId)).toEqual([]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    { app: "calendar", basePath: "/calendar-2", gated: false, turnGrant: false, preCleared: false },
+    { app: "calendar", basePath: "/calendar-2", gated: true, turnGrant: false, preCleared: false },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
+    { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
+  ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
+    Effect.gen(function* () {
+      const app = { ...entry, app: scenario.app, url: `${entry.url}${scenario.basePath}` };
+      const tool = scenario.gated ? "send-email" : "create-draft";
+      const input = scenario.gated ? args : { body: "draft" };
+      const url = `${app.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+      using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        response({
+          ...success,
+          _meta: { "agent-native/approvalReview": { url, actionName: tool } },
+        }),
+      );
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      if (scenario.gated) {
+        const first = (yield* apps.call(app, connection, tool, input, caller)).actionApproval!;
+        yield* apps.decideActionApproval(
+          {
+            threadId: caller.threadId,
+            id: first.id,
+            app: app.app,
+            tool,
+            arguments: input,
+            decision: "approve",
+          },
+          caller.environmentId,
+        );
+      }
+      const result = yield* apps.call(app, connection, tool, input, {
+        ...caller,
+        ...(scenario.turnGrant
+          ? { turnGrant: Effect.succeed({ id: "turn-grant", isValid: Effect.succeed(true) }) }
+          : {}),
+      });
+      expect(result.preCleared).toBe(scenario.preCleared);
+      expect(
+        yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
+      ).toEqual([
+        expect.objectContaining({ kind: "app_review", url, preCleared: scenario.preCleared }),
+      ]);
+      expect(outbound).toHaveBeenCalledTimes(1);
+      expect(
+        new Headers(outbound.mock.calls[0]?.[1]?.headers).get("X-Agent-Native-Turn-Grant"),
+      ).toBe(scenario.turnGrant ? "turn-grant" : null);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1204,3 +1257,52 @@ describe("exact app action approvals", () => {
     }),
   );
 });
+
+it.effect("keeps mint failures headerless and redacts grants before app results surface", () =>
+  Effect.gen(function* () {
+    const apps = yield* AgentNativeApps.AgentNativeApps;
+    const headers: Array<Headers> = [];
+    const grantId = "private-turn-grant";
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const requestHeaders = new Headers(init?.headers);
+      headers.push(requestHeaders);
+      return response({
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: `google_calendar_paused ${requestHeaders.get("x-agent-native-turn-grant") ?? "without grant"}`,
+          },
+        ],
+      });
+    });
+    const failedMint = yield* apps.call(
+      entry,
+      connection,
+      "read",
+      {},
+      {
+        ...caller,
+        turnGrant: Effect.undefined,
+      },
+    );
+    expect(failedMint.text).toBe("google_calendar_paused without grant");
+    const granted = yield* apps.call(
+      entry,
+      connection,
+      "read",
+      {},
+      {
+        ...caller,
+        turnGrant: Effect.succeed({ id: grantId, isValid: Effect.succeed(true) }),
+      },
+    );
+    expect(headers.map((header) => header.get("x-agent-native-turn-grant"))).toEqual([
+      null,
+      grantId,
+    ]);
+    expect(granted.text).toBe("google_calendar_paused [redacted]");
+    expect(JSON.stringify(granted)).not.toContain(grantId);
+    expect(headers).toHaveLength(2);
+  }).pipe(Effect.provide(testLayer)),
+);

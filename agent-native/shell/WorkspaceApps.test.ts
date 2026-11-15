@@ -562,6 +562,130 @@ describe("revealing the chat beside an app", () => {
 });
 
 describe("held app decisions", () => {
+  it.each([
+    ["exact path", "/mcp/approvals/", "", true],
+    ["extra prefix", "/other/mcp/approvals/", "", false],
+    ["extra suffix", "/mcp/approvals/", "/extra", false],
+    ["query", "/mcp/approvals/", "?decision=approve", false],
+    ["query path", "/?next=/mcp/approvals/", "", false],
+    ["fragment", "/mcp/approvals/", "#review", false],
+    ["dot segment", "/other/../mcp/approvals/", "", false],
+    ["encoded dot segment", "/other/%2e%2e/mcp/approvals/", "", false],
+    ["encoded slash", "/mcp%2fapprovals/", "", false],
+    ["double encoded slash", "/mcp%252fapprovals/", "", false],
+    ["different host", "/mcp/approvals/", "", false],
+    ["scheme downgrade", "/mcp/approvals/", "", false],
+    ["userinfo", "/mcp/approvals/", "", false],
+    ["empty userinfo", "/mcp/approvals/", "", false],
+    ["different port", "/mcp/approvals/", "", false],
+    ["wrong base", "/mcp/approvals/", "", false],
+    ["encoded base slash", "/mcp/approvals/", "", false],
+    ["encoded uuid slash", "/mcp/approvals/", "", false],
+    ["single dot segment", "/./mcp/approvals/", "", false],
+    ["encoded single dot segment", "/%2e/mcp/approvals/", "", false],
+    ["whitespace", "/mcp/approvals/", "", false],
+    ["uppercase uuid", "/mcp/approvals/", "", true],
+    ["default port", "/mcp/approvals/", "", true],
+    ["backslash", "/other\\..\\mcp/approvals/", "", false],
+    ["malformed uuid", "/mcp/approvals/", "", false],
+  ])("validates review URL before any fetch: %s", async (name, path, suffix, accepted) => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const appUrl = entries[0]!.url.replace(/\/$/, "");
+    let url = `${appUrl}${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0${suffix}`;
+    if (name === "different host") url = url.replace(new URL(url).host, "foreign.invalid");
+    if (name === "scheme downgrade") url = url.replace("https:", "http:");
+    if (name === "userinfo") url = url.replace("://", "://person:password@");
+    if (name === "empty userinfo") url = url.replace("://", "://@");
+    if (name === "different port") url = url.replace(new URL(url).host, `${new URL(url).host}:444`);
+    if (name === "wrong base")
+      url = `${new URL(appUrl).origin}/other${path}0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+    if (name === "encoded base slash") url = url.replace("/mcp/", "%2f/mcp/");
+    if (name === "encoded uuid slash") url = url.replace("0c8e018d", "%2f0c8e018d");
+    if (name === "whitespace") url = ` ${url}`;
+    if (name === "uppercase uuid")
+      url = url.replace(
+        "0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+        "0C8E018D-7C52-41F4-8AE9-79E8532EAFF0",
+      );
+    if (name === "default port") url = url.replace(new URL(url).host, `${new URL(url).host}:443`);
+    if (name === "malformed uuid")
+      url = url.replace("0c8e018d-7c52-41f4-8ae9-79e8532eaff0", "-".repeat(36));
+    const request = vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        state: init.method === "POST" ? "approved" : "pending",
+        csrfToken: "csrf",
+      }),
+    }));
+    const executeJavaScript = vi.fn((script: string) =>
+      new Function("fetch", "location", `return ${script}`)(request, {
+        origin: new URL(appUrl).origin,
+      }),
+    );
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [{ getURL: () => appUrl, executeJavaScript }],
+    });
+    if (accepted) {
+      expect(await decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId)).toBe(
+        "approved",
+      );
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls.every(([, init]) => init.redirect === "error")).toBe(true);
+      expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
+        decision: "approve",
+        csrfToken: "csrf",
+      });
+    } else {
+      await expect(
+        decideWorkspaceAppApproval(url, "approve", undefined, entries[0]!.appId),
+      ).rejects.toThrow("Refused");
+      expect(executeJavaScript).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not fetch if the signed-in guest changed origin before execution", async () => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const appUrl = entries[0]!.url;
+    const request = vi.fn();
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        {
+          getURL: () => appUrl,
+          executeJavaScript: (script: string) =>
+            new Function("fetch", "location", `return ${script}`)(request, {
+              origin: "https://foreign.invalid",
+            }),
+        },
+      ],
+    });
+    expect(
+      await decideWorkspaceAppApproval(
+        `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+        "approve",
+        undefined,
+        entries[0]!.appId,
+      ),
+    ).toBe("unavailable");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("refuses a different configured app even on the same origin", async () => {
+    const { entries, decideWorkspaceAppApproval } = await setup();
+    const calendar = entries.find((entry) => entry.appId === "calendar")!;
+    const request = vi.fn();
+    vi.stubGlobal("document", { querySelectorAll: request });
+    await expect(
+      decideWorkspaceAppApproval(
+        `${calendar.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+        "approve",
+        undefined,
+        "tasks",
+      ),
+    ).rejects.toThrow("Refused");
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it.each(["used", "approved", "denied"])(
     "does not turn stale %s into a continuation",
     async (state) => {
@@ -573,14 +697,18 @@ describe("held app decisions", () => {
           {
             getURL: () => appUrl,
             executeJavaScript: (script: string) =>
-              new Function("fetch", `return ${script}`)(request),
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
           },
         ],
       });
       expect(
         await decideWorkspaceAppApproval(
-          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
           "deny",
+          undefined,
+          entries[0]!.appId,
         ),
       ).toBe("already_decided");
       expect(request).toHaveBeenCalledTimes(1);
@@ -604,14 +732,18 @@ describe("held app decisions", () => {
           {
             getURL: () => appUrl,
             executeJavaScript: (script: string) =>
-              new Function("fetch", `return ${script}`)(request),
+              new Function("fetch", "location", `return ${script}`)(request, {
+                origin: new URL(appUrl).origin,
+              }),
           },
         ],
       });
       expect(
         await decideWorkspaceAppApproval(
-          `${appUrl}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+          `${appUrl}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
           decision,
+          undefined,
+          entries[0]!.appId,
         ),
       ).toBe(decision === "approve" ? "approved" : "denied");
       expect(request).toHaveBeenCalledTimes(2);
@@ -622,7 +754,7 @@ describe("held app decisions", () => {
 it("uses only the requested app page in the destination environment, even when hidden", async () => {
   const { entries, decideWorkspaceAppApproval, useWorkspaceAppApprovalAvailable } = await setup();
   const tasks = entries.find((entry) => entry.appId === "tasks")!;
-  const url = `${tasks.url}/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
+  const url = `${tasks.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
   const wrongEnvironment = vi.fn(async () => "approved");
   const wrongApp = vi.fn(async () => "approved");
   const signedOut = vi.fn(async () => "unavailable");
@@ -646,9 +778,9 @@ it("uses only the requested app page in the destination environment, even when h
     ],
   });
   const { EnvironmentId } = await import("@t3tools/contracts");
-  expect(await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"))).toBe(
-    "approved",
-  );
+  expect(
+    await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"), tasks.appId),
+  ).toBe("approved");
   expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("env"))).toBe(true);
   expect(useWorkspaceAppApprovalAvailable(url, EnvironmentId.make("absent"))).toBe(false);
   vi.stubGlobal("document", {

@@ -28,8 +28,8 @@ import { VoiceNativeSettings } from "../components/settings/native/VoiceNativeSe
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { resolveThreadAppSelection } from "../lib/originAppLabel";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { Outlet, createFileRoute, redirect, useMatches, useNavigate } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useState } from "react";
+import { Outlet, createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { useEffect, useEffectEvent } from "react";
 
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
@@ -52,18 +52,19 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-
-function threadRouteTargetKey(target: ThreadRouteTarget | null) {
-  if (!target) return null;
-  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
-}
 
 const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) => {
   const bridge = window.desktopBridge?.preview;
   if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
   return bridge.getPreviewConfig(environmentId, profileId);
 };
+
+function threadRouteTargetKey(target: ThreadRouteTarget | null) {
+  if (!target) return null;
+  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
+}
 
 function ChatRouteLayout() {
   const navigate = useNavigate();
@@ -96,16 +97,7 @@ function ChatRouteLayout() {
       ? workspaceApp
       : null;
   // Render both routes here so draft promotion keeps the same ChatView mounted.
-  // Read matches, not location, so this agrees with the params useThreadRouteTarget reads.
-  const modalOpen = useMatches({
-    select: (matches) => matches.some((match) => isAppModalPage(match.pathname)),
-  });
-  // Settings and Usage render over the thread that opened them, so ChatView never remounts.
-  const [backgroundTarget, setBackgroundTarget] = useState(threadTarget);
-  if (!modalOpen && threadRouteTargetKey(backgroundTarget) !== threadRouteTargetKey(threadTarget)) {
-    setBackgroundTarget(threadTarget);
-  }
-  const shownTarget = modalOpen ? backgroundTarget : threadTarget;
+  const { shownTarget, modalOpen } = useShownThreadRouteTarget();
   // Per-app chats: a draft carries its app until it becomes a thread; a thread carries it for good.
   const chatOriginApp =
     useComposerDraftStore((store) =>

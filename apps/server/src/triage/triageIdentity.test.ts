@@ -34,6 +34,7 @@ const TRIAGE_PATHS = {
   serverTracePath: "/tmp/state/logs/server.trace.ndjson",
   providerEventLogPath: "/tmp/state/logs/provider-events.ndjson",
   terminalLogsDir: "/tmp/state/logs/terminal",
+  relayClientLogPath: "/tmp/state/logs/relay-client.ndjson",
   providerStatusCacheDir: "/tmp/state/cache/provider-status",
   secretsDir: "/tmp/state/secrets",
 } as const;

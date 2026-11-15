@@ -1,3 +1,4 @@
+import { isPreClearedAppReview, isWorkspaceAppApprovalUrl } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   appActionApprovalMessage,
@@ -57,7 +58,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const send = onSendAppMessage ?? timeline?.onSendAppMessage;
   const target = threadRef ?? timeline?.threadRef ?? undefined;
   const [openedAt] = useState(Date.now);
-  if (request.kind === "app_review" && request.preCleared) return null;
+  if (isPreClearedAppReview(request)) return null;
   const description = describeAppActionApproval(request);
   const minutes = Math.max(0, Math.ceil((request.expiresAt - (now ?? openedAt)) / 60_000));
   const decision =
@@ -147,6 +148,8 @@ function ActionDecision({
     request.kind === "app_review" ? request.url : undefined,
     target.environmentId,
   );
+  const refused =
+    request.kind === "app_review" && (!app || !isWorkspaceAppApprovalUrl(app.url, request.url));
   const unavailable = state === "unavailable" || !appAvailable;
   const [error, setError] = useState<string | null>(null);
   const complete = async (outcome: WorkspaceAppApprovalOutcome, decision: "approve" | "deny") => {
@@ -180,24 +183,38 @@ function ActionDecision({
       );
   };
   const submit = async (decision: "approve" | "deny") => {
-    if (!allowed || state === "sending" || request.expiresAt <= Date.now()) {
+    if (refused || !allowed || state === "sending" || request.expiresAt <= Date.now()) {
       onRefresh();
       return;
     }
     setState("sending");
     setError(null);
     const report = complete;
-    const outcome =
-      request.kind === "app_review"
-        ? await decideWorkspaceAppApproval(request.url, decision, target.environmentId)
-        : decision === "approve"
-          ? "approved"
-          : "denied";
-    await report(outcome, decision);
+    try {
+      const outcome =
+        request.kind === "app_review"
+          ? await decideWorkspaceAppApproval(
+              request.url,
+              decision,
+              target.environmentId,
+              request.app,
+            )
+          : decision === "approve"
+            ? "approved"
+            : "denied";
+      await report(outcome, decision);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not decide this request.");
+      setState(null);
+    }
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {unavailable ? (
+      {refused ? (
+        <span role="alert" className="text-destructive">
+          Refused to open this review: its URL does not match the configured app approval endpoint.
+        </span>
+      ) : unavailable ? (
         <>
           <span role="alert" className="text-warning">
             {OUTCOME_TEXT.unavailable}

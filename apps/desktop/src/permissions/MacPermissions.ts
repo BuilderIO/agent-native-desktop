@@ -7,6 +7,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { MacPermissionHelper } from "./MacPermissionHelper.ts";
 import type { MacPermission } from "./MacPermission.ts";
 
+// @effect-diagnostics-next-line extendsNativeError:off -- The helper rejects with a plain Error whose message is shown to the user.
 export class MacPermissionHelperError extends Error {
   readonly _tag = "MacPermissionHelperError";
   readonly permission: MacPermission;

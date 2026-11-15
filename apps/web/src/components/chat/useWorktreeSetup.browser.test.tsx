@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { act, useLayoutEffect } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { useLayoutEffect } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
 import { useWorktreeSetup } from "./useWorktreeSetup";
 
 vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
@@ -10,7 +10,6 @@ vi.mock("../../terminalUiStateStore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../terminalUiStateStore")>()),
   useTerminalUiStateStore: () => vi.fn(),
 }));
-let renderer: Root | undefined;
 let preparing: boolean | undefined;
 function Probe({ environmentId }: { environmentId: EnvironmentId }) {
   // oxlint-disable-next-line t3code/no-manual-memo -- Exercise fresh caller inputs rather than compiler-stabilized references.
@@ -32,17 +31,11 @@ function Probe({ environmentId }: { environmentId: EnvironmentId }) {
   });
   return null;
 }
-afterEach(async () => {
-  await act(() => renderer?.unmount());
-  vi.unstubAllGlobals();
-});
 it("opens a draft with a newly allocated route ref on every render", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  await act(() => {
-    renderer = createRoot(document.createElement("div"));
-    renderer.render(<Probe environmentId={EnvironmentId.make("local")} />);
+  await using screen = await render(<Probe environmentId={EnvironmentId.make("local")} />, {
+    router: false,
   });
   expect(preparing).toBe(false);
-  await act(() => renderer!.render(<Probe environmentId={EnvironmentId.make("remote")} />));
+  await screen.rerender(<Probe environmentId={EnvironmentId.make("remote")} />);
   expect(preparing).toBe(false);
 });

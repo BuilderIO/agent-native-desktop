@@ -16,5 +16,5 @@
     "wordmark-on-dark.svg": "15b3575fd5e50a6b347e265ed32554ec0e2ddb2867f59f82aa247dd8d884e4d9",
     "wordmark-on-light.svg": "14e7ae79310eac8d549e361cbcc737213d457b5fa3a15526b4c8a36029bb1de4"
   },
-  "unavailableSlots": ["DMG background", "wordmark integration"]
+  "unavailableSlots": ["sized web favicons", "DMG background", "wordmark integration"]
 }

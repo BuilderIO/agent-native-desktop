@@ -143,6 +143,17 @@ class NativeIpcUnauthorized extends Schema.TaggedError<NativeIpcUnauthorized>()(
   "NativeIpcUnauthorized",
   {},
 ) {}
+class NativeIpcOperationError extends Schema.TaggedError<NativeIpcOperationError>()(
+  "NativeIpcOperationError",
+  { operation: Schema.String, cause: Schema.Defect() },
+) {}
+
+const nativeCall = <A>(operation: string, run: (signal: AbortSignal) => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new NativeIpcOperationError({ operation, cause }),
+  });
+
 const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
   event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
 ) {
@@ -207,7 +218,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Struct({ state: Schema.String, active: Schema.Boolean }),
       handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
         if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
-        return yield* Effect.tryPromise(() => native.meetingRecording!(request, event));
+        return yield* nativeCall("meeting-recording", () =>
+          native.meetingRecording!(request, event),
+        );
       }),
     }),
   );
@@ -226,10 +239,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* trustedSender(event);
         const create = native?.newMeetingNote;
         if (!create)
-          return yield* Effect.tryPromise(() =>
+          return yield* nativeCall("meeting-menu", () =>
             Promise.reject(new Error("Meeting menu unavailable")),
           );
-        yield* Effect.tryPromise(() => create.call(native, title));
+        yield* nativeCall("meeting-create", () => create.call(native, title));
       }),
     }),
   );
@@ -406,7 +419,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.menuBarSet")(function* (preferences, event) {
         yield* trustedSender(event);
         if (!native?.updateMenuBarPreferences) return null;
-        const result = yield* Effect.tryPromise(() =>
+        const result = yield* nativeCall("menu-bar-preferences", () =>
           native.updateMenuBarPreferences!(preferences),
         );
         yield* trustedSender(event);
@@ -422,7 +435,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.voiceEnabled")(function* (enabled, event) {
         yield* trustedSender(event);
         if (!native?.setVoiceEnabled) return { status: "unavailable" as const };
-        yield* Effect.tryPromise((signal) => native.setVoiceEnabled!(enabled, signal));
+        yield* nativeCall("voice-enable", (signal) => native.setVoiceEnabled!(enabled, signal));
         yield* trustedSender(event);
         const result = yield* Effect.promise(() => voiceResult());
         yield* trustedSender(event);
@@ -454,7 +467,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.voiceMicrophones")(function* (_, event) {
         yield* trustedSender(event);
         if (!native?.voiceMicrophones) return { status: "unavailable" as const };
-        const microphones = yield* Effect.tryPromise(async () => {
+        const microphones = yield* nativeCall("voice-microphones", async () => {
           const rows = await native.voiceMicrophones!();
           return decodeVoiceMicrophones(rows);
         }).pipe(Effect.orElseSucceed(() => undefined));
@@ -554,7 +567,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         ) {
           yield* permissions.showHelper(permission, owner);
         } else {
-          yield* Effect.tryPromise(() => platform.openGrantHelp(permission));
+          yield* Effect.tryPromise({
+            try: () => platform.openGrantHelp(permission),
+            catch: (cause) => new NativeIpcOperationError({ operation: "open-grant-help", cause }),
+          });
         }
       }),
     }),
@@ -568,12 +584,13 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* trustedSender(event);
         const openRecorder = native?.openRecorder;
         if (openRecorder) {
-          yield* Effect.tryPromise(() => openRecorder.call(native));
+          yield* nativeCall("open-recorder", () => openRecorder.call(native));
           return;
         }
-        yield* Effect.tryPromise(() =>
-          Electron.shell.openExternal("clips://open", { activate: false }),
-        );
+        yield* Effect.tryPromise({
+          try: () => Electron.shell.openExternal("clips://open", { activate: false }),
+          catch: (cause) => new NativeIpcOperationError({ operation: "open-clips", cause }),
+        });
       }),
     }),
   );

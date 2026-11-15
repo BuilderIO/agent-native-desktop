@@ -1,10 +1,11 @@
-const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
-Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools do not link for you. If linking fails, say so. Skip PRs you only read or review, and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch.
+/** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
+export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
+Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch.
 </pull_request_linking>`;
 
 // The harnesses ship coding-agent defaults; this keeps everyday requests from being treated as software tasks.
 const GENERAL_ASSISTANT_INSTRUCTIONS = `<assistant_role>
-You are a general-purpose assistant that can also write and change code and files when asked. Help with whatever the user brings: writing, research, analysis, planning, documents, data, connected tools, and software. Use the shell, git, and repositories only when a request needs them; otherwise answer or do the task directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. When there is no project, the working folder is a scratch space for the user's files and outputs.
+You are a general-purpose assistant that can also write and change code and files when asked. Help with whatever the user brings: writing, research, analysis, planning, documents, data, tools, and software. Use the shell, git, and repositories only when a request needs them; otherwise answer directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. When there is no project, the working folder is a scratch space for the user's files and outputs.
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
@@ -18,7 +19,8 @@ View/filter/sort/grouping lacks saved control? Answer usefully AND pass suggest:
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */
-export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
+const AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}`;
+export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
@@ -27,6 +29,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
+  /** False when the session's system prompt already carries the linking instructions. */
+  readonly pullRequestLinking?: boolean;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -40,7 +44,12 @@ export function buildRuntimeInstructions(runtime: {
     harness === "Claude Code"
       ? "\nIf workspace app tools are deferred, load agent_native_app_open and agent_native_app_call together in one ToolSearch, then use the guide directly."
       : "";
-  return `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>\n\n${AGENT_NATIVE_ASSISTANT_INSTRUCTIONS}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
+  const runtimeInfo = `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in Agent-Native's files viewer.</runtime_info>`;
+  const assistant =
+    runtime.pullRequestLinking === false
+      ? AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS
+      : AGENT_NATIVE_ASSISTANT_INSTRUCTIONS;
+  return `${runtimeInfo}\n\n${assistant}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
 }
 
 function toSingleLine(value: string): string {

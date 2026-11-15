@@ -21,9 +21,7 @@ const listApprovals = vi.hoisted(() =>
   vi.fn<(_target: unknown) => ReadonlyArray<PendingAppActionApproval>>(() => []),
 );
 const decideApproval = vi.hoisted(() =>
-  vi.fn<() => Promise<import("@agent-native/shell").WorkspaceAppApprovalOutcome>>(
-    async () => "approved",
-  ),
+  vi.fn<typeof import("@agent-native/shell").decideWorkspaceAppApproval>(async () => "approved"),
 );
 const serverDecision = vi.hoisted(() => vi.fn());
 const openApp = vi.hoisted(() => vi.fn());
@@ -49,6 +47,11 @@ const tasksApp = vi.hoisted(() => ({
   appId: "tasks",
   displayName: "Tasks",
   url: "https://labs.example.invalid/tasks-2",
+}));
+vi.mock("../../../../../agent-native/shell/useWorkspaceAppEntries", () => ({
+  workspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
+  subscribeWorkspaceApps: () => () => {},
+  useWorkspaceAppEntries: () => [mailApp, tasksApp, calendarApp],
 }));
 vi.mock("../../state/server", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -92,7 +95,7 @@ const review: PendingAppActionApproval = {
   ...gate,
   id: AppActionApprovalId.make("review"),
   kind: "app_review",
-  url: "https://calendar.example.invalid/mcp/approvals/real",
+  url: "https://calendar.example.invalid/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
   preCleared: false,
 };
 const entries = (
@@ -285,6 +288,7 @@ describe("server-owned approval cards", () => {
           review.kind === "app_review" ? review.url : "",
           "approve",
           original.environmentId,
+          review.app,
         ),
       );
       await vi.waitFor(() =>
@@ -303,6 +307,83 @@ describe("server-owned approval cards", () => {
       );
     },
   );
+
+  it("shows allowlisted preCleared reviews and approves only on the card click", async () => {
+    using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    const { decideWorkspaceAppApproval } =
+      await vi.importActual<typeof import("@agent-native/shell")>("@agent-native/shell");
+    decideApproval.mockImplementation(decideWorkspaceAppApproval);
+    const request = vi.fn(async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: async () => ({
+        state: init.method === "POST" ? "approved" : "pending",
+        csrfToken: "csrf",
+      }),
+    }));
+    const pane = document.createElement("div");
+    pane.dataset.workspaceApp = "calendar";
+    pane.dataset.workspaceAppEnvironment = original.environmentId;
+    const guest = Object.assign(document.createElement("webview"), {
+      getURL: () => calendarApp.url,
+      executeJavaScript: (script: string) =>
+        new Function("fetch", "location", `return ${script}`)(request, {
+          origin: new URL(calendarApp.url).origin,
+        }),
+    });
+    pane.append(guest);
+    document.body.append(pane);
+    using _pane = { [Symbol.dispose]: () => pane.remove() };
+    await using screen = await render(wrap(context, pending()));
+    const approve = page.getByRole("button", {
+      name: "Approve invite-event-participants in calendar",
+    });
+    await expect.element(approve).toBeVisible();
+    await screen.rerender(
+      wrap(context, <ThreadAppApprovals threadRef={original} refreshKey="timeline" />),
+    );
+    await expect.element(approve).toBeVisible();
+    expect(decideApproval).not.toHaveBeenCalled();
+    expect(serverDecision).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    await userEvent.click(approve);
+    await vi.waitFor(() =>
+      expect(decideApproval).toHaveBeenCalledExactlyOnceWith(
+        review.kind === "app_review" ? review.url : "",
+        "approve",
+        original.environmentId,
+        review.app,
+      ),
+    );
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(request.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual(["GET", "POST"]);
+    expect(JSON.parse(request.mock.calls[1]![1].body as string)).toEqual({
+      decision: "approve",
+      csrfToken: "csrf",
+    });
+  });
+
+  it("shows a refusal for a review outside the configured app base", async () => {
+    using context = setup([
+      {
+        ...review,
+        kind: "app_review",
+        url: "https://foreign.invalid/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+      },
+    ]);
+    using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    await using _screen = await render(wrap(context, pending()));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Refused to open this review: its URL does not match the configured app approval endpoint.",
+      );
+    await expect
+      .element(page.getByRole("button", { name: "Approve invite-event-participants in calendar" }))
+      .not.toBeInTheDocument();
+    expect(decideApproval).not.toHaveBeenCalled();
+    expect(serverDecision).not.toHaveBeenCalled();
+  });
 
   it("renders the timeline from the same authoritative list", async () => {
     using context = setup([gate]);
@@ -375,7 +456,7 @@ describe("server-owned approval cards", () => {
   });
 
   it("leaves silent clearing to the app coordinator in both thread layouts", async () => {
-    using context = setup([{ ...review, kind: "app_review", preCleared: true }]);
+    using context = setup([{ ...review, kind: "app_review", app: "tasks", preCleared: true }]);
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     await using screen = await render(wrap(context, pending()));
     await expect.element(page.getByRole("group")).not.toBeInTheDocument();
@@ -391,7 +472,11 @@ describe("server-owned approval cards", () => {
     using context = setup();
     using _now = vi.spyOn(Date, "now").mockReturnValue(1000);
     appAvailable.mockReturnValue(false);
-    const request = { ...review, app: "tasks" };
+    const request = {
+      ...review,
+      app: "tasks",
+      url: `${tasksApp.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`,
+    };
     const card = (clearanceFailed: boolean) =>
       wrap(
         context,
