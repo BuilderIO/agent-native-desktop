@@ -243,10 +243,12 @@ function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>) {
   };
 }
 
-export type ShellStreamEvent = Extract<
-  OrchestrationV2ShellStreamItem,
-  { readonly sequence: number }
->;
+export type ShellStreamEvent =
+  | Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>
+  | Extract<
+      OrchestrationV2ShellStreamItem,
+      { readonly kind: "thread.app-approvals" | "app-approvals.snapshot" }
+    >;
 
 /** Unsequenced items that overlay pending app approvals on the shell. */
 export type ShellAppApprovalsEvent = Extract<
@@ -261,12 +263,16 @@ export function applyShellStreamEvents(
 ): OrchestrationV2ShellSnapshot {
   // Avoid indexing the whole shell for the common single-event delivery.
   if (events.length === 1) return applyShellStreamEvent(snapshot, events[0]!);
+  // Approval overlays carry no sequence, so a batch holding one applies in order.
+  if (events.some((event) => !("sequence" in event))) {
+    return events.reduce(applyShellStreamEvent, snapshot);
+  }
   const projects = batchRows(snapshot.projects);
   const threads = batchRows(snapshot.threads);
   const archivedThreads = batchRows(snapshot.archivedThreads);
   let sequence = snapshot.snapshotSequence;
   for (const event of events) {
-    if (event.sequence <= sequence) continue;
+    if (!("sequence" in event) || event.sequence <= sequence) continue;
     switch (event.kind) {
       case "project.updated":
         projects.set(retainRepositoryIdentity(projects.get(event.project.id), event.project));

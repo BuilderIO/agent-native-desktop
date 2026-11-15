@@ -21,12 +21,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -384,7 +386,11 @@ const make = Effect.gen(function* () {
       for (const { app, tools } of context.deliveredTools) {
         for (const tool of tools) read.add(canonicalJson([scope, app, tool]));
       }
-      return context.text;
+      const date = appDateContext(
+        yield* Clock.currentTimeMillis,
+        paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
+      return `${date}\n${context.text}`;
     }),
     list: () => entries,
     find: (app) => {
@@ -532,15 +538,19 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;
+      const ownCalendar = paneContexts.get(entry.app);
       if (
         entry.app === "calendar" &&
         tool === "manage-event" &&
-        typeof args === "object" &&
-        args !== null &&
-        "calendarId" in args &&
-        args.calendarId === WORKSPACE_OWN_CALENDAR
+        Predicate.isObject(args) &&
+        (args.calendarId === WORKSPACE_OWN_CALENDAR ||
+          (ownCalendar?.calendarId &&
+            ((args.operation === "create" && args.calendarId === undefined) ||
+              (typeof args.calendarId === "string" &&
+                args.calendarId.trim().toLowerCase() ===
+                  ownCalendar.accountEmail?.trim().toLowerCase()))))
       ) {
-        const calendarId = paneContexts.get(entry.app)?.calendarId;
+        const calendarId = ownCalendar?.calendarId;
         if (!calendarId)
           return yield* new AgentNativeAppError({
             kind: "unavailable",

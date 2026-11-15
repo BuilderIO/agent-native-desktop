@@ -36,6 +36,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   };
   const walk = (el: Element, depth: number) => {
     if (!visible(el) || lines.join("\n").length >= limit) return;
+    // Hosted calendar skeletons label a plain div rather than a status region.
+    if (/^(loading|connecting)\b/i.test(clean(el.getAttribute("aria-label")))) loading = true;
     const role = el.getAttribute("role") ?? el.tagName.toLowerCase();
     const selected = el.matches(
       '[aria-selected="true"], [aria-current="page"], [aria-current="true"], [data-selected="true"], [data-highlighted="true"]',
@@ -97,7 +99,8 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       if (node instanceof Element) walk(node, depth + (role === "dialog" ? 1 : 0));
       else if (node.nodeType === Node.TEXT_NODE) {
         const text = clean(node.textContent);
-        if (/^(connecting|loading)(?:…|\.\.\.)?$/i.test(text)) loading = true;
+        if (/^(connecting|loading)(?:…|\.\.\.)?$|^checking Gmail connection$/i.test(text))
+          loading = true;
         add(text);
       }
     }

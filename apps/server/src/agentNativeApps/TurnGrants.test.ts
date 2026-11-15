@@ -17,6 +17,8 @@ import {
   OrchestrationV2TurnItem,
   OrchestrationV2ProviderThread,
   ProviderInstanceId,
+  ProviderDriverKind,
+  ProviderSessionId,
   RunId,
   NodeId,
   ScheduledTaskId,
@@ -43,6 +45,7 @@ import * as Events from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as TurnGrants from "./TurnGrants.ts";
 import { callAppTool } from "./AgentNativeAppClient.ts";
+import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 
 const app = {
@@ -74,14 +77,17 @@ const unbound: McpInvocationScope = {
   requestNamespace: "credential",
   thread: { ...invocation.thread!, providerSessionId: "credential", originatingRunId: undefined },
 };
-const call = (
-  callId = "call-1",
-  args: unknown = { tool: "list-events", arguments: { a: 1, b: 2 } },
-) => ({
-  metadata: { callId, threadId: "native-thread" },
-  arguments: args,
-  decodeArguments: Option.some,
-});
+type GrantDriver = "codex" | "claudeAgent";
+const callFor =
+  (driver: GrantDriver) =>
+  (callId = "call-1", args: unknown = { tool: "list-events", arguments: { a: 1, b: 2 } }) => ({
+    metadata:
+      driver === "codex"
+        ? { callId, threadId: "native-thread" }
+        : { "claudecode/toolUseId": callId },
+    arguments: args,
+    decodeArguments: Option.some,
+  });
 const sentHeader = (grant?: TurnGrants.TurnGrant, tool = "list-events") =>
   Effect.gen(function* () {
     const isValid = grant === undefined ? undefined : yield* grant.isValid;
@@ -103,26 +109,31 @@ const sentHeader = (grant?: TurnGrants.TurnGrant, tool = "list-events") =>
     });
   });
 const decodeTurnItem = Schema.decodeSync(OrchestrationV2TurnItem);
-const item = (callId = "call-1", runId = "turn-1", args = call().arguments) =>
-  decodeTurnItem({
-    id: `item-${callId}`,
-    threadId: "thread",
-    runId,
-    nodeId: null,
-    providerThreadId: "provider-thread",
-    providerTurnId: null,
-    nativeItemRef: { driver: "codex", nativeId: callId, strength: "strong" },
-    parentItemId: null,
-    ordinal: 1,
-    title: null,
-    startedAt: DateTime.makeUnsafe(0),
-    completedAt: null,
-    updatedAt: DateTime.makeUnsafe(0),
-    type: "dynamic_tool",
-    toolName: "t3-code.agent_native_app_call",
-    input: args,
-    status: "running",
-  });
+const itemFor =
+  (driver: GrantDriver) =>
+  (callId = "call-1", runId = "turn-1", args = callFor(driver)().arguments) =>
+    decodeTurnItem({
+      id: `item-${callId}`,
+      threadId: "thread",
+      runId,
+      nodeId: null,
+      providerThreadId: "provider-thread",
+      providerTurnId: null,
+      nativeItemRef: { driver, nativeId: callId, strength: "strong" },
+      parentItemId: null,
+      ordinal: 1,
+      title: null,
+      startedAt: DateTime.makeUnsafe(0),
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe(0),
+      type: "dynamic_tool",
+      toolName:
+        driver === "codex"
+          ? "t3-code.agent_native_app_call"
+          : "mcp__t3-code__agent_native_app_call",
+      input: args,
+      status: "running",
+    });
 const decodeRun = Schema.decodeUnknownSync(OrchestrationV2Run);
 const run = (id: string, status = "running") =>
   decodeRun({
@@ -158,188 +169,200 @@ const message = (runId = "turn-1") =>
     createdAt: DateTime.makeUnsafe(0),
     updatedAt: DateTime.makeUnsafe(0),
   });
-const session = Schema.decodeSync(OrchestrationV2ProviderSession)({
-  id: "session",
-  driver: "codex",
-  providerInstanceId: "provider",
-  status: "running",
-  cwd: "/workspace",
-  model: "test",
-  capabilities: CodexProviderCapabilitiesV2,
-  createdAt: DateTime.makeUnsafe(0),
-  updatedAt: DateTime.makeUnsafe(0),
-  lastError: null,
-});
+const decodeSession = Schema.decodeSync(OrchestrationV2ProviderSession);
+const sessionFor = (driver: GrantDriver) =>
+  decodeSession({
+    id: "session",
+    driver,
+    providerInstanceId: "provider",
+    status: "running",
+    cwd: "/workspace",
+    model: "test",
+    capabilities: driver === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2,
+    createdAt: DateTime.makeUnsafe(0),
+    updatedAt: DateTime.makeUnsafe(0),
+    lastError: null,
+  });
 const decodeProviderThread = Schema.decodeEffect(OrchestrationV2ProviderThread);
-const fixture = Effect.gen(function* () {
-  let runs = [run("turn-1")];
-  let messages = [message()];
-  let providerSessions = [session];
-  let shellOverrides: Partial<ReturnType<typeof liveThreadShell>> = {};
-  let items: Array<OrchestrationV2TurnItem> = [];
-  const providerThreads = [
-    yield* decodeProviderThread({
-      id: "provider-thread",
-      driver: "codex",
-      providerInstanceId: "provider",
-      nativeThreadRef: { driver: "codex", nativeId: "native-thread", strength: "strong" },
-      providerSessionId: "session",
-      appThreadId: "thread",
-      ownerNodeId: null,
-      nativeConversationHeadRef: null,
-      status: "active",
-      firstRunOrdinal: 1,
-      lastRunOrdinal: 1,
-      handoffIds: [],
-      forkedFrom: null,
-      createdAt: DateTime.makeUnsafe(0),
-      updatedAt: DateTime.makeUnsafe(0),
-    }),
-  ];
-  let credentialId = "credential";
-  let stalled = false;
-  const reading = yield* Queue.unbounded<void>();
-  let mints = 0;
-  let mint: Effect.Effect<unknown> = Effect.succeed({ grantId: "grant-1" });
-  const started = yield* Queue.unbounded<number>();
-  const lifecycle = yield* Queue.unbounded<{
-    stored: OrchestrationV2StoredEvent;
-    processed: Deferred.Deferred<void>;
-  }>();
-  const observing = yield* Deferred.make<void>();
-  const itemLifecycle = yield* Queue.unbounded<{
-    stored: OrchestrationV2StoredEvent;
-    processed: Deferred.Deferred<void>;
-  }>();
-  const context = yield* Layer.build(
-    TurnGrants.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(McpProviderSessions)({
-            read: () =>
-              Effect.sync(() => ({
-                environmentId: invocation.environmentId,
-                threadId: invocation.thread!.threadId,
-                providerInstanceId: invocation.thread!.providerInstanceId,
-                providerSessionId: credentialId,
-                endpoint: "http://localhost/mcp",
-                authorizationHeader: "Bearer test",
-                browserToolsAvailable: true,
-              })),
-          }),
-          Layer.mock(Store.ProjectionStoreV2)({
-            getThreadShell: () =>
-              Effect.suspend(() =>
-                stalled
-                  ? Queue.offer(reading, undefined).pipe(Effect.andThen(Effect.never))
-                  : Effect.sync(() => {
-                      const active = runs.filter((run) =>
-                        ["running", "waiting", "starting"].includes(run.status),
-                      );
-                      return {
-                        ...liveThreadShell(invocation.thread!.threadId, {
-                          activeRunId: active.length === 1 ? active[0]!.id : null,
-                        }),
-                        ...shellOverrides,
-                      };
-                    }),
-              ),
-            getThreadRecords: (() =>
-              Effect.sync(() => ({
-                runs,
-                messages,
-                providerSessions,
-                turnItems: items,
-                providerThreads,
-              }))) as Store.ProjectionStoreV2["Service"]["getThreadRecords"],
-          }),
-          Layer.mock(Broker.PreviewAutomationBroker)({
-            invoke: (() =>
-              Effect.gen(function* () {
-                yield* Queue.offer(started, ++mints);
-                return yield* mint;
-              })) as Broker.PreviewAutomationBroker["Service"]["invoke"],
-          }),
-          Layer.mock(Events.EventSinkV2)({
-            latestSequence: () => Effect.succeed(0),
-            stream: (input) =>
-              Stream.fromQueue(
-                input?.eventType === "turn-item.updated" ? itemLifecycle : lifecycle,
-              ).pipe(
-                Stream.onStart(
-                  input?.eventType === "turn-item.updated"
-                    ? Deferred.succeed(observing, undefined)
-                    : Effect.void,
+const fixtureFor = (driver: GrantDriver) =>
+  Effect.gen(function* () {
+    let runs = [run("turn-1")];
+    let messages = [message()];
+    let providerSessions = [sessionFor(driver)];
+    let shellOverrides: Partial<ReturnType<typeof liveThreadShell>> = {};
+    let items: Array<OrchestrationV2TurnItem> = [];
+    let providerThreads = [
+      yield* decodeProviderThread({
+        id: "provider-thread",
+        driver,
+        providerInstanceId: "provider",
+        nativeThreadRef: { driver, nativeId: "native-thread", strength: "strong" },
+        providerSessionId: "session",
+        appThreadId: "thread",
+        ownerNodeId: null,
+        nativeConversationHeadRef: null,
+        status: "active",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: DateTime.makeUnsafe(0),
+        updatedAt: DateTime.makeUnsafe(0),
+      }),
+    ];
+    let credentialId = "credential";
+    let stalled = false;
+    const reading = yield* Queue.unbounded<void>();
+    let mints = 0;
+    let mint: Effect.Effect<unknown> = Effect.succeed({ grantId: "grant-1" });
+    const started = yield* Queue.unbounded<number>();
+    const lifecycle = yield* Queue.unbounded<{
+      stored: OrchestrationV2StoredEvent;
+      processed: Deferred.Deferred<void>;
+    }>();
+    const observing = yield* Deferred.make<void>();
+    const itemLifecycle = yield* Queue.unbounded<{
+      stored: OrchestrationV2StoredEvent;
+      processed: Deferred.Deferred<void>;
+    }>();
+    const context = yield* Layer.build(
+      TurnGrants.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(McpProviderSessions)({
+              read: () =>
+                Effect.sync(() => ({
+                  environmentId: invocation.environmentId,
+                  threadId: invocation.thread!.threadId,
+                  providerInstanceId: invocation.thread!.providerInstanceId,
+                  providerSessionId: credentialId,
+                  endpoint: "http://localhost/mcp",
+                  authorizationHeader: "Bearer test",
+                  browserToolsAvailable: true,
+                })),
+            }),
+            Layer.mock(Store.ProjectionStoreV2)({
+              getThreadShell: () =>
+                Effect.suspend(() =>
+                  stalled
+                    ? Queue.offer(reading, undefined).pipe(Effect.andThen(Effect.never))
+                    : Effect.sync(() => {
+                        const active = runs.filter((run) =>
+                          ["running", "waiting", "starting"].includes(run.status),
+                        );
+                        return {
+                          ...liveThreadShell(invocation.thread!.threadId, {
+                            activeRunId: active.length === 1 ? active[0]!.id : null,
+                          }),
+                          ...shellOverrides,
+                        };
+                      }),
                 ),
-                Stream.flatMap(({ stored, processed }) =>
-                  Stream.concat(
-                    Stream.succeed(stored),
-                    Stream.fromEffect(Deferred.succeed(processed, undefined)).pipe(Stream.drain),
+              getThreadRecords: (() =>
+                Effect.sync(() => ({
+                  runs,
+                  messages,
+                  providerSessions,
+                  turnItems: items,
+                  providerThreads,
+                }))) as Store.ProjectionStoreV2["Service"]["getThreadRecords"],
+            }),
+            Layer.mock(Broker.PreviewAutomationBroker)({
+              invoke: (() =>
+                Effect.gen(function* () {
+                  yield* Queue.offer(started, ++mints);
+                  return yield* mint;
+                })) as Broker.PreviewAutomationBroker["Service"]["invoke"],
+            }),
+            Layer.mock(Events.EventSinkV2)({
+              latestSequence: () => Effect.succeed(0),
+              stream: (input) =>
+                Stream.fromQueue(
+                  input?.eventType === "turn-item.updated" ? itemLifecycle : lifecycle,
+                ).pipe(
+                  Stream.onStart(
+                    input?.eventType === "turn-item.updated"
+                      ? Deferred.succeed(observing, undefined)
+                      : Effect.void,
+                  ),
+                  Stream.flatMap(({ stored, processed }) =>
+                    Stream.concat(
+                      Stream.succeed(stored),
+                      Stream.fromEffect(Deferred.succeed(processed, undefined)).pipe(Stream.drain),
+                    ),
                   ),
                 ),
-              ),
-          }),
+            }),
+          ),
         ),
       ),
-    ),
-  );
-  const prepare = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
-    TurnGrants.TurnGrants.pipe(
-      Effect.flatMap((service) =>
-        service.prepare(
-          scope,
-          entry,
-          toolCall === undefined ? "list-events" : (toolCall.arguments as { tool?: string }).tool,
-          toolCall,
+    );
+    const prepare = (scope = invocation, entry = app, toolCall?: TurnGrants.HostedAppInvocation) =>
+      TurnGrants.TurnGrants.pipe(
+        Effect.flatMap((service) =>
+          service.prepare(
+            scope,
+            entry,
+            toolCall === undefined ? "list-events" : (toolCall.arguments as { tool?: string }).tool,
+            toolCall,
+          ),
         ),
-      ),
-      Effect.provide(context),
-    );
-  const get = (scope = invocation, entry = app, toolCall?: ReturnType<typeof call>) =>
-    prepare(scope, entry, toolCall).pipe(
-      Effect.flatMap((prepared) => prepared?.pipe(Effect.map((grant) => grant?.id)) ?? Effect.void),
-    );
-  return {
-    prepare,
-    get,
-    context,
-    reading,
-    stall: () => {
-      stalled = true;
-    },
-    setCredential: (id: string) => {
-      credentialId = id;
-    },
-    started,
-    lifecycle,
-    itemLifecycle,
-    observing,
-    setItems: (value: typeof items) => {
-      items = value;
-    },
-    get mints() {
-      return mints;
-    },
-    setRuns: (value: typeof runs) => {
-      runs = value;
-      messages = value.map((run) => message(run.id));
-    },
-    setMessages: (value: typeof messages) => {
-      messages = value;
-    },
-    setSessions: (value: typeof providerSessions) => {
-      providerSessions = value;
-    },
-    setShell: (value: typeof shellOverrides) => {
-      shellOverrides = value;
-    },
-    setMint: (value: typeof mint) => {
-      mint = value;
-    },
-  };
-});
+        Effect.provide(context),
+      );
+    const get = (scope = invocation, entry = app, toolCall?: TurnGrants.HostedAppInvocation) =>
+      prepare(scope, entry, toolCall).pipe(
+        Effect.flatMap(
+          (prepared) => prepared?.pipe(Effect.map((grant) => grant?.id)) ?? Effect.void,
+        ),
+      );
+    return {
+      prepare,
+      get,
+      context,
+      reading,
+      stall: () => {
+        stalled = true;
+      },
+      setCredential: (id: string) => {
+        credentialId = id;
+      },
+      started,
+      lifecycle,
+      itemLifecycle,
+      observing,
+      setProviderThread: (value: Partial<OrchestrationV2ProviderThread>) => {
+        providerThreads = providerThreads.map((thread) => ({ ...thread, ...value }));
+      },
+      setItems: (value: typeof items) => {
+        items = value;
+      },
+      get mints() {
+        return mints;
+      },
+      setRuns: (value: typeof runs) => {
+        runs = value;
+        messages = value.map((run) => message(run.id));
+      },
+      setMessages: (value: typeof messages) => {
+        messages = value;
+      },
+      setSessions: (value: typeof providerSessions) => {
+        providerSessions = value;
+      },
+      setShell: (value: typeof shellOverrides) => {
+        shellOverrides = value;
+      },
+      setMint: (value: typeof mint) => {
+        mint = value;
+      },
+    };
+  });
 
-describe("per-turn app grants", () => {
+describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (driver) => {
+  const call = callFor(driver);
+  const item = itemFor(driver);
+  const session = sessionFor(driver);
+  const fixture = fixtureFor(driver);
   it("grants Mail only its listed tools", () => {
     expect(TURN_GRANT_ALLOWLIST.find(({ app }) => app === "mail")?.tools).toEqual([
       "manage-gmail-draft",
@@ -492,7 +515,7 @@ describe("per-turn app grants", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect.each(["wrong tool", "completed", "duplicate", "missing metadata"])(
+  it.effect.each(["wrong tool", "completed", "subagent item", "duplicate", "missing metadata"])(
     "omits a grant for %s proof",
     (reason) =>
       Effect.gen(function* () {
@@ -506,6 +529,7 @@ describe("per-turn app grants", () => {
                   ...recorded,
                   ...(reason === "wrong tool" ? { toolName: "other.agent_native_app_call" } : {}),
                   ...(reason === "completed" ? { status: "completed" as const } : {}),
+                  ...(reason === "subagent item" ? { runId: null } : {}),
                 },
               ],
         );
@@ -622,12 +646,15 @@ describe("per-turn app grants", () => {
     { threadId: "native-thread" },
     { callId: 1, threadId: "native-thread" },
     { callId: "call-1", threadId: 1 },
+    { "claudecode/toolUseId": "" },
+    { "claudecode/toolUseId": 1 },
+    { "claudecode/toolUseId": "x".repeat(513) },
   ])("refuses malformed identity %j", (metadata) =>
     Effect.gen(function* () {
       const f = yield* fixture;
       f.setItems([item()]);
       expect(
-        yield* f.get(unbound, app, { ...call(), metadata } as ReturnType<typeof call>),
+        yield* f.get(unbound, app, { ...call(), metadata } as TurnGrants.HostedAppInvocation),
       ).toBeUndefined();
       expect(f.mints).toBe(0);
     }).pipe(Effect.scoped),
@@ -720,10 +747,19 @@ describe("per-turn app grants", () => {
       f.setItems([item()]);
       const proof = call("call-1", { arguments: { b: 2, a: 1 }, tool: "list-events" });
       const prepared = yield* f.prepare(unbound, app, proof);
+      expect(prepared).toBeDefined();
       const grant = yield* prepared!;
       expect(grant?.id).toBe("grant-1");
       expect(yield* grant!.isValid).toBe(true);
       expect(yield* f.get(unbound, app, proof)).toBeUndefined();
+      f.setCredential("rotated");
+      expect(
+        yield* f.get(
+          { ...unbound, thread: { ...unbound.thread!, providerSessionId: "rotated" } },
+          app,
+          proof,
+        ),
+      ).toBeUndefined();
       expect(f.mints).toBe(1);
       f.setRuns([run("turn-1", "interrupted"), run("turn-2")]);
       expect(yield* grant!.isValid).toBe(false);
@@ -785,14 +821,67 @@ describe("per-turn app grants", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("omits grants without a matching item within the bound", () =>
+  it.effect.each([
+    "missing item",
+    "wrong call id",
+    "weak item ref",
+    "wrong item driver",
+    "subagent provider thread",
+    "detached provider thread",
+    "wrong provider instance",
+    "weak thread ref",
+    "wrong thread driver",
+  ] as const)("omits grants for %s within the bound", (reason) =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      const recorded = item(reason === "wrong call id" ? "other-call" : "call-1");
+      if (reason !== "missing item")
+        f.setItems([
+          {
+            ...recorded,
+            nativeItemRef: {
+              ...recorded.nativeItemRef!,
+              ...(reason === "weak item ref" ? { strength: "weak" as const } : {}),
+              ...(reason === "wrong item driver"
+                ? { driver: ProviderDriverKind.make(driver === "codex" ? "claudeAgent" : "codex") }
+                : {}),
+            },
+          },
+        ]);
+      if (reason === "subagent provider thread")
+        f.setProviderThread({ ownerNodeId: NodeId.make("child") });
+      if (reason === "detached provider thread") f.setProviderThread({ providerSessionId: null });
+      if (reason === "wrong provider instance")
+        f.setProviderThread({ providerInstanceId: ProviderInstanceId.make("other") });
+      if (reason === "weak thread ref" || reason === "wrong thread driver")
+        f.setProviderThread({
+          nativeThreadRef: {
+            driver: ProviderDriverKind.make(
+              reason === "wrong thread driver"
+                ? driver === "codex"
+                  ? "claudeAgent"
+                  : "codex"
+                : driver,
+            ),
+            nativeId: "native-thread",
+            strength: reason === "weak thread ref" ? "weak" : "strong",
+          },
+        });
       const pending = yield* f.get(unbound, app, call()).pipe(Effect.forkChild);
       yield* Deferred.await(f.observing);
       yield* TestClock.adjust("500 millis");
       expect(yield* Fiber.join(pending)).toBeUndefined();
       expect(f.mints).toBe(0);
+      f.setProviderThread({
+        ownerNodeId: null,
+        providerSessionId: ProviderSessionId.make("session"),
+        providerInstanceId: invocation.thread!.providerInstanceId,
+        nativeThreadRef: {
+          driver: ProviderDriverKind.make(driver),
+          nativeId: "native-thread",
+          strength: "strong",
+        },
+      });
       f.setItems([item("later")]);
       expect(yield* f.get(unbound, app, call("later"))).toBe("grant-1");
     }).pipe(Effect.scoped),
