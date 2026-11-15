@@ -16,7 +16,10 @@ import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
 import { useClientSettings } from "~/hooks/useSettings";
-import { hasExplicitComposerModelSelection } from "~/lib/chatThreadActions";
+import {
+  hasExplicitComposerModelSelection,
+  resolveConfiguredDefaultModelSelection,
+} from "~/lib/chatThreadActions";
 import {
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
@@ -203,8 +206,11 @@ export function DraftHeroHeadline({
       )?.serverConfig;
       const environmentSettings = environmentConfig?.settings;
       const defaultSelection = environmentSettings
-        ? resolveProjectSettings(environmentSettings, project.id, project).settings
-            .defaultModelSelection
+        ? resolveConfiguredDefaultModelSelection(
+            resolveProjectSettings(environmentSettings, project.id, project).settings
+              .defaultModelSelection ?? null,
+            environmentSettings.defaultModelSelection ?? null,
+          )
         : project.defaultModelSelection;
       const fallbackResolution = resolveNewThreadModelSelection({
         defaultSelection:
@@ -289,7 +295,9 @@ export function DraftHeroHeadline({
           }
         >
           <DraftProjectName
-            value={isScratchDraft ? "No project" : (activeProjectTitle ?? "Choose a project")}
+            value={
+              isScratchDraft ? "Work in a project" : (activeProjectTitle ?? "Choose a project")
+            }
             singleLine
           />
         </TooltipTrigger>
@@ -408,7 +416,7 @@ export function DraftHeroHeadline({
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
           {isScratchDraft ? (
-            <>What should we work on?</>
+            <>What can I help with?</>
           ) : canChooseProject ? (
             <>{projectSelector} to start</>
           ) : (

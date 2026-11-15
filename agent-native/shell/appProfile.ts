@@ -304,14 +304,15 @@ export const DESKTOP_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
         ["meeting-notes", "Meeting Notes", "meeting-notes-2", "notes"],
         ["voice", "Voice", "voice-2", "microphone"],
         ["clips", "Clips", "clips", "video"],
+        ["slides", "Slides", "decks-2", "presentation"],
       ] satisfies ReadonlyArray<readonly [string, string, string, string]>
     ).map(([appId, displayName, host, icon]) => ({
       appId,
       displayName,
       icon,
       catalogId: host,
-      origin: appId === "clips" ? `https://beta.${host}.agent-native.com` : LABS_ORIGIN,
-      startPath: appId === "clips" ? "/" : `/${host}`,
+      origin: LABS_ORIGIN,
+      startPath: `/${host}`,
       capabilities: ["preview"] as const,
       source: "workspace-app" as const,
     })),

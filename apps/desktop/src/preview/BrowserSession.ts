@@ -1,6 +1,7 @@
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
+  isWebNavigation,
   registerAppSession,
   notifyBlockedNavigation,
 } from "@agent-native/shell/authPolicy";
@@ -10,9 +11,15 @@ import {
   appNavigationAllowed,
 } from "@agent-native/shell/appProfile";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { Certificate, Session, WebContents } from "electron";
+import type { Certificate, Session, WebContents, WebFrameMain } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
-import { BrowserWindow, session } from "electron";
+import {
+  BrowserWindow,
+  desktopCapturer,
+  session,
+  systemPreferences,
+  webContents as electronWebContents,
+} from "electron";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
@@ -29,6 +36,10 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import {
+  consumeDisplayCaptureIntent,
+  registerDisplayCaptureSession,
+} from "../native/DisplayCaptureIntent.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:t3code-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
@@ -38,6 +49,47 @@ const PROFILE_PARTITION_MARKER = "profile-";
 export type BrowserSessionPartitionNamespace = "profile" | "agent-native-app";
 
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
+/**
+ * Microphone and camera for an app page: a not-yet-decided macOS permission prompts once instead
+ * of failing silently.
+ *
+ * `unknown` is not a media kind. Chromium can send it on an early capability probe, and treating
+ * it as a microphone request would turn a query into a grant, so it never maps to a device here.
+ */
+async function grantAppMedia(
+  mediaTypes: ReadonlyArray<string> | undefined,
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  // Electron 44 emits `media` with [] for getDisplayMedia before invoking the
+  // display handler. No camera/microphone was requested; that handler still
+  // chooses the source and macOS still enforces its own capture permission.
+  if (mediaTypes === undefined) return false;
+  const kinds: Array<"camera" | "microphone"> = [];
+  for (const type of mediaTypes) {
+    if (type === "video") kinds.push("camera");
+    else if (type === "audio") kinds.push("microphone");
+    else return false;
+  }
+  for (const kind of kinds) {
+    if (!isCurrent()) return false;
+    // Only macOS and Windows report a media access status; elsewhere Chromium's own grant is the only gate.
+    const status = systemPreferences.getMediaAccessStatus?.(kind) ?? "granted";
+    if (status === "granted") continue;
+    try {
+      if (
+        status !== "not-determined" ||
+        !(await systemPreferences.askForMediaAccess?.(kind)) ||
+        !isCurrent()
+      )
+        return false;
+    } catch {
+      // A rejected ask is a denial; never leave the permission callback unsettled.
+      return false;
+    }
+  }
+  return true;
+}
+
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   "clipboard-sanitized-write",
   "geolocation",
@@ -47,7 +99,7 @@ const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   // Loopback requests already succeed in Electron 44; permission-aware sign-in widgets query first.
   "loopback-network",
   // Deny local-fonts to untrusted previews: it exposes installed-font fingerprints and file bytes.
-  // Deny notifications: pages could impersonate T3 Code; app notifications use the default session.
+  // Deny notifications: pages could impersonate Agent-Native; app notifications use the default session.
 ]);
 
 const NEVER_EXTERNAL_PROTOCOLS: ReadonlySet<string> = new Set([
@@ -90,6 +142,78 @@ const permissionOrigin = (rawUrl: string | undefined): string | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * `appOrigin` only proves a partition was registered for an app profile. PR20 lets a
+ * registered partition freely browse foreign pages, so registration is not authorization:
+ * the live document must still be the app's own main frame in this exact session.
+ */
+const frameMatchesAppOrigin = (frame: WebFrameMain | null, appOrigin: string): boolean => {
+  if (frame === null || frame.isDestroyed()) return false;
+  // `origin` is the serialized document origin ("null" for opaque documents); the URL
+  // must also agree so a same-origin child frame's empty/other URL cannot slip through.
+  if (permissionOrigin(frame.url) !== appOrigin) return false;
+  if (frame.origin !== appOrigin) return false;
+  return true;
+};
+
+const isLiveAppMainFrame = (options: {
+  readonly webContents: WebContents | null;
+  readonly browserSession: Session;
+  readonly appOrigin: string;
+  /** Every provided origin/URL signal must agree with the app origin; at least one is required. */
+  readonly origins: ReadonlyArray<string | undefined>;
+  readonly requestUrl: string | undefined;
+  readonly isMainFrame: boolean;
+  /** A cross-frame request must name the same frame that owns this WebContents. */
+  readonly requestFrame?: WebFrameMain | null;
+  /** A permission check with no requesting document (service worker) must not carry over. */
+  readonly requireRequestUrl: boolean;
+}): boolean => {
+  const { webContents, browserSession, appOrigin } = options;
+  if (!options.isMainFrame) return false;
+  if (webContents === null || webContents.isDestroyed()) return false;
+  // A WebContents from another partition must not borrow this session's grant.
+  if (webContents.session !== browserSession) return false;
+  const mainFrame = webContents.mainFrame;
+  if (!frameMatchesAppOrigin(mainFrame, appOrigin)) return false;
+  // When Electron identifies the frame explicitly, it must be the contents' main frame and
+  // belong to the app: a same-origin iframe or another partition's frame is still foreign.
+  if (options.requestFrame !== undefined) {
+    if (options.requestFrame !== mainFrame) return false;
+    if (!frameMatchesAppOrigin(options.requestFrame, appOrigin)) return false;
+  }
+  // The request's origin signals must be present and mutually consistent with the document.
+  const providedOrigins = options.origins.filter(
+    (origin): origin is string => origin !== undefined,
+  );
+  if (providedOrigins.length === 0) return false;
+  if (providedOrigins.some((origin) => permissionOrigin(origin) !== appOrigin)) return false;
+  if (options.requireRequestUrl && options.requestUrl === undefined) return false;
+  if (options.requestUrl !== undefined && permissionOrigin(options.requestUrl) !== appOrigin)
+    return false;
+  return true;
+};
+
+/** Invalidate a pending grant the moment the owned document starts navigating (reloads count). */
+const watchedNavigations = (
+  contents: WebContents | null | undefined,
+): {
+  readonly navigated: () => boolean;
+  readonly dispose: () => void;
+} => {
+  let navigated = false;
+  if (contents === null || contents === undefined)
+    return { navigated: () => true, dispose: () => {} };
+  const onStartNavigation = () => {
+    navigated = true;
+  };
+  contents.on("did-start-navigation", onStartNavigation);
+  return {
+    navigated: () => navigated,
+    dispose: () => contents.off("did-start-navigation", onStartNavigation),
+  };
 };
 
 const decodeAppProfileScope = Schema.decodeUnknownEffect(
@@ -280,6 +404,8 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  // Programmatic loopback audio is available on macOS and Windows.
+  const supportsSystemAudio = platform === "darwin" || platform === "win32";
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // One prompt at a time, so a page cannot stack dialogs by looping a deep link.
   let permissionPromptOpen = false;
@@ -625,6 +751,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           const browserSession = session.fromPartition(partition);
           if (appOrigin !== undefined) {
             registerAppSession(browserSession, appOrigin);
+            registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
               const navigation =
@@ -680,13 +807,18 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                   .finally(() => callback({ cancel: !ownsGuest() }));
                 return;
               }
-              const blocked = leavingApp && !toGoogle;
+              const blocked = leavingApp && !toGoogle && !isWebNavigation(request.url);
               callback({ cancel: blocked });
-              if (blocked && request.resourceType === "mainFrame")
+              if (blocked && request.resourceType === "mainFrame") {
+                // Host only: the path and query of a sign-in URL can carry tokens.
+                const host = URL.canParse(request.url) ? new URL(request.url).host : "unparsable";
+                runFork(Effect.logWarning(`Blocked app navigation to ${host}`));
                 notifyBlockedNavigation(
                   browserSession,
                   request.webContentsId ?? request.webContents?.id,
+                  host,
                 );
+              }
             });
           }
           // Like Chrome, clipboard reads ask once per origin; both answers last for the session.
@@ -721,6 +853,60 @@ export const make = Effect.gen(function* BrowserSessionMake() {
           // Rewriting Electron's native User-Agent makes Turnstile fail integrity checks with error 600010.
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
+              // Our own apps record and dictate (Voice, Meeting Notes, Clips); untrusted previews never get capture.
+              if (
+                (permission === "media" || permission === "display-capture") &&
+                appOrigin !== undefined
+              ) {
+                const requestOrigin =
+                  "securityOrigin" in details ? details.securityOrigin : undefined;
+                const requestUrl = "requestingUrl" in details ? details.requestingUrl : undefined;
+                const ownedFrame = () =>
+                  isLiveAppMainFrame({
+                    webContents,
+                    browserSession,
+                    appOrigin,
+                    origins: [requestOrigin, requestUrl],
+                    requestUrl,
+                    isMainFrame: details.isMainFrame === true,
+                    // Media requests always carry `requestingUrl`; a missing one is malformed.
+                    requireRequestUrl: true,
+                  });
+                // Only a live app main-frame document may capture. A subframe, null frame, or
+                // a foreign page in this partition is a general preview and gets no capture.
+                if (!ownedFrame()) {
+                  callback(false);
+                  return;
+                }
+                const navigation = watchedNavigations(webContents);
+                let settled = false;
+                const settle = (granted: boolean) => {
+                  if (settled) return;
+                  settled = true;
+                  navigation.dispose();
+                  callback(granted);
+                };
+                const decide = () => {
+                  // The document may have navigated or closed while macOS asked. Recheck the
+                  // live frame before answering so a stale grant cannot outlive its document.
+                  settle(!navigation.navigated() && ownedFrame());
+                };
+                // display-capture is the screen-share capability; the device grant and macOS
+                // prompt belong to `media` only, so it is decided without touching media access.
+                if (permission === "display-capture") {
+                  decide();
+                } else {
+                  const mediaTypes = "mediaTypes" in details ? details.mediaTypes : undefined;
+                  void grantAppMedia(
+                    mediaTypes,
+                    () => !navigation.navigated() && ownedFrame(),
+                  ).then(
+                    (granted) => settle(granted && !navigation.navigated() && ownedFrame()),
+                    () => settle(false),
+                  );
+                }
+                return;
+              }
               if (permission === "openExternal") {
                 confirmOpenExternal(
                   webContents,
@@ -740,11 +926,161 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               callback(ALLOWED_PREVIEW_PERMISSIONS.has(permission));
             },
           );
-          browserSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
-            permission === "clipboard-read"
-              ? clipboardReadDecisions.get(permissionOrigin(requestingOrigin) ?? "") === true
-              : ALLOWED_PREVIEW_PERMISSIONS.has(permission),
+          browserSession.setPermissionCheckHandler(
+            (webContents, permission, requestingOrigin, details) => {
+              if (permission === "clipboard-read")
+                return (
+                  clipboardReadDecisions.get(permissionOrigin(requestingOrigin) ?? "") === true
+                );
+              if (permission === "media" || permission === "display-capture") {
+                if (appOrigin === undefined) return false;
+                // `mediaType: "unknown"` is a capability probe, not a request: answer it for the
+                // app's own live main frame and leave the device grant to the request handler.
+                // `display-capture` (the Clips recorder) uses the same policy, and both provided
+                // origin fields must agree.
+                return isLiveAppMainFrame({
+                  webContents,
+                  browserSession,
+                  appOrigin,
+                  origins: [details.securityOrigin, requestingOrigin],
+                  requestUrl: details.requestingUrl,
+                  isMainFrame: details.isMainFrame === true,
+                  requireRequestUrl: true,
+                });
+              }
+              return ALLOWED_PREVIEW_PERMISSIONS.has(permission);
+            },
           );
+          if (appOrigin !== undefined) {
+            // getDisplayMedia in an app page (the Clips web recorder) needs a source. Enumerate
+            // and ask the user on every platform, never auto-selecting the first screen.
+            browserSession.setDisplayMediaRequestHandler(
+              (request, callback) => {
+                let settled = false;
+                const settle = (streams: Electron.Streams | null) => {
+                  if (settled) return;
+                  settled = true;
+                  callback(streams);
+                };
+                const frame = request.frame;
+                const requestOrigin = request.securityOrigin;
+                // `fromFrame` maps the requesting frame back to its WebContents, which is the
+                // only proof that the frame belongs to this session's live main frame.
+                const contents = frame === null ? undefined : electronWebContents.fromFrame(frame);
+                const stillOwnsRequest = () => {
+                  if (frame === null || frame.isDestroyed()) return false;
+                  if (contents === undefined || contents.isDestroyed()) return false;
+                  if (contents.session !== browserSession) return false;
+                  if (contents.mainFrame !== frame) return false;
+                  return isLiveAppMainFrame({
+                    webContents: contents,
+                    browserSession,
+                    appOrigin,
+                    origins: [requestOrigin],
+                    requestUrl: frame.url,
+                    isMainFrame: true,
+                    requestFrame: frame,
+                    requireRequestUrl: true,
+                  });
+                };
+                // A foreign frame, a same-origin iframe, a frame from another partition, or a
+                // request that only wants audio (we capture video screens) is denied before any
+                // enumeration runs.
+                if (!request.userGesture || !request.videoRequested || !stillOwnsRequest()) {
+                  settle({});
+                  return;
+                }
+                const navigation = watchedNavigations(contents);
+                const stillLive = () => !navigation.navigated() && stillOwnsRequest();
+                const settleStreams = (streams: Electron.Streams | null) => {
+                  navigation.dispose();
+                  settle(streams);
+                };
+                const intent = frame === null ? undefined : consumeDisplayCaptureIntent(frame);
+                if (intent?.surface === "monitor") {
+                  if (intent.expired) {
+                    settleStreams({});
+                    return;
+                  }
+                  void desktopCapturer
+                    .getSources({ types: ["screen"] })
+                    .then((sources) => {
+                      if (!stillLive()) {
+                        settleStreams({});
+                        return;
+                      }
+                      const source = sources.find(
+                        (candidate) => candidate.display_id === intent.displayId,
+                      );
+                      if (!source) {
+                        settleStreams({});
+                        return;
+                      }
+                      settleStreams({
+                        video: source,
+                        ...(request.audioRequested && supportsSystemAudio
+                          ? { audio: "loopback" }
+                          : {}),
+                      });
+                    })
+                    .catch(() => settleStreams({}));
+                  return;
+                }
+                void desktopCapturer
+                  .getSources({
+                    types: intent?.surface === "window" ? ["window"] : ["screen", "window"],
+                  })
+                  .then((sources) => {
+                    // Enumerating sources is async too; recheck before deciding anything.
+                    if (!stillLive()) {
+                      settleStreams({});
+                      return;
+                    }
+                    if (sources.length === 0) {
+                      settleStreams({});
+                      return;
+                    }
+                    const chosen = new Promise<number>((resolve) => {
+                      runFork(
+                        electronDialog
+                          .showMessageBox({
+                            type: "question",
+                            buttons: [...sources.map((source) => source.name), "Cancel"],
+                            // Cancel is both the default and the Escape path.
+                            defaultId: sources.length,
+                            cancelId: sources.length,
+                            message: "Choose what to share",
+                            detail: "The app page asked to capture your screen.",
+                          })
+                          .pipe(
+                            Effect.map(({ response }) => response),
+                            Effect.orElseSucceed(() => sources.length),
+                            Effect.flatMap((response) => Effect.sync(() => resolve(response))),
+                            Effect.onInterrupt(() => Effect.sync(() => resolve(sources.length))),
+                          ),
+                      );
+                    });
+                    void chosen.then((response) => {
+                      const source = sources[response];
+                      // The frame may have navigated while the dialog was open; a stale choice
+                      // must not bind capture to a page that is no longer the app document.
+                      if (source === undefined || !stillLive()) {
+                        settleStreams({});
+                        return;
+                      }
+                      settleStreams({
+                        video: source,
+                        ...(request.audioRequested && supportsSystemAudio
+                          ? { audio: "loopback" }
+                          : {}),
+                      });
+                    });
+                  })
+                  .catch(() => settleStreams({}));
+              },
+              { useSystemPicker: false },
+            );
+          }
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: TEAMS_URL_PATTERNS },
             ({ requestHeaders }, callback) => {

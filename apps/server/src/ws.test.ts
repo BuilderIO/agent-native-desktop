@@ -83,6 +83,7 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
+import * as AgentNativeApps from "./agentNativeApps/AgentNativeApps.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -93,6 +94,7 @@ import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
+import * as BuilderGatewayService from "./builderGateway/BuilderGatewayService.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -435,6 +437,15 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     }).pipe(
       Effect.flatMap(Stream.runCollect),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
+        appActionApprovals: Effect.succeed({
+          get: () => [],
+          snapshot: () => [],
+          changes: Stream.empty,
+          subscribe: PubSub.unbounded<{
+            readonly threadId: ThreadId;
+            readonly approvals: ReadonlyArray<never>;
+          }>().pipe(Effect.flatMap(PubSub.subscribe)),
+        }),
         ensureLegacyTranscript: () => Effect.void,
         streamStoredEventsFrom: () =>
           Stream.unwrap(
@@ -727,6 +738,15 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
         Effect.flatMap((stream) => stream.pipe(Stream.take(1), Stream.runCollect)),
         Effect.map(([item]) => (item?.kind === "snapshot" ? item.snapshot : null)),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
+          appActionApprovals: Effect.succeed({
+            get: () => [],
+            snapshot: () => [],
+            changes: Stream.empty,
+            subscribe: PubSub.unbounded<{
+              readonly threadId: ThreadId;
+              readonly approvals: ReadonlyArray<never>;
+            }>().pipe(Effect.flatMap(PubSub.subscribe)),
+          }),
           listActiveShellIndex: () =>
             Effect.succeed(
               threads.map((thread) => ({
@@ -828,6 +848,12 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  Layer.mock(AgentNativeApps.AgentNativeApps)({
+    list: () => [],
+    find: () => undefined,
+    markRead: () => false,
+    trackHeld: () => false,
+  }),
   Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
   Layer.mock(PreviewManager.PreviewManager)({}),
   Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),
@@ -837,6 +863,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
   Layer.mock(ProjectStore.ProjectStoreV2)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
+  Layer.mock(BuilderGatewayService.BuilderGatewayService)({}),
   Layer.mock(ProviderInstallation.ProviderInstallation)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
@@ -865,7 +892,17 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(TerminalManager.TerminalManager)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-  Layer.mock(ThreadManagement.ThreadManagementService)({}),
+  Layer.mock(ThreadManagement.ThreadManagementService)({
+    appActionApprovals: Effect.succeed({
+      get: () => [],
+      snapshot: () => [],
+      changes: Stream.empty,
+      subscribe: PubSub.unbounded<{
+        readonly threadId: ThreadId;
+        readonly approvals: ReadonlyArray<never>;
+      }>().pipe(Effect.flatMap(PubSub.subscribe)),
+    }),
+  }),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),

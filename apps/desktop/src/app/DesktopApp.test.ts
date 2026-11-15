@@ -244,6 +244,7 @@ it.effect.each([false, true])(
             Layer.mock(ElectronWindow.ElectronWindow, {}),
             Layer.mock(MacPermissions.MacPermissions, {}),
             Layer.mock(PreviewManager.PreviewManager, {
+              forwardedShortcuts: () => [],
               isBrowserPartition: () => {
                 throw new Error("unexpected browser partition lookup");
               },

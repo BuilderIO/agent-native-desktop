@@ -51,7 +51,7 @@ import { WEBHOOK_ROUTE_PREFIX } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
-  DESKTOP_RENDERER_ORIGINS,
+  resolveBrowserApiCorsOptions,
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -257,14 +257,12 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
-    // Credentialed dev requests need explicit Vite/Electron origins; packaged desktop uses the default wildcard.
+    // The desktop renderer is always a cross-origin client (it runs on an app scheme) and its session
+    // is cookie-based, so it needs an explicit origin allowlist with credentials in packaged builds
+    // too. A wildcard allowlist makes the browser reject the credentialed response, which left the
+    // packaged app permanently "Environment disconnected".
     return HttpRouter.cors({
-      ...(devOrigin
-        ? {
-            allowedOrigins: [devOrigin, ...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
-            credentials: true,
-          }
-        : {}),
+      ...resolveBrowserApiCorsOptions({ devOrigin, devAllowedOrigins: config.devAllowedOrigins }),
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,

@@ -1,3 +1,4 @@
+import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -207,7 +208,11 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const currentShell = yield* Ref.make<OrchestrationV2ThreadShell | null>(shell());
   const shellReads: ThreadId[] = [];
   const catchUp = { activitySnapshotReads: 0 };
+  const appActionApprovals = yield* AppActionApprovalState.AppActionApprovalState.pipe(
+    Effect.provide(AppActionApprovalState.layer),
+  );
   const threads = ThreadManagementService.ThreadManagementService.of({
+    appActionApprovals: Effect.succeed(appActionApprovals),
     getThreadShell: unused,
     getShellSnapshot: unused,
     getAgentAwarenessSnapshot: (threadId) =>

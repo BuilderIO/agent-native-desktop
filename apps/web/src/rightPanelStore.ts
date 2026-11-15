@@ -22,6 +22,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "side-chat",
+  "app",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -78,7 +79,19 @@ export type RightPanelSurface =
       detailTab?: PullRequestDetailTab;
     }
   | { id: "pull-requests"; kind: "pull-requests" }
-  | { id: `side-chat:${string}`; kind: "side-chat"; threadId: ThreadId };
+  | { id: `side-chat:${string}`; kind: "side-chat"; threadId: ThreadId }
+  | {
+      /** One surface per workspace app, so a second open reuses that app's tab. */
+      id: `app:${string}`;
+      kind: "app";
+      /** The shell catalog's app id, for the name and icon. */
+      appId: string;
+      /** The app's own origin, or a deep link on it. */
+      url: string;
+      /** The preview session that carries the signed-in app, so agent operations keep targeting it. */
+      tabId: string | null;
+      title?: string;
+    };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 14;
@@ -125,12 +138,16 @@ interface RightPanelStoreState {
   ) => boolean;
   open: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "side-chat">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "side-chat" | "app">,
   ) => void;
   openSideChat: (ref: ScopedThreadRef, threadId: ThreadId) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
+  openWorkspaceApp: (
+    ref: ScopedThreadRef,
+    target: { appId: string; url: string; tabId: string | null; title?: string },
+  ) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
@@ -184,6 +201,8 @@ interface RightPanelStoreState {
     tabIds: readonly string[],
     hiddenTabIds?: ReadonlySet<string>,
   ) => void;
+  /** Drops an app surface whose preview session is gone; a session-less one stays. */
+  reconcileWorkspaceAppSurfaces: (ref: ScopedThreadRef, tabIds: readonly string[]) => void;
   reconcileFileSurfaces: (ref: ScopedThreadRef, workspaceAvailable: boolean) => void;
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
@@ -191,7 +210,7 @@ interface RightPanelStoreState {
   toggleVisibility: (ref: ScopedThreadRef) => void;
   toggle: (
     ref: ScopedThreadRef,
-    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "side-chat">,
+    kind: Exclude<RightPanelKind, "file" | "terminal" | "pull-request" | "side-chat" | "app">,
   ) => void;
   setThreadPanelOpen: (
     ref: ScopedThreadRef,
@@ -214,7 +233,10 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 };
 
 const singletonSurface = (
-  kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request" | "side-chat">,
+  kind: Exclude<
+    RightPanelKind,
+    "file" | "preview" | "terminal" | "pull-request" | "side-chat" | "app"
+  >,
 ): RightPanelSurface => {
   switch (kind) {
     case "diff":
@@ -298,6 +320,26 @@ export function pullRequestSurface(target: {
     ...(target.detailTab === undefined ? {} : { detailTab: target.detailTab }),
   };
 }
+
+type WorkspaceAppSurface = Extract<RightPanelSurface, { kind: "app" }>;
+
+const workspaceAppSurfaceId = (appId: string): WorkspaceAppSurface["id"] =>
+  `app:${encodeURIComponent(appId)}`;
+
+/** One surface per app: opening the same app again keeps its single tab and follows the new url. */
+const workspaceAppSurface = (target: {
+  appId: string;
+  url: string;
+  tabId: string | null;
+  title?: string;
+}): WorkspaceAppSurface => ({
+  id: workspaceAppSurfaceId(target.appId),
+  kind: "app",
+  appId: target.appId,
+  url: target.url,
+  tabId: target.tabId,
+  ...(target.title === undefined ? {} : { title: target.title }),
+});
 
 /** A pending link belongs to the click that made it, not to a reload or a reopen. */
 const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
@@ -760,6 +802,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface({ ...current, surfaces: withoutPlaceholder }, surface);
           }),
         ),
+      openWorkspaceApp: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = workspaceAppSurface(target);
+            const next = upsertSurface(current, surface);
+            // A deep link onto an app that is already open must move that tab, not add another.
+            return {
+              ...next,
+              surfaces: next.surfaces.map((entry) =>
+                entry.id === surface.id && entry.kind === "app" ? { ...entry, ...surface } : entry,
+              ),
+            };
+          }),
+        ),
       openPullRequest: (ref, target) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
@@ -1068,6 +1124,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 ? current.activeSurfaceId
                 : (fallbackBrowser?.id ?? surfaces[0]?.id ?? null),
             };
+          }),
+        ),
+      reconcileWorkspaceAppSurfaces: (ref, tabIds) =>
+        set((state) =>
+          automaticUpdate(state, scopedThreadKey(ref), (current) => {
+            const live = new Set(tabIds);
+            const surfaces = current.surfaces.filter(
+              (surface) =>
+                surface.kind !== "app" || surface.tabId === null || live.has(surface.tabId),
+            );
+            return surfaces.length === current.surfaces.length ? current : { ...current, surfaces };
           }),
         ),
       reconcileFileSurfaces: (ref, workspaceAvailable) =>

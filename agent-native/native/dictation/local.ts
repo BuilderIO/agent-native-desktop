@@ -1,6 +1,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeFS from "node:fs";
 
@@ -20,6 +21,33 @@ export class LocalSpeechError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+export type LocalAudioInput = {
+  audio: Buffer;
+  format: "wav" | "pcm";
+  sampleRate?: number;
+  channels: number;
+  language: string;
+};
+
+/** Wrap raw little-endian float32 samples in a mono/stereo WAV container. */
+export function wrapPcmAudio(data: Buffer, sampleRate: number, channels: number): Buffer {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(3, 20); // IEEE float
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * 4, 28);
+  header.writeUInt16LE(channels * 4, 32);
+  header.writeUInt16LE(32, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
 }
 
 export type LocalEngineOptions = {
@@ -232,8 +260,27 @@ export function createLocalVoiceEngine(options: LocalEngineOptions) {
       if (child) idle();
     }
   };
+  const transcribeBytes = async (input: LocalAudioInput, signal: AbortSignal): Promise<string> => {
+    if (closed) throw new Error("Local speech engine closed");
+    if (input.format === "pcm" && input.sampleRate === undefined)
+      throw new Error("Raw PCM needs a sample rate");
+    const bytes =
+      input.format === "pcm"
+        ? wrapPcmAudio(input.audio, input.sampleRate ?? 16_000, input.channels)
+        : input.audio;
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "local-speech-"));
+    const file = NodePath.join(directory, "audio.wav");
+    try {
+      await NodeFSP.writeFile(file, bytes, { mode: 0o600 });
+      return await transcribe(file, signal, input.language);
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true }).catch(() => {});
+    }
+  };
   return {
     transcribe,
+    transcribeBytes,
+    busy: () => busy,
     async warm(signal: AbortSignal) {
       await ready(signal);
       if (!busy) idle();

@@ -31,8 +31,8 @@ export type MeetingCaptureAccessDependencies = {
 const CAPTURE_PERMISSION_ERROR = "Meeting capture permission required";
 
 export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDependencies): {
-  prepare(isCurrent: () => boolean): Promise<void>;
-  fix(isCurrent: () => boolean): Promise<void>;
+  prepare(isCurrent: () => boolean, sources?: { systemAudio: boolean }): Promise<void>;
+  fix(isCurrent: () => boolean, sources?: { systemAudio: boolean }): Promise<void>;
 } {
   async function requireMicrophone(isCurrent: () => boolean): Promise<boolean> {
     let status = dependencies.statuses().microphone;
@@ -74,11 +74,11 @@ export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDep
      * validity around every await so a superseded request can neither prompt
      * nor adopt another request's permission work.
      */
-    async prepare(isCurrent) {
+    async prepare(isCurrent, sources = { systemAudio: true }) {
       if (!isCurrent()) return;
       if (!(await requireMicrophone(isCurrent))) return;
       if (!isCurrent()) return;
-      if (!(await requireSystemAudio(isCurrent))) return;
+      if (sources.systemAudio && !(await requireSystemAudio(isCurrent))) return;
     },
 
     /**
@@ -86,14 +86,14 @@ export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDep
      * or (for accessibility) not granted, shows the guide if anything is still
      * missing, and always refreshes the menu after a valid pass.
      */
-    async fix(isCurrent) {
+    async fix(isCurrent, sources = { systemAudio: true }) {
       if (!isCurrent()) return;
       if (dependencies.statuses().microphone === "unknown") {
         if (!isCurrent()) return;
         await dependencies.askMicrophone();
         if (!isCurrent()) return;
       }
-      if (dependencies.statuses()["system-audio"] === "unknown") {
+      if (sources.systemAudio && dependencies.statuses()["system-audio"] === "unknown") {
         if (!isCurrent()) return;
         await dependencies.requestScreen();
         if (!isCurrent()) return;
@@ -106,7 +106,7 @@ export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDep
       const statuses = dependencies.statuses();
       const missing =
         statuses.microphone !== "granted" ||
-        statuses["system-audio"] !== "granted" ||
+        (sources.systemAudio && statuses["system-audio"] !== "granted") ||
         statuses.accessibility !== "granted";
       if (missing) {
         if (!isCurrent()) return;
@@ -116,4 +116,18 @@ export function createMeetingCaptureAccess(dependencies: MeetingCaptureAccessDep
       dependencies.changed();
     },
   };
+}
+
+/**
+ * Resolve the capture sources at demand time rather than at bind time, so the
+ * desktop host forwards the user's audio-source preference: a microphone-only
+ * choice must not ask for screen recording, and a preference changed after the
+ * host was constructed is honored on the next recording.
+ */
+export function prepareCaptureWith(
+  access: Pick<ReturnType<typeof createMeetingCaptureAccess>, "prepare">,
+  sources: () => { systemAudio: boolean },
+  isCurrent: () => boolean,
+): Promise<void> {
+  return access.prepare(isCurrent, sources());
 }

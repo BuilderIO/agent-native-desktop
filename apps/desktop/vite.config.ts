@@ -80,7 +80,9 @@ export default defineConfig({
         neverBundle: isMainProcessExternal,
         onlyBundle: false,
       },
-      ...(shouldLaunchElectronAfterPack ? { onSuccess: devElectronCommand } : {}),
+      onSuccess: shouldLaunchElectronAfterPack
+        ? `node scripts/build-clips-ui.ts && ${devElectronCommand}`
+        : "node scripts/build-clips-ui.ts",
     },
     {
       format: "cjs",
@@ -161,6 +163,32 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/mac-permission-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/meeting-recording-preload.ts"],
+    },
+    {
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/native/display-capture-preload.ts"],
+    },
+    {
+      // Floating meeting surfaces are sandboxed renderers that need exactly one bridge: the pointer
+      // report. A separate preload keeps every other bridge out of a click-through window.
+      format: "cjs",
+      outDir: "dist-electron",
+      dts: false,
+      sourcemap: true,
+      outExtensions: () => ({ js: ".cjs" }),
+      entry: ["src/native/floating-pointer-preload.ts"],
     },
     {
       format: "cjs",

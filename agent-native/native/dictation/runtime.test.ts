@@ -3,6 +3,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVoiceRuntime } from "./runtime.ts";
+import * as VoiceFlow from "./flow.ts";
+import * as LocalSpeech from "./local.ts";
+import { createVoiceHistoryStore } from "./history.ts";
 import { defaultPreferences } from "./preferences.ts";
 
 const dirs: string[] = [];
@@ -11,32 +14,42 @@ afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
   await Promise.all(dirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })));
 });
-async function fixture() {
+async function fixture(authorized = false) {
   const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-runtime-"));
   dirs.push(stateDir);
   const onModelProgress = vi.fn();
+  let account = "account";
+  const session = {
+    fetch: async () => {
+      if (!authorized) throw new Error("unexpected session access");
+      return Response.json({ email: "qa@example.test", userId: account, orgId: "workspace" });
+    },
+  };
   const runtime = await createVoiceRuntime({
     stateDir,
     scope: { workspaceId: "workspace", accountId: "account" },
     shortcutHelper: "/missing/shortcut",
     captureHelper: "/missing/capture",
     localHelper: "/missing/local",
-    session: () => ({
-      fetch: async () => {
-        throw new Error("unexpected session access");
-      },
-    }),
+    session: () => session,
     origin: "https://example.test",
     onState: vi.fn(),
     onModelProgress,
   });
   runtimes.push(runtime);
-  return { runtime, stateDir, onModelProgress };
+  return {
+    runtime,
+    stateDir,
+    onModelProgress,
+    setAccount: (value: string) => {
+      account = value;
+    },
+  };
 }
 
 it("initializes without starting capture or downloading models", async () => {
   const { runtime, stateDir, onModelProgress } = await fixture();
-  expect(runtime.preferences()).toEqual(defaultPreferences());
+  expect(runtime.preferences()).toEqual({ ...defaultPreferences(), holdShortcut: "fn" });
   expect(await NodeFSP.readdir(stateDir)).toEqual([]);
   expect(onModelProgress).not.toHaveBeenCalled();
 });
@@ -79,5 +92,64 @@ it("rejects queued updates when disposed before they start", async () => {
   await runtime.dispose();
   expect(await result).toBeInstanceOf(Error);
   await expect(runtime.updatePreferences(defaultPreferences())).rejects.toThrow();
-  expect(runtime.preferences()).toEqual(defaultPreferences());
+  expect(runtime.preferences()).toEqual({ ...defaultPreferences(), holdShortcut: "fn" });
+});
+
+it("lists and copies only current account history and rejects after account change or disposal", async () => {
+  const f = await fixture(true);
+  const store = createVoiceHistoryStore(NodePath.join(f.stateDir, "voice-history"), {
+    workspaceId: "workspace",
+    accountId: "account",
+  });
+  await store.append("QA cleaned sentence", new AbortController().signal);
+  const rows = await f.runtime.history();
+  expect(rows).toHaveLength(1);
+  const writeText = vi.fn();
+  await f.runtime.copyHistory(rows[0]!.id, writeText);
+  expect(writeText).toHaveBeenCalledWith("QA cleaned sentence");
+  f.setAccount("foreign");
+  await expect(f.runtime.history()).rejects.toThrow("Voice account changed");
+  await expect(f.runtime.copyHistory(rows[0]!.id, writeText)).rejects.toThrow(
+    "Voice account changed",
+  );
+  expect(writeText).toHaveBeenCalledOnce();
+  await f.runtime.dispose();
+  await expect(f.runtime.history()).rejects.toThrow("unavailable");
+});
+
+it("uses the saved model even when native preference refresh fails, and permits retry", async () => {
+  const realFlow = VoiceFlow.createVoiceFlow;
+  const refresh = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Microphone unavailable"))
+    .mockResolvedValue(undefined);
+  const flowSpy = vi
+    .spyOn(VoiceFlow, "createVoiceFlow")
+    .mockImplementationOnce((options) => ({ ...realFlow(options), refreshPreferences: refresh }));
+  const warmed: string[] = [];
+  let created = 0;
+  const engineSpy = vi.spyOn(LocalSpeech, "createLocalVoiceEngine").mockImplementation(() => {
+    const model = created++ === 0 ? "cohere" : "unified-en";
+    return {
+      warm: async () => {
+        warmed.push(model);
+      },
+      transcribe: async () => "QA test",
+      dispose: async () => {},
+    };
+  });
+  try {
+    const { runtime } = await fixture();
+    const input = { ...defaultPreferences(), modelId: "unified-en" };
+    await expect(runtime.updatePreferences(input)).rejects.toThrow("Microphone unavailable");
+    expect(runtime.preferences().modelId).toBe("unified-en");
+    await runtime.warm(new AbortController().signal);
+    expect(warmed.at(-1)).toBe(runtime.preferences().modelId);
+    await runtime.updatePreferences(input);
+    await runtime.warm(new AbortController().signal);
+    expect(warmed.at(-1)).toBe("unified-en");
+  } finally {
+    flowSpy.mockRestore();
+    engineSpy.mockRestore();
+  }
 });

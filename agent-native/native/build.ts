@@ -29,6 +29,29 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
   errorOnExist: true,
   force: false,
 });
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/audio/Input.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-audio-input-helper"),
+    "-framework",
+    "AppKit",
+    "-framework",
+    "CoreAudio",
+  ],
+  { stdio: "inherit" },
+);
+const sdk = NodePath.join(output, "sdk");
+await NodeFSP.mkdir(NodePath.join(sdk, "local"), { recursive: true });
+await NodeFSP.mkdir(NodePath.join(sdk, "audio"), { recursive: true });
+await NodeFSP.writeFile(NodePath.join(sdk, "package.json"), JSON.stringify({ type: "module" }));
+for (const file of ["local/client.ts", "audio/owner.ts"])
+  await NodeFSP.copyFile(
+    NodePath.join(root, "agent-native/native", file),
+    NodePath.join(sdk, file),
+  );
 const swift = NodePath.join(root, "agent-native/native/dictation/helper");
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
@@ -108,7 +131,7 @@ await NodeFSP.copyFile(
 for (const file of [
   "trayTemplate.png",
   "trayTemplate@2x.png",
-  ...["meetings", "calendar", "clips"].flatMap((name) => [
+  ...["meetings", "calendar", "clips", "voice"].flatMap((name) => [
     `${name}Template.png`,
     `${name}Template@2x.png`,
   ]),
