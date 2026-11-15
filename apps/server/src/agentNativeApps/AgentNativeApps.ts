@@ -4,7 +4,9 @@ import {
   DESKTOP_WORKSPACES,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
+  isTurnGrantApp,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -16,7 +18,6 @@ import { appActionAsksThePerson } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -42,6 +43,8 @@ import {
   type DeviceAuthorization,
 } from "./AgentNativeAppClient.ts";
 
+import type { TurnGrant } from "./TurnGrants.ts";
+
 export interface AgentNativeAppEntry {
   readonly app: string;
   readonly name: string;
@@ -51,6 +54,7 @@ export interface AgentNativeAppEntry {
 }
 
 export interface AppActionCaller {
+  readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -524,7 +528,7 @@ const make = Effect.gen(function* () {
       },
     ),
     call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
-      const nextId = yield* random.uuidV4();
+      const nextId = yield* random.uuidV4().pipe(Effect.orDie);
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;
@@ -602,8 +606,20 @@ const make = Effect.gen(function* () {
         approval.state = "inFlight";
       }
       const grant = gated ? approval : undefined;
+      const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+      const context = yield* Effect.context<never>();
       return yield* withConnection(entry, (signal) =>
-        callAppTool(connection, tool, snapshot, fetch, signal),
+        callAppTool(
+          connection,
+          tool,
+          snapshot,
+          fetch,
+          signal,
+          turnGrant?.id,
+          turnGrant === undefined
+            ? undefined
+            : () => Effect.runPromiseWith(context)(turnGrant.isValid),
+        ),
       ).pipe(
         Effect.flatMap((result) =>
           Effect.gen(function* () {
@@ -630,7 +646,11 @@ const make = Effect.gen(function* () {
               );
               const clearanceFailed = existing?.item.clearanceFailed === true;
               const preCleared =
-                (!gated || grant !== undefined) && !reviewChanged && !clearanceFailed;
+                !isTurnGrantApp(entry.app, entry.url) &&
+                turnGrant === undefined &&
+                (!gated || grant !== undefined) &&
+                !reviewChanged &&
+                !clearanceFailed;
               appReviews.set(key, {
                 environmentId: caller.environmentId,
                 threadId: caller.threadId,

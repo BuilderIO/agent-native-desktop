@@ -94,11 +94,11 @@ const T3_MCP_SERVER_ALIASES = new Set([
   "t3-code",
   "t3_code",
   "t3code",
+  "t3-code-direct",
+  "t3_code_direct",
   "agent-native",
   "agent_native",
   "agentnative",
-  "t3-code-direct",
-  "t3_code_direct",
 ]);
 
 const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {

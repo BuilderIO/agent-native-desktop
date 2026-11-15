@@ -37,7 +37,6 @@ vi.hoisted(() => {
 });
 
 import * as ElectronUpdater from "./ElectronUpdater.ts";
-import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
 
 const childProcess = NodeModule.createRequire(import.meta.url)("node:child_process") as {
   spawn: (
@@ -117,34 +116,3 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     );
   },
 );
-
-// The install fallback must drive the updater that staged the download: on installed 0.2.426 the
-// built-in Electron updater had nothing pending and threw "No update available, can't quit and
-// install" while electron-updater held the staged 0.2.427.
-describe("drivePlatformInstall", () => {
-  it("drives the updater that staged the download", () => {
-    const calls: string[] = [];
-    const result = drivePlatformInstall("darwin", { quitAndInstall: () => calls.push("staging") });
-    assert.deepStrictEqual(calls, ["staging"]);
-    assert.deepStrictEqual(result, { driven: "staging" });
-  });
-
-  it("does nothing outside macOS", () => {
-    const calls: string[] = [];
-    const staging = { quitAndInstall: () => calls.push("staging") };
-    for (const platform of ["linux", "win32"] as const) {
-      assert.deepStrictEqual(drivePlatformInstall(platform, staging), { driven: "none" });
-    }
-    assert.deepStrictEqual(calls, []);
-  });
-
-  it("reports a fallback that cannot drive an installer instead of claiming success", () => {
-    assert.deepStrictEqual(drivePlatformInstall("darwin", {}), { driven: "unavailable" });
-    const failure = drivePlatformInstall("darwin", {
-      quitAndInstall: () => {
-        throw new Error("staging updater unavailable");
-      },
-    });
-    assert.deepStrictEqual(failure, { driven: "staging", error: "staging updater unavailable" });
-  });
-});

@@ -46,6 +46,7 @@ it("clears a background thread once across list changes and never clears an unde
   expect(clear).toHaveBeenCalledExactlyOnceWith(
     review.kind === "app_review" ? review.url : "",
     target,
+    review.app,
   );
   expect(report).toHaveBeenCalledExactlyOnceWith(review, target, "approved");
   expect(refresh).toHaveBeenCalledTimes(1);
@@ -72,3 +73,14 @@ it.each(["unavailable", "rejected", "receipt failure"])(
     expect(refresh).toHaveBeenCalledTimes(1);
   },
 );
+
+it("never approves allowlisted app reviews even when preCleared is true", async () => {
+  const clear = vi.fn(async () => "approved" as const);
+  const report = vi.fn(async () => AsyncResult.success(undefined));
+  const refresh = vi.fn();
+  const coordinate = createAppReviewCoordinator({}, clear, report, () => 1000);
+  await coordinate(target, [{ ...review, app: "calendar", preCleared: true }], {}, refresh);
+  expect(clear).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+});

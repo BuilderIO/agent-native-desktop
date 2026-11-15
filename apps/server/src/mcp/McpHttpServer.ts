@@ -516,6 +516,7 @@ const advertisedArgumentsOnly = (tool: Tool.Any) => {
     }),
   );
 };
+
 /** Decode with the advertised JSON codec, which permits null for optional fields that the raw schema rejects. */
 const decodeAsAdvertised = <Tools extends Record<string, Tool.Any>>(
   toolkit: Toolkit.Toolkit<Tools>,

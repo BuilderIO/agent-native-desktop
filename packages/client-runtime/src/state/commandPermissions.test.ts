@@ -102,39 +102,37 @@ describe("command permissions", () => {
   );
 
   it.effect("requires the destination preview grant to close a browser tab", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const registry = yield* setup;
-        const commands = [
-          WS_METHODS.previewClose,
-          WS_METHODS.workspaceAppHostSubscribe,
-          WS_METHODS.workspaceAppHostRespond,
-        ];
-        for (const tag of commands) {
-          const close = createCommandPermissions(runtime, tag);
-          registry.set(sessions(env), AsyncResult.success(grant(true)));
-          expect(registry.get(close.permissionAtom(env))).toBe(false);
-          expect((yield* close.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
-            "EnvironmentAuthorizationError",
-          );
-          registry.set(
-            sessions(env),
-            AsyncResult.success({
-              ...grant(false),
-              scopes: [AuthPreviewOperateScope],
-              permissions: [AuthPreviewOperateScope],
-            }),
-          );
-          expect(registry.get(close.permissionAtom(env))).toBe(true);
-          yield* close.authorize(registry, env);
-          registry.set(sessions(other), AsyncResult.success(grant(false)));
-          expect(registry.get(close.permissionAtom(other))).toBe(false);
-          expect((yield* close.authorize(registry, other).pipe(Effect.flip))._tag).toBe(
-            "EnvironmentAuthorizationError",
-          );
-        }
-      }),
-    ),
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const commands = [
+        WS_METHODS.previewClose,
+        WS_METHODS.workspaceAppHostSubscribe,
+        WS_METHODS.workspaceAppHostRespond,
+      ];
+      for (const tag of commands) {
+        const close = createCommandPermissions(runtime, tag);
+        registry.set(sessions(env), AsyncResult.success(grant(true)));
+        expect(registry.get(close.permissionAtom(env))).toBe(false);
+        expect((yield* close.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthPreviewOperateScope],
+            permissions: [AuthPreviewOperateScope],
+          }),
+        );
+        expect(registry.get(close.permissionAtom(env))).toBe(true);
+        yield* close.authorize(registry, env);
+        registry.set(sessions(other), AsyncResult.success(grant(false)));
+        expect(registry.get(close.permissionAtom(other))).toBe(false);
+        expect((yield* close.authorize(registry, other).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
+      }
+    }),
   );
 
   it.effect("requires the destination provider grant to remove an incomplete connection", () =>

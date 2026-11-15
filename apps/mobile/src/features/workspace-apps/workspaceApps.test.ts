@@ -4,6 +4,14 @@ import { closeCompanion, getCompanion } from "./companionStore";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { runPaneRequest, type PaneGuest, type PaneHost } from "./paneRequest";
 import { createWebViewEvaluator } from "./webViewEvaluator";
+import {
+  googleAuthJsonUrl,
+  isGoogleAuthStart,
+  isGoogleConsent,
+  parseOAuthCallback,
+  isSessionPromoteUrl,
+  sessionPromoteUrl,
+} from "./oauthCallback";
 
 const BASE = "https://labs.example/tasks-2";
 const input = { app: "tasks", baseUrl: BASE };
@@ -136,5 +144,38 @@ describe("web view evaluator", () => {
     await expect(bad).rejects.toThrow("nope");
     expect(evaluator.handleMessage("not ours")).toBe(false);
     expect(sent[0]).toContain("1 + 1");
+  });
+});
+
+describe("google sign-in hand-off", () => {
+  const start = `${BASE.replace("/tasks-2", "")}/tasks-2/_agent-native/google/auth-url?return=%2Ftasks-2%2Fhome&redirect=1`;
+  it("recognises the app's start address and Google's page, and nothing else", () => {
+    const origin = "https://labs.example";
+    expect(isGoogleAuthStart(start, origin)).toBe(true);
+    expect(isGoogleAuthStart("https://evil.example/_agent-native/google/auth-url", origin)).toBe(
+      false,
+    );
+    expect(isGoogleAuthStart(`${origin}/tasks-2/home`, origin)).toBe(false);
+    expect(isGoogleConsent("https://accounts.google.com/o/oauth2/v2/auth?state=a")).toBe(true);
+    expect(isGoogleConsent("https://accounts.google.com.evil.example/")).toBe(false);
+  });
+
+  it("asks for the mobile form without the redirect flag", () => {
+    expect(googleAuthJsonUrl(start)).toBe(
+      "https://labs.example/tasks-2/_agent-native/google/auth-url?return=%2Ftasks-2%2Fhome&mobile=1",
+    );
+  });
+
+  it("accepts a token only for the state this device started", () => {
+    const done = "agentnative://oauth-complete?token=abc&state=s1";
+    expect(parseOAuthCallback(done, "s1")).toBe("abc");
+    expect(parseOAuthCallback(done, "other")).toBeNull();
+    expect(parseOAuthCallback(done, null)).toBeNull();
+    expect(parseOAuthCallback("https://evil.example/?token=abc&state=s1", "s1")).toBeNull();
+    expect(sessionPromoteUrl(BASE, "a b")).toBe(
+      `${BASE}/_agent-native/auth/session?_session=a%20b`,
+    );
+    expect(isSessionPromoteUrl(sessionPromoteUrl(BASE, "x"))).toBe(true);
+    expect(isSessionPromoteUrl(`${BASE}/home`)).toBe(false);
   });
 });

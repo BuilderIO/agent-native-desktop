@@ -34,10 +34,10 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("show?,suggest?");
     expect(context.text).toContain("/week/YYYY/MM/DD");
     expect(context.text).toContain("today/tomorrow/date");
-    expect(context.text).toContain("never list-events for view reads");
-    expect(context.text).toContain("Read inbox/search from pane");
+    expect(context.text).toContain("truncated → list-events {from,to}");
+    expect(context.text).toContain("Read inbox/search in pane");
     expect(context.deliveredTools).toEqual([
-      { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft"] },
+      { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"] },
       { app: "calendar", tools: ["list-events", "manage-event"] },
       { app: "tasks", tools: ["create-issue", "update-issue", "list-workspace-data"] },
     ]);

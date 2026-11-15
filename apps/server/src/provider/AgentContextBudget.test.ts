@@ -13,6 +13,7 @@ import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
+import * as TurnGrants from "../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../mcp/PreviewAutomationBroker.ts";
@@ -51,12 +52,7 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
-  Layer.mock(AgentNativeApps.AgentNativeApps)({
-    list: () => [],
-    find: () => undefined,
-    markRead: () => false,
-    trackHeld: () => false,
-  }),
+  Layer.mock(TurnGrants.TurnGrants)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),
@@ -122,6 +118,14 @@ const codexAdditionalContext = () =>
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
+  Layer.provide(
+    Layer.mock(AgentNativeApps.AgentNativeApps)({
+      list: () => [],
+      find: () => undefined,
+      markRead: () => false,
+      trackHeld: () => false,
+    }),
+  ),
 );
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.

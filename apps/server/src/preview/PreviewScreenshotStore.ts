@@ -49,13 +49,16 @@ const make = Effect.gen(function* () {
     );
     const directory = path.join(config.browserArtifactsDir, thread);
     const millis = yield* Clock.currentTimeMillis;
-    const unique = yield* random.uuidV4();
-    const site =
-      URL.parse(pageUrl)
-        ?.hostname.toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 40) || "site";
+    const unique = yield* random.uuidV4().pipe(Effect.orDie);
+    const site = yield* Effect.try({
+      try: () =>
+        new URL(pageUrl).hostname
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 40) || "site",
+      catch: () => "invalid-url" as const,
+    }).pipe(Effect.orElseSucceed(() => "site"));
     const screenshotPath = path.join(
       directory,
       `browser-screenshot-${site}-${millis.toString(36)}-${unique}.png`,

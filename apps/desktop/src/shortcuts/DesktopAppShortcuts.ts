@@ -3,7 +3,6 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -103,7 +102,8 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const currentWindow = () => Option.getOrNull(runSync(windows.main));
   const backgroundProof =
-    (yield* Config.String("AGENT_NATIVE_ISOLATED").pipe(Config.withDefault(""))) === "1" &&
+    // @effect-diagnostics-next-line processEnvInEffect:off -- Isolated QA runs are selected by the launching shell.
+    process.env.AGENT_NATIVE_ISOLATED === "1" &&
     process.argv.includes("--agent-native-background-proof");
   let proofFrontmost = false;
   let focusRequests = 0;

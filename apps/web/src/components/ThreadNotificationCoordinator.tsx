@@ -75,7 +75,10 @@ export function startThreadNotifications(
       appApprovalId?: string | undefined;
     }
   >();
-  const approvalToasts = new Map<string, { approvalId: string; toastId: ToastId }>();
+  const approvalToasts = new Map<
+    string,
+    { approvalId: string; toastId: ReturnType<typeof toastManager.add> }
+  >();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
 
   const trackNotification = (
@@ -152,11 +155,11 @@ export function startThreadNotifications(
       return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = activeThread();
-    const latestApproval =
+    const description =
       status === "approval"
-        ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)
-        : undefined;
-    const description = latestApproval?.headline ?? thread.title;
+        ? (visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.headline ??
+          thread.title)
+        : thread.title;
     const title =
       kind === "completion"
         ? "Thread completed"
@@ -212,13 +215,17 @@ export function startThreadNotifications(
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
-      if (latestApproval !== undefined) {
+      const approvalId =
+        status === "approval"
+          ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.id
+          : undefined;
+      if (approvalId !== undefined) {
         const tag = threadNotificationTag(environmentId, thread.id);
         const previous = approvalToasts.get(tag);
         if (previous !== undefined) toastManager.close(previous.toastId);
-        approvalToasts.set(tag, { approvalId: latestApproval.id, toastId });
+        approvalToasts.set(tag, { approvalId, toastId });
       }
+      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
       return;
     }
     if (
@@ -236,7 +243,14 @@ export function startThreadNotifications(
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
       });
-      trackNotification(environmentId, thread.id, notification, latestApproval?.id);
+      trackNotification(
+        environmentId,
+        thread.id,
+        notification,
+        status === "approval"
+          ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.id
+          : undefined,
+      );
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
@@ -287,13 +301,6 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveSidebarThreadStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
-      const needsAttention =
-        status === "input" ||
-        status === "request" ||
-        status === "approval" ||
-        status === "failed" ||
-        status === "limited";
-      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       const approvals = visibleAppActionApprovals(rawThread.pendingAppActionApprovals);
       const addedApproval = approvals.findLast(
         (approval) =>
@@ -301,8 +308,16 @@ export function startThreadNotifications(
             (previous) => previous.id === approval.id,
           ),
       );
+      const needsAttention =
+        status === "input" ||
+        status === "request" ||
+        status === "approval" ||
+        status === "failed" ||
+        status === "limited";
+      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
-      // with an id is keyed by that id alone and announces once. App approvals key by approval.
+      // with an id is keyed by that id alone and announces once. A held app write is keyed by
+      // its approval, so each new hold announces.
       const attention = !needsAttention
         ? null
         : status === "approval" && approvals.length > 0

@@ -1,3 +1,4 @@
+import { isPreClearedAppReview } from "@t3tools/contracts";
 import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
 import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
 import type { AtomCommandResult } from "./runtime.ts";
@@ -8,7 +9,11 @@ type WorkspaceAppApprovalOutcome = NonNullable<AppActionApprovalDecisionInput["r
 
 export const createAppReviewCoordinator = (
   owner: object,
-  clear: (url: string, target: ScopedThreadRef) => Promise<WorkspaceAppApprovalOutcome>,
+  clear: (
+    url: string,
+    target: ScopedThreadRef,
+    app: string,
+  ) => Promise<WorkspaceAppApprovalOutcome>,
   report: (
     request: PendingAppActionApproval,
     target: ScopedThreadRef,
@@ -30,7 +35,7 @@ export const createAppReviewCoordinator = (
       requests.map(async (request) => {
         if (
           request.kind !== "app_review" ||
-          !request.preCleared ||
+          !isPreClearedAppReview(request) ||
           request.expiresAt <= currentTime()
         )
           return;
@@ -52,7 +57,7 @@ export const createAppReviewCoordinator = (
             clearer,
             key,
             request.expiresAt,
-            () => clear(request.url, target),
+            () => clear(request.url, target, request.app),
             (outcome) => report(request, target, outcome),
             refresh,
             revision,

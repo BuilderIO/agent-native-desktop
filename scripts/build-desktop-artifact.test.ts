@@ -879,15 +879,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             undefined,
           );
           const mac = config.mac as { extendInfo: Record<string, unknown> };
-          const write = mac.extendInfo.NSCalendarsWriteOnlyAccessUsageDescription;
-          assert.isString(write, `${version}, signed=${signed}: write-only access`);
-          assert.isNotEmpty(write);
-          // Meeting features read calendars through workspace connections, not macOS calendar access.
           for (const key of [
             "NSCalendarsUsageDescription",
             "NSCalendarsFullAccessUsageDescription",
+            "NSCalendarsWriteOnlyAccessUsageDescription",
           ]) {
-            assert.isUndefined(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
+            assert.isString(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
+            assert.isNotEmpty(mac.extendInfo[key]);
           }
         }
       }

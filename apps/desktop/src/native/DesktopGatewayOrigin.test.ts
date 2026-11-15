@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   DESKTOP_GATEWAY_ORIGIN_HEADER,
   desktopGatewayOriginValue,
+  desktopGatewayPortFrom,
   installGatewayOriginHeader,
   type GatewayOriginSession,
 } from "./DesktopGatewayOrigin.ts";
@@ -19,10 +20,19 @@ type Registration = { urls: string[]; listener: Listener };
  */
 function fakeSession() {
   const registrations: Registration[] = [];
+  /** Every call that cleared the listener, so the disposer is checked rather than assumed. */
+  const cleared: Array<{ filter: unknown; listener: unknown }> = [];
   const session: GatewayOriginSession = {
     webRequest: {
-      onBeforeSendHeaders: (filter, listener) =>
-        registrations.push({ urls: filter.urls, listener }),
+      onBeforeSendHeaders: (filter, listener) => {
+        // Electron's own clear path: a null listener removes the registration.
+        if (listener === null) {
+          cleared.push({ filter, listener });
+          registrations.length = 0;
+          return;
+        }
+        registrations.push({ urls: filter!.urls, listener });
+      },
     },
   };
   const matches = (pattern: string, url: string) => {
@@ -43,7 +53,7 @@ function fakeSession() {
     }
     return response;
   };
-  return { session, registrations, send };
+  return { session, registrations, cleared, send };
 }
 
 const labs = "https://labs.agent-native.com";
@@ -114,6 +124,84 @@ describe("desktop gateway origin header", () => {
       [DESKTOP_GATEWAY_ORIGIN_HEADER]: "http://127.0.0.1:9999",
     })!;
     expect(stripped).not.toHaveProperty(DESKTOP_GATEWAY_ORIGIN_HEADER);
+  });
+
+  it("drops a value the page set in any casing, not just the one we write", () => {
+    const mixedCase = "X-Agent-Native-Desktop-Gateway-Origin";
+
+    // No port to claim: the page's claim must not survive, in either casing.
+    const none = fakeSession();
+    installGatewayOriginHeader(none.session, { origins, boundPort: () => null });
+    const stripped = none.send(`${labs}/mail-2/home`, { [mixedCase]: "http://127.0.0.1:9999" })!;
+    expect(stripped).not.toHaveProperty(DESKTOP_GATEWAY_ORIGIN_HEADER);
+    expect(Object.keys(stripped).map((name) => name.toLowerCase())).not.toContain(
+      DESKTOP_GATEWAY_ORIGIN_HEADER,
+    );
+
+    // A real port: exactly one claim leaves the request, and it is this process's.
+    const fake = fakeSession();
+    installGatewayOriginHeader(fake.session, { origins, boundPort: () => 41234 });
+    const spoofed = fake.send(`${labs}/mail-2/home`, {
+      [mixedCase]: "http://127.0.0.1:9999",
+      [DESKTOP_GATEWAY_ORIGIN_HEADER]: "http://127.0.0.1:9998",
+    })!;
+    const claims = Object.keys(spoofed).filter(
+      (name) => name.toLowerCase() === DESKTOP_GATEWAY_ORIGIN_HEADER,
+    );
+    expect(claims).toEqual([DESKTOP_GATEWAY_ORIGIN_HEADER]);
+    expect(spoofed[claims[0]!]).toBe("http://127.0.0.1:41234");
+  });
+
+  it("takes the port from a loopback http URL and nothing else", () => {
+    // The rule that used to live inside the desktop effect, now covered: a mutant that always returns null,
+    // that accepts any host, or that accepts https fails here.
+    expect(desktopGatewayPortFrom("http://127.0.0.1:41234")).toBe(41234);
+    expect(desktopGatewayPortFrom(new URL("http://localhost:41235"))).toBe(41235);
+    // URL keeps the brackets on an IPv6 literal; the old inline check compared against "::1" and never matched.
+    expect(desktopGatewayPortFrom("http://[::1]:41236")).toBe(41236);
+    // No explicit port means 80 here, which is not a port this process bound.
+    expect(desktopGatewayPortFrom("http://127.0.0.1")).toBeNull();
+    expect(desktopGatewayPortFrom("https://127.0.0.1:41234")).toBeNull();
+    expect(desktopGatewayPortFrom("http://192.168.1.5:41234")).toBeNull();
+    expect(desktopGatewayPortFrom("http://labs.agent-native.com:41234")).toBeNull();
+    expect(desktopGatewayPortFrom("not a url")).toBeNull();
+    expect(desktopGatewayPortFrom(null)).toBeNull();
+    expect(desktopGatewayPortFrom(undefined)).toBeNull();
+  });
+
+  it("says so when the port lookup throws, and still sends no header", () => {
+    const failures: unknown[] = [];
+    const fake = fakeSession();
+    installGatewayOriginHeader(fake.session, {
+      origins,
+      boundPort: () => {
+        throw new Error("backend pool is gone");
+      },
+      onError: (failure) => failures.push(failure),
+    });
+
+    // Fails closed (a listener that throws would fail the request) but not silently: a lookup that always
+    // throws is exactly how this feature turns itself off without a trace.
+    expect(fake.send(`${labs}/mail-2/home`)).not.toHaveProperty(DESKTOP_GATEWAY_ORIGIN_HEADER);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toBeInstanceOf(Error);
+    expect((failures[0] as Error).message).toBe("backend pool is gone");
+  });
+
+  it("removes its listener again, so a closed window leaves no hop on the session", () => {
+    const fake = fakeSession();
+    const dispose = installGatewayOriginHeader(fake.session, {
+      origins,
+      boundPort: () => 41234,
+    });
+    expect(fake.send(`${labs}/mail-2/home`)![DESKTOP_GATEWAY_ORIGIN_HEADER]).toBe(
+      "http://127.0.0.1:41234",
+    );
+
+    dispose();
+    expect(fake.cleared).toHaveLength(1);
+    expect(fake.registrations).toHaveLength(0);
+    expect(fake.send(`${labs}/mail-2/home`)).toBeUndefined();
   });
 
   it("reads the port on each request, so a backend that comes up late is picked up", () => {

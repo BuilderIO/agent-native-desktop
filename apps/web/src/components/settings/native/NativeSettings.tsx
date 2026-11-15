@@ -183,6 +183,7 @@ export function NativeSettings() {
     } else if (outcome.status === "unavailable") {
       setWorkspaceError("Workspace is not running. Start dev, then retry.");
     }
+    setConnectingLocal(false);
   };
   const workspaceLabels = new Map(
     catalog.status === "ok"

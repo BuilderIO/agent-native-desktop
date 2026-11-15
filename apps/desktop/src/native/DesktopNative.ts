@@ -36,7 +36,6 @@ import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
 import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
-import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -60,7 +59,7 @@ import {
 } from "@agent-native/native/voice";
 import { createMeetingDesktopHost } from "./MeetingDesktopHost.ts";
 import { installFloatingPointerBridge } from "./FloatingPointerBridge.ts";
-import { installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
+import { desktopGatewayPortFrom, installGatewayOriginHeader } from "./DesktopGatewayOrigin.ts";
 import { floatingSurfaceWindowConfig, openFloatingSurfaceWindow } from "./FloatingSurfaceWindow.ts";
 import { MacPermissionHelper } from "../permissions/MacPermissionHelper.ts";
 import { watchMacSettingsWindow } from "../permissions/MacSettingsWindow.ts";
@@ -172,6 +171,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // backend can come up after the first window and can restart on another port, and a header naming a port
   // that is no longer ours sends a finished sign-in nowhere. Anything that is not this machine's plain-http
   // loopback is not a gateway the app can come back to, so no header is sent at all.
+
+  // A lookup that throws fails closed, so it must leave a line; stderr is the desktop log.
+  const logGatewayOrigin = (line: string) => {
+    process.stderr.write(`[gateway-origin] ${line}\n`);
+  };
   const gatewayPort = (): number | null => {
     try {
       const runSync = Effect.runSyncWith(context);
@@ -181,15 +185,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       if (!primary) return null;
       const config = Option.getOrNull(runSync(primary.currentConfig));
       if (!config) return null;
-      const { httpBaseUrl } = config;
-      const loopback =
-        httpBaseUrl.hostname === "127.0.0.1" ||
-        httpBaseUrl.hostname === "localhost" ||
-        httpBaseUrl.hostname === "::1";
-      if (httpBaseUrl.protocol !== "http:" || !loopback) return null;
-      // A URL with no explicit port means 80 here; that is not a port this process bound, so it is not ours.
-      return httpBaseUrl.port ? Number(httpBaseUrl.port) : null;
-    } catch {
+      // The loopback/port rule lives in DesktopGatewayOrigin.ts so it is covered by tests; here we only
+      // read the backend's current URL on each request (it can come up late or restart on another port).
+      return desktopGatewayPortFrom(config.httpBaseUrl);
+    } catch (failure) {
+      logGatewayOrigin(
+        `port lookup failed: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
       return null;
     }
   };
@@ -303,6 +305,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     Electron.Session,
     (_event: Electron.Event, cookie: Electron.Cookie) => void
   >();
+  // One disposer per session that got the gateway-origin listener, so close() removes it instead of leaving a
+  // main-process hop on every Labs request after teardown.
+  const gatewayOriginDisposers: Array<() => void> = [];
   let disposed = false;
   let state = "Voice disabled";
   let meetingState = "Meeting capture idle";
@@ -328,9 +333,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // samples whether the app base dir already existed, and the durable marker here
   // records the decision. Only a fresh packaged install may enable startup, and the
   // decision is persisted before the OS call so a failed save cannot re-register.
-  const baseDirSignal = yield* Config.String("AGENT_NATIVE_BASE_DIR_PREEXISTING").pipe(
-    Config.withDefault(""),
-  );
+  // @effect-diagnostics-next-line processEnvInEffect:off -- The boot script hands this one-shot provenance in the process environment.
+  const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
   const baseDirPreexisting: boolean | "unknown" =
     baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
   const firstLaunchMarkerPath = path.join(environment.stateDir, FIRST_LAUNCH_MARKER_FILE);
@@ -345,7 +349,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const firstLaunch = resolveFirstLaunchProvenance({
     marker: firstLaunchMarker,
     baseDirPreexisting,
-    isolated: (yield* Config.String("AGENT_NATIVE_ISOLATED").pipe(Config.withDefault(""))) === "1",
+    // @effect-diagnostics-next-line processEnvInEffect:off -- Isolated QA runs are selected by the launching shell, before Config exists.
+    isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
   });
   const startupLogin = resolveStartupLogin({
     provenance: firstLaunch,
@@ -437,9 +442,26 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // Additive and narrow: one header on requests to the app host, so a sign-in that leaves the app can be
     // returned to this desktop's own gateway. No other origin, and no other request, is touched.
     try {
-      installGatewayOriginHeader(session, { origins: hostedOrigins, boundPort: gatewayPort });
-    } catch {
-      // A session without webRequest still works; it just cannot name its gateway origin.
+      gatewayOriginDisposers.push(
+        installGatewayOriginHeader(session, {
+          origins: hostedOrigins,
+          boundPort: gatewayPort,
+          onError: (failure) =>
+            logGatewayOrigin(
+              `port lookup threw inside the request: ${
+                failure instanceof Error ? failure.message : String(failure)
+              }`,
+            ),
+        }),
+      );
+    } catch (failure) {
+      // A session without webRequest still works; it just cannot name its gateway origin, and that has to
+      // be visible rather than inferred from a missing header.
+      logGatewayOrigin(
+        `could not install on a session: ${
+          failure instanceof Error ? failure.message : String(failure)
+        }`,
+      );
     }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
@@ -1967,12 +1989,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     selectedNote,
   });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
-    authorize: (event, noteId) =>
-      meetingPageRecordingOwner.authorize(
-        // Electron hands IPC handlers a WebFrameMain; DesktopIpc only types it as unknown.
-        { sender: event.sender, senderFrame: event.senderFrame as Electron.WebFrameMain | null },
-        noteId,
-      ),
+    authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
     start: (id, current) => startMeetingNote(id, undefined, current),
     finish: async () => {
       if (!meeting) throw new Error("Meeting controls unavailable");
@@ -2079,6 +2096,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     restoredListeners.clear();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
+    for (const dispose of gatewayOriginDisposers.splice(0)) dispose();
     await Promise.allSettled([
       voiceSetupOwner?.dispose(),
       voiceOwner.dispose(),

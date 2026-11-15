@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
-import { assert, expect, it } from "@effect/vitest";
 import { FetchHttpClient } from "effect/http";
+import { assert, expect, it } from "@effect/vitest";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -1145,7 +1145,9 @@ it.effect("saves a new secret file for each request and tells the shell simulato
       input: { delivery: "file" },
     });
     assert.deepEqual(declined.secretFiles, []);
-  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("saves a pasted value with no card where request_secret takes one", () =>
@@ -1183,7 +1185,9 @@ it.effect("saves a pasted value with no card where request_secret takes one", ()
     assert.match(result.file, /^\/home\/user\/\.t3\/userdata\/secrets\/files\/[0-9a-f]{32}$/);
     assert.notInclude(JSON.stringify(result), "482916");
     assert.deepEqual(sample.secretFiles, [result.file]);
-  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("fails preview calls with T3's errors when browser access is off or a mock is one", () =>
@@ -1215,7 +1219,7 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
         is_error: true,
         content: off,
       });
-    assert.notInclude(t3SystemAppend("claude-sonnet-5-5", true, false), "## Agent-Native browser");
+    assert.notInclude(t3SystemAppend("claude-sonnet-5-5", true, false), "## T3 Code browser");
     const unsupported = "br-guard-preview-open-unsupported";
     assert.deepInclude(yield* answer(unsupported, "preview_open"), {
       is_error: true,
@@ -1243,7 +1247,9 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
       "Acme · Stripe Checkout",
       "Acme · Stripe Checkout",
     ]);
-  }).pipe(Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 const deviceCases = () =>

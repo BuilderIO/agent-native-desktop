@@ -1641,16 +1641,15 @@ export function makeCodexAppServerProtocolLogger(input: {
     return undefined;
   }
 
+  const routeThread = makeCodexProtocolThreadRouter();
   const tokens = new Map<
     string,
     { threadId: string; turnId: string; firstAtMs: number; lastAtMs: number }
   >();
-  const routeThread = makeCodexProtocolThreadRouter();
   // Streaming callbacks share the protocol span; persist two timestamps, never token contents.
   return Effect.fnUntraced(function* (
     event: Parameters<NonNullable<CodexClient.CodexAppServerClientOptions["logger"]>>[0],
   ) {
-    const threadId = event.stage === "decoded" ? routeThread(event.direction, event.payload) : null;
     if (
       event.direction === "incoming" &&
       event.stage === "decoded" &&
@@ -1696,13 +1695,14 @@ export function makeCodexAppServerProtocolLogger(input: {
                   providerSessionId: input.providerSessionId,
                   event: timing,
                 },
-                threadId,
+                routeThread(event.direction, event.payload),
               )
               .pipe(Effect.ignore);
         }
       }
     }
     if (!shouldPersistProviderEvent("native", event)) return;
+    const threadId = event.stage === "decoded" ? routeThread(event.direction, event.payload) : null;
     yield* nativeEventLogger
       .write(
         {
@@ -2011,6 +2011,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }),
           ),
         );
+        const events = yield* Queue.unbounded<
+          ProviderAdapter.ProviderAdapterV2Event,
+          ProviderAdapter.ProviderAdapterEventStreamError
+        >();
         const readConnectorOverrides = Effect.fn("CodexAdapterV2.readConnectorOverrides")(
           function* () {
             const preference = yield* connectorPreference;
@@ -2049,10 +2053,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             return codexConnectorOverrides(preference, apps);
           },
         );
-        const events = yield* Queue.unbounded<
-          ProviderAdapter.ProviderAdapterV2Event,
-          ProviderAdapter.ProviderAdapterEventStreamError
-        >();
         const initialized = yield* Ref.make(false);
         // After a timeout the session is retiring; waiters must not re-send to the hung app-server.
         const initializeTimeout = yield* Ref.make<
@@ -7859,8 +7859,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 Effect.fnUntraced(function* (mcpSession) {
                   return yield* client.request("thread/start", {
                     ...codexThreadRuntimeParams({
-                      threadId: threadInput.threadId,
                       connectorOverrides: yield* readConnectorOverrides(),
+                      threadId: threadInput.threadId,
                       mcpSession,
                       modelSelection: threadInput.modelSelection,
                       runtimePolicy: threadInput.runtimePolicy,
@@ -7898,8 +7898,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const resume = resumeNativeThread(nativeThreadId, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
-                  threadId: appThreadId,
                   connectorOverrides: yield* readConnectorOverrides(),
+                  threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   ...(threadInput.modelSelection === undefined
                     ? {}
@@ -8733,8 +8733,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* resumeNativeThread(threadId, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
-                    threadId: threadInput.providerThread.appThreadId,
                     connectorOverrides: yield* readConnectorOverrides(),
+                    threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
@@ -8784,8 +8784,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
-                  threadId: threadInput.targetThreadId,
                   connectorOverrides: yield* readConnectorOverrides(),
+                  threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   ...(threadInput.modelSelection === undefined
                     ? {}

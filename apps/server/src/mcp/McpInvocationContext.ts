@@ -8,12 +8,24 @@ import {
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import { McpSchema } from "effect/ai";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+
+export const toolRequestMetadata = Effect.gen(function* () {
+  const request = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
+  const legacy = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpServerClient));
+  // Legacy McpRequestContext carries initialize metadata, not this call's metadata.
+  return request?.protocolVersion === "2026-07-28"
+    ? request.requestMetadata
+    : legacy?.requestMetadata;
+});
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -28,6 +40,8 @@ export interface McpThreadCaller {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
+  /** Trusted run-scoped identity only; reusable provider-session credentials leave this absent. */
+  readonly originatingRunId?: RunId | undefined;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
   /**

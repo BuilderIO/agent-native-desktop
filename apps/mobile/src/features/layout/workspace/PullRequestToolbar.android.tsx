@@ -54,10 +54,10 @@ export function PullRequestToolbar(props: {
   }, [searching, closeSearch, navigation, isTabActive]);
   return (
     <AppBar
-      title="Agent-Native"
+      title="T3 Code"
       titleContent={
         <WorkspaceBrandTitle
-          accessibilityLabel="Agent-Native, Pull requests"
+          accessibilityLabel="T3 Code, Pull requests"
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
         />
       }

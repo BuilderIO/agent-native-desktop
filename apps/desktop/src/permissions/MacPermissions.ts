@@ -2,26 +2,25 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { MacPermissionHelper } from "./MacPermissionHelper.ts";
 import type { MacPermission } from "./MacPermission.ts";
 
-export class MacPermissionHelperError extends Schema.TaggedError<MacPermissionHelperError>()(
-  "MacPermissionHelperError",
-  { permission: Schema.String, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return `Could not open ${this.permission === "accessibility" ? "Accessibility" : "permission"} settings. Try again or open System Settings → Privacy & Security.`;
+// @effect-diagnostics-next-line extendsNativeError:off -- The helper rejects with a plain Error whose message is shown to the user.
+export class MacPermissionHelperError extends Error {
+  readonly _tag = "MacPermissionHelperError";
+  readonly permission: MacPermission;
+  constructor(permission: MacPermission) {
+    super(
+      `Could not open ${permission === "accessibility" ? "Accessibility" : "permission"} settings. Try again or open System Settings → Privacy & Security.`,
+    );
+    this.permission = permission;
   }
 }
 
 export const permissionHelperEffect = (permission: MacPermission, show: () => Promise<void>) =>
-  Effect.tryPromise({
-    try: show,
-    catch: (cause) => new MacPermissionHelperError({ permission, cause }),
-  });
+  Effect.tryPromise({ try: show, catch: () => new MacPermissionHelperError(permission) });
 
 export class MacPermissions extends Context.Service<
   MacPermissions,

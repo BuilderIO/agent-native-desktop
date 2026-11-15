@@ -3589,7 +3589,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                       status: "failed",
                       failure: makeProviderFailure({
                         message:
-                          "OpenCode ended the turn with an error while Agent-Native was reconnecting.",
+                          "OpenCode ended the turn with an error while T3 Code was reconnecting.",
                         class: "provider_error",
                       }),
                     }

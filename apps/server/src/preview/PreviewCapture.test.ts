@@ -300,7 +300,7 @@ it.effect("saves only inside each thread's artifact directory even with hostile 
         Layer.provideMerge(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-capture-save-test-" }),
         ),
-        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
     Effect.scoped,

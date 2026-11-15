@@ -2,7 +2,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { WebFrameMain } from "electron";
-import type { DesktopIpcInvokeEvent } from "../DesktopIpc.ts";
 import * as Electron from "electron";
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import {
@@ -24,10 +23,9 @@ class DisplayCaptureIntentError extends Schema.TaggedError<DisplayCaptureIntentE
 
 export const prepareDisplayCaptureIntentMethod = {
   channel: CHANNEL,
-  handler: (raw: unknown, event?: DesktopIpcInvokeEvent) =>
+  handler: (raw: unknown, event?: { sender: { id: number }; senderFrame?: unknown }) =>
     Effect.tryPromise({
       try: async () => {
-        // Electron hands IPC handlers a WebFrameMain; DesktopIpc only types it as unknown.
         const frame = event?.senderFrame as WebFrameMain | null | undefined;
         if (!frame || frame.isDestroyed() || frame !== frame.top || !isClipsAppUrl(frame.url))
           throw new Error("Display capture intent rejected");

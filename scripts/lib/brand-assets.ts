@@ -12,8 +12,8 @@ export const BRAND_ASSET_PATHS = {
   productionWebFavicon16Png: "agent-native/brand/assets/web/favicon-16x16.png",
   productionWebFavicon32Png: "agent-native/brand/assets/web/favicon-32x32.png",
   productionWebAppleTouchIconPng: "agent-native/brand/assets/web/apple-touch-icon.png",
-  productionWebIcon192Png: "agent-native/brand/assets/web/icon-192x192.png",
-  productionWebIcon512Png: "agent-native/brand/assets/web/icon-512x512.png",
+  productionWebIcon192Png: "assets/prod/t3-black-web-icon-192x192.png",
+  productionWebIcon512Png: "assets/prod/t3-black-web-icon-512x512.png",
 
   nightlyIconComposerProject: "assets/nightly/app-icon.icon",
   nightlyIosIconPng: "assets/nightly/nightly-ios-1024.png",
@@ -24,8 +24,8 @@ export const BRAND_ASSET_PATHS = {
   nightlyWebFavicon16Png: "agent-native/brand/assets/web/favicon-16x16.png",
   nightlyWebFavicon32Png: "agent-native/brand/assets/web/favicon-32x32.png",
   nightlyWebAppleTouchIconPng: "agent-native/brand/assets/web/apple-touch-icon.png",
-  nightlyWebIcon192Png: "agent-native/brand/assets/web/icon-192x192.png",
-  nightlyWebIcon512Png: "agent-native/brand/assets/web/icon-512x512.png",
+  nightlyWebIcon192Png: "assets/nightly/nightly-web-icon-192x192.png",
+  nightlyWebIcon512Png: "assets/nightly/nightly-web-icon-512x512.png",
 
   developmentDesktopIconPng: "assets/dev/blueprint-macos-1024.png",
   developmentWindowsIconIco: "assets/dev/blueprint-windows.ico",
@@ -33,8 +33,8 @@ export const BRAND_ASSET_PATHS = {
   developmentWebFavicon16Png: "agent-native/brand/assets/web/favicon-16x16.png",
   developmentWebFavicon32Png: "agent-native/brand/assets/web/favicon-32x32.png",
   developmentWebAppleTouchIconPng: "agent-native/brand/assets/web/apple-touch-icon.png",
-  developmentWebIcon192Png: "agent-native/brand/assets/web/icon-192x192.png",
-  developmentWebIcon512Png: "agent-native/brand/assets/web/icon-512x512.png",
+  developmentWebIcon192Png: "assets/dev/blueprint-web-icon-192x192.png",
+  developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
 } as const;
 
 export type WebAssetBrand = "development" | "nightly" | "production";

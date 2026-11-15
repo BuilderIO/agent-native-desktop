@@ -8,6 +8,7 @@ import {
 } from "./ProviderTextDeltaCoalescer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Digest from "effect/crypto/Digest";
 import {
   CommandId,
   CheckpointId,
@@ -42,7 +43,6 @@ import * as CodexError from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
@@ -247,7 +247,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
         yield* runtime.resumeThread({ providerThread, threadId });
         const expected = {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-          [T3_THREAD_ENV_KEY]: threadId,
+          "shell_environment_policy.set.T3CODE_THREAD_ID": "workspace-connectors",
           ...(listFails
             ? {}
             : { "apps.mail-from-list.enabled": false, "apps.calendar-from-list.enabled": false }),
@@ -269,7 +269,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
         });
         assert.deepEqual(calls.at(-1)?.params.config, {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-          [T3_THREAD_ENV_KEY]: threadId,
+          "shell_environment_policy.set.T3CODE_THREAD_ID": "workspace-connectors",
         });
       }),
     ).pipe(

@@ -80,6 +80,29 @@ const requestMetadata = {
 it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
   "EnvironmentAuth.layer",
   (it) => {
+    it.effect.each(["read-only", "full-access"] as const)(
+      "rejects %s MCP credentials before listing or deciding approvals",
+      (access) =>
+        Effect.gen(function* () {
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const session = yield* auth.issueMcpClientSession({
+            label: "test client",
+            access,
+            peerLink: false,
+            client: { deviceType: "bot" },
+          });
+          const request = {
+            url: "/ws",
+            cookies: {},
+            headers: { authorization: `Bearer ${session.token}`, host: "localhost:3773" },
+          } as never;
+          expect((yield* auth.authenticateMcpClient(request)).access).toBe(access);
+          expect(
+            (yield* auth.authenticateWebSocketUpgrade(request, "rpc").pipe(Effect.flip))._tag,
+          ).toBe("ServerAuthInvalidCredentialError");
+        }).pipe(Effect.provide(layerEnvironmentAuth({}))),
+    );
+
     it.effect("uses the reusable dev cookie without overriding a normal scoped cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -767,29 +790,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         } as never);
         expect(state.authenticated).toBe(false);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
-    );
-
-    it.effect.each(["read-only", "full-access"] as const)(
-      "rejects %s MCP credentials before listing or deciding approvals",
-      (access) =>
-        Effect.gen(function* () {
-          const auth = yield* EnvironmentAuth.EnvironmentAuth;
-          const session = yield* auth.issueMcpClientSession({
-            label: "test client",
-            access,
-            peerLink: false,
-            client: { deviceType: "bot" },
-          });
-          const request = {
-            url: "/ws",
-            cookies: {},
-            headers: { authorization: `Bearer ${session.token}`, host: "localhost:3773" },
-          } as never;
-          expect((yield* auth.authenticateMcpClient(request)).access).toBe(access);
-          expect(
-            (yield* auth.authenticateWebSocketUpgrade(request, "rpc").pipe(Effect.flip))._tag,
-          ).toBe("ServerAuthInvalidCredentialError");
-        }).pipe(Effect.provide(layerEnvironmentAuth({}))),
     );
 
     it.effect.each(["Bearer", "bearer", "bEaReR"])(

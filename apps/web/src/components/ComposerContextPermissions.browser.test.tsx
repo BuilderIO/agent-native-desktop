@@ -12,8 +12,8 @@ function StripPermissions(props: { onRuntimeModeChange?: (mode: RuntimeMode) => 
   return (
     <>
       <ComposerContextPermissions
-        environmentId={null}
         runtimeMode={mode}
+        environmentId={null}
         supportedRuntimeModes={undefined}
         onRuntimeModeChange={(next) => {
           props.onRuntimeModeChange?.(next);

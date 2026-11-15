@@ -952,7 +952,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 }
                 // A run that never became ready is a startup failure: after the cap it must stop
                 // retrying instead of spinning on the same unusable endpoint forever.
-                yield* scheduleRestart(reason, { neverReady: !wasReady, exitCode });
+                yield* scheduleRestart(reason, exitCode, { neverReady: !wasReady });
               }
             }),
           );
@@ -1075,7 +1075,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
   const scheduleRestart = Effect.fn("desktop.backendInstance.scheduleRestart")(function* (
     reason: string,
-    options?: { readonly neverReady?: boolean; readonly exitCode?: number | undefined },
+    exitCode?: number,
+    options?: { readonly neverReady?: boolean },
   ) {
     const scheduled = yield* SubscriptionRef.modify(state, (latest) => {
       if (!latest.desiredRunning || Option.isSome(latest.restartFiber)) {
@@ -1100,14 +1101,14 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           delayMs: Duration.toMillis(delay),
         });
         // Retrying cannot fix a policy refusal, so say so at once; retries still pick up a fix.
-        const managedPolicy = options?.exitCode === SERVER_EXIT_CODE_MANAGED_POLICY;
+        const managedPolicy = exitCode === SERVER_EXIT_CODE_MANAGED_POLICY;
         if (managedPolicy || attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
           yield* reportStartupFailure(`The server could not start (${reason}).`, managedPolicy);
           // Stop after the report when no run has ever reached readiness: restarting the same
           // configuration cannot succeed, and an endless loop keeps the window on a failure page.
           // A backend that was once ready keeps its current retry behaviour (a later crash may be
           // transient, and the user is not looking at a startup error).
-          if (attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS && options?.neverReady === true) {
+          if (options?.neverReady === true) {
             yield* SubscriptionRef.update(state, (latest) => ({
               ...latest,
               desiredRunning: false,

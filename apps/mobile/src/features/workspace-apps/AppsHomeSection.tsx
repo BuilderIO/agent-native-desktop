@@ -5,7 +5,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { allApps, pinnedApps, type CatalogApp } from "./mobileApps";
 
-function AppTile(props: { readonly app: CatalogApp; readonly onOpen: (app: CatalogApp) => void }) {
+export function AppTile(props: {
+  readonly app: CatalogApp;
+  readonly onOpen: (app: CatalogApp) => void;
+}) {
   const { app } = props;
   return (
     <Pressable

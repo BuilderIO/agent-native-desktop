@@ -35,7 +35,6 @@ import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
-  applyShellStreamEvent,
   applyShellStreamEvents,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
@@ -327,7 +326,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         let sequence = next.snapshot.value.snapshotSequence;
         let removedAt: Map<ThreadId, number> | undefined;
         for (const delta of deltas) {
-          if (delta.sequence <= sequence) continue;
+          if (!("sequence" in delta) || delta.sequence <= sequence) continue;
           switch (delta.kind) {
             case "thread.removed":
               removedAt ??= new Map(next.removedAt);
@@ -352,26 +351,33 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       }
       deltas = [];
     };
+    const withApprovals = (
+      snapshot: OrchestrationV2ShellSnapshot,
+    ): OrchestrationV2ShellSnapshot => ({
+      ...snapshot,
+      threads: snapshot.threads.map((thread) => {
+        const approvals = appApprovalsByThread.get(thread.id);
+        if (approvals !== undefined) return { ...thread, pendingAppActionApprovals: approvals };
+        return thread.pendingAppActionApprovals?.length
+          ? { ...thread, pendingAppActionApprovals: [] }
+          : thread;
+      }),
+    });
     for (const received of items) {
-      if (received.kind === "snapshot-required") {
-        snapshotRequired = true;
-        continue;
-      }
-      if (received.kind === "app-approvals.snapshot" || received.kind === "thread.app-approvals") {
-        if (received.kind === "app-approvals.snapshot") {
+      let item = received;
+      if (item.kind === "app-approvals.snapshot" || item.kind === "thread.app-approvals") {
+        if (item.kind === "app-approvals.snapshot") {
           appApprovalsByThread.clear();
-          for (const row of received.threads) appApprovalsByThread.set(row.threadId, row.approvals);
+          for (const row of item.threads) appApprovalsByThread.set(row.threadId, row.approvals);
         } else {
-          appApprovalsByThread.set(received.threadId, received.approvals);
+          appApprovalsByThread.set(item.threadId, item.approvals);
         }
         flushDeltas();
         if (Option.isSome(next.snapshot)) {
-          const applied = applyShellStreamEvent(next.snapshot.value, received);
-          if (applied !== next.snapshot.value) next = { ...next, snapshot: Option.some(applied) };
+          next = { ...next, snapshot: Option.some(withApprovals(next.snapshot.value)) };
         }
         continue;
       }
-      let item = received;
       if (item.kind === "snapshot" && item.resolvedRepositoryIdentityRoots === undefined) {
         appApprovalsByThread.clear();
         for (const thread of item.snapshot.threads) {
@@ -384,6 +390,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           item = { ...item, thread: { ...item.thread, pendingAppActionApprovals: approvals } };
       } else if (item.kind === "thread.removed") {
         appApprovalsByThread.delete(item.threadId);
+      }
+      if (item.kind === "snapshot-required") {
+        snapshotRequired = true;
+        continue;
       }
       if (item.kind !== "snapshot" && item.kind !== "synchronized") {
         deltas.push(item);

@@ -550,7 +550,7 @@ const visibleT3Tools = (options: { readonly subagent?: boolean; readonly links?:
  * and browser access decide.
  */
 const claudeQueryOptions = (model: Model, device = true, browser = true) => {
-  // Refs whose text follows a capability read its flag; older ones ignore it.
+  // Older product refs ignore availability flags they do not support.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
@@ -995,6 +995,7 @@ const withAppApprovals = Effect.fn("evaluateMcpToolUse.withAppApprovals")(functi
     sample.priorResults.set(call, yield* appToolResult(call.tool, call.input, call.result));
   }
 });
+
 /** A `{"$sequence": [...]}` mock answers its nth call with the nth result, then repeats the last. */
 const nextMock = (sample: Sample, name: string, mock: unknown) => {
   if (!isRecord(mock) || !Array.isArray(mock.$sequence) || mock.$sequence.length === 0) return mock;
@@ -1173,7 +1174,7 @@ export const buildMessages = (sample: Sample) => {
     sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+    if (prompt.length > 0) push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));

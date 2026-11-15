@@ -118,9 +118,12 @@ const CLIENT_THREAD_SUBSCRIPTION = {
   acceptCompactIds: true,
   acceptDedupedBodies: true,
 } satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
-type ShellResumeField = "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities";
+type ShellResumeField =
+  | "afterSequence"
+  | "httpSnapshotFallback"
+  | "knownProjectIdentities"
+  | "appActionApprovals";
 const CLIENT_SHELL_SUBSCRIPTION = {
-  appActionApprovals: true,
   requestCompletionMarker: true,
   omitIdleSubagents: true,
   omitOlderSettled: true,

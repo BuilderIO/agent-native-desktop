@@ -278,7 +278,7 @@ const ReplayTestLayer = OrchestrationEventStore.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
-const resumeSkipsUnknownTypes = (scope: "thread" | "shell" | "shell-apps") =>
+const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
   Effect.gen(function* () {
     const store = yield* OrchestrationEventStore.OrchestrationEventStore;
     const sql = yield* SqlClient.SqlClient;
@@ -345,22 +345,12 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell" | "shell-apps") =>
             requestCompletionMarker: true,
           }).pipe(Effect.flatMap(consume))
         : yield* subscribeOrchestrationV2Shell({
-            appActionApprovals: scope === "shell-apps",
             afterSequence: before!.sequence,
             requestCompletionMarker: true,
           }).pipe(Effect.flatMap(consume));
     });
     const items = yield* subscription.pipe(
       Effect.provideService(ThreadManagement.ThreadManagementService, {
-        appActionApprovals: Effect.succeed({
-          get: () => [],
-          snapshot: () => [],
-          changes: Stream.empty,
-          subscribe: PubSub.unbounded<{
-            readonly threadId: ThreadId;
-            readonly approvals: ReadonlyArray<never>;
-          }>().pipe(Effect.flatMap(PubSub.subscribe)),
-        }),
         ensureLegacyTranscript: () => Effect.void,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
         listActiveSubagentThreadIds: () => Effect.succeed([]),
@@ -389,9 +379,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell" | "shell-apps") =>
       items.map((item) => item.kind),
       scope === "thread"
         ? ["event", "synchronized", "event"]
-        : scope === "shell-apps"
-          ? ["project.updated", "app-approvals.snapshot", "synchronized", "project.updated"]
-          : ["project.updated", "synchronized", "project.updated"],
+        : ["project.updated", "synchronized", "project.updated"],
     );
     assert.deepEqual(
       items.flatMap((item) => (item.sequence === undefined ? [] : [item.sequence])),
@@ -404,9 +392,8 @@ it.effect("thread resume skips unknown types, synchronizes, and receives the liv
 );
 
 // Shell updates batch through `Stream.groupedWithin`, whose window needs real time to close.
-it.live.each(["shell", "shell-apps"] as const)(
-  "%s resume skips unknown types, synchronizes, and receives the live tail",
-  (scope) => resumeSkipsUnknownTypes(scope),
+it.live("shell resume skips unknown types, synchronizes, and receives the live tail", () =>
+  resumeSkipsUnknownTypes("shell"),
 );
 
 it.effect("coalesces streaming replay before synchronization and the live tail", () =>

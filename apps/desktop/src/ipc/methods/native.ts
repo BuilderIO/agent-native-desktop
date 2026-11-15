@@ -147,6 +147,13 @@ class NativeIpcOperationError extends Schema.TaggedError<NativeIpcOperationError
   "NativeIpcOperationError",
   { operation: Schema.String, cause: Schema.Defect() },
 ) {}
+
+const nativeCall = <A>(operation: string, run: (signal: AbortSignal) => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new NativeIpcOperationError({ operation, cause }),
+  });
+
 const trustedSender = Effect.fn("desktop.ipc.native.trustedSender")(function* (
   event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
 ) {
@@ -211,10 +218,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       result: Schema.Struct({ state: Schema.String, active: Schema.Boolean }),
       handler: Effect.fn("desktop.ipc.native.meetingRecording")(function* (request, event) {
         if (!event || !native?.meetingRecording) return yield* new NativeIpcUnauthorized();
-        return yield* Effect.tryPromise({
-          try: () => native.meetingRecording!(request, event),
-          catch: (cause) => new NativeIpcOperationError({ operation: "meeting-recording", cause }),
-        });
+        return yield* nativeCall("meeting-recording", () =>
+          native.meetingRecording!(request, event),
+        );
       }),
     }),
   );
@@ -233,14 +239,10 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* trustedSender(event);
         const create = native?.newMeetingNote;
         if (!create)
-          return yield* new NativeIpcOperationError({
-            operation: "new-meeting-note",
-            cause: new Error("Meeting menu unavailable"),
-          });
-        yield* Effect.tryPromise({
-          try: () => create.call(native, title),
-          catch: (cause) => new NativeIpcOperationError({ operation: "new-meeting-note", cause }),
-        });
+          return yield* nativeCall("meeting-menu", () =>
+            Promise.reject(new Error("Meeting menu unavailable")),
+          );
+        yield* nativeCall("meeting-create", () => create.call(native, title));
       }),
     }),
   );
@@ -417,10 +419,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.menuBarSet")(function* (preferences, event) {
         yield* trustedSender(event);
         if (!native?.updateMenuBarPreferences) return null;
-        const result = yield* Effect.tryPromise({
-          try: () => native.updateMenuBarPreferences!(preferences),
-          catch: (cause) => new NativeIpcOperationError({ operation: "menu-bar-set", cause }),
-        });
+        const result = yield* nativeCall("menu-bar-preferences", () =>
+          native.updateMenuBarPreferences!(preferences),
+        );
         yield* trustedSender(event);
         return result;
       }),
@@ -434,10 +435,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.voiceEnabled")(function* (enabled, event) {
         yield* trustedSender(event);
         if (!native?.setVoiceEnabled) return { status: "unavailable" as const };
-        yield* Effect.tryPromise({
-          try: (signal) => native.setVoiceEnabled!(enabled, signal),
-          catch: (cause) => new NativeIpcOperationError({ operation: "voice-enabled", cause }),
-        });
+        yield* nativeCall("voice-enable", (signal) => native.setVoiceEnabled!(enabled, signal));
         yield* trustedSender(event);
         const result = yield* Effect.promise(() => voiceResult());
         yield* trustedSender(event);
@@ -469,9 +467,9 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.voiceMicrophones")(function* (_, event) {
         yield* trustedSender(event);
         if (!native?.voiceMicrophones) return { status: "unavailable" as const };
-        const microphones = yield* Effect.tryPromise({
-          try: async () => decodeVoiceMicrophones(await native.voiceMicrophones!()),
-          catch: (cause) => new NativeIpcOperationError({ operation: "voice-microphones", cause }),
+        const microphones = yield* nativeCall("voice-microphones", async () => {
+          const rows = await native.voiceMicrophones!();
+          return decodeVoiceMicrophones(rows);
         }).pipe(Effect.orElseSucceed(() => undefined));
         if (microphones === undefined)
           return {
@@ -586,10 +584,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         yield* trustedSender(event);
         const openRecorder = native?.openRecorder;
         if (openRecorder) {
-          yield* Effect.tryPromise({
-            try: () => openRecorder.call(native),
-            catch: (cause) => new NativeIpcOperationError({ operation: "open-recorder", cause }),
-          });
+          yield* nativeCall("open-recorder", () => openRecorder.call(native));
           return;
         }
         yield* Effect.tryPromise({

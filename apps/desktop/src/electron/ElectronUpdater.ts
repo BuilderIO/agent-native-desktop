@@ -246,7 +246,6 @@ export const make = ElectronUpdater.of({
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
-    if (autoUpdater instanceof AppImageUpdater) relaunchWithoutInheritedDescriptors(autoUpdater);
     const quarantined = yield* Effect.try({
       try: () => {
         const applied = applyQaUpdaterConfig();
@@ -255,6 +254,8 @@ export const make = ElectronUpdater.of({
         // install branch and through the platform fallback.
         const marked = applied.applied ? writeQaRelaunchMarker(process.execPath) : true;
         if (applied.applied && marked) autoUpdater.autoRunAppAfterInstall = true;
+        if (autoUpdater instanceof AppImageUpdater)
+          relaunchWithoutInheritedDescriptors(autoUpdater);
         autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
         return marked;
       },
