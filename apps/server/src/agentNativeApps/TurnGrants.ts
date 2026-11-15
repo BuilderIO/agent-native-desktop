@@ -175,7 +175,7 @@ const make = Effect.gen(function* () {
         (session) =>
           session.id === runtimeSessionId &&
           session.providerInstanceId === invocation.thread?.providerInstanceId &&
-          (session.driver === "codex" || session.driver === "claude") &&
+          (session.driver === "codex" || session.driver === "claudeAgent") &&
           (session.status === "ready" || session.status === "waiting" || active(session.status)),
       )
     )
@@ -223,7 +223,7 @@ const make = Effect.gen(function* () {
       const identity = Option.isSome(codex)
         ? { driver: "codex" as const, ...codex.value }
         : Option.isSome(claude)
-          ? { driver: "claude" as const, callId: claude.value["claudecode/toolUseId"] }
+          ? { driver: "claudeAgent" as const, callId: claude.value["claudecode/toolUseId"] }
           : undefined;
       if (
         !invocation.thread ||
@@ -239,7 +239,7 @@ const make = Effect.gen(function* () {
           : [
               invocation.environmentId,
               caller.threadId,
-              "claude",
+              "claudeAgent",
               caller.providerInstanceId,
               identity.callId,
             ],
@@ -278,7 +278,7 @@ const make = Effect.gen(function* () {
                 thread.providerInstanceId === caller.providerInstanceId &&
                 thread.appThreadId === caller.threadId &&
                 thread.nativeThreadRef?.driver === identity.driver &&
-                (identity.driver === "claude" ||
+                (identity.driver === "claudeAgent" ||
                   thread.nativeThreadRef.nativeId === identity.threadId) &&
                 thread.nativeThreadRef.strength === "strong",
             ),

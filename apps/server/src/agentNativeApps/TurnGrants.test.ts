@@ -77,7 +77,7 @@ const unbound: McpInvocationScope = {
   requestNamespace: "credential",
   thread: { ...invocation.thread!, providerSessionId: "credential", originatingRunId: undefined },
 };
-type GrantDriver = "codex" | "claude";
+type GrantDriver = "codex" | "claudeAgent";
 const callFor =
   (driver: GrantDriver) =>
   (callId = "call-1", args: unknown = { tool: "list-events", arguments: { a: 1, b: 2 } }) => ({
@@ -358,7 +358,7 @@ const fixtureFor = (driver: GrantDriver) =>
     };
   });
 
-describe.each(["codex", "claude"] as const)("per-turn app grants (%s)", (driver) => {
+describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (driver) => {
   const call = callFor(driver);
   const item = itemFor(driver);
   const session = sessionFor(driver);
@@ -843,7 +843,7 @@ describe.each(["codex", "claude"] as const)("per-turn app grants (%s)", (driver)
               ...recorded.nativeItemRef!,
               ...(reason === "weak item ref" ? { strength: "weak" as const } : {}),
               ...(reason === "wrong item driver"
-                ? { driver: ProviderDriverKind.make(driver === "codex" ? "claude" : "codex") }
+                ? { driver: ProviderDriverKind.make(driver === "codex" ? "claudeAgent" : "codex") }
                 : {}),
             },
           },
@@ -857,7 +857,11 @@ describe.each(["codex", "claude"] as const)("per-turn app grants (%s)", (driver)
         f.setProviderThread({
           nativeThreadRef: {
             driver: ProviderDriverKind.make(
-              reason === "wrong thread driver" ? (driver === "codex" ? "claude" : "codex") : driver,
+              reason === "wrong thread driver"
+                ? driver === "codex"
+                  ? "claudeAgent"
+                  : "codex"
+                : driver,
             ),
             nativeId: "native-thread",
             strength: reason === "weak thread ref" ? "weak" : "strong",
