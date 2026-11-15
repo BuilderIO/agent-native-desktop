@@ -123,6 +123,7 @@ describe("DesktopLifecycle", () => {
       const state = {
         quitting: yield* Ref.make(false),
         backendReady: yield* Ref.make(false),
+        canInstallUpdates: yield* Ref.make(false),
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
           _tag: "Starting",
         }),
