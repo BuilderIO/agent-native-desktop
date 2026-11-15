@@ -117,7 +117,16 @@ function makeFakeBrowserWindow() {
     loadURL: vi.fn(() => Promise.resolve()),
     maximize: vi.fn(),
     on: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
-      windowListeners.set(eventName, listener);
+      const previous = windowListeners.get(eventName);
+      windowListeners.set(
+        eventName,
+        previous
+          ? (...args) => {
+              previous(...args);
+              listener(...args);
+            }
+          : listener,
+      );
     }),
     once: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
       windowListeners.set(eventName, listener);
