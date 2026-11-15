@@ -213,3 +213,18 @@ Now only a definite answer from the session counts toward the pause: a refusal (
 still retries and still pauses after three, a changed owner or a sign-out still revokes at once, and an unanswered check
 only logs `identity: check unavailable; keeping the recording` and retries on its next interval. Same shape as the upload
 retry rule: no answer is not a dead call, and the widget is told only when something is actually refused.
+
+### A capture stream that stops delivering frames is reported instead of recording silence (11-14)
+
+`SCStream` can stop delivering audio without an error the app can observe — system sleep, a display or audio-device
+change, permission churn. The helper kept running with a dead stream: the recording looked alive, wrote silence, and the
+dock's meter simply stopped, which is the other face of the report "the bars stop, become three static dots, then a
+yellow `!`". Nothing in the helper or the app noticed.
+
+Now the helper watches the frames its own handlers receive (`helper/src/audio.rs`, `spawn_stall_watch`): a live capture
+produces frames continuously, silence included, so a gap of 12 s means the stream itself stopped. It logs
+`capture stalled: no audio frames for Ns` on stderr and emits one `capture.audio.stalled` notification, re-arming per
+threshold. The app takes its existing recovery path (`flow.ts`): the recording is suspended with its journal kept, the
+failure is published, and the dock offers Retry — instead of a frozen meter and a silent loss of the rest of the call.
+A capture the user stopped underneath us is ignored (the cancelled flag wins), and a second report from the same dead
+stream changes nothing.

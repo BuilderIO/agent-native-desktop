@@ -29,6 +29,8 @@ type Owner = {
   host: CaptureHelperHost;
   audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
+  onStalled?: (() => void) | undefined;
+  stalled?: boolean;
   identityFailures?: number;
 };
 
@@ -78,6 +80,11 @@ export function createMeetingFlow(options: {
   const cleanup = async (run: Owner, discard: boolean) => {
     log(discard ? "cleanup: discarding the recording" : "cleanup: suspending the recording");
     if (run.poll) clearInterval(run.poll);
+    if (run.onStalled) {
+      // A partial host in a caller's fixture may expose only request/stop; never fail a cleanup on it.
+      run.host.removeListener?.("capture.audio.stalled", run.onStalled);
+      run.onStalled = undefined;
+    }
     run.audioLevels?.stop();
     try {
       if (discard) {
@@ -322,6 +329,25 @@ export function createMeetingFlow(options: {
         }
         options.onState("recording");
         synchronousCheck(run);
+        // A capture stream that stops delivering frames is a dead capture, not a quiet room: macOS
+        // stops SCStream without an error the app can see (system sleep, display or device changes).
+        // The helper reports it once; take the existing recovery path so the dock offers Retry
+        // instead of freezing forever with no reason.
+        const onStalled = () => {
+          if (owner !== run || run.abort.signal.aborted || run.stalled) return;
+          run.stalled = true;
+          log(
+            "capture: the audio stream stopped delivering frames; keeping the recording for recovery",
+          );
+          void pause(run).then(
+            () => report(new Error("Meeting capture stopped delivering audio")),
+            report,
+          );
+        };
+        if (typeof run.host.on === "function") {
+          run.onStalled = onStalled;
+          run.host.on("capture.audio.stalled", onStalled);
+        }
         run.poll = setInterval(() => {
           void validate(run).then(
             () => {
