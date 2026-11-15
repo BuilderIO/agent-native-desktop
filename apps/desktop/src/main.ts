@@ -18,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
 
@@ -99,6 +101,19 @@ const layerDesktopEnvironment = Layer.unwrap(
     const metadata = yield* Effect.service(ElectronApp.ElectronApp).pipe(
       Effect.flatMap((app) => app.metadata),
     );
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const appBuiltAt = yield* fs.readFileString(path.join(metadata.appPath, "package.json")).pipe(
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.fromJsonString(
+            Schema.Struct({ t3codeBuiltAt: Schema.optionalKey(Schema.String) }),
+          ),
+        ),
+      ),
+      Effect.map((info) => info.t3codeBuiltAt),
+      Effect.orElseSucceed(() => undefined),
+    );
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
     return DesktopEnvironment.layer({
@@ -107,6 +122,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       platform,
       processArch,
       ...metadata,
+      ...(appBuiltAt === undefined ? {} : { appBuiltAt }),
     });
   }),
 );

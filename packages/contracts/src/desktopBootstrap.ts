@@ -28,6 +28,8 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopTelemetryControlFd: Schema.optionalKey(PositiveInt),
   // Whether the spawning desktop app can install updates when the server requests one.
   desktopAppUpdate: Schema.optionalKey(Schema.Boolean),
+  desktopAppVersion: Schema.optionalKey(Schema.String),
+  desktopAppBuiltAt: Schema.optionalKey(Schema.String),
   desktopBrowserFd: Schema.optionalKey(PositiveInt),
   desktopBrowserControlFd: Schema.optionalKey(PositiveInt),
   // Private inherited descriptors for the desktop-owned native capability broker.
