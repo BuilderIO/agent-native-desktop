@@ -292,7 +292,6 @@ interface ActiveOpenCodeTurn {
   readonly modelSelection: ModelSelection;
   readonly workspaceApps?: string | undefined;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-  readonly workspaceApps?: string | undefined;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly providerThreadId: OrchestrationV2ProviderTurn["providerThreadId"];
   readonly runOrdinal: number;
@@ -3475,7 +3474,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 modelSelection: turnInput.modelSelection,
                 workspaceApps: turnInput.workspaceApps,
                 runtimePolicy: turnInput.runtimePolicy,
-                workspaceApps: turnInput.workspaceApps,
                 providerTurnId,
                 providerThreadId: turnInput.providerThread.id,
                 runOrdinal: turnInput.runOrdinal,

@@ -1602,8 +1602,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
         if (PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
-        // An app tab is also a workspace app guest, whose own listener may already have sent this chord.
-        const alreadySent = event.defaultPrevented;
         event.preventDefault();
         if (!input.isAutoRepeat && !alreadySent) {
           if (

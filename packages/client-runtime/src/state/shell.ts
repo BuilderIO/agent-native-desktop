@@ -321,7 +321,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     let next = initial;
     let receivedAuthoritativeSnapshot = false;
     let snapshotRequired = false;
-    let deltas: Array<ShellStreamEvent> = [];
+    // Only sequenced events are applied here in order; the unsequenced ones (app approvals) are
+    // applied above, before any pending delta, so the type says so and the loop below can read
+    // `sequence` without a cast.
+    let deltas: Array<Extract<ShellStreamEvent, { readonly sequence: number }>> = [];
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
         let sequence = next.snapshot.value.snapshotSequence;
