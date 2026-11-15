@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
 import { render } from "../../../test/render";
 import { ThreadTimeline } from "./ThreadTimeline";
@@ -90,9 +90,6 @@ it("shows a keyboard reachable chip below the answer in a narrow chat and sends 
   await chip.element().focus();
   await expect.element(chip).toHaveFocus();
   await chip.hover();
-  await page.screenshot({
-    path: "/Users/steve/Projects/builder/desktop-wt-chips/.t3/codex/g23-suggestion-chip.png",
-  });
   expect(chip.element().getBoundingClientRect().width).toBeLessThanOrEqual(320);
   await userEvent.keyboard("{Enter}");
   expect(onSend).toHaveBeenCalledExactlyOnceWith(prompt);

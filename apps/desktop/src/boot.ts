@@ -2,8 +2,16 @@
 const path = require("node:path") as typeof import("node:path");
 const fs = require("node:fs") as typeof import("node:fs");
 const os = require("node:os") as typeof import("node:os");
-const inspector = require("node:inspector") as { close(): void };
-inspector.close();
+const inspector = require("node:inspector") as { close(): void; url(): string | undefined };
+const desktopSmokeFlag = "--agent-native-desktop-smoke";
+const desktopSmokeRequested = process.argv.some((argument) =>
+  argument.startsWith(desktopSmokeFlag),
+);
+function invalidBootInput(message: string): never {
+  if (desktopSmokeRequested) inspector.close();
+  throw new Error(message);
+}
+if (!desktopSmokeRequested) inspector.close();
 const { configureQaCdp } = require("../../../agent-native/proof/qaCdp.ts") as {
   configureQaCdp: (input: {
     argv: readonly string[];
@@ -12,9 +20,11 @@ const { configureQaCdp } = require("../../../agent-native/proof/qaCdp.ts") as {
     platform: string;
     execPath: string;
     realpathSync: (path: string) => string;
+    desktopSmoke: boolean;
     commandLine: {
       appendSwitch(name: string, value?: string): void;
       hasSwitch(name: string): boolean;
+      getSwitchValue(name: string): string;
       removeSwitch(name: string): void;
     };
   }) => { readonly enabled: boolean };
@@ -30,21 +40,21 @@ for (const argument of process.argv) {
     argument.startsWith("--agent-native-proof-project=")
   )
     continue;
-  throw new Error("Malformed proof option");
+  invalidBootInput("Malformed proof option");
 }
 if (process.argv.filter((argument) => argument === "--agent-native-proof-update").length > 1)
-  throw new Error("Duplicate proof update");
+  invalidBootInput("Duplicate proof update");
 const profileOption = process.argv.find((argument) =>
   argument.startsWith("--agent-native-proof-profile="),
 );
 if (
   process.argv.filter((argument) => argument.startsWith("--agent-native-proof-profile=")).length > 1
 )
-  throw new Error("Duplicate proof profile");
+  invalidBootInput("Duplicate proof profile");
 const proofRootPrefix = "--agent-native-proof-root=";
 const proofRootOption = process.argv.find((argument) => argument.startsWith(proofRootPrefix));
 if (process.argv.filter((argument) => argument.startsWith(proofRootPrefix)).length > 1)
-  throw new Error("Duplicate proof root");
+  invalidBootInput("Duplicate proof root");
 let proofRoot: string | undefined;
 if (proofRootOption !== undefined) {
   proofRoot = proofRootOption.slice(proofRootPrefix.length);
@@ -54,15 +64,54 @@ if (proofRootOption !== undefined) {
     path.normalize(proofRoot) !== proofRoot ||
     (proofRoot.length > 1 && proofRoot.endsWith(path.sep))
   )
-    throw new Error("Invalid proof root");
+    invalidBootInput("Invalid proof root");
   let canonicalRoot: string;
   try {
     canonicalRoot = fs.realpathSync(proofRoot);
   } catch {
-    throw new Error("Proof root must be an existing non-symlink path");
+    invalidBootInput("Proof root must be an existing non-symlink path");
   }
   if (canonicalRoot !== proofRoot)
-    throw new Error("Proof root must be an existing non-symlink path");
+    invalidBootInput("Proof root must be an existing non-symlink path");
+}
+const desktopSmokeFlagCount = process.argv.filter(
+  (argument) => argument === desktopSmokeFlag,
+).length;
+if (
+  desktopSmokeFlagCount > 1 ||
+  process.argv.some(
+    (argument) => argument.startsWith(desktopSmokeFlag) && argument !== desktopSmokeFlag,
+  )
+)
+  invalidBootInput("Invalid desktop smoke opt-in");
+const desktopSmoke = desktopSmokeFlagCount === 1;
+if (desktopSmoke) {
+  if (proofRoot === undefined || profileOption !== "--agent-native-proof-profile=desktop-smoke")
+    invalidBootInput("Desktop smoke requires its dedicated proof root and profile");
+  let tempRoot: string;
+  try {
+    tempRoot = fs.realpathSync(os.tmpdir());
+  } catch {
+    invalidBootInput("Desktop smoke cannot verify its temporary root");
+  }
+  if (
+    path.dirname(proofRoot) !== tempRoot ||
+    !path.basename(proofRoot).startsWith("t3-desktop-launch-")
+  )
+    invalidBootInput("Desktop smoke proof root must be its dedicated temporary directory");
+  if (!/^ws:\/\/127\.0\.0\.1:\d+\/[a-z\d-]+$/i.test(inspector.url() ?? ""))
+    invalidBootInput("Desktop smoke requires the loopback ephemeral inspector");
+  const namespace = path.join(proofRoot, ".agent-native-desktop-proof");
+  const smokeHome = path.join(namespace, "desktop-smoke");
+  for (const candidate of [namespace, smokeHome]) {
+    try {
+      if (fs.realpathSync(candidate) !== candidate)
+        invalidBootInput("Desktop smoke proof paths must not be symlinks");
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== "ENOENT")
+        invalidBootInput("Desktop smoke cannot verify its proof paths");
+    }
+  }
 }
 // An isolated proof launch may name one project folder for the app to open through its own
 // activation path, so a proof profile can reach thread-level rows without a native folder picker.
@@ -152,15 +201,21 @@ if (process.versions.electron && !isolated) {
   }
 }
 if (process.versions.electron) {
-  configureQaCdp({
-    argv: process.argv,
-    env: process.env,
-    isolated,
-    platform: os.platform(),
-    execPath: process.execPath,
-    realpathSync: fs.realpathSync,
-    commandLine: require("electron").app.commandLine,
-  });
+  try {
+    configureQaCdp({
+      argv: process.argv,
+      env: process.env,
+      isolated,
+      platform: os.platform(),
+      execPath: process.execPath,
+      realpathSync: fs.realpathSync,
+      desktopSmoke,
+      commandLine: require("electron").app.commandLine,
+    });
+  } catch (error) {
+    if (desktopSmoke) inspector.close();
+    throw error;
+  }
 }
 const userHome = os.userInfo().homedir;
 // Explicit operator opt-out survives the isolation scrub; never overridden.
@@ -206,6 +261,15 @@ if (isolated) {
   if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
   const namespace = path.join(proofRoot ?? userHome, ".agent-native-desktop-proof");
   const home = path.join(namespace, profile);
+  let tempDir = path.join(home, "tmp");
+  if (desktopSmoke) {
+    if (proofRoot === undefined)
+      invalidBootInput("Desktop smoke requires its dedicated proof root");
+    tempDir = path.join(proofRoot, "tmp");
+    fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+    if (fs.realpathSync(tempDir) !== tempDir)
+      invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
+  }
   // Guard the namespace before creating anything, so a planted namespace
   // symlink cannot redirect profile creation into foreign real userdata.
   let namespaceRealpath: string | undefined;
@@ -222,7 +286,9 @@ if (isolated) {
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
   for (const key of Object.keys(process.env)) {
-    if (!["PATH", "HOME", "LANG", "LC_ALL", "TZ"].includes(key)) delete process.env[key];
+    const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
+    if (desktopSmoke) allowed.push("DISPLAY", "XAUTHORITY");
+    if (!allowed.includes(key)) delete process.env[key];
   }
   Object.assign(process.env, {
     AGENT_NATIVE_ISOLATED: "1",
@@ -235,13 +301,13 @@ if (isolated) {
     CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
     CODEX_HOME: path.join(home, ".codex"),
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
-    TMPDIR: path.join(home, "tmp"),
+    TMPDIR: tempDir,
   });
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
   // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
   for (const directory of [
-    path.join(home, "tmp"),
+    tempDir,
     process.env.T3CODE_HOME,
     process.env.XDG_CONFIG_HOME,
     process.env.XDG_DATA_HOME,
@@ -285,6 +351,10 @@ Object.assign(process.env, {
 // Proof/verify launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
 if (!proofUpdate && isolated) process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
-if (isolated) require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
+if (desktopSmoke) {
+  require("electron").app.commandLine.appendSwitch("use-mock-keychain");
+} else if (isolated) {
+  require("../../../agent-native/proof/mainHarness.ts").installMainHarness();
+}
 require("./compileCache.cjs");
 require("./main.cjs");

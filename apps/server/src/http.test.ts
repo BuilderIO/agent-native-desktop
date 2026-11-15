@@ -105,7 +105,16 @@ describe("browser API CORS", () => {
       }),
     );
     const layerApp = Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-cors-test-" })),
+      Layer.provide(
+        Layer.effect(
+          ServerConfig.ServerConfig,
+          ServerConfig.ServerConfig.pipe(
+            Effect.map((config) =>
+              ServerConfig.make({ ...config, devAllowedOrigins: ["https://app.example.test"] }),
+            ),
+          ),
+        ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-cors-test-" }))),
+      ),
       Layer.provide(NodeServices.layer),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
@@ -115,7 +124,7 @@ describe("browser API CORS", () => {
         new Request("https://backend.example/api/environment", {
           method: "OPTIONS",
           headers: {
-            origin: "https://app.t3.codes",
+            origin: "https://app.example.test",
             "access-control-request-method": "GET",
             "access-control-request-headers": [
               ORCHESTRATION_PROTOCOL_HEADER,
@@ -127,7 +136,8 @@ describe("browser API CORS", () => {
       );
 
       expect(response.status).toBe(204);
-      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(response.headers.get("access-control-allow-origin")).toBe("https://app.example.test");
+      expect(response.headers.get("access-control-allow-credentials")).toBe("true");
       const allowedHeaders = new Set(
         (response.headers.get("access-control-allow-headers") ?? "")
           .split(",")
