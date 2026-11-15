@@ -1,3 +1,5 @@
+import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
+import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
@@ -837,6 +839,14 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
+    ),
+    ServerHttp.layerDesktopUpdateIdleRoute.pipe(
+      Layer.provide(
+        DesktopUpdateSafety.layer.pipe(
+          Layer.provide(ProjectionStoreV2.layer),
+          Layer.provide(ThreadCommandExecutor.layer),
+        ),
+      ),
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerAssetRoute,

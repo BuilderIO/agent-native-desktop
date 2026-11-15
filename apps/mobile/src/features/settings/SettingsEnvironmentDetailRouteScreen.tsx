@@ -1,3 +1,4 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -234,7 +235,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               <>
                 <SettingsSection title="T3 Code">
                   <View className="gap-1 p-4">
-                    <Text className="text-base text-foreground">Version {version}</Text>
+                    <Text className="text-base text-foreground">
+                      Version{" "}
+                      {version
+                        ? formatBuildVersion(version, config?.environment.serverBuildTime)
+                        : version}
+                    </Text>
                     {managedPolicy ? (
                       <Text className="text-sm text-foreground-muted">
                         Managed by {managedPolicy.organization}

@@ -1,3 +1,4 @@
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -228,7 +229,7 @@ export function SavedBackendListRow({
       : enabled
         ? connectionStatusText(environment.connection)
         : "Switched off"
-  }${
+  }${serverVersion === null ? "" : `\n${formatBuildVersion(serverVersion, environment.serverConfig?.environment.serverBuildTime)}`}${
     versionMismatch
       ? `\nUpdate available: ${versionMismatch.serverVersion} → ${versionMismatch.clientVersion}`
       : ""
@@ -700,7 +701,7 @@ function ConfiguredCloudLinkRow({
       ) : isElectron ? (
         <SettingsRow
           title={searchableSetting("t3-connect").title}
-          description="Run `t3 connect link` on the host, then restart T3 Code there."
+          description="Run `t3 connect link` on the host, then restart Agent-Native there."
         />
       ) : null}
       {signedOut && showSwitch ? null : (

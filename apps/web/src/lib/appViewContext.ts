@@ -54,9 +54,12 @@ export interface AppViewContext {
 }
 
 /** Null unless an app is showing beside the chat and its last read still belongs to that app. */
-export function appViewContextForSend(prompt: string): AppViewContext | null {
+export function appViewContextForSend(
+  prompt: string,
+  openingView?: WorkspaceAppView | null,
+): AppViewContext | null {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
-  const current = peekWorkspaceAppView();
+  const current = openingView ?? peekWorkspaceAppView();
   if (!current) return null;
   // The selection comes from the last read of this same page; a pane the agent or a shortcut changed
   // since then still reports its app and address, just without a selection.

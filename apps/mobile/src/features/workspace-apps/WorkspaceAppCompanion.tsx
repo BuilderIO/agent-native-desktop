@@ -1,15 +1,24 @@
 import { useIsFocused } from "@react-navigation/native";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
-import { WebView } from "react-native-webview";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Pressable, useWindowDimensions, View, type ViewInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { cn } from "../../lib/cn";
-import { useAppForeground } from "../../lib/appState";
+import Animated from "react-native-reanimated";
+
+import { AppGlyph } from "./AppGlyph";
+import { PagerChatOverlay, useAppPageStyle, usePagerSync } from "./appPager";
 import {
-  closeCompanion,
+  getAppViewControls,
+  publishAppSurface,
+  setSurfaceFrame,
+  withdrawAppSurface,
+} from "./appViewSurface";
+import { useAppForeground } from "../../lib/appState";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import {
   companionKey,
   setCompanionMode,
   showCompanion,
@@ -17,25 +26,23 @@ import {
   useCompanion,
   type Companion,
 } from "./companionStore";
-import { WORKSPACE_APP_GUEST_SCRIPT } from "./guestScript";
-import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
-import { isSessionPromoteUrl, sessionPromoteUrl } from "./oauthCallback";
-import { phoneApps } from "./mobileApps";
+import { launchStartedAt, logLaunch } from "./launchTimings";
+import { findCatalogApp, phoneApps } from "./mobileApps";
 import { createThreadPaneHost, registerGuest, reportLoaded } from "./paneRegistry";
 import { acquireWorkspaceAppHost, registerThreadPaneHost } from "./workspaceAppHost";
-import { createWebViewEvaluator } from "./webViewEvaluator";
+import { isLoaded } from "./warmPool";
+import { appViewPool, workspaceAppSnapshots } from "./warmRuntime";
 
-const BOTTOM_GAP = 6;
-const LOAD_FAILED = "The app could not load. Check the connection and try again.";
-const OTHER_SITE = "That link opens another site, which this panel does not open.";
-const GOOGLE_NOT_FINISHED = "Google sign-in did not finish. Tap Back and try again.";
 // The header toolbar swallows touches below its visible bounds, so controls sit this far under it.
 const HEADER_CLEARANCE = 56;
+// The chat shows its own controls at the top; the pill takes the row under them.
+const PILL_ROW_OFFSET = 52;
+const HEADER_HEIGHT = 44;
 
 /**
- * The phone's version of the desktop's app pane: the thread's app docked under the header so the
- * answer and the composer stay on screen. The agent opens it by asking the server for the app;
- * the person can also open it from the Apps button, collapse it to a bar, or take it full screen.
+ * The phone's version of the desktop's app pane: the thread's app fills the screen under a normal
+ * header and above the bottom row, like any full-screen app. The agent opens it by asking the
+ * server for the app; the person can switch to the chat, which keeps the page alive, hidden.
  */
 export function WorkspaceAppCompanion(props: {
   readonly environmentId: EnvironmentId;
@@ -43,8 +50,6 @@ export function WorkspaceAppCompanion(props: {
   readonly top: number;
   /** Height the composer takes at the bottom; the app stops above it. */
   readonly bottomReserve: number;
-  /** While typing, the app tucks into its bar so the composer and the thread stay visible. */
-  readonly keyboardVisible: boolean;
   /** The agent's newest reply, shown as a bubble over the app. */
   readonly latestReply: string | null;
 }) {
@@ -73,9 +78,7 @@ export function WorkspaceAppCompanion(props: {
     <CompanionPanel
       companionKey={key}
       companion={companion}
-      top={top + HEADER_CLEARANCE}
       bottomReserve={props.bottomReserve}
-      keyboardVisible={props.keyboardVisible}
       latestReply={props.latestReply}
     />
   );
@@ -84,198 +87,157 @@ export function WorkspaceAppCompanion(props: {
 function CompanionPanel(props: {
   readonly companionKey: string;
   readonly companion: Companion;
-  readonly top: number;
   readonly bottomReserve: number;
-  readonly keyboardVisible: boolean;
   readonly latestReply: string | null;
 }) {
-  const { companionKey: key, companion, top } = props;
+  const { companionKey: key, companion } = props;
+  const { baseUrl } = companion;
+  const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const [evaluator] = useState(() => createWebViewEvaluator());
-  const [notice, setNotice] = useState<string | null>(null);
-  const googleInFlight = useRef(false);
-  const [loadedId, setLoadedId] = useState(0);
-  const [replyOpen, setReplyOpen] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and rejects pending reads when it unmounts
-  useEffect(() => {
-    const unregister = registerGuest(key, { evaluate: evaluator.evaluate });
-    return () => {
-      unregister();
-      evaluator.dispose();
-    };
-  }, [key, evaluator]);
+  const selectTab = useSelectWorkspaceTab();
+  const bodyRef = useRef<ViewInstance>(null);
 
-  const startGoogleSignIn = (startUrl: string) => {
-    if (googleInFlight.current) return;
-    googleInFlight.current = true;
-    setNotice(null);
-    signInWithGoogle(startUrl)
-      .then((token) => {
-        if (token === null) setNotice(GOOGLE_NOT_FINISHED);
-        else
-          showCompanion(
-            key,
-            { ...companion, url: sessionPromoteUrl(companion.baseUrl, token) },
-            { reload: true },
-          );
-      })
-      .catch(() => setNotice(GOOGLE_NOT_FINISHED))
-      .finally(() => {
-        googleInFlight.current = false;
-      });
+  const leave = (action: () => void) => {
+    const controls = getAppViewControls(baseUrl);
+    if (controls) controls.leave(action);
+    else action();
   };
+  const onBackRef = useRef(() => {});
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the back action the published surface calls current
+  useLayoutEffect(() => {
+    onBackRef.current = () => leave(() => selectTab("apps"));
+  });
 
-  // The app takes everything between the header and the composer; full also covers the composer.
-  const peekHeight = Math.max(240, windowHeight - top - props.bottomReserve - BOTTOM_GAP);
-  const expanded = companion.mode === "full";
-  const bar = companion.mode === "bar" || props.keyboardVisible;
-  const height = expanded ? windowHeight - top - 40 : peekHeight;
-  const origin = new URL(companion.baseUrl).origin;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this thread's app with the pane host; the live page itself belongs to the app view host
+  useLayoutEffect(
+    () =>
+      registerGuest(key, {
+        evaluate: (expression) =>
+          getAppViewControls(baseUrl)?.guest.evaluate(expression) ??
+          Promise.reject(new Error("The app page is not mounted.")),
+      }),
+    [key, baseUrl],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the app view host for this thread's app page: an already hosted page is reused as it is, and the pane host hears when it is loaded
+  useLayoutEffect(() => {
+    const ask = () =>
+      appViewPool.open(baseUrl, {
+        url: companion.url,
+        reload: companion.reload,
+        requestId: companion.loadId,
+      });
+    let hostLoadId = ask();
+    workspaceAppSnapshots.touch(baseUrl);
+    const report = () => {
+      const app = appViewPool.getState().apps.find((candidate) => candidate.baseUrl === baseUrl);
+      // A new sign-in clears every page, this one included: bring it back.
+      if (app === undefined) hostLoadId = ask();
+      else if (app.loadedId >= hostLoadId) reportLoaded(key, companion.loadId);
+    };
+    report();
+    return appViewPool.subscribe(report);
+  }, [key, baseUrl, companion.url, companion.reload, companion.loadId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- logs the launch in development
+  useEffect(() => {
+    if (launchStartedAt(baseUrl) === null) return;
+    const app = appViewPool.getState().apps.find((candidate) => candidate.baseUrl === baseUrl);
+    logLaunch(baseUrl, "panel", { loaded: app !== undefined && isLoaded(app) });
+  }, [baseUrl]);
+
+  const chatShowing = companion.mode === "chat";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app view host which app to put on screen, and takes it away when this panel goes
+  useLayoutEffect(() => {
+    publishAppSurface({
+      key,
+      baseUrl,
+      name: companion.name,
+      interactive: !chatShowing,
+      latestReply: props.latestReply,
+      onBack: () => onBackRef.current(),
+    });
+    return () => withdrawAppSurface(key);
+  }, [key, baseUrl, companion.name, chatShowing, props.latestReply]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host where the app area is: its layer takes the body's place
+  useLayoutEffect(() => {
+    measureBody(bodyRef, windowHeight);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the reserve under the body and the top inset move it
+  }, [props.bottomReserve, insets.top, windowHeight]);
+
+  usePagerSync(key, chatShowing);
+  const pageStyle = useAppPageStyle(key);
   return (
-    <View pointerEvents="box-none" className="absolute inset-x-0 z-20" style={{ top }}>
-      {bar ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Show ${companion.name}`}
-          onPress={() => setCompanionMode(key, "peek")}
-          className="mx-3 h-9 flex-row items-center gap-2 self-start rounded-full border border-border bg-sheet px-3.5"
-        >
-          <SymbolView
-            name="square.grid.2x2"
-            size={14}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
-          <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
-          <SymbolView
-            name="chevron.down"
-            size={12}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
-        </Pressable>
-      ) : null}
-      <View
-        pointerEvents={bar ? "none" : "auto"}
-        className={cn(
-          "overflow-hidden rounded-t-[22px] border border-b-0 border-border bg-sheet-solid shadow-lg shadow-black/20",
-          bar && "absolute inset-x-0 top-0 opacity-0",
-        )}
-        style={{ height }}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Collapse ${companion.name}`}
-          onPress={() => setCompanionMode(key, "bar")}
-          className="h-5 items-center justify-center"
-        >
-          <View className="h-1 w-9 rounded-full bg-border" />
-        </Pressable>
-        <View className="h-10 flex-row items-center gap-2 border-b border-border px-3">
-          <View className="size-6 items-center justify-center rounded-md bg-subtle">
-            <Text className="text-xs font-t3-bold text-foreground">{companion.name.charAt(0)}</Text>
-          </View>
-          <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
-            {companion.name}
-          </Text>
-          <HeaderButton
-            label="Reload"
-            symbol="arrow.clockwise"
-            onPress={() => showCompanion(key, companion, { reload: true })}
-          />
-          <HeaderButton
-            label={expanded ? "Shrink" : "Expand"}
-            symbol="arrow.up.left.and.arrow.down.right"
-            onPress={() => setCompanionMode(key, expanded ? "peek" : "full")}
-          />
-          <HeaderButton
-            label="Collapse"
-            symbol="chevron.up"
-            onPress={() => setCompanionMode(key, "bar")}
-          />
-          <HeaderButton label="Close" symbol="xmark" onPress={() => closeCompanion(key)} />
-        </View>
-        <WebView<object>
-          key={companion.loadId}
-          ref={(node) => evaluator.attach(node ? (script) => node.injectJavaScript(script) : null)}
-          source={{ uri: companion.url }}
-          injectedJavaScriptBeforeContentLoaded={WORKSPACE_APP_GUEST_SCRIPT}
-          onMessage={(event) => void evaluator.handleMessage(event.nativeEvent.data)}
-          onLoadEnd={() => {
-            // The session endpoint has set the cookie: forget the token and open the app itself.
-            if (isSessionPromoteUrl(companion.url)) {
-              showCompanion(key, { ...companion, url: companion.baseUrl }, { reload: true });
-              return;
-            }
-            setLoadedId(companion.loadId);
-            reportLoaded(key, companion.loadId);
-          }}
-          // WKWebView blanks a page whose process was killed or whose load failed; load it again.
-          onContentProcessDidTerminate={() => showCompanion(key, companion, { reload: true })}
-          onError={() => setNotice(LOAD_FAILED)}
-          onHttpError={() => setNotice(LOAD_FAILED)}
-          onShouldStartLoadWithRequest={(request) => {
-            // Google refuses sign-in inside an embedded page: run it in the system browser instead.
-            if (isGoogleAuthStart(request.url, origin) || isGoogleConsent(request.url)) {
-              startGoogleSignIn(request.url);
-              return false;
-            }
-            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
-            setNotice(OTHER_SITE);
-            return false;
-          }}
-          originWhitelist={["https://*", "http://*"]}
-          setSupportMultipleWindows={false}
-          sharedCookiesEnabled
-          style={{ flex: 1, backgroundColor: "transparent" }}
-        />
-        {props.latestReply !== null && notice === null && !expanded ? (
+    <>
+      {chatShowing ? (
+        <PagerChatOverlay companionKey={key}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Latest reply"
-            onPress={() => setReplyOpen((value) => !value)}
-            className="absolute inset-x-3 bottom-3 rounded-2xl border border-border bg-sheet px-3.5 py-2.5 shadow-md shadow-black/20"
+            accessibilityLabel={`Show ${companion.name}`}
+            onPress={() => setCompanionMode(key, "app")}
+            className="absolute left-4 z-20 h-9 flex-row items-center gap-2 rounded-full border border-border bg-sheet px-3.5"
+            style={{ top: insets.top + PILL_ROW_OFFSET }}
           >
-            <Text className="text-sm text-foreground" numberOfLines={replyOpen ? 12 : 3}>
-              {props.latestReply}
-            </Text>
+            <AppGlyph icon={findIcon(baseUrl)} size={14} />
+            <Text className="text-xs font-t3-bold text-foreground">Showing {companion.name}</Text>
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName="accent-icon"
+              type="monochrome"
+            />
           </Pressable>
-        ) : null}
-        {loadedId !== companion.loadId && notice === null ? (
-          <View
-            pointerEvents="none"
-            className="absolute inset-x-0 bottom-0 top-[60px] items-center justify-center bg-sheet-solid"
-          >
-            <Text className="text-xs text-foreground-muted">Loading {companion.name}…</Text>
+        </PagerChatOverlay>
+      ) : null}
+      <Animated.View
+        pointerEvents={chatShowing ? "none" : "auto"}
+        className="absolute inset-x-0 top-0 z-10 bg-sheet-solid"
+        style={[{ bottom: props.bottomReserve }, pageStyle]}
+      >
+        <View
+          className="border-b border-border"
+          style={{ paddingTop: insets.top, height: insets.top + HEADER_HEIGHT }}
+        >
+          <View className="h-11 flex-row items-center gap-1 px-2">
+            <HeaderButton
+              label="Back to apps"
+              symbol="chevron.left"
+              onPress={() => onBackRef.current()}
+            />
+            <AppGlyph icon={findIcon(baseUrl)} size={18} />
+            <Text className="flex-1 text-base font-t3-bold text-foreground" numberOfLines={1}>
+              {companion.name}
+            </Text>
+            <HeaderButton
+              label="Reload"
+              symbol="arrow.clockwise"
+              onPress={() => showCompanion(key, companion, { reload: true })}
+            />
+            <HeaderButton
+              label="Chat"
+              symbol="bubble.left"
+              onPress={() => leave(() => setCompanionMode(key, "chat"))}
+            />
           </View>
-        ) : null}
-        {notice !== null ? (
-          <View className="absolute inset-x-0 bottom-0 gap-2 border-t border-border bg-sheet-solid p-3">
-            <Text className="text-xs text-foreground">{notice}</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setNotice(null);
-                showCompanion(key, companion, { reload: true });
-              }}
-              className="h-9 items-center justify-center self-start rounded-full bg-subtle px-4"
-            >
-              <Text className="text-xs font-t3-bold text-foreground">Back to {companion.name}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
-    </View>
+        </View>
+        <View
+          ref={bodyRef}
+          className="flex-1"
+          onLayout={() => measureBody(bodyRef, windowHeight)}
+        />
+      </Animated.View>
+    </>
   );
 }
 
+const measureBody = (body: RefObject<ViewInstance | null>, windowHeight: number) =>
+  body.current?.measureInWindow((_x, y, _width, h) => {
+    if (h > 0) setSurfaceFrame({ top: y, bottom: Math.max(0, windowHeight - y - h) });
+  });
+
+const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
+
 function HeaderButton(props: {
   readonly label: string;
-  readonly symbol:
-    | "arrow.clockwise"
-    | "arrow.up.left.and.arrow.down.right"
-    | "chevron.up"
-    | "xmark";
+  readonly symbol: "arrow.clockwise" | "bubble.left" | "chevron.left";
   readonly onPress: () => void;
 }) {
   return (
@@ -284,7 +246,7 @@ function HeaderButton(props: {
       accessibilityLabel={props.label}
       hitSlop={6}
       onPress={props.onPress}
-      className="size-8 items-center justify-center rounded-full"
+      className="size-10 items-center justify-center rounded-full"
     >
       <SymbolView
         name={props.symbol}

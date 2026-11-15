@@ -12,6 +12,11 @@ import { MeetingChunkStore } from "./meeting-chunk-store.ts";
 import { MeetingChunkRecording } from "./meeting-chunk-recording.ts";
 
 // Opt in with a helper built using `cargo build --features fake-capture`.
+/** Let the promise continuations of an emitted helper event run; no timers involved. */
+const tick = async () => {
+  for (let i = 0; i < 64; i++) await Promise.resolve();
+};
+
 const executable = process.env.MEETING_FAKE_HELPER;
 const origin = "http://fixture.invalid";
 
@@ -291,6 +296,156 @@ NodeTest.test("a ten-minute recording survives refused and failed status checks"
   await flow.stop();
   await flow.dispose();
 });
+
+NodeTest.test(
+  "three unanswered status checks keep the recording instead of pausing it",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const recordingId = "00000000-0000-4000-8000-0000000000ab";
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request(): Promise<unknown>;
+      stop(): Promise<void>;
+      terminateSession(): Promise<void>;
+    };
+    helper.request = async () => ({ status: "ok" });
+    helper.stop = async () => {};
+    helper.terminateSession = async () => {};
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+      clientRecordingId: recordingId,
+    }));
+    const suspended = t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+
+    // No answer at all, the shape a laptop sees while it sleeps, roams Wi-Fi or loses its VPN. It is
+    // not the session saying the person went away, so it must not end the call.
+    let mode: "ok" | "server" | "timeout" = "ok";
+    const session = {
+      async fetch(url: string) {
+        if (new URL(url).pathname !== "/_agent-native/auth/session")
+          throw new Error(`Unexpected request ${new URL(url).pathname}`);
+        if (mode === "server") return new Response(null, { status: 503 });
+        if (mode === "timeout") throw new Error("The operation timed out");
+        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+      },
+    };
+    const states: string[] = [];
+    const reasons: string[] = [];
+    let recovery = 0;
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: "fixture",
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      createHost: () => helper as unknown as CaptureHelperHost,
+      onState: (state, message) => states.push(message ? `${state}:${message}` : state),
+      onRecoveryNeeded: () => recovery++,
+      log: (line) => reasons.push(line),
+    });
+    await flow.start("note-1");
+    NodeAssert.equal(states.at(-1), "recording");
+
+    // Three checks past the pause threshold, none of them answered.
+    for (const phase of ["server", "timeout", "server", "timeout"] as const) {
+      mode = phase;
+      t.mock.timers.tick(30_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    NodeAssert.equal(suspended.mock.callCount(), 0, "the capture was never suspended");
+    NodeAssert.equal(recovery, 0, "no recovery card");
+    NodeAssert.equal(
+      states.some((state) => state.startsWith("error")),
+      false,
+      "no error state was published",
+    );
+    NodeAssert.equal(states.at(-1), "recording", "the recording is still running");
+    NodeAssert.ok(
+      reasons.some((line) => line.includes("identity: check unavailable")),
+      "an unanswered check says so in its own words",
+    );
+
+    // The session answers again and the same recording is still the live one.
+    mode = "ok";
+    t.mock.timers.tick(30_000);
+    await Promise.resolve();
+    await Promise.resolve();
+    NodeAssert.equal(states.at(-1), "recording");
+    await flow.stop();
+    await flow.dispose();
+  },
+);
+
+NodeTest.test(
+  "a capture stream that stops delivering frames takes the recovery path",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+    const recordingId = "00000000-0000-4000-8000-0000000000ac";
+    const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
+      request(): Promise<unknown>;
+      stop(): Promise<void>;
+      terminateSession(): Promise<void>;
+    };
+    helper.request = async () => ({ status: "ok" });
+    helper.stop = async () => {};
+    helper.terminateSession = async () => {};
+    t.mock.method(MeetingChunkRecording.prototype, "recover", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "start", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "currentRecording", () => ({
+      clientRecordingId: recordingId,
+    }));
+    const suspended = t.mock.method(MeetingChunkRecording.prototype, "suspend", async () => {});
+    t.mock.method(MeetingChunkRecording.prototype, "stop", async () => {});
+    const session = {
+      async fetch(url: string) {
+        if (new URL(url).pathname !== "/_agent-native/auth/session")
+          throw new Error(`Unexpected request ${new URL(url).pathname}`);
+        return Response.json({ email: "fixture@example.invalid", userId: "user", orgId: "org" });
+      },
+    };
+    const states: string[] = [];
+    const reasons: string[] = [];
+    let recovery = 0;
+    const flow = createMeetingFlow({
+      executable: "fixture",
+      stateDir: "fixture",
+      origin,
+      session: () => session,
+      selectedNoteId: () => "note-1",
+      createHost: () => helper as unknown as CaptureHelperHost,
+      onState: (state, message) => states.push(message ? `${state}:${message}` : state),
+      onRecoveryNeeded: () => recovery++,
+      log: (line) => reasons.push(line),
+    });
+    await flow.start("note-1");
+    NodeAssert.equal(states.at(-1), "recording");
+
+    helper.emit("capture.audio.stalled", { silentSeconds: 12 });
+    await tick();
+
+    NodeAssert.equal(
+      suspended.mock.callCount(),
+      1,
+      "the dead capture is suspended, its journal kept",
+    );
+    NodeAssert.equal(recovery, 1, "the dock gets its recovery control instead of freezing");
+    NodeAssert.equal(states.at(-1)?.startsWith("error"), true, "and the failure is published");
+    NodeAssert.ok(
+      reasons.some((line) => line.includes("stopped delivering frames")),
+      "the reason is in the log",
+    );
+
+    // A second report from the stopped stream changes nothing and re-reports nothing.
+    helper.emit("capture.audio.stalled", { silentSeconds: 40 });
+    await tick();
+    NodeAssert.equal(suspended.mock.callCount(), 1);
+    NodeAssert.equal(recovery, 1);
+    await flow.dispose();
+  },
+);
 
 function fixtureHost(executable: string, stateDir: string): CaptureHelperHost {
   return new CaptureHelperHost(executable, stateDir, {

@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
@@ -184,6 +185,81 @@ describe("DesktopUpdates", () => {
           "configuration must ask the updater to fetch an offered release",
         );
         assert.equal(harness.quitAndInstalls(), 0, "fetching must not restart the app");
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect(
+    "reports installed and pending versions without resetting the age on repeated downloads",
+    () => {
+      const harness = makeHarness({
+        appBuiltAt: "2026-11-15T16:12:00.000Z",
+        checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      });
+      const decodeStatus = Schema.decodeUnknownEffect(
+        Schema.fromJsonString(
+          Schema.Struct({
+            installedVersion: Schema.String,
+            buildTime: Schema.NullOr(Schema.String),
+            downloadedVersion: Schema.NullOr(Schema.String),
+            pendingSince: Schema.NullOr(Schema.String),
+            pendingMs: Schema.Number,
+            checkedAt: Schema.NullOr(Schema.String),
+          }),
+        ),
+      );
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const initial = yield* decodeStatus(harness.updateStatus());
+          assert.equal(initial.installedVersion, "1.2.3");
+          assert.equal(initial.buildTime, "2026-11-15T16:12:00.000Z");
+          assert.isNull(initial.downloadedVersion);
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          const downloaded = yield* decodeStatus(harness.updateStatus());
+          assert.equal(downloaded.downloadedVersion, "1.2.4");
+          assert.isNotNull(downloaded.pendingSince);
+          yield* TestClock.adjust("2 minutes");
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* updates.check("status-proof");
+          const repeated = yield* decodeStatus(harness.updateStatus());
+          assert.equal(repeated.pendingSince, downloaded.pendingSince);
+          assert.equal(repeated.pendingMs, 120_000);
+          assert.isNotNull(repeated.checkedAt);
+          yield* updates.setChannel("nightly");
+          const switched = yield* decodeStatus(harness.updateStatus());
+          assert.isNull(switched.downloadedVersion);
+          assert.isNull(switched.pendingSince);
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("auto-applies a pending update on the minute after local work becomes idle", () => {
+    let busy = true;
+    const installed = Deferred.makeUnsafe<void>();
+    const harness = makeHarness({
+      idleSeconds: 600,
+      checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      pauseBackends: Effect.sync(() => !busy),
+      quitAndInstall: Deferred.succeed(installed, undefined).pipe(Effect.asVoid),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        assert.equal((yield* updates.getState).status, "downloaded");
+        yield* TestClock.adjust("1 minute");
+        assert.equal(harness.quitAndInstalls(), 0);
+        busy = false;
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(installed);
+        assert.equal(harness.quitAndInstalls(), 1);
       }),
     ).pipe(Effect.provide(harness.layer));
   });
@@ -1282,7 +1358,7 @@ describe("describeUpdateErrorCause", () => {
 });
 
 describe("DesktopUpdates under a managed policy", () => {
-  const message = "Example Corp manages T3 Code updates.";
+  const message = "Example Corp manages Agent-Native updates.";
   const managed = (
     policy: Partial<DesktopUpdatePolicy.UpdatePolicy>,
   ): DesktopUpdatePolicy.UpdatePolicy => ({

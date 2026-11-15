@@ -39,7 +39,7 @@ export function createMeetingPageRecordingOwner<
     authorize(sender: MeetingPageRecordingSender, noteId: string): () => boolean {
       const main = options.mainWindow();
       const contents = options.fromId(sender.sender.id);
-      const frame = sender.senderFrame as Frame | null | undefined;
+      const senderFrame = sender.senderFrame;
       const epoch = options.bindingEpoch();
       const current = () =>
         options.isLive() &&
@@ -51,10 +51,10 @@ export function createMeetingPageRecordingOwner<
         !contents.isDestroyed() &&
         contents.getType() === "webview" &&
         contents.hostWebContents === main.webContents &&
-        frame != null &&
-        !frame.isDestroyed() &&
-        frame === contents.mainFrame &&
-        options.ownsGuest(frame.url, options.meetingOrigin, contents.session) &&
+        senderFrame != null &&
+        senderFrame === contents.mainFrame &&
+        !contents.mainFrame.isDestroyed() &&
+        options.ownsGuest(contents.mainFrame.url, options.meetingOrigin, contents.session) &&
         options.sessionFor(contents.session, options.meetingOrigin) === options.selectSession() &&
         options.selectedNote() === noteId;
       if (!current()) throw new Error("Untrusted meeting recording sender");

@@ -8,7 +8,6 @@ import {
 } from "./ProviderTextDeltaCoalescer.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Digest from "effect/crypto/Digest";
 import {
   CommandId,
   CheckpointId,
@@ -43,6 +42,7 @@ import * as CodexError from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
@@ -247,7 +247,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
         yield* runtime.resumeThread({ providerThread, threadId });
         const expected = {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-          "shell_environment_policy.set.T3CODE_THREAD_ID": "workspace-connectors",
+          [T3_THREAD_ENV_KEY]: threadId,
           ...(listFails
             ? {}
             : { "apps.mail-from-list.enabled": false, "apps.calendar-from-list.enabled": false }),
@@ -269,14 +269,14 @@ describe("CodexAdapterV2 workspace connectors", () => {
         });
         assert.deepEqual(calls.at(-1)?.params.config, {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-          "shell_environment_policy.set.T3CODE_THREAD_ID": "workspace-connectors",
+          [T3_THREAD_ENV_KEY]: threadId,
         });
       }),
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          NodeServices.layer,
           NodeCrypto.layer,
+          NodeServices.layer,
           IdAllocator.layer,
           McpProviderSessions.layer,
           ServerSettings.layerTest(),
@@ -300,7 +300,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
 });
 
 describe("CodexAdapterV2 assistant message streaming", () => {
-  it.effect("flushes buffered text synchronously before item and turn completion", () =>
+  it.effect("emits first text immediately, batches later deltas, and flushes completion", () =>
     Effect.gen(function* () {
       const updates = yield* Ref.make<ReadonlyArray<ProviderTextDeltaUpdate>>([]);
       const coalescer = yield* makeProviderTextDeltaCoalescer({
@@ -308,7 +308,13 @@ describe("CodexAdapterV2 assistant message streaming", () => {
         emit: (update) => Ref.update(updates, (current) => [...current, update]),
       });
 
-      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: "item final" });
+      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: "item" });
+      assert.deepEqual(yield* Ref.get(updates), [
+        { turnId: "turn-1", itemId: "message-1", text: "item", completed: false },
+      ]);
+      yield* coalescer.append({ turnId: "turn-1", itemId: "message-1", delta: " final" });
+      assert.equal((yield* Ref.get(updates)).length, 1);
+      yield* TestClock.adjust("50 millis");
       const completedText = yield* coalescer.complete({
         turnId: "turn-1",
         itemId: "message-1",
@@ -318,13 +324,14 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 
       assert.equal(completedText, "item final");
       assert.deepEqual(yield* Ref.get(updates), [
+        { turnId: "turn-1", itemId: "message-1", text: "item", completed: false },
+        { turnId: "turn-1", itemId: "message-1", text: "item final", completed: false },
         { turnId: "turn-1", itemId: "message-1", text: "item final", completed: true },
+        { turnId: "turn-1", itemId: "message-2", text: "turn final", completed: false },
         { turnId: "turn-1", itemId: "message-2", text: "turn final", completed: true },
       ]);
-      yield* Effect.yieldNow;
       yield* TestClock.adjust("50 millis");
-      yield* Effect.yieldNow;
-      assert.equal((yield* Ref.get(updates)).length, 2);
+      assert.equal((yield* Ref.get(updates)).length, 5);
     }),
   );
 });

@@ -63,7 +63,7 @@ export function ComposerContextPermissions(props: {
         </TooltipTrigger>
         <TooltipPopup>Permissions{shortcutLabel ? ` · ${shortcutLabel}` : null}</TooltipPopup>
       </Tooltip>
-      <MenuPopup side="top" align="end" {...composerMenuProps}>
+      <MenuPopup align="start" {...composerMenuProps}>
         <ComposerPermissionsSection
           runtimeMode={mode}
           runtimeModeOptions={options}

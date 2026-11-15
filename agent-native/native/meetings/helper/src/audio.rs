@@ -11,6 +11,7 @@ use std::io::BufWriter;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type Event = Arc<dyn Fn(Value) + Send + Sync>;
@@ -143,6 +144,53 @@ impl Drop for CreatedFiles {
     }
 }
 
+/// How long a live capture may deliver no frames before it is reported as stalled, and how often
+/// the watchdog looks. A ScreenCaptureKit stream produces frames continuously while it is healthy
+/// (silence included), so a gap this long means the stream itself stopped, not that the room was quiet.
+const STALL_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const STALL_THRESHOLD: Duration = Duration::from_secs(12);
+
+/// Report a capture whose stream stopped delivering frames instead of recording silence forever.
+///
+/// macOS stops an `SCStream` without an error the app can observe (system sleep, display or audio
+/// device changes, permission churn). Nothing else in the helper notices: the recording looks alive,
+/// the dock's meter stops, and the meeting is lost with no reason anywhere. This turns that silence
+/// into one honest `capture.audio.stalled` notification, which the app shows as a recoverable
+/// failure. It re-arms after each report, so a long stall is reported once per threshold, not once
+/// per check.
+fn spawn_stall_watch(mut stalls: macos::CaptureStalls, event: Event) {
+    thread::spawn(move || {
+        let mut last = stalls.total();
+        let mut quiet_since = Instant::now();
+        loop {
+            thread::sleep(STALL_CHECK_INTERVAL);
+            let current = stalls.total();
+            if current.1 {
+                return;
+            }
+            if current.0 != last.0 {
+                last = current;
+                quiet_since = Instant::now();
+                continue;
+            }
+            let quiet = quiet_since.elapsed();
+            if quiet < STALL_THRESHOLD {
+                continue;
+            }
+            eprintln!(
+                "[meeting-audio] capture stalled: no audio frames for {}s; reporting capture.audio.stalled",
+                quiet.as_secs()
+            );
+            event(json!({
+                "jsonrpc":"2.0",
+                "method":"capture.audio.stalled",
+                "params":{"silentSeconds": quiet.as_secs()},
+            }));
+            quiet_since = Instant::now();
+        }
+    });
+}
+
 fn create_file(path: &Path) -> Result<File, String> {
     OpenOptions::new()
         .write(true)
@@ -269,6 +317,7 @@ pub(crate) fn start(
         };
         let mic_producer = producer.clone();
         let sys_producer = producer.clone();
+        let stall_event = event.clone();
         let on_level = Arc::new(move |level: f32, source: &'static str| {
             event(
                 json!({"jsonrpc":"2.0","method":"capture.audio.level","params":{"source":level_source(source),"level":level}}),
@@ -290,6 +339,7 @@ pub(crate) fn start(
             })),
             on_level,
         )?;
+        spawn_stall_watch(stream.stalls(), stall_event);
         Ok(Capture::Real(RealCapture {
             stream,
             producer,

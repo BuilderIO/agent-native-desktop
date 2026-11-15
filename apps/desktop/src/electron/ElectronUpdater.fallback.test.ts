@@ -1,7 +1,7 @@
 // The install fallback must drive the updater that staged the download: on installed 0.2.426 the
 // built-in Electron updater had nothing pending and threw "No update available, can't quit and
 // install" while electron-updater held the staged 0.2.427.
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
 import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
 

@@ -52,19 +52,19 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
-import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+
+function threadRouteTargetKey(target: ThreadRouteTarget | null) {
+  if (!target) return null;
+  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
+}
 
 const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) => {
   const bridge = window.desktopBridge?.preview;
   if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
   return bridge.getPreviewConfig(environmentId, profileId);
 };
-
-function threadRouteTargetKey(target: ThreadRouteTarget | null) {
-  if (!target) return null;
-  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
-}
 
 function ChatRouteLayout() {
   const navigate = useNavigate();

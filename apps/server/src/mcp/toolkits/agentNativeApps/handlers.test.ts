@@ -540,10 +540,11 @@ describe("app tool discovery", () => {
       (call) =>
         Effect.gen(function* () {
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const query = "  ARCHIVE   rules ";
             const result = yield* call(
               name,
-              name === "agent_native_tool_search" ? { query } : { app: "calendar", query },
+              name === "agent_native_tool_search"
+                ? { query: "  ARCHIVE   rules " }
+                : { app: "calendar", query: "  ARCHIVE   rules " },
             );
             expect(result.isError).toBe(false);
             const payload = result.structuredContent as { tools?: unknown; results?: unknown };
@@ -560,10 +561,11 @@ describe("app tool discovery", () => {
             [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
           );
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const query = "archive absent";
             const miss = yield* call(
               name,
-              name === "agent_native_tool_search" ? { query } : { app: "calendar", query },
+              name === "agent_native_tool_search"
+                ? { query: "archive absent" }
+                : { app: "calendar", query: "archive absent" },
             );
             expect(miss.isError).toBe(false);
             const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
@@ -954,7 +956,7 @@ describe("app tools in a thread that belongs to an app", () => {
     run([], (call, invocations) =>
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", {}).pipe(Effect.flip);
-        expect((result as { _tag?: string })._tag).toBe("InvalidParams");
+        expect(result).toBeInstanceOf(McpSchema.InvalidParams);
         expect(invocations).toHaveLength(0);
       }),
     ),

@@ -428,6 +428,7 @@ export function describeAppTool(
     const wrote =
       resultStatus === "ok" ||
       (resultStatus == null &&
+        output != null &&
         status === "completed" &&
         appToolOutcome(output, status) !== "App action failed");
     const action =

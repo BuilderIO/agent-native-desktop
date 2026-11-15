@@ -9,6 +9,7 @@
       "types": "./index.ts",
       "import": "./index.ts"
     },
+    "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
     "./appShortcuts": "./appShortcuts.ts",
     "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
@@ -20,7 +21,7 @@
     "./voice/pill": "./voice/VoicePill.tsx"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {

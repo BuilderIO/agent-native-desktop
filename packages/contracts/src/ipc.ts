@@ -105,12 +105,16 @@ export const DesktopUpdateChannelSchema = Schema.Literals(["latest", "nightly"])
 export const DesktopAppStageLabelSchema = Schema.Literals(["Alpha", "Beta", "Dev", "Nightly"]);
 
 export interface DesktopAppBranding {
+  version?: string;
+  builtAt?: string;
   baseName: string;
   stageLabel: DesktopAppStageLabel;
   displayName: string;
 }
 
 export const DesktopAppBrandingSchema = Schema.Struct({
+  version: Schema.optionalKey(Schema.String),
+  builtAt: Schema.optionalKey(Schema.String),
   baseName: Schema.String,
   stageLabel: DesktopAppStageLabelSchema,
   displayName: Schema.String,

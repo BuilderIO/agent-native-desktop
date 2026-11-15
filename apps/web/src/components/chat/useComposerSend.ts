@@ -1,3 +1,4 @@
+import { routeWorkspaceAppIntent } from "@agent-native/shell";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -81,12 +82,12 @@ import {
   filterTerminalContextsWithText,
   type TerminalContextDraft,
 } from "../../lib/terminalContext";
-import { appViewContextForSend } from "../../lib/appViewContext";
 import {
   collectInlineContextIds,
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
+import { appViewContextForSend } from "../../lib/appViewContext";
 import {
   buildMessageContext,
   previewAnnotationContextReference,
@@ -384,6 +385,7 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
+    source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -529,7 +531,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setComposerDraftPrompt(composerDraftTarget, "");
         composerRef.current?.resetCursorState();
       }
-      return;
+      return started;
     }
     if (answeringQuestion) {
       if (directAnnotation) {
@@ -766,7 +768,11 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
-    const appView = appViewContextForSend(promptForSend);
+    const routedView =
+      source === "composer" && submissionIntent === "foreground" && !directAnnotation
+        ? routeWorkspaceAppIntent(promptForSend, environmentId)
+        : null;
+    const appView = appViewContextForSend(promptForSend, routedView);
     const sendSnapshot = snapshotComposerSend({
       prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,
@@ -1041,7 +1047,7 @@ export function useComposerSend(input: ComposerSendInput) {
           clearComposerDraftContent(composerDraftTarget);
           composerRef.current?.resetCursorState();
         }
-        return;
+        return sent;
       }
       const declined =
         !changedBeforeDecline &&
@@ -1488,6 +1494,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       if (!sendQueuesBehindSetup) resetLocalDispatch();
     }
+    return turnStartSucceeded;
   };
 
   const onSendLatest = useStableCallback(onSend);

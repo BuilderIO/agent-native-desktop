@@ -350,9 +350,11 @@ describe("ClaudeAdapterV2 native resume history", () => {
 
 describe("ClaudeAdapterV2 runtime query policy", () => {
   it.each([
-    "-- --thinking-display omitted",
-    "--thinking-display summarized -- --thinking-display omitted",
-  ])("does not treat operands after -- as SDK flags: %s", (launchArgs) => {
+    ["", undefined],
+    ["-- --thinking-display omitted", undefined],
+    ["--thinking-display summarized -- --thinking-display omitted", "summarized"],
+    ["--thinking-display omitted", "omitted"],
+  ])("keeps partial streaming without forcing thinking display: %s", (launchArgs, display) => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "thinking-thread",
@@ -362,8 +364,10 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       disallowedTools: ["Bash", "mcp__claude_ai_Gmail__*"],
     });
     assert.deepEqual(options.disallowedTools, ["Bash", "mcp__claude_ai_Gmail__*"]);
-    assert.deepEqual(options.thinking, { type: "adaptive", display: "summarized" });
-    assert.equal(options.extraArgs?.["thinking-display"], "summarized");
+    assert.isTrue(options.includePartialMessages);
+    assert.isUndefined(options.thinking);
+    assert.equal(options.extraArgs?.["thinking-display"], display);
+    assert.isUndefined(options.settings);
   });
 
   it.each([
@@ -836,7 +840,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       sdkSettings: { env: { ANTHROPIC_API_KEY: "secret-settings-key" } },
     });
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
-    assert.deepEqual(logged.settingKeys, ["env", "showThinkingSummaries"]);
+    assert.deepEqual(logged.settingKeys, ["env"]);
     assert.notInclude(JSON.stringify(logged), "secret-settings-key");
   });
 });
@@ -1359,7 +1363,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
       assert.isTrue(Exit.isSuccess(exit));
       assert.deepInclude(opened[0]!.settings, {
         skillOverrides: { lint: "off" },
-        showThinkingSummaries: true,
+        showThinkingSummaries: false,
       });
       assert.isUndefined(opened[0]!.extraArgs?.["settings"]);
     }).pipe(
@@ -9754,7 +9758,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("reports the settings directory of a reused Claude query", () =>
+  it.effect("reuses Claude with fresh app context and the original settings directory", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -9779,8 +9783,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         [1, first],
         [2, second],
       ] as const) {
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
+        yield* harness.runtime.startTurn({
+          ...makeClaudeTestTurnInput({
             threadId: harness.threadId,
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
@@ -9793,9 +9797,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               cwd,
             }),
           }),
-        );
+          workspaceApps: `Calendar context ${ordinal}`,
+        });
         if (ordinal === 1) firstOptions = harness.getOpenedOptions();
         else assert.strictEqual(harness.getOpenedOptions(), firstOptions);
+        assert.include(
+          JSON.stringify(harness.offeredMessages.at(-1)?.message.content),
+          `Calendar context ${ordinal}`,
+        );
         yield* Queue.offer(
           harness.sdkMessages,
           usageSnapshotFrame(
@@ -11006,7 +11015,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 tools: { type: "preset", preset: "claude_code" },
                 permissionMode: "bypassPermissions",
                 allowDangerouslySkipPermissions: true,
-                settings: { showThinkingSummaries: true },
                 sessionId: WAKE_NATIVE_SESSION,
               },
             },

@@ -1,3 +1,5 @@
+import { DESKTOP_UPDATE_IDLE_PATH } from "@t3tools/contracts";
+import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
 import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
@@ -322,6 +324,40 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
       }, traceRelayRequest),
     );
   }),
+);
+
+const desktopUpdateIdleRoute = (method: "POST" | "DELETE") =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+      return HttpRouter.add(
+        method,
+        DESKTOP_UPDATE_IDLE_PATH,
+        Effect.gen(function* () {
+          yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+          const config = yield* ServerConfig.ServerConfig;
+          if (config.mode !== "desktop") return HttpServerResponse.empty({ status: 404 });
+
+          if (method === "DELETE") {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            yield* safety.cancel(request.headers["x-t3-update-token"] ?? "");
+            return HttpServerResponse.empty({ status: 204 });
+          }
+          return HttpServerResponse.jsonUnsafe({ token: yield* safety.prepare });
+        }).pipe(
+          Effect.catchTags({
+            EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+            EnvironmentInternalError: HttpServerRespondable.toResponse,
+            EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+          }),
+        ),
+      );
+    }),
+  );
+
+export const layerDesktopUpdateIdleRoute = Layer.merge(
+  desktopUpdateIdleRoute("POST"),
+  desktopUpdateIdleRoute("DELETE"),
 );
 
 class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceRecordsError>()(

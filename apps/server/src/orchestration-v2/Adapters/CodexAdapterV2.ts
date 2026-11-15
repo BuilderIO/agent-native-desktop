@@ -1483,11 +1483,11 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-      ...input.connectorOverrides,
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
         : { [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId }),
+      ...input.connectorOverrides,
       ...(t3Server === undefined
         ? {}
         : {
@@ -1641,15 +1641,16 @@ export function makeCodexAppServerProtocolLogger(input: {
     return undefined;
   }
 
-  const routeThread = makeCodexProtocolThreadRouter();
   const tokens = new Map<
     string,
     { threadId: string; turnId: string; firstAtMs: number; lastAtMs: number }
   >();
   // Streaming callbacks share the protocol span; persist two timestamps, never token contents.
+  const routeThread = makeCodexProtocolThreadRouter();
   return Effect.fnUntraced(function* (
     event: Parameters<NonNullable<CodexClient.CodexAppServerClientOptions["logger"]>>[0],
   ) {
+    const threadId = event.stage === "decoded" ? routeThread(event.direction, event.payload) : null;
     if (
       event.direction === "incoming" &&
       event.stage === "decoded" &&
@@ -1695,14 +1696,13 @@ export function makeCodexAppServerProtocolLogger(input: {
                   providerSessionId: input.providerSessionId,
                   event: timing,
                 },
-                routeThread(event.direction, event.payload),
+                threadId,
               )
               .pipe(Effect.ignore);
         }
       }
     }
     if (!shouldPersistProviderEvent("native", event)) return;
-    const threadId = event.stage === "decoded" ? routeThread(event.direction, event.payload) : null;
     yield* nativeEventLogger
       .write(
         {
@@ -2011,10 +2011,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }),
           ),
         );
-        const events = yield* Queue.unbounded<
-          ProviderAdapter.ProviderAdapterV2Event,
-          ProviderAdapter.ProviderAdapterEventStreamError
-        >();
         const readConnectorOverrides = Effect.fn("CodexAdapterV2.readConnectorOverrides")(
           function* () {
             const preference = yield* connectorPreference;
@@ -2053,6 +2049,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             return codexConnectorOverrides(preference, apps);
           },
         );
+        const events = yield* Queue.unbounded<
+          ProviderAdapter.ProviderAdapterV2Event,
+          ProviderAdapter.ProviderAdapterEventStreamError
+        >();
         const initialized = yield* Ref.make(false);
         // After a timeout the session is retiring; waiters must not re-send to the hung app-server.
         const initializeTimeout = yield* Ref.make<

@@ -131,7 +131,7 @@ export function mergeShellSnapshotProjects(
 
 export function applyShellStreamEvent(
   snapshot: OrchestrationV2ShellSnapshot,
-  event: ShellStreamEvent,
+  event: ShellStreamEvent | ShellAppApprovalsEvent,
 ): OrchestrationV2ShellSnapshot {
   if (event.kind === "thread.app-approvals" || event.kind === "app-approvals.snapshot") {
     const updates = new Map(
@@ -249,6 +249,12 @@ export type ShellStreamEvent =
       OrchestrationV2ShellStreamItem,
       { readonly kind: "thread.app-approvals" | "app-approvals.snapshot" }
     >;
+
+/** Unsequenced items that overlay pending app approvals on the shell. */
+export type ShellAppApprovalsEvent = Extract<
+  OrchestrationV2ShellStreamItem,
+  { readonly kind: "thread.app-approvals" | "app-approvals.snapshot" }
+>;
 
 /** Apply ordered deltas with one index and at most one new array per collection. */
 export function applyShellStreamEvents(

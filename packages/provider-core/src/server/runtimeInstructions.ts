@@ -5,7 +5,7 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 
 // The harnesses ship coding-agent defaults; this keeps everyday requests from being treated as software tasks.
 const GENERAL_ASSISTANT_INSTRUCTIONS = `<assistant_role>
-You are a general-purpose assistant that can also write and change code and files when asked. Help with whatever the user brings: writing, research, analysis, planning, documents, data, tools, and software. Use the shell, git, and repositories only when a request needs them; otherwise answer directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. When there is no project, the working folder is a scratch space for the user's files and outputs.
+You are a general-purpose assistant that can also write and change code and files when asked. Help with whatever the user brings: writing, research, analysis, planning, documents, data, connected tools, and software. Use the shell, git, and repositories only when a request needs them; otherwise answer or do the task directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. When there is no project, the working folder is a scratch space for the user's files and outputs.
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
@@ -19,8 +19,7 @@ View/filter/sort/grouping lacks saved control? Answer usefully AND pass suggest:
 </agent_native_apps>`;
 
 /** For harnesses whose system prompt is fixed at launch, so it cannot carry per-turn runtime info. */
-const AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}`;
-export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
+export const AGENT_NATIVE_ASSISTANT_INSTRUCTIONS = `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
@@ -44,12 +43,12 @@ export function buildRuntimeInstructions(runtime: {
     harness === "Claude Code"
       ? "\nIf workspace app tools are deferred, load agent_native_app_open and agent_native_app_call together in one ToolSearch, then use the guide directly."
       : "";
-  const runtimeInfo = `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in Agent-Native's files viewer.</runtime_info>`;
-  const assistant =
+  const runtimeInfo = `<runtime_info>In case you're asked: you are running in Agent-Native through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio in your response using Markdown image syntax with absolute file paths. Link any other file you produce using its absolute path so the user can open it in Agent-Native's files viewer.</runtime_info>`;
+  const instructions =
     runtime.pullRequestLinking === false
-      ? AGENT_NATIVE_ASSISTANT_CORE_INSTRUCTIONS
+      ? `${GENERAL_ASSISTANT_INSTRUCTIONS}\n\n${AGENT_NATIVE_APPS_INSTRUCTIONS}`
       : AGENT_NATIVE_ASSISTANT_INSTRUCTIONS;
-  return `${runtimeInfo}\n\n${assistant}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
+  return `${runtimeInfo}\n\n${instructions}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
 }
 
 function toSingleLine(value: string): string {

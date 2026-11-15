@@ -18,6 +18,17 @@ const selection = (
 });
 
 describe("compileClaudeModelSelection", () => {
+  it("defaults Haiku to low effort while preserving explicit reasoning choices", () => {
+    expect(compileClaudeModelSelection(selection("claude-haiku-5-5", [])).effort).toBe("low");
+    for (const effort of ["medium", "high", "xhigh", "max"]) {
+      expect(
+        compileClaudeModelSelection(
+          selection("claude-haiku-5-5", [{ id: "effort", value: effort }]),
+        ).effort,
+      ).toBe(effort);
+    }
+  });
+
   it("compiles context, effort, and settings together", () => {
     expect(
       compileClaudeModelSelection(

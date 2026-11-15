@@ -22,7 +22,13 @@ export const UPSTREAM_PATTERNS = [
 export const INTERNAL_IDENTIFIER_PATTERN = /\bt3code\b/i;
 
 /** Anything we do own: a hit mentioning our own org or product is not a leak. */
-export const OWN_MARKERS = [/BuilderIO\/agent-native/i, /agent-native-desktop/i, /Agent-Native/];
+export const OWN_MARKERS = [
+  /BuilderIO\/agent-native/i,
+  /agent-native-desktop/i,
+  /Agent-Native/,
+  // The bundled open-source license list must name upstream: its MIT license requires the attribution.
+  /"noticeText":/,
+];
 
 const SKIP_DIRECTORIES = new Set([".git", "node_modules", ".cache"]);
 
@@ -33,7 +39,10 @@ export const findLeaks = (text, file = "") => {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const trimmed = line.trim().slice(0, 400);
-    if (UPSTREAM_PATTERNS.some((entry) => entry.pattern.test(line))) {
+    const hits = UPSTREAM_PATTERNS.filter((entry) => entry.pattern.test(line));
+    // A dependency patch's provenance note is a code comment (bundled diffs keep their "+"), never shown to a user.
+    const comment = /^\+?\s*(?:\/\/|\/\*|\*)/.test(line);
+    if (hits.some((entry) => !(comment && entry.name === "product name"))) {
       // A line that also names our own project is our own attribution (allowlist entry, comparison, migration note).
       leaks.push({ file, line: trimmed, own: OWN_MARKERS.some((marker) => marker.test(line)) });
       continue;
