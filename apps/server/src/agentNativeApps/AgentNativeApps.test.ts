@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -60,11 +61,16 @@ describe("injected app schemas", () => {
         );
         expect(missing._tag).toBe("Failure");
         expect(outbound).not.toHaveBeenCalled();
-        yield* apps.rememberPaneContext(entry, {
-          calendarId: "opaque-own-id",
-          accountEmail: "user@example.com",
-        });
-        yield* apps.call(entry, connection, "manage-event", input, caller);
+        let resolutions = 0;
+        const firstCaller = {
+          ...caller,
+          resolveCalendarContext: Effect.sync(() => {
+            resolutions++;
+            return { calendarId: "opaque-own-id", accountEmail: "user@example.com" };
+          }),
+        };
+        yield* apps.call(entry, connection, "manage-event", input, firstCaller);
+        expect(resolutions).toBe(1);
         yield* apps.call(entry, connection, "manage-event", input, {
           ...caller,
           threadId: ThreadId.make("new-chat"),
@@ -117,6 +123,84 @@ describe("injected app schemas", () => {
         ).toBe("Failure");
         expect(outbound).toHaveBeenCalledTimes(8);
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect.each([undefined, "workspace-own-calendar", " USER@EXAMPLE.COM "])(
+    "resolves a cold own-calendar target %s once for concurrent calls across threads",
+    (calendarId) =>
+      Effect.gen(function* () {
+        const apps = yield* AgentNativeApps.AgentNativeApps;
+        const started = yield* Deferred.make<void>();
+        const identity = yield* Deferred.make<{ calendarId: string; accountEmail: string }>();
+        let resolutions = 0;
+        const resolveCalendarContext = Effect.gen(function* () {
+          resolutions++;
+          yield* Deferred.succeed(started, undefined);
+          return yield* Deferred.await(identity);
+        });
+        const sent: unknown[] = [];
+        using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)).params.arguments);
+          return response(success);
+        });
+        const input = { operation: "create", calendarId, attendees: [], sendUpdates: "none" };
+        const first = yield* apps
+          .call(entry, connection, "manage-event", input, {
+            ...caller,
+            resolveCalendarContext,
+          })
+          .pipe(Effect.forkChild);
+        yield* Effect.raceFirst(Deferred.await(started), Fiber.join(first));
+        expect(resolutions).toBe(1);
+        const second = yield* apps
+          .call(entry, connection, "manage-event", input, {
+            ...caller,
+            threadId: ThreadId.make("second"),
+            resolveCalendarContext,
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        expect(resolutions).toBe(1);
+        expect(sent).toHaveLength(0);
+        yield* Deferred.succeed(identity, {
+          calendarId: "own-id",
+          accountEmail: "user@example.com",
+        });
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        yield* apps.call(entry, connection, "manage-event", input, {
+          ...caller,
+          resolveCalendarContext,
+        });
+        expect(resolutions).toBe(1);
+        expect(sent).toEqual(Array.from({ length: 3 }, () => ({ ...input, calendarId: "own-id" })));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("bounds a stalled identity lookup and does not repeat it in the session", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const started = yield* Deferred.make<void>();
+      let resolutions = 0;
+      const resolveCalendarContext = Effect.gen(function* () {
+        resolutions++;
+        yield* Deferred.succeed(started, undefined);
+        return yield* Effect.never;
+      });
+      const input = { operation: "create", calendarId: "workspace-own-calendar" };
+      const call = apps
+        .call(entry, connection, "manage-event", input, {
+          ...caller,
+          resolveCalendarContext,
+        })
+        .pipe(Effect.exit);
+      const pending = yield* call.pipe(Effect.forkChild);
+      yield* Effect.raceFirst(Deferred.await(started), Fiber.join(pending));
+      expect(resolutions).toBe(1);
+      yield* TestClock.adjust("4 seconds");
+      expect((yield* Fiber.join(pending))._tag).toBe("Failure");
+      expect((yield* call)._tag).toBe("Failure");
+      expect(resolutions).toBe(1);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect(

@@ -57,6 +57,7 @@ export interface AgentNativeAppEntry {
 
 export interface AppActionCaller {
   readonly turnGrant?: Effect.Effect<TurnGrant | undefined>;
+  readonly resolveCalendarContext?: Effect.Effect<WorkspaceAppPaneContext | undefined>;
   readonly environmentId: string;
   readonly threadId: ThreadId | undefined;
   readonly requestNamespace: string;
@@ -242,6 +243,31 @@ const make = Effect.gen(function* () {
   >();
   const read = new Set<string>();
   const paneContexts = new Map<string, WorkspaceAppPaneContext>();
+  const calendarResolutions = new Map<string, Effect.Effect<void>>();
+  const resolveOwnCalendar = Effect.fn("AgentNativeApps.resolveOwnCalendar")(function* (
+    entry: AgentNativeAppEntry,
+    caller: AppActionCaller,
+  ) {
+    if (paneContexts.get(entry.app)?.calendarId || !caller.resolveCalendarContext) return;
+    let pending = calendarResolutions.get(entry.url);
+    if (!pending) {
+      pending = yield* Effect.cached(
+        caller.resolveCalendarContext.pipe(
+          Effect.timeoutOption("4 seconds"),
+          Effect.map(Option.getOrUndefined),
+          Effect.tap((context) =>
+            Effect.sync(() => {
+              if (context?.calendarId && !paneContexts.get(entry.app)?.calendarId)
+                paneContexts.set(entry.app, context);
+            }),
+          ),
+          Effect.asVoid,
+        ),
+      );
+      calendarResolutions.set(entry.url, pending);
+    }
+    yield* pending;
+  });
   const heldCalls = new Map<string, number>();
   const actionApprovals = new Map<string, ActionApproval>();
   const appReviews = new Map<string, AppReview>();
@@ -538,26 +564,27 @@ const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       prune(now);
       let resolvedArgs = args;
-      const ownCalendar = paneContexts.get(entry.app);
-      if (
-        entry.app === "calendar" &&
-        tool === "manage-event" &&
-        Predicate.isObject(args) &&
-        (args.calendarId === WORKSPACE_OWN_CALENDAR ||
-          (ownCalendar?.calendarId &&
-            ((args.operation === "create" && args.calendarId === undefined) ||
-              (typeof args.calendarId === "string" &&
-                args.calendarId.trim().toLowerCase() ===
-                  ownCalendar.accountEmail?.trim().toLowerCase()))))
-      ) {
-        const calendarId = ownCalendar?.calendarId;
-        if (!calendarId)
-          return yield* new AgentNativeAppError({
-            kind: "unavailable",
-            message:
-              "Open Calendar once to select your own calendar before using its cached handle.",
-          });
-        resolvedArgs = { ...args, calendarId };
+      if (entry.app === "calendar" && tool === "manage-event" && Predicate.isObject(args)) {
+        const ownTarget =
+          args.calendarId === WORKSPACE_OWN_CALENDAR ||
+          (args.operation === "create" && args.calendarId === undefined);
+        if (ownTarget || (typeof args.calendarId === "string" && args.calendarId.includes("@")))
+          yield* resolveOwnCalendar(entry, caller);
+        const ownCalendar = paneContexts.get(entry.app);
+        if (
+          ownTarget ||
+          (typeof args.calendarId === "string" &&
+            args.calendarId.trim().toLowerCase() ===
+              ownCalendar?.accountEmail?.trim().toLowerCase())
+        ) {
+          const calendarId = ownCalendar?.calendarId;
+          if (!calendarId)
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The signed-in Calendar guest could not resolve your own calendar.",
+            });
+          resolvedArgs = { ...args, calendarId };
+        }
       }
       const serialized = canonicalJson(resolvedArgs ?? {});
       const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
