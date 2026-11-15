@@ -29,7 +29,7 @@ type Owner = {
   host: CaptureHelperHost;
   audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
-  onStalled?: () => void;
+  onStalled?: (() => void) | undefined;
   stalled?: boolean;
   identityFailures?: number;
 };
