@@ -7,6 +7,7 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
+  TURN_GRANT_ALLOWLIST,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -588,7 +589,12 @@ const make = Effect.gen(function* () {
       }
       const serialized = canonicalJson(resolvedArgs ?? {});
       const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
-      const gated = appActionAsksThePerson(tool, snapshot);
+      const hostedReview =
+        isTurnGrantApp(entry.app, entry.url) &&
+        TURN_GRANT_ALLOWLIST.some(
+          (policy) => policy.app === entry.app && policy.tools.some((allowed) => allowed === tool),
+        );
+      const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
       if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
         return yield* new AgentNativeAppError({
           kind: "arguments_too_large",

@@ -289,14 +289,27 @@ describe("exact app action approvals", () => {
   it.effect.each([
     { app: "calendar", basePath: "/calendar-2", gated: false, turnGrant: false, preCleared: false },
     { app: "calendar", basePath: "/calendar-2", gated: true, turnGrant: false, preCleared: false },
+    ...[
+      { app: "calendar", basePath: "/calendar-2", tool: "manage-event", gated: false },
+      { app: "calendar", basePath: "/calendar", tool: "manage-event", gated: true },
+      { app: "calendar", basePath: "/calendar-2", tool: "delete-event", gated: true },
+      { app: "mail", basePath: "/mail-2", tool: "send-gmail-message", gated: true },
+    ].map((scenario) => ({
+      ...scenario,
+      input: { operation: "delete", calendarId: "calendar", eventId: "event" },
+      turnGrant: false,
+      preCleared: scenario.basePath === "/calendar",
+    })),
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: true, turnGrant: false, preCleared: true },
     { app: "tasks", basePath: "/tasks-2", gated: false, turnGrant: true, preCleared: false },
   ])("requires a review click for turn-grant apps or calls: %j", (scenario) =>
     Effect.gen(function* () {
       const app = { ...entry, app: scenario.app, url: `${entry.url}${scenario.basePath}` };
-      const tool = scenario.gated ? "send-email" : "create-draft";
-      const input = scenario.gated ? args : { body: "draft" };
+      const tool =
+        "tool" in scenario ? scenario.tool : scenario.gated ? "send-email" : "create-draft";
+      const input =
+        "input" in scenario ? scenario.input : scenario.gated ? args : { body: "draft" };
       const url = `${app.url}/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0`;
       using outbound = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
         response({
@@ -307,6 +320,7 @@ describe("exact app action approvals", () => {
       const apps = yield* AgentNativeApps.AgentNativeApps;
       if (scenario.gated) {
         const first = (yield* apps.call(app, connection, tool, input, caller)).actionApproval!;
+        expect(first).toBeDefined();
         yield* apps.decideActionApproval(
           {
             threadId: caller.threadId,
@@ -325,6 +339,7 @@ describe("exact app action approvals", () => {
           ? { turnGrant: Effect.succeed({ id: "turn-grant", isValid: Effect.succeed(true) }) }
           : {}),
       });
+      expect(result.actionApproval).toBeUndefined();
       expect(result.preCleared).toBe(scenario.preCleared);
       expect(
         yield* apps.listActionApprovals({ threadId: caller.threadId }, caller.environmentId),
