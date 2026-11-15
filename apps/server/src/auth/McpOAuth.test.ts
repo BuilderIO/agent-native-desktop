@@ -23,6 +23,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as CloudLink from "../cloud/CloudLink.ts";
 import * as ServerConfig from "../config.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
@@ -654,7 +655,7 @@ it.effect(
       const onTunnel = yield* handoff("box.example.ts.net");
       const hosted = new URL(onTunnel.location);
       expect(`${hosted.origin}${hosted.pathname}`).toBe(
-        "https://labs.agent-native.com/approve-agent",
+        `${new URL(DEFAULT_HOSTED_APP_URL).origin}/approve-agent`,
       );
       expect(hosted.searchParams.get("environment")).toEqual(expect.any(String));
       hosted.searchParams.delete("environment");

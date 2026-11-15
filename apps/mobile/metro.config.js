@@ -38,6 +38,22 @@ config.resolver = {
   },
 };
 
+// @agent-native/core loads analytics and replay libraries only as optional peers the phone app does not
+// ship, so a module it cannot find resolves to nothing instead of stopping the bundle.
+const coreSegment = `${path.sep}@agent-native${path.sep}core${path.sep}`;
+const resolveFromParent = config.resolver?.resolveRequest;
+config.resolver = {
+  ...config.resolver,
+  resolveRequest: (context, moduleName, platform) => {
+    try {
+      return (resolveFromParent ?? context.resolveRequest)(context, moduleName, platform);
+    } catch (error) {
+      if (context.originModulePath.includes(coreSegment)) return { type: "empty" };
+      throw error;
+    }
+  },
+};
+
 async function writeFileIfChanged(filePath, contents) {
   try {
     if ((await fs.promises.readFile(filePath, "utf8")) === contents) return;

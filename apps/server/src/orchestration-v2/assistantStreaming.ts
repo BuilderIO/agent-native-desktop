@@ -199,10 +199,10 @@ export function makeAssistantStreamingFilter(
         });
         return null;
       };
-      if (previous && now - previous.at < 400) return hold();
       const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
       const boundary = readyBoundary(scan);
       const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
+      if (previous && now - previous.at < 400 && !ready.startsWith(delivered)) return hold(scan);
       // An idle delivery may already show more than the next boundary; never shrink it. A
       // provider rewrite or truncation is not a prefix and replaces it.
       if (delivered.startsWith(ready)) return hold(scan);

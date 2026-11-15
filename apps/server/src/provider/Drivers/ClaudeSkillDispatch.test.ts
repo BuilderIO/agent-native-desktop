@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { planClaudeSkillDispatch, type ClaudeSkillTarget } from "./ClaudeSkillDispatch.ts";
+import {
+  hasClaudeSkillMention,
+  planClaudeSkillDispatch,
+  type ClaudeSkillTarget,
+} from "./ClaudeSkillDispatch.ts";
 
 const skillPath = (name: string) => `/home/me/.claude/skills/${name}/SKILL.md`;
 
@@ -14,6 +18,9 @@ describe("planClaudeSkillDispatch", () => {
   it("leaves a prompt without a known skill untouched", () => {
     expect(planClaudeSkillDispatch("fix the build", SKILLS)).toBeUndefined();
     expect(planClaudeSkillDispatch("echo $HOME then $unknown", SKILLS)).toBeUndefined();
+    expect(hasClaudeSkillMention("fix the build")).toBe(false);
+    expect(hasClaudeSkillMention("pay $20 tomorrow")).toBe(false);
+    expect(hasClaudeSkillMention("echo $HOME then $unknown")).toBe(true);
   });
 
   it("keeps the whole request ahead of a mid-prompt slash command", () => {
@@ -39,6 +46,7 @@ describe("planClaudeSkillDispatch", () => {
 
   it("dispatches currency-prefixed mentions and preserves their source boundaries", () => {
     for (const symbol of ["€", "£", "¥", "₹", "₩", "₿", "𑿝"]) {
+      expect(hasClaudeSkillMention(`${symbol}review the diff`)).toBe(true);
       expect(
         planClaudeSkillDispatch(
           `${symbol}review the diff, then ${symbol}implement the fixes`,

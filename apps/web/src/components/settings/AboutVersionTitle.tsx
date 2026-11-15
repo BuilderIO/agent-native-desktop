@@ -1,4 +1,5 @@
-import { APP_VERSION } from "../../branding";
+import { formatBuildVersion } from "@t3tools/shared/buildVersion";
+import { APP_BUILT_AT, APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { InlineButton } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -28,9 +29,11 @@ export function AboutVersionTitle() {
               <InlineButton
                 tone="muted"
                 aria-label={`Copy version ${APP_VERSION}`}
-                onClick={() => copyToClipboard(APP_VERSION, undefined)}
+                onClick={() =>
+                  copyToClipboard(formatBuildVersion(APP_VERSION, APP_BUILT_AT), undefined)
+                }
               >
-                {APP_VERSION}
+                {formatBuildVersion(APP_VERSION, APP_BUILT_AT)}
               </InlineButton>
             }
           />

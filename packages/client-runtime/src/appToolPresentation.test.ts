@@ -59,14 +59,27 @@ describe("app tool presentation", () => {
       { app: "tasks", tool: "frobnicateWidgets" },
       "Tasks · Frobnicate widgets",
     ],
+    ...[undefined, null].map(
+      (output) =>
+        [
+          "agent_native_app_call",
+          { app: "calendar", tool: "manage-event", arguments: { operation: "create" } },
+          "Calendar · Manage event",
+          output,
+          "completed",
+        ] as const,
+    ),
     ["agent_native_app_call", null, "App · App action"],
     ["agent_native_app_call", { app: "tasks", tool: "constructor" }, "Tasks · Constructor"],
     ["agent_native_app_open", { app: { secret: "hidden" } }, "App · Showed app"],
     ["agent_native_tool_search", { query: '{"secret":"hidden"}' }, "Searched app tools"],
     ["agent_native_tool_search", { query: { secret: "hidden" } }, "Searched app tools"],
-  ])("describes %s from arguments", (name, input, title) => {
-    expect(describeAppTool(name, input)?.title).toBe(title);
-  });
+  ] as const)(
+    "describes %s from arguments",
+    (name, input, title, output?: unknown, status?: string) => {
+      expect(describeAppTool(name, input, output, status)?.title).toBe(title);
+    },
+  );
 
   it.each([
     [{ status: "ok" }, "Done"],

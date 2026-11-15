@@ -257,6 +257,29 @@ pub(crate) mod macos {
     pub(crate) struct RawSckAudioCapture {
         stream: SCStream,
         cancelled: Arc<AtomicBool>,
+        ticks: Arc<Vec<Arc<AtomicU32>>>,
+    }
+
+    /// Liveness of the capture's frame delivery, for the stall watchdog.
+    ///
+    /// macOS stops an `SCStream` without an error the app can see (system sleep, a display or
+    /// audio-device change, permission churn). The stream object stays alive and delivers nothing,
+    /// so without this a meeting records silence forever and the dock just stops moving.
+    pub(crate) struct CaptureStalls {
+        ticks: Arc<Vec<Arc<AtomicU32>>>,
+        cancelled: Arc<AtomicBool>,
+    }
+
+    impl CaptureStalls {
+        /// Total frames delivered on every track, and whether the capture was stopped underneath us.
+        pub(crate) fn total(&self) -> (u64, bool) {
+            let total = self
+                .ticks
+                .iter()
+                .map(|tick| u64::from(tick.load(Ordering::Relaxed)))
+                .sum();
+            (total, self.cancelled.load(Ordering::SeqCst))
+        }
     }
 
     // SAFETY: `SCStream` is `Send` (the crate marks it so); the atomic is
@@ -268,6 +291,13 @@ pub(crate) mod macos {
         pub(crate) fn stop(self) {
             if let Err(err) = self.stop_checked() {
                 eprintln!("[system-audio] bounded stop_capture: {err}");
+            }
+        }
+
+        pub(crate) fn stalls(&self) -> CaptureStalls {
+            CaptureStalls {
+                ticks: self.ticks.clone(),
+                cancelled: self.cancelled.clone(),
             }
         }
 
@@ -393,24 +423,29 @@ pub(crate) mod macos {
         }
 
         let cancelled = Arc::new(AtomicBool::new(false));
+        let mut ticks: Vec<Arc<AtomicU32>> = Vec::new();
         let mut stream = SCStream::new(&filter, &config);
         if let Some(on_samples) = on_system_samples {
+            let tick = Arc::new(AtomicU32::new(0));
+            ticks.push(tick.clone());
             let forwarder = RawAudioForwarder {
                 on_samples,
                 on_level: on_level.clone(),
                 cancelled: cancelled.clone(),
-                level_tick: Arc::new(AtomicU32::new(0)),
+                level_tick: tick,
                 output_type: SCStreamOutputType::Audio,
                 source: "system",
             };
             stream.add_output_handler(forwarder, SCStreamOutputType::Audio);
         }
         if let Some(on_samples) = on_mic_samples {
+            let tick = Arc::new(AtomicU32::new(0));
+            ticks.push(tick.clone());
             let forwarder = RawAudioForwarder {
                 on_samples,
                 on_level,
                 cancelled: cancelled.clone(),
-                level_tick: Arc::new(AtomicU32::new(0)),
+                level_tick: tick,
                 output_type: SCStreamOutputType::Microphone,
                 source: "mic",
             };
@@ -422,7 +457,11 @@ pub(crate) mod macos {
             return Err(format!("SCStream start_capture failed: {e:?}"));
         }
 
-        Ok(RawSckAudioCapture { stream, cancelled })
+        Ok(RawSckAudioCapture {
+            stream,
+            cancelled,
+            ticks: Arc::new(ticks),
+        })
     }
 
     #[cfg(feature = "tauri-host")]

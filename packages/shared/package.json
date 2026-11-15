@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./buildVersion": {
+      "types": "./src/buildVersion.ts",
+      "import": "./src/buildVersion.ts"
+    },
     "./appActionApproval": {
       "types": "./src/appActionApproval.ts",
       "import": "./src/appActionApproval.ts"

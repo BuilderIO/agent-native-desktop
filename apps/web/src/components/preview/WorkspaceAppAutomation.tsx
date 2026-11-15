@@ -32,7 +32,9 @@ export function WorkspaceAppAutomation({ environmentId }: { environmentId: Envir
             const input = decodeInput(request.input);
             const route = location.hash;
             response =
-              (input.toolDone && input.path === undefined) || route.includes(request.threadId)
+              input.operation === "readContext" ||
+              (input.toolDone && input.path === undefined) ||
+              route.includes(request.threadId)
                 ? input.operation === "mintTurnGrant"
                   ? await mintWorkspaceAppPaneTurnGrant(input)
                   : await readWorkspaceAppPane(input)

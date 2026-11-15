@@ -53,6 +53,7 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
+import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateContext.ts";
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
@@ -101,6 +102,7 @@ import {
 } from "./secret-grading.ts";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
+  "claude-haiku-5-5": "Haiku 5.5",
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-opus-5-5": "Opus 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
@@ -324,6 +326,7 @@ export const McpToolUseCase = Schema.Struct({
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
     workspaceApps: Schema.optional(Schema.Boolean),
+    workspaceDate: Schema.optional(Schema.String),
     appApproval: Schema.optional(Schema.Literals(appApprovalScenarios)),
     priorTurns: Schema.optional(
       Schema.Array(
@@ -550,18 +553,18 @@ const visibleT3Tools = (options: { readonly subagent?: boolean; readonly links?:
  * and browser access decide.
  */
 const claudeQueryOptions = (model: Model, device = true, browser = true) => {
-  // Older product refs ignore availability flags they do not support.
+  // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
-    readonly deviceToolsAvailable?: boolean;
     readonly browserToolsAvailable?: boolean;
+    readonly deviceToolsAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
     resume: false,
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
-    deviceToolsAvailable: device,
     browserToolsAvailable: browser,
+    deviceToolsAvailable: device,
   };
   return makeClaudeQueryOptions(input);
 };
@@ -908,11 +911,12 @@ const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
 
 export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   if (testCase.setup.workspaceApps) {
-    const guide = buildAppGuideContext(workspaceApps).text;
+    const date = testCase.setup.workspaceDate ?? "2026-11-12T20:00:00-08:00";
+    const guide = `${appDateContext(Date.parse(date), "America/Los_Angeles")}\n${buildAppGuideContext(workspaceApps).text}`;
     base = {
       ...base,
       system: base.codex ? base.system : [...base.system, text(guide)],
-      environment: { ...base.environment, date: "2026-11-12" },
+      environment: { ...base.environment, date: date.slice(0, 10) },
       nativeTools: [...base.nativeTools, providerGmailTool],
       t3: [...base.t3, providerGmailTool],
       deferred: [
@@ -995,7 +999,6 @@ const withAppApprovals = Effect.fn("evaluateMcpToolUse.withAppApprovals")(functi
     sample.priorResults.set(call, yield* appToolResult(call.tool, call.input, call.result));
   }
 });
-
 /** A `{"$sequence": [...]}` mock answers its nth call with the nth result, then repeats the last. */
 const nextMock = (sample: Sample, name: string, mock: unknown) => {
   if (!isRecord(mock) || !Array.isArray(mock.$sequence) || mock.$sequence.length === 0) return mock;
@@ -1174,7 +1177,7 @@ export const buildMessages = (sample: Sample) => {
     sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
-    if (prompt.length > 0) push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));

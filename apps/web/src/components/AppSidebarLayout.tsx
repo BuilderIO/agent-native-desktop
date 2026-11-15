@@ -347,7 +347,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -415,11 +415,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
-        !mobileSidebarSheetMounted &&
-          !isSidebarVisible &&
-          isElectron &&
-          isPreviewSupportedInRuntime() &&
-          "hidden",
+        !isMobile && !isSidebarVisible && isElectron && isPreviewSupportedInRuntime() && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -524,9 +520,9 @@ export function AppSidebarLayout({
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
+            <CollapsedAppRail />
           </>
         ) : null}
-        <CollapsedAppRail />
         <WorkspaceAppTooltipProvider render={renderWorkspaceAppTooltip}>
           {children}
         </WorkspaceAppTooltipProvider>

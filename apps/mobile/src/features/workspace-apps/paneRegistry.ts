@@ -91,7 +91,7 @@ export function createThreadPaneHost(
         entry.loadedId >= current.loadId &&
         sameLocation(current, String(await entry.guest.evaluate("location.href")), url, wholeApp)
       ) {
-        setCompanionMode(key, current.mode === "full" ? "full" : "peek");
+        setCompanionMode(key, "app");
         return entry.guest;
       }
       const next = showCompanion(key, { app, name, baseUrl, url });

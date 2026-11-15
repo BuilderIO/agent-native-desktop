@@ -120,9 +120,9 @@ const CLIENT_THREAD_SUBSCRIPTION = {
 } satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
 type ShellResumeField =
   | "afterSequence"
+  | "appActionApprovals"
   | "httpSnapshotFallback"
-  | "knownProjectIdentities"
-  | "appActionApprovals";
+  | "knownProjectIdentities";
 const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
   omitIdleSubagents: true,

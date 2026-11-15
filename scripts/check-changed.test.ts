@@ -20,6 +20,7 @@ import {
   defaultConcurrency,
   docReaderTests,
   gitLines,
+  importsNodeTest,
   runSteps,
   splitTests,
   type Step,
@@ -143,23 +144,41 @@ describe("check:changed", () => {
     }),
   );
 
-  it("runs node:test files with node --test, not vitest", () => {
+  it("routes tests by their node:test import instead of their path", () => {
+    const nodeSource = 'import * as NodeTest from "node:test";';
+    const nodeRequireSource = 'const { test } = require("node:test");';
+    const vitestSource = 'import { it } from "vite-plus/test";';
+    const quotedImportSource = "const example = 'import { test } from \"node:test\";';";
+    assert.isFalse(importsNodeTest(quotedImportSource));
+    assert.isFalse(importsNodeTest('const code = `\n  import { test } from "node:test";\n`;'));
+    assert.isFalse(importsNodeTest('/*\nimport { test } from "node:test";\n*/'));
+    assert.isFalse(importsNodeTest('import type { TestContext } from "node:test";'));
+    assert.isFalse(importsNodeTest('import { type TestContext } from "node:test";'));
+    assert.isTrue(importsNodeTest('import { test } from "node:test";'));
+    assert.isTrue(importsNodeTest('const { test } = require("node:test");', "test.cjs"));
     assert.deepStrictEqual(
       splitTests([
-        "apps/server/src/ws.test.ts",
-        ".github/scripts/ci-changes.test.cjs",
-        ".github\\scripts\\thread-transfer-report.test.cjs",
-        "scripts/check-changed.test.ts",
-        "agent-native/proof/boot.test.ts",
-        "agent-native\\proof\\qaCdp.test.ts",
-        "agent-native/proof/qaUpdater.test.ts",
-        "agent-native/proof/proofProject.test.ts",
+        { file: "apps/server/src/ws.test.ts", source: vitestSource },
+        { file: ".github/scripts/ci-changes.test.cjs", source: nodeRequireSource },
+        { file: ".github\\scripts\\thread-transfer-report.test.cjs", source: nodeRequireSource },
+        { file: "scripts/check-changed.test.ts", source: vitestSource },
+        { file: "agent-native/proof/boot.test.ts", source: nodeSource },
+        { file: "agent-native\\proof\\qaCdp.test.ts", source: nodeSource },
+        { file: "agent-native/proof/qaUpdater.test.ts", source: nodeSource },
+        { file: "agent-native/proof/proofProject.test.ts", source: vitestSource },
+        { file: "agent-native/native/local/host.test.ts", source: nodeSource },
+        { file: "agent-native/native/local/socketPath.test.ts", source: nodeSource },
+        { file: "agent-native/native/meetings/meeting.retry.test.ts", source: nodeSource },
+        { file: "agent-native/native/meetings/flow.test.ts", source: vitestSource },
+        { file: "agent-native/native/quotedImport.test.ts", source: quotedImportSource },
       ]),
       {
         vitestTests: [
           "apps/server/src/ws.test.ts",
           "scripts/check-changed.test.ts",
           "agent-native/proof/proofProject.test.ts",
+          "agent-native/native/meetings/flow.test.ts",
+          "agent-native/native/quotedImport.test.ts",
         ],
         nodeTests: [
           ".github/scripts/ci-changes.test.cjs",
@@ -167,6 +186,9 @@ describe("check:changed", () => {
           "agent-native/proof/boot.test.ts",
           "agent-native\\proof\\qaCdp.test.ts",
           "agent-native/proof/qaUpdater.test.ts",
+          "agent-native/native/local/host.test.ts",
+          "agent-native/native/local/socketPath.test.ts",
+          "agent-native/native/meetings/meeting.retry.test.ts",
         ],
       },
     );
@@ -391,7 +413,7 @@ function launcherFixture() {
       'vitePlusCommand(args, "win32")',
     ),
   );
-  for (const name of ["effect", "@effect/platform-node", "@t3tools/shared"]) {
+  for (const name of ["effect", "@effect/platform-node", "@t3tools/shared", "typescript-legacy"]) {
     const dest = NodePath.join(root, "node_modules", name);
     NodeFS.mkdirSync(NodePath.dirname(dest), { recursive: true });
     NodeFS.symlinkSync(

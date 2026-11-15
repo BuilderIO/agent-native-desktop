@@ -57,7 +57,7 @@ const make = Effect.gen(function* () {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-+|-+$/g, "")
           .slice(0, 40) || "site",
-      catch: () => "invalid-url" as const,
+      catch: () => undefined,
     }).pipe(Effect.orElseSucceed(() => "site"));
     const screenshotPath = path.join(
       directory,

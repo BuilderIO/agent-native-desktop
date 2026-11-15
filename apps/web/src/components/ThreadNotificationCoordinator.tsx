@@ -215,6 +215,7 @@ export function startThreadNotifications(
           },
         },
       });
+      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
       const approvalId =
         status === "approval"
           ? visibleAppActionApprovals(state.raw.pendingAppActionApprovals).at(-1)?.id
@@ -225,7 +226,6 @@ export function startThreadNotifications(
         if (previous !== undefined) toastManager.close(previous.toastId);
         approvalToasts.set(tag, { approvalId, toastId });
       }
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
       return;
     }
     if (
@@ -314,17 +314,20 @@ export function startThreadNotifications(
         status === "approval" ||
         status === "failed" ||
         status === "limited";
-      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
+      const appApprovalAttention = status === "approval" && approvals.length > 0;
+      const resolvedRequestId = needsAttention
+        ? resolveBackgroundThreadRequest(thread).requestId
+        : null;
       // Queued messages become the latest run while a request stays pending, so a request
-      // with an id is keyed by that id alone and announces once. A held app write is keyed by
-      // its approval, so each new hold announces.
+      // with an id is keyed by that id alone and announces once.
       const attention = !needsAttention
         ? null
-        : status === "approval" && approvals.length > 0
+        : appApprovalAttention
           ? (addedApproval?.id ?? prior?.attention ?? approvals.at(-1)!.id)
-          : requestId !== null
-            ? `${status}:${requestId}`
+          : resolvedRequestId !== null
+            ? `${status}:${resolvedRequestId}`
             : `${thread.latestRun?.runId ?? ""}:${status}`;
+      const requestId = appApprovalAttention ? null : resolvedRequestId;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
       const settled = completed && !monitorHoldsWakeCompletion(rawThread);
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");

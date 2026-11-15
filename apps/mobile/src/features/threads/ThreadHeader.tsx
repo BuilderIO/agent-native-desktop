@@ -1,3 +1,4 @@
+import { closeCompanion, companionKey, useCompanion } from "../workspace-apps/companionStore";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
 import {
@@ -40,11 +41,27 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
+  // With the app on screen it brings its own header; beside the chat the bar names the app
+  // and can close it.
+  const appKey = companionKey(props.gitControls.environmentId, props.gitControls.threadId);
+  const appCompanion = useCompanion(appKey);
+  const barActions: AppBarAction[] = appCompanion
+    ? [
+        {
+          accessibilityLabel: "Close app",
+          icon: "xmark",
+          separateBackground: false,
+          onPress: () => closeCompanion(appKey),
+        },
+      ]
+    : actions;
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+
+  if (appCompanion?.mode === "app") return null;
 
   return (
     <AppBar
-      title={props.title}
+      title={appCompanion?.name ?? props.title}
       subtitle={props.subtitle}
       onBackToList={goBack}
       onCompose={props.draft ? undefined : startNewTask}
@@ -57,8 +74,8 @@ export function ThreadHeader(props: {
             }
           : undefined
       }
-      actions={actions}
-      menus={menus}
+      actions={barActions}
+      menus={appCompanion ? [] : menus}
       hideBottomBorder
     />
   );

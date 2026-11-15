@@ -102,7 +102,7 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const currentWindow = () => Option.getOrNull(runSync(windows.main));
   const backgroundProof =
-    // @effect-diagnostics-next-line processEnvInEffect:off -- Isolated QA runs are selected by the launching shell.
+    // @effect-diagnostics-next-line processEnvInEffect:off - reads the launcher-provided environment at registration.
     process.env.AGENT_NATIVE_ISOLATED === "1" &&
     process.argv.includes("--agent-native-background-proof");
   let proofFrontmost = false;

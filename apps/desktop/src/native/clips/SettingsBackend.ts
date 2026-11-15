@@ -27,7 +27,7 @@ const messages: Record<Failure, string> = {
   operation_failed: "The operation could not be completed.",
   outcome_uncertain: "This may have been saved. Reload to check.",
 };
-// @effect-diagnostics-next-line extendsNativeError:off -- Thrown across the settings bridge as a plain Error with a code.
+// @effect-diagnostics-next-line extendsNativeError:off - crosses the settings bridge as a plain Error with a failure code.
 export class SettingsError extends Error {
   readonly code: Failure;
   // Source app.tsx:6176-6185/6224 shows the server's own error text for a rejected

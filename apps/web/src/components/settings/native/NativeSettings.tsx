@@ -151,19 +151,17 @@ export function NativeSettings() {
     if (!bridge || pendingDecision !== null) return;
     setPendingDecision(id);
     setApprovalError(null);
-    const outcome = await Promise.resolve()
-      .then(() => bridge.approvals.decide(id, approve))
-      .then(
-        (result) => ({ result }),
-        () => null,
-      );
-    setPendingDecision(null);
-    if (outcome === null) {
-      setApprovalError("Could not update this approval. Refresh and try again.");
-    } else if (outcome.result.status !== "ok") {
-      setApprovalError(decisionMessage(outcome.result.status));
-    } else {
+    try {
+      const result = await bridge.approvals
+        .decide(id, approve)
+        .finally(() => setPendingDecision(null));
+      if (result.status !== "ok") {
+        setApprovalError(decisionMessage(result.status));
+        return;
+      }
       approvalQuery.refresh();
+    } catch {
+      setApprovalError("Could not update this approval. Refresh and try again.");
     }
   };
   const addLocal = async () => {
@@ -180,8 +178,6 @@ export function NativeSettings() {
     setConnectingLocal(false);
     if (outcome === null) {
       setWorkspaceError("Could not connect the workspace.");
-    } else if (outcome.status === "unavailable") {
-      setWorkspaceError("Workspace is not running. Start dev, then retry.");
     }
     setConnectingLocal(false);
   };
