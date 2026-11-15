@@ -1,23 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off - A standalone CI script that shells out to git and gh.
-/**
- * Merge an upstream branch into this repo through a reviewable PR.
- *
- *   node scripts/sync-upstream.ts --upstream <git url> [--upstream-branch main]
- *     [--base main] [--prefix sync/upstream] [--dry-run]
- *
- * Clean merge: a merge commit (never a rebase) lands on a dated branch
- * `<prefix>-YYYY-MM-DD` and one ready PR titled "Sync upstream YYYY-MM-DD" is
- * opened. While that PR is open, later runs merge into its branch and retitle
- * it instead of opening another.
- * Conflict: the merge is aborted, nothing is pushed, and one tracking issue
- * lists the conflicting paths and the upstream range.
- * No-op: upstream is already contained in the target; an open tracking issue
- * is closed.
- *
- * Needs git and gh on PATH, GH_TOKEN with contents, pull-requests and issues
- * write, and an `origin` remote. Git config is passed per command; the repo's
- * .git/config is never written.
- */
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalConsole:off - A standalone CI script that shells out to git and gh.
+// Merges upstream into a dated sync branch and opens one PR, or aborts and updates one
+// conflict tracking issue. Never rebases or force-pushes; git config is per command only.
+// Usage: node scripts/sync-upstream.ts --upstream <url> [--base main] [--dry-run]
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
