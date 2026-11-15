@@ -80,6 +80,15 @@ export class HostBridge {
     await this.storage.set({ [STATE_KEY]: { context, session: state.session, inventory } });
     return true;
   }
+  authorized(context: Context, now = Date.now()): Promise<boolean> {
+    return this.serial(async () => {
+      if (!this.context || !sameContext(this.context, context)) return false;
+      const state = (await this.storage.get(STATE_KEY))[STATE_KEY] as State | undefined;
+      return (
+        !!state && sameContext(state.context, context) && sessionValid(state.session, context, now)
+      );
+    });
+  }
   revoke(): Promise<void> {
     return this.serial(async () => {
       this.pending = null;

@@ -4,7 +4,9 @@ export const compiledNativeApps: readonly { id: string; name: string; manifest: 
     {
       id: "desktop",
       name: "Agent-Native",
-      manifest: { uses: ["computer.observe@1", "computer.control@1", "chrome.pair"] },
+      manifest: {
+        uses: ["computer.observe@1", "computer.control@1", "chrome.pair", "clips.record@1"],
+      },
     },
     {
       id: "voice",

@@ -1,3 +1,5 @@
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
+import { resolveOriginAppLabel } from "../lib/originAppLabel";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
@@ -23,7 +25,7 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../providerInstances";
-import { useThreadShells } from "../state/entities";
+import { useVisibleThreadShells } from "../state/entities";
 import {
   useEnvironmentProviders,
   useEnvironments,
@@ -99,7 +101,7 @@ export function useCommandPaletteThreadItems(input: {
 }) {
   const { activeThread, threadSearchQuery } = input;
   const navigate = useNavigate();
-  const threads = useThreadShells();
+  const threads = useVisibleThreadShells();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useProviderEntryByEnvironmentAndInstanceId();
   const messageSearch = useConnectedThreadSearch(threadSearchQuery);
@@ -141,6 +143,20 @@ export function useCommandPaletteThreadItems(input: {
         <ThreadCommandSubtitle
           project={projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null}
           projectTitle={projectTitle ?? null}
+          // Per-app chats name their app here too (Steve 11/4), matching the sidebar row.
+          {...(() => {
+            const appEntry = resolveOriginAppLabel(workspaceAppEntries(), thread.originApp);
+            return appEntry
+              ? {
+                  originAppName: appEntry.displayName,
+                  originAppIcon: (
+                    <span className="flex size-3 shrink-0 items-center justify-center [&>svg]:size-3">
+                      <AppIcon entry={appEntry} />
+                    </span>
+                  ),
+                }
+              : {};
+          })()}
           environmentLabel={
             projectEnvironmentLocationById.get(thread.environmentId)?.label ?? "Remote"
           }

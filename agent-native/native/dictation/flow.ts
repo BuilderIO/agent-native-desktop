@@ -47,6 +47,8 @@ export function createVoiceFlow(options: {
   origin: string;
   onState(state: VoiceState, message?: string): void;
   onLockedChange?(locked: boolean): void;
+  onLevel?(level: number): void;
+  onDictation?(text: string, signal: AbortSignal): Promise<void>;
   preferences?(): Preferences;
   canStart?(): boolean;
   preRoll?: boolean;
@@ -56,12 +58,21 @@ export function createVoiceFlow(options: {
   };
   cleanupTranscript?: (text: string, signal: AbortSignal) => Promise<string>;
   focusedAppId?(): string | undefined;
-  holdShortcut?: "fn" | "control+space" | "option+space";
+  holdShortcut?:
+    | "fn"
+    | "control+space"
+    | "option+space"
+    | (() => "fn" | "control+space" | "option+space");
   bindGlobalShortcut?: boolean;
   transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>;
   createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
+  const configuredShortcut = () =>
+    typeof options.holdShortcut === "function"
+      ? options.holdShortcut()
+      : (options.holdShortcut ?? "fn");
+  let registeredShortcut = configuredShortcut();
   let enabled = false;
   let enabling: Promise<void> | undefined;
   let closing = false;
@@ -97,6 +108,7 @@ export function createVoiceFlow(options: {
           executable: options.captureHelper,
           stateDir: options.stateDir,
           currentSession: options.session,
+          microphoneId: () => options.preferences?.().microphoneId,
           ...(options.createCapture ? { createCapture: options.createCapture } : {}),
           async identity() {
             const session = options.session();
@@ -104,6 +116,7 @@ export function createVoiceFlow(options: {
             if (session !== options.session()) throw new Error("Voice session changed");
             return { session, key };
           },
+          ...(options.onLevel ? { onLevel: options.onLevel } : {}),
           onError(error) {
             last = undefined;
             report(error);
@@ -239,7 +252,7 @@ export function createVoiceFlow(options: {
       const text = (
         await processTranscript(raw, {
           dictionary: owner.preferences.dictionary,
-          ...(owner.focusedAppId ? { appId: owner.focusedAppId } : {}),
+          ...(owner.focusedAppId !== undefined ? { appId: owner.focusedAppId } : {}),
           ...(owner.preferences.cleanupEnabled && options.cleanupTranscript
             ? { cleanup: options.cleanupTranscript }
             : {}),
@@ -262,6 +275,7 @@ export function createVoiceFlow(options: {
         owner.inserting = false;
         await valid(owner);
         last = { text, identity: owner.identity, session: owner.session };
+        await options.onDictation?.(text, owner.abort.signal);
       }
     } finally {
       await cleanup(owner);
@@ -415,6 +429,7 @@ export function createVoiceFlow(options: {
             helper.on("state", changed);
           });
         if (closing) throw new Error("Voice flow closed");
+        registeredShortcut = configuredShortcut();
         const remove =
           options.bindGlobalShortcut === false
             ? async () => {}
@@ -442,7 +457,7 @@ export function createVoiceFlow(options: {
                   },
                 },
                 report,
-                options.holdShortcut,
+                () => registeredShortcut,
               );
         if (closing) {
           await remove();
@@ -487,8 +502,37 @@ export function createVoiceFlow(options: {
       options.onLockedChange?.(true);
       return enqueueStart();
     },
+    finish() {
+      releasePending = true;
+      return enqueue(async () => {
+        if (!run && locked) {
+          locked = false;
+          options.onLockedChange?.(false);
+        }
+        await stop();
+      });
+    },
     pasteLast() {
       return options.transcriptSink ? Promise.resolve() : enqueueReplay();
+    },
+    async refreshPreferences() {
+      if (!enabled || closing) return;
+      try {
+        await cancel();
+        const shortcut = configuredShortcut();
+        if (
+          options.bindGlobalShortcut !== false &&
+          (await helper.request("setHotkeys", { hotkeys: [shortcut] })) !== true
+        )
+          throw new Error(
+            "Shortcut registration failed. Check Input Monitoring permission and save again.",
+          );
+        registeredShortcut = shortcut;
+        await warm?.enable();
+      } catch (error) {
+        report(error);
+        throw error;
+      }
     },
     async cancel() {
       await cancel();

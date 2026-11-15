@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
   captureRequest: vi.fn(),
   captureStop: vi.fn().mockResolvedValue(undefined),
   helperStop: vi.fn(),
+  helperRequest: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("node:fs/promises", () => ({
   mkdir: mock.mkdir,
@@ -28,6 +29,9 @@ vi.mock("./helper-client.ts", () => ({
   NativeExtensionHelper: class {
     state = "ready";
     start() {}
+    request(...args: unknown[]) {
+      return mock.helperRequest(...args);
+    }
     stop() {
       this.state = "stopped";
       mock.helperStop();
@@ -58,8 +62,11 @@ function fixture(
   localTranscriber?: { transcribe(path: string, signal: AbortSignal): Promise<string> },
   preRoll = false,
   transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>,
+  onDictation?: (text: string, signal: AbortSignal) => Promise<void>,
+  holdShortcut?: () => "fn" | "control+space" | "option+space",
 ) {
   const states: string[] = [];
+  const locks: boolean[] = [];
   const session: VoiceSession = {
     fetch: vi.fn(async (url) =>
       url.includes("auth/session")
@@ -73,7 +80,9 @@ function fixture(
     captureHelper: "capture",
     stateDir: "/test",
     preRoll,
+    ...(holdShortcut ? { holdShortcut } : {}),
     ...(transcriptSink ? { transcriptSink } : {}),
+    ...(onDictation ? { onDictation } : {}),
     ...(mode === "cloud"
       ? {
           preferences: () => ({
@@ -91,11 +100,13 @@ function fixture(
     session: () => current,
     origin: "https://example.test",
     onState: (state) => states.push(state),
+    onLockedChange: (locked) => locks.push(locked),
   });
   return {
     flow,
     session,
     states,
+    locks,
     setSession: (value: VoiceSession) => {
       current = value;
     },
@@ -103,6 +114,7 @@ function fixture(
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.helperRequest.mockReset().mockResolvedValue(true);
   mock.captureStop.mockReset().mockResolvedValue(undefined);
   mock.captureRequest
     .mockReset()
@@ -415,6 +427,65 @@ it("guided practice refuses delivery after account changes during recognition", 
   recognized.resolve("Private words");
   await released;
   expect(sink).not.toHaveBeenCalled();
+  expect(mock.paste).not.toHaveBeenCalled();
+  await f.flow.dispose();
+});
+
+it("retains only successfully pasted dictations and keeps practice out of history", async () => {
+  const retain = vi.fn(async () => {});
+  const normal = fixture("cloud", undefined, false, undefined, retain);
+  await normal.flow.enable();
+  await normal.flow.down();
+  await normal.flow.up();
+  expect(retain).toHaveBeenCalledWith("hello", expect.any(AbortSignal));
+  await normal.flow.dispose();
+  retain.mockClear();
+  const practice = fixture("cloud", undefined, false, async () => {}, retain);
+  await practice.flow.enable();
+  await practice.flow.down();
+  await practice.flow.up();
+  expect(retain).not.toHaveBeenCalled();
+  await practice.flow.dispose();
+});
+
+it("keeps the last successfully registered chord after a settings registration failure", async () => {
+  let chord: "fn" | "control+space" = "fn";
+  const { flow } = fixture("cloud", undefined, false, undefined, undefined, () => chord);
+  await flow.enable();
+  const selected = mock.bind.mock.calls.at(-1)![3] as unknown as () => string;
+  expect(selected()).toBe("fn");
+  chord = "control+space";
+  mock.helperRequest.mockResolvedValueOnce(false);
+  await expect(flow.refreshPreferences()).rejects.toThrow("Shortcut registration failed");
+  expect(selected()).toBe("fn");
+  await flow.refreshPreferences();
+  expect(selected()).toBe("control+space");
+  await flow.dispose();
+});
+
+it("finishes hands-free once without another shortcut press or starting again", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  await f.flow.handsFree();
+  await f.flow.up();
+  expect(mock.paste).not.toHaveBeenCalled();
+  await Promise.all([f.flow.finish(), f.flow.finish()]);
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  expect(f.states.at(-1)).toBe("ready");
+  await f.flow.up();
+  await f.flow.finish();
+  expect(mock.paste).toHaveBeenCalledTimes(1);
+  await f.flow.dispose();
+});
+
+it("finish clears a hands-free lock when startup failed before creating a run", async () => {
+  const f = fixture();
+  await f.flow.enable();
+  vi.mocked(f.session.fetch).mockRejectedValueOnce(new Error("offline"));
+  await f.flow.handsFree();
+  expect(f.locks.at(-1)).toBe(true);
+  await f.flow.finish();
+  expect(f.locks.at(-1)).toBe(false);
   expect(mock.paste).not.toHaveBeenCalled();
   await f.flow.dispose();
 });

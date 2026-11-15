@@ -24,7 +24,7 @@ function area() {
     },
   };
 }
-async function fixture() {
+async function fixture(control?: Parameters<typeof connectNativeRelay>[4]) {
   const input = new NodeStream.PassThrough(),
     output = new NodeStream.PassThrough();
   const messages = new Set<(v: unknown) => void>(),
@@ -43,7 +43,13 @@ async function fixture() {
     onMessage: { addListener: (fn: (v: unknown) => void) => messages.add(fn) },
     onDisconnect: { addListener: (fn: () => void) => disconnects.add(fn) },
   };
-  const worker = connectNativeRelay({ connectNative: () => port }, bridge, local, () => {});
+  const worker = connectNativeRelay(
+    { connectNative: () => port },
+    bridge,
+    local,
+    () => {},
+    control,
+  );
   const reader = new NativeMessageReader(output);
   const pump = (async () => {
     try {
@@ -121,3 +127,34 @@ NodeTest.test("forged host command closes worker without publishing state", asyn
     await f.close();
   }
 });
+
+NodeTest.test(
+  "control is dispatched only over the authenticated relay and revoked on disconnect",
+  async () => {
+    const calls: unknown[] = [];
+    let revoked = 0;
+    const f = await fixture({
+      dispatch: async (payload, context) => {
+        calls.push({ payload, context });
+        return "done";
+      },
+      revoke: async () => {
+        revoked++;
+      },
+    });
+    const context = {
+      authority: "https://workspace.example",
+      workspace: "w",
+      accountEpoch: "e",
+      revocation: 1,
+    };
+    try {
+      NodeAssert.equal(await f.relay.bridge.control({ type: "stop" }, context), "done");
+      NodeAssert.deepEqual(calls, [{ payload: { type: "stop" }, context }]);
+      f.port.disconnect();
+      NodeAssert.equal(revoked, 1);
+    } finally {
+      await f.close();
+    }
+  },
+);

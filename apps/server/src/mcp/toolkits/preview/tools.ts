@@ -27,6 +27,9 @@ import { Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as PreviewCapture from "../../../preview/PreviewCapture.ts";
+import { PreviewCaptureError } from "../../../preview/PreviewCaptureBrowser.ts";
+import { PreviewScreenshotSaveError } from "../../../preview/PreviewScreenshotStore.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const dependencies = [
@@ -49,6 +52,26 @@ const safeBrowserTool = <T extends Tool.Any>(tool: T): T =>
 
 const readonlyBrowserTool = <T extends Tool.Any>(tool: T): T =>
   safeBrowserTool(tool).annotate(Tool.Readonly, true).annotate(Tool.Idempotent, true) as T;
+
+const PreviewCaptureTool = safeBrowserTool(
+  Tool.make("preview_capture", {
+    description:
+      "Save a PNG of one local HTTP(S) loopback page when preview_snapshot keeps failing or a file is needed for requested browser work; not for browsing or unasked verification. Runs on the environment's machine in a fresh signed-out profile and returns screenshotPath. Redirects must stay on loopback. Requires installed managed Chrome; `t3 browser setup` handles Linux prerequisites. Never installs it.",
+    parameters: PreviewCapture.PreviewCaptureInput,
+    success: Schema.Struct({ url: Schema.String, screenshotPath: Schema.String }),
+    failure: Schema.Union([
+      PreviewCaptureError,
+      PreviewScreenshotSaveError,
+      PreviewAutomationError,
+      OrchestratorMcpFailure,
+    ]),
+    dependencies: [
+      McpInvocationContext.McpInvocationContext,
+      ThreadManagementService.ThreadManagementService,
+      PreviewCapture.PreviewCapture,
+    ],
+  }).annotate(Tool.Title, "Capture local preview PNG"),
+);
 
 const PreviewStatusTool = Tool.make("preview_status", {
   description:
@@ -182,7 +205,7 @@ export const PreviewEvaluateResult = Schema.Struct({
 const PreviewEvaluateTool = browserTool(
   Tool.make("preview_evaluate", {
     description:
-      "Run JavaScript in the page. It can change page state. Returns `{value}`, up to 64 KB. Needs your tab, or an unclaimed one. To read a tab the user drives, use `preview_snapshot`. Page tools reached here: read data only, never create, save, or display. Show results with `html_render`.",
+      "Run JavaScript in the page. It can change page state. Returns `{value}`, up to 64 KB. Needs your tab, or an unclaimed one. To read a tab the user drives, use `preview_snapshot`. Page tools write only on user request. Show results with `html_render`, never page tools.",
     parameters: PreviewAutomationEvaluateInput,
     success: PreviewEvaluateResult,
     failure: PreviewToolFailure,
@@ -223,6 +246,7 @@ const PreviewRecordingStopTool = safeBrowserTool(
 );
 
 export const PreviewToolkit = Toolkit.make(
+  PreviewCaptureTool,
   PreviewDialogTool,
   PreviewStatusTool,
   PreviewOpenTool,
@@ -252,3 +276,5 @@ export const PreviewStandardToolkit = Toolkit.make(
 );
 
 export const PreviewSnapshotToolkit = Toolkit.make(PreviewSnapshotTool);
+
+export const PreviewCaptureToolkit = Toolkit.make(PreviewCaptureTool);

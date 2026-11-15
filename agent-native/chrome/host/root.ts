@@ -71,6 +71,18 @@ export async function createChromeHost(options: ChromeRootOptions) {
               if (!matches(context)) throw new Error("Wrong Chrome context");
               return bridge.pushInventory(raw, context);
             }),
+          ...(bridge.control
+            ? {
+                control: (
+                  payload: unknown,
+                  context: Parameters<NonNullable<Bridge["control"]>>[1],
+                ) =>
+                  checked(() => {
+                    if (!matches(context)) throw new Error("Wrong Chrome context");
+                    return bridge.control!(payload, context);
+                  }),
+              }
+            : {}),
           revoke: () => bridge.revoke(),
         };
       },

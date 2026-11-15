@@ -1,6 +1,8 @@
 import { createWorkspaceBridge } from "@agent-native/shell/workspaceBridge";
 import type {
   DesktopBridge,
+  DesktopPreviewAnnotationVoiceEvent,
+  DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingInputEvent,
@@ -57,6 +59,35 @@ if (clientPlatform === "darwin") {
   window.addEventListener("resize", syncWindowControlInset);
 }
 
+const syncHtmlFullscreen = () => {
+  const element = document.fullscreenElement;
+  // A preview guest's fullscreen surfaces here as its <webview>, which stays inside the window.
+  void ipcRenderer.invoke(
+    IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL,
+    element !== null && element.tagName !== "WEBVIEW",
+  );
+};
+// A reload or renderer crash never reports the old document's exit, so each document reports its start.
+syncHtmlFullscreen();
+document.addEventListener("fullscreenchange", syncHtmlFullscreen);
+
+let primaryPasteEnabled = true;
+try {
+  primaryPasteEnabled =
+    ipcRenderer.sendSync(IpcChannels.GET_PRIMARY_PASTE_ENABLED_CHANNEL) !== false;
+} catch {}
+
+if (!primaryPasteEnabled) {
+  // Blink pastes the PRIMARY selection on a middle-click mouseup unless it is default-prevented.
+  window.addEventListener(
+    "mouseup",
+    (event) => {
+      if (event.button === 1) event.preventDefault();
+    },
+    true,
+  );
+}
+
 function unwrapEnsureSshEnvironmentResult(result: unknown) {
   if (
     typeof result === "object" &&
@@ -74,6 +105,15 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  scopedBrowserControl: {
+    getState: () => ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_GET_CHANNEL),
+    setEnabled: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.SCOPED_BROWSER_CONTROL_SET_CHANNEL, enabled),
+  },
+  browserControl: {
+    getState: () => ipcRenderer.invoke(IpcChannels.BROWSER_CONTROL_GET_CHANNEL),
+    setEnabled: (enabled) => ipcRenderer.invoke(IpcChannels.BROWSER_CONTROL_SET_CHANNEL, enabled),
+  },
   workspaces: createWorkspaceBridge({
     invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
     onChanged: (listener) => {
@@ -87,14 +127,87 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     decide: (id, approve) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_APPROVALS_DECIDE_CHANNEL, { id, approve }),
   },
+  appShortcuts: {
+    getState: () => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_STATE_CHANNEL),
+    setBinding: (binding) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SET_CHANNEL, binding),
+    reportSelection: (selection) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_SELECTION_CHANNEL, selection),
+    acknowledgeOpen: (ack) => ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_ACK_CHANNEL, ack),
+    setRecording: (active) =>
+      ipcRenderer.invoke(IpcChannels.APP_SHORTCUTS_RECORDING_CHANNEL, active),
+    onOpen: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        request: { requestId: string; appKey: string | null },
+      ) => listener(request);
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_OPEN_CHANNEL, handler);
+    },
+    onChanged: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.APP_SHORTCUTS_CHANGED_CHANNEL, handler);
+    },
+  },
   native: {
+    closeWorkspaceApps: () => ipcRenderer.invoke(IpcChannels.WORKSPACE_APPS_CLOSE_CHANNEL),
+    closeWorkspaceApp: (guestId) =>
+      ipcRenderer.invoke(IpcChannels.WORKSPACE_APP_CLOSE_CHANNEL, guestId),
+    onWorkspaceAppClosed: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, guestId: number) => listener(guestId);
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_CLOSED_CHANNEL, handler);
+    },
+    onAppMemoryPressure: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL, handler);
+    },
+    menuBarPreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_GET_CHANNEL),
+    updateMenuBarPreferences: (preferences) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_MENU_BAR_SET_CHANNEL, preferences),
+    voiceSetup: (command, operationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { command, operationId }),
+    abortVoiceSetup: (abortOperationId) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_SETUP_CHANNEL, { abortOperationId }),
+    onVoiceSetupEvent: (listener) => {
+      // The sandboxed preload can require only "electron"; the window decodes the event (NativeSettings).
+      const handler = (_event: Electron.IpcRendererEvent, value: unknown) =>
+        listener(value as Parameters<typeof listener>[0]);
+      ipcRenderer.on(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.NATIVE_VOICE_SETUP_EVENT_CHANNEL, handler);
+    },
+    voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
+    setVoiceEnabled: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_ENABLED_CHANNEL, enabled),
+    setLaunchAtLogin: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, enabled),
+    voiceMicrophones: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_MICROPHONES_CHANNEL),
+    updateVoicePreferences: (preferences) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_UPDATE_CHANNEL, preferences),
+    companionWarnings: () => ipcRenderer.invoke(IpcChannels.NATIVE_COMPANION_WARNINGS_CHANNEL),
+    reportFloatingHover: (inside: boolean) =>
+      ipcRenderer.send(IpcChannels.FLOATING_POINTER_HOVER_CHANNEL, inside),
     listPermissions: () => ipcRenderer.invoke(IpcChannels.NATIVE_LIST_PERMISSIONS_CHANNEL),
     openPermissionHelp: (permission) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_PERMISSION_HELP_CHANNEL, permission),
     openClips: () => ipcRenderer.invoke(IpcChannels.NATIVE_OPEN_CLIPS_CHANNEL),
+    newMeetingNote: (title: string) =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_NEW_MEETING_NOTE_CHANNEL, { title }),
     onOpenApp: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, appId: unknown) => {
-        if (appId === "calendar" || appId === "voice" || appId === "meeting-notes") listener(appId);
+        if (
+          appId === "calendar" ||
+          appId === "voice" ||
+          appId === "meeting-notes" ||
+          appId === "clips" ||
+          appId === "chat" ||
+          appId === "native-settings" ||
+          appId === "voice-settings"
+        )
+          listener(appId);
       };
       ipcRenderer.on(IpcChannels.NATIVE_OPEN_APP_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.NATIVE_OPEN_APP_CHANNEL, handler);
@@ -129,9 +242,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
     return typeof result === "string" ? result : null;
+  },
+  getPreferredSystemLanguages: () => {
+    const result: unknown = ipcRenderer.sendSync(
+      IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL,
+    );
+    return Array.isArray(result) ? result.filter((tag) => typeof tag === "string") : [];
   },
   getLocalEnvironmentBootstraps: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
@@ -146,6 +266,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
   setLocalEnvironmentEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
+  getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
     ipcRenderer.invoke(IpcChannels.SET_CLIENT_SETTINGS_CHANNEL, settings),
@@ -201,6 +322,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.SSH_PASSWORD_PROMPT_CHANNEL, wrappedListener);
     };
   },
+  onSshPasswordPromptSettled: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, requestId: unknown) => {
+      if (typeof requestId !== "string") return;
+      listener(requestId);
+    };
+
+    ipcRenderer.on(IpcChannels.SSH_PASSWORD_PROMPT_SETTLED_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.SSH_PASSWORD_PROMPT_SETTLED_CHANNEL, wrappedListener);
+    };
+  },
   resolveSshPasswordPrompt: (requestId, password) =>
     ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL, { requestId, password }),
   getServerExposureState: () => ipcRenderer.invoke(IpcChannels.GET_SERVER_EXPOSURE_STATE_CHANNEL),
@@ -215,20 +347,24 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setWslDistro: (distro) => ipcRenderer.invoke(IpcChannels.SET_WSL_DISTRO_CHANNEL, distro),
   setWslOnly: (enabled) => ipcRenderer.invoke(IpcChannels.SET_WSL_ONLY_CHANNEL, enabled),
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
+  toLocalBackendPath: (backendId, path) =>
+    ipcRenderer.invoke(IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL, { backendId, path }),
   pickProjectFavicon: (initialPath) =>
     ipcRenderer.invoke(IpcChannels.PICK_PROJECT_FAVICON_CHANNEL, initialPath),
   pickThemeFiles: () => ipcRenderer.invoke(IpcChannels.PICK_THEME_FILES_CHANNEL, undefined),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),
-  showContextMenu: (items, position) =>
+  showContextMenu: (items, position, source) =>
     ipcRenderer.invoke(IpcChannels.CONTEXT_MENU_CHANNEL, {
       items,
       ...(position === undefined ? {} : { position }),
+      ...(source === undefined ? {} : { source }),
     }),
   receiveProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.RECEIVE_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   cancelProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
+  readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   openSystemSettings: (pane: string) =>
@@ -303,6 +439,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     getState: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_GET_STATE_CHANNEL),
     install: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_INSTALL_CHANNEL),
     uninstall: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_UNINSTALL_CHANNEL),
+    addToPath: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_ADD_TO_PATH_CHANNEL),
   },
   onUpdateState: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
@@ -364,6 +501,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     goBack: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_GO_BACK_CHANNEL, { tabId }),
     goForward: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_GO_FORWARD_CHANNEL, { tabId }),
     refresh: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_REFRESH_CHANNEL, { tabId }),
+    stopLoading: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_STOP_LOADING_CHANNEL, { tabId }),
     zoomIn: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_ZOOM_IN_CHANNEL, { tabId }),
     zoomOut: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_ZOOM_OUT_CHANNEL, { tabId }),
     resetZoom: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_RESET_ZOOM_CHANNEL, { tabId }),
@@ -374,6 +512,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_COLOR_SCHEME_CHANNEL, { tabId, colorScheme }),
     setAudioMuted: (tabId, audioMuted) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_AUDIO_MUTED_CHANNEL, { tabId, audioMuted }),
+    findInPage: (tabId, text, { forward, newSession }) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_FIND_IN_PAGE_CHANNEL, {
+        tabId,
+        text,
+        forward,
+        newSession,
+      }),
+    stopFindInPage: (tabId) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_STOP_FIND_IN_PAGE_CHANNEL, { tabId }),
+    setShown: (tabId, shown) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_SET_SHOWN_CHANNEL, { tabId, shown }),
     openDevTools: (tabId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_OPEN_DEVTOOLS_CHANNEL, { tabId }),
     listBrowserImportSources: () => ipcRenderer.invoke(IpcChannels.PREVIEW_IMPORT_SOURCES_CHANNEL),
@@ -392,7 +541,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         tabId,
         enabled,
       }),
-    pickElement: (tabId) => ipcRenderer.invoke(IpcChannels.PREVIEW_PICK_ELEMENT_CHANNEL, { tabId }),
+    annotationVoice: {
+      onEvent: (listener) => {
+        const onEvent = (_event: Electron.IpcRendererEvent, tabId: string, value: unknown) => {
+          if (typeof tabId !== "string" || typeof value !== "object" || value === null) return;
+          listener(tabId, value as DesktopPreviewAnnotationVoiceEvent);
+        };
+        ipcRenderer.on(IpcChannels.PREVIEW_ANNOTATION_VOICE_EVENT_CHANNEL, onEvent);
+        return () => ipcRenderer.off(IpcChannels.PREVIEW_ANNOTATION_VOICE_EVENT_CHANNEL, onEvent);
+      },
+      update: (state) =>
+        ipcRenderer.invoke(IpcChannels.PREVIEW_ANNOTATION_VOICE_STATE_CHANNEL, state),
+    },
+    pickElement: (tabId, voice) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_PICK_ELEMENT_CHANNEL, { tabId, voice }),
     cancelPickElement: (tabId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_CANCEL_PICK_ELEMENT_CHANNEL, { tabId }),
     captureScreenshot: (tabId) =>
@@ -458,6 +620,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.on(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_OPEN_LINK_CHANNEL, wrappedListener);
+    },
+    onFindResult: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, findEvent: unknown) => {
+        if (typeof findEvent !== "object" || findEvent === null) return;
+        listener(findEvent as DesktopPreviewFindResultEvent);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
     },
   },
 } satisfies DesktopBridge);

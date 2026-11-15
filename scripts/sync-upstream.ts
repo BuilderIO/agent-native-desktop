@@ -1,0 +1,392 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalConsole:off - A standalone CI script that shells out to git and gh.
+// Merges upstream into a dated sync branch and opens one PR, or aborts and updates one
+// conflict tracking issue. Never rebases or force-pushes; git config is per command only.
+// Usage: node scripts/sync-upstream.ts --upstream <url> [--base main] [--dry-run]
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+
+export const ISSUE_TITLE = "Upstream sync conflicts";
+const ISSUE_BODY_LIMIT = 60_000;
+
+export type Decision = { kind: "noop" } | { kind: "clean" } | { kind: "conflict"; files: string[] };
+
+/**
+ * `mergeSucceeded` is git's exit status; `unmerged` is what the index still
+ * holds afterwards. A failed merge with an empty index is not a clean merge: git
+ * refused before touching anything (dirty tree, untracked file in the way).
+ */
+export function decide(input: {
+  upstreamContained: boolean;
+  mergeSucceeded?: boolean | undefined;
+  unmerged?: string[] | undefined;
+}): Decision {
+  if (input.upstreamContained) return { kind: "noop" };
+  if (input.mergeSucceeded === undefined || input.unmerged === undefined) {
+    throw new Error("decide: a merge result is required when upstream is not contained");
+  }
+  if (input.unmerged.length > 0) return { kind: "conflict", files: input.unmerged };
+  if (!input.mergeSucceeded) {
+    throw new Error("git merge failed without leaving unmerged paths; see the log above");
+  }
+  return { kind: "clean" };
+}
+
+/** Paths from `git ls-files -u -z` (one entry per conflict stage), deduplicated. */
+export function parseUnmerged(lsFilesZ: string): string[] {
+  const paths = new Set<string>();
+  for (const entry of lsFilesZ.split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab >= 0) paths.add(entry.slice(tab + 1));
+  }
+  return [...paths].sort();
+}
+
+export function syncDate(now: Date): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/** First `<prefix>-<date>[-n]` that no remote branch already uses. */
+export function branchName(prefix: string, date: string, existing: Iterable<string>): string {
+  const taken = new Set(existing);
+  const base = `${prefix}-${date}`;
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+  }
+}
+
+export interface Range {
+  upstreamRef: string;
+  upstreamSha: string;
+  mergeBase: string;
+  target: string;
+  commits: number;
+}
+
+export function prTitle(date: string): string {
+  return `Sync upstream ${date}`;
+}
+
+export function prBody(range: Range, filesChanged: number): string {
+  return [
+    `Merges \`${range.upstreamRef}\` (${range.commits} new commits, ${filesChanged} files) into \`${range.target}\`.`,
+    "",
+    `Upstream range: \`${range.mergeBase.slice(0, 12)}..${range.upstreamSha.slice(0, 12)}\``,
+    "",
+    "Opened by the scheduled upstream sync. Land it with a merge commit, not a squash or rebase, so the next sync starts from the shared history.",
+  ].join("\n");
+}
+
+export function issueBody(range: Range, files: string[], runUrl?: string): string {
+  const head = [
+    `Merging \`${range.upstreamRef}\` into \`${range.target}\` conflicts in **${files.length}** file(s). The merge was aborted and nothing was pushed.`,
+    "",
+    `Upstream range: \`${range.mergeBase.slice(0, 12)}..${range.upstreamSha.slice(0, 12)}\` (${range.commits} commits)`,
+    ...(runUrl ? ["", `Run: ${runUrl}`] : []),
+    "",
+    "Resolve in a task worktree from fresh `origin/main`: `git merge --no-ff <upstream>/main`, resolve each file keeping our intentional changes, and open a PR that lands with a merge commit. The scheduled job closes this issue once upstream merges cleanly.",
+    "",
+    "Conflicting files:",
+    "",
+  ].join("\n");
+  const lines: string[] = [];
+  let size = head.length + 10;
+  for (const [i, file] of files.entries()) {
+    const line = `- \`${file}\``;
+    if (size + line.length + 1 > ISSUE_BODY_LIMIT) {
+      lines.push(`- …and ${files.length - i} more (full list in the run summary)`);
+      break;
+    }
+    lines.push(line);
+    size += line.length + 1;
+  }
+  return `${head}${lines.join("\n")}\n`;
+}
+
+interface Options {
+  upstream: string;
+  upstreamBranch: string;
+  base: string;
+  prefix: string;
+  dryRun: boolean;
+}
+
+export function parseArgs(argv: string[]): Options {
+  const options: Options = {
+    upstream: "",
+    upstreamBranch: "main",
+    base: "main",
+    prefix: "sync/upstream",
+    dryRun: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const value = () => {
+      const next = argv[++i];
+      if (next === undefined || next.startsWith("--")) throw new Error(`${arg} needs a value`);
+      return next;
+    };
+    if (arg === "--upstream") options.upstream = value();
+    else if (arg === "--upstream-branch") options.upstreamBranch = value();
+    else if (arg === "--base") options.base = value();
+    else if (arg === "--prefix") options.prefix = value();
+    else if (arg === "--dry-run") options.dryRun = true;
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (!options.upstream) throw new Error("--upstream is required");
+  return options;
+}
+
+const GIT_CONFIG = [
+  "-c",
+  "rerere.enabled=true",
+  "-c",
+  "rerere.autoUpdate=true",
+  "-c",
+  "user.name=github-actions[bot]",
+  "-c",
+  "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+];
+
+function run(
+  cmd: string,
+  args: string[],
+  opts: { allowFail?: boolean; input?: string | undefined } = {},
+) {
+  try {
+    const stdout = NodeChildProcess.execFileSync(cmd, args, {
+      encoding: "utf8",
+      input: opts.input,
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    return { ok: true, stdout };
+  } catch (error) {
+    if (!opts.allowFail) throw error;
+    const stdout = (error as { stdout?: string }).stdout ?? "";
+    return { ok: false, stdout };
+  }
+}
+
+const git = (args: string[], opts?: { allowFail?: boolean }) =>
+  run("git", [...GIT_CONFIG, ...args], opts);
+const gh = (args: string[], input?: string) => run("gh", args, { input }).stdout;
+
+function say(text: string) {
+  console.log(text);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) NodeFS.appendFileSync(summary, `${text}\n`);
+}
+
+function openSyncPr(prefix: string, base: string) {
+  const prs = JSON.parse(
+    gh([
+      "pr",
+      "list",
+      "--state",
+      "open",
+      "--base",
+      base,
+      "--limit",
+      "100",
+      "--json",
+      "number,headRefName",
+    ]),
+  ) as { number: number; headRefName: string }[];
+  return prs.find((pr) => pr.headRefName.startsWith(`${prefix}-`));
+}
+
+function openTrackingIssue() {
+  const issues = JSON.parse(
+    gh([
+      "issue",
+      "list",
+      "--state",
+      "open",
+      "--limit",
+      "100",
+      "--search",
+      `"${ISSUE_TITLE}" in:title`,
+      "--json",
+      "number,title",
+    ]),
+  ) as { number: number; title: string }[];
+  return issues.find((issue) => issue.title === ISSUE_TITLE);
+}
+
+function remoteBranches(prefix: string): string[] {
+  return git(["ls-remote", "--heads", "origin", `${prefix}-*`])
+    .stdout.split("\n")
+    .map((line) => line.split("\t")[1]?.replace("refs/heads/", ""))
+    .filter((name): name is string => Boolean(name));
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const { base, prefix, dryRun } = options;
+  const upstreamRef = `refs/remotes/upstream-sync/${options.upstreamBranch}`;
+  git(["fetch", "--no-tags", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`]);
+  git([
+    "fetch",
+    "--no-tags",
+    options.upstream,
+    `+refs/heads/${options.upstreamBranch}:${upstreamRef}`,
+  ]);
+
+  const pr = openSyncPr(prefix, base);
+  let target = `origin/${base}`;
+  if (pr) {
+    git([
+      "fetch",
+      "--no-tags",
+      "origin",
+      `+refs/heads/${pr.headRefName}:refs/remotes/origin/${pr.headRefName}`,
+    ]);
+    target = `origin/${pr.headRefName}`;
+  }
+  const upstreamSha = git(["rev-parse", upstreamRef]).stdout.trim();
+  const upstreamContained = git(["merge-base", "--is-ancestor", upstreamRef, target], {
+    allowFail: true,
+  }).ok;
+  const date = syncDate(new Date());
+  const runUrl = process.env.GITHUB_RUN_ID
+    ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+    : undefined;
+
+  let mergeSucceeded: boolean | undefined;
+  let unmerged: string[] | undefined;
+  let range: Range | undefined;
+  if (!upstreamContained) {
+    git(["checkout", "--quiet", "--detach", target]);
+    if (
+      pr &&
+      !git(["merge-base", "--is-ancestor", `origin/${base}`, "HEAD"], {
+        allowFail: true,
+      }).ok
+    ) {
+      // Keep the open sync branch current with base before adding upstream to it.
+      const caughtUp = git(
+        [
+          "merge",
+          "--no-ff",
+          "--no-edit",
+          "-m",
+          `Merge ${base} into ${pr.headRefName}`,
+          `origin/${base}`,
+        ],
+        { allowFail: true },
+      );
+      if (!caughtUp.ok) {
+        git(["merge", "--abort"], { allowFail: true });
+        throw new Error(
+          `Open sync PR #${pr.number} (${pr.headRefName}) no longer merges with ${base}; resolve or close it.`,
+        );
+      }
+    }
+    range = {
+      upstreamRef: `${options.upstream} ${options.upstreamBranch}`,
+      upstreamSha,
+      mergeBase: git(["merge-base", "HEAD", upstreamRef]).stdout.trim(),
+      target: pr ? pr.headRefName : base,
+      commits: Number(git(["rev-list", "--count", `HEAD..${upstreamRef}`]).stdout.trim()),
+    };
+    mergeSucceeded = git(["merge", "--no-ff", "--no-commit", upstreamRef], {
+      allowFail: true,
+    }).ok;
+    unmerged = parseUnmerged(git(["ls-files", "-u", "-z"]).stdout);
+  }
+  const decision = decide({ upstreamContained, mergeSucceeded, unmerged });
+
+  if (decision.kind === "noop" || !range) {
+    say(
+      `No-op: ${options.upstream} ${options.upstreamBranch} (${upstreamSha.slice(0, 12)}) is already in ${target}.`,
+    );
+    const issue = !pr && openTrackingIssue();
+    if (issue && !dryRun) {
+      gh([
+        "issue",
+        "close",
+        String(issue.number),
+        "--comment",
+        `Upstream is merged into \`${base}\`; closing.${runUrl ? ` ${runUrl}` : ""}`,
+      ]);
+    }
+    return;
+  }
+  const { mergeBase } = range;
+
+  if (decision.kind === "conflict") {
+    git(["merge", "--abort"]);
+    say(
+      `Conflict: ${decision.files.length} file(s) conflict merging ${range.commits} upstream commits (${mergeBase.slice(0, 12)}..${upstreamSha.slice(0, 12)}).`,
+    );
+    say(["", "```", ...decision.files, "```"].join("\n"));
+    if (dryRun) return;
+    const body = issueBody(range, decision.files, runUrl);
+    const issue = openTrackingIssue();
+    if (issue) {
+      gh(["issue", "edit", String(issue.number), "--body-file", "-"], body);
+      say(`Updated tracking issue #${issue.number}.`);
+    } else {
+      const url = gh(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body).trim();
+      say(`Opened tracking issue ${url}.`);
+    }
+    return;
+  }
+
+  if (decision.kind === "clean") {
+    // rerere may have staged a replayed resolution; refuse to commit markers.
+    const markers = git(["diff", "--cached", "--check"], { allowFail: true });
+    if (!markers.ok && /conflict marker/.test(markers.stdout)) {
+      git(["merge", "--abort"]);
+      throw new Error(`Staged files still contain conflict markers:\n${markers.stdout}`);
+    }
+    const files = git(["diff", "--cached", "--name-only", "-z", "HEAD"])
+      .stdout.split("\0")
+      .filter(Boolean).length;
+    say(`Clean merge: ${range.commits} upstream commits, ${files} files.`);
+    if (dryRun) {
+      git(["merge", "--abort"]);
+      return;
+    }
+    git([
+      "commit",
+      "--quiet",
+      "--no-edit",
+      "-m",
+      `Merge upstream ${options.upstreamBranch} (${range.commits} commits)`,
+    ]);
+    const branch = pr ? pr.headRefName : branchName(prefix, date, remoteBranches(prefix));
+    git(["push", "origin", `HEAD:refs/heads/${branch}`]);
+    const title = prTitle(date);
+    const body = prBody(range, files);
+    if (pr) {
+      gh(["pr", "edit", String(pr.number), "--title", title, "--body-file", "-"], body);
+      say(`Updated PR #${pr.number} (${branch}).`);
+    } else {
+      const url = gh(
+        ["pr", "create", "--base", base, "--head", branch, "--title", title, "--body-file", "-"],
+        body,
+      ).trim();
+      say(`Opened ${url}.`);
+    }
+    const issue = openTrackingIssue();
+    if (issue)
+      gh([
+        "issue",
+        "close",
+        String(issue.number),
+        "--comment",
+        `Upstream now merges cleanly; see the sync PR.${runUrl ? ` ${runUrl}` : ""}`,
+      ]);
+  }
+}
+
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}

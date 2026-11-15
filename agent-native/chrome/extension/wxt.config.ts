@@ -1,3 +1,4 @@
+import { extensionPublicKey } from "../installation.ts";
 import { defineConfig } from "wxt";
 import { permissionLists } from "./src/ui/manifest-permissions";
 
@@ -5,6 +6,7 @@ import { permissionLists } from "./src/ui/manifest-permissions";
 export default defineConfig({
   imports: false,
   manifest: {
+    key: extensionPublicKey,
     name: "Agent-Native",
     description: "Workspace apps and chat",
     version: "0.0.1",

@@ -1,0 +1,64 @@
+{
+  "menuBar": [
+    {
+      "item": "meetings",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
+      "files": ["meetingsTemplate.png", "meetingsTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    },
+    {
+      "item": "calendar",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/calendar-event",
+      "files": ["calendarTemplate.png", "calendarTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    },
+    {
+      "item": "clips",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/player-record",
+      "files": ["clipsTemplate.png", "clipsTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    },
+    {
+      "item": "voice",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/microphone",
+      "files": ["voiceTemplate.png", "voiceTemplate@2x.png"],
+      "render": "Black alpha template, 16px at 72dpi and 32px at 144dpi. No reference artwork used."
+    }
+  ],
+  "voiceSetup": [
+    {
+      "item": "practice-result",
+      "source": "Own CSS intersecting rings; Tabler Icons 3.50.0 (MIT) microphone and sparkles",
+      "render": "Independent abstract rings and microphone illustration. No reference images, paths or fonts included."
+    }
+  ],
+  "meetingSurfaces": [
+    {
+      "item": "meeting-notice-and-recording-pill",
+      "source": "Tabler Icons 3.50.0 (MIT), notes, x, chevron-left, chevron-right, player-stop, rotate-clockwise, message-circle",
+      "render": "Local React components with open system typography. Recording indicator uses authored CSS geometry. No reference artwork used."
+    },
+    {
+      "item": "meeting-recording-status-bars",
+      "source": "Own CSS geometry",
+      "render": "Authored three-bar CSS geometry driven by the current recording audio levels, with initial dots when no sample is available. Consent keeps separate authored status bars. No reference artwork used."
+    },
+    {
+      "item": "meeting-offer-mark",
+      "source": "Tabler Icons 3.50.0 (MIT), outline/notes",
+      "render": "Local 24px notes icon rendered by React inside the compact offer mark slot. Existing MIT artwork; no reference path data or artwork used."
+    },
+    {
+      "item": "meeting-notice-app-icon",
+      "source": "Runtime AppKit running-application icon; Tabler Icons 3.50.0 (MIT), outline/video fallback",
+      "render": "32px in-memory PNG rendered at 24px. No application artwork is bundled or persisted."
+    }
+  ],
+  "voiceStatus": [
+    {
+      "item": "hands-free-cancel-and-finish",
+      "source": "Tabler Icons 3.50.0 (MIT), x and player-stop",
+      "render": "Scriptless local React markup with authored CSS control geometry. No reference artwork used."
+    }
+  ]
+}

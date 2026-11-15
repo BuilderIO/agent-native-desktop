@@ -37,6 +37,7 @@ export interface Bridge {
     senderOrigin: string,
   ): Promise<boolean>;
   pushInventory(raw: unknown, context: Context): Promise<boolean>;
+  control?(payload: unknown, context: Context): Promise<unknown>;
   revoke(): Promise<void>;
 }
 const MAX = 64 * 1024;
@@ -358,6 +359,9 @@ export class HostSession<I> {
   accept(nonce: string, chatPath: string, expiresAt: number) {
     return this.call("accept", { nonce, chatPath, expiresAt });
   }
+  control(payload: unknown) {
+    return this.call("control", payload);
+  }
   inventory(apps: unknown) {
     return this.call("inventory", apps);
   }
@@ -492,6 +496,8 @@ export async function connectBridge(
             );
           else if (b.op === "inventory")
             result = await bridge.pushInventory({ context, apps: b.payload }, context);
+          else if (b.op === "control" && bridge.control)
+            result = await bridge.control(b.payload, context);
           else {
             stop();
             return;

@@ -3,6 +3,7 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
+import { resolveChromeBackground } from "~/lib/chromeBackground";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -41,7 +42,7 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "system",
+  theme: "agent-native",
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -144,7 +145,7 @@ function getSystemDark() {
 }
 
 function readStoredFollowSystem(theme: Theme): boolean {
-  if (typeof window === "undefined") return theme === "system";
+  if (typeof window === "undefined") return theme === "system" || theme === "agent-native";
 
   try {
     const raw = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
@@ -152,7 +153,7 @@ function readStoredFollowSystem(theme: Theme): boolean {
     if (raw === "false") return false;
   } catch {}
 
-  return theme === "system";
+  return theme === "system" || theme === "agent-native";
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {
@@ -286,7 +287,17 @@ export function syncBrowserChromeTheme() {
     getComputedStyle(resolveBrowserChromeSurface()).backgroundColor,
   );
   const fallbackColor = normalizeThemeColor(getComputedStyle(document.body).backgroundColor);
-  const backgroundColor = themeChromeColor ?? surfaceColor ?? fallbackColor;
+  // An open app's surface wins: the shell adopts it (agent-native/shell/guestSurface.ts) and this sync must not
+  // repaint the chrome with the shell's own colour over it.
+  const adoptedAppSurface = normalizeThemeColor(
+    document.documentElement.getAttribute("data-guest-surface") ?? undefined,
+  );
+  const backgroundColor = resolveChromeBackground({
+    adoptedAppSurface,
+    themeChromeColor,
+    surfaceColor,
+    bodyColor: fallbackColor,
+  });
   if (!backgroundColor) return;
 
   document.documentElement.style.backgroundColor = backgroundColor;

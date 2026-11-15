@@ -1,0 +1,183 @@
+import { expect, it, vi } from "vite-plus/test";
+import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
+
+it("does not return a cached screen while the pane is fetching fresh data", async () => {
+  vi.useFakeTimers();
+  const requests = { pending: 0 };
+  const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("document", { documentElement: {} });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  try {
+    let finished = false;
+    let content = "Cached five tasks".repeat(5);
+    const pending = waitForWorkspaceAppScreen(() => ({
+      url: "https://example.invalid/tasks/my-issues",
+      title: "My issues",
+      screen: content,
+      contentKey: content,
+      busy: false,
+      pendingRequests: requests.pending,
+      signIn: false,
+      conversationUnavailable: false,
+      truncated: false,
+    })).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(40);
+    requests.pending = 1;
+    guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(80);
+    expect(finished).toBe(false);
+    content = "Six tasks including the newly assigned task".repeat(3);
+    requests.pending = 0;
+    guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(80);
+    await pending;
+    expect(finished).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("releases pending pane reads when a request fails", async () => {
+  let reject!: (reason: Error) => void;
+  const response = new Promise<Response>((_resolve, fail) => {
+    reject = fail;
+  });
+  const guestWindow = Object.assign(new EventTarget(), {
+    fetch: vi.fn((_input: RequestInfo | URL) => response),
+    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("location", { href: "https://example.invalid/tasks/my-issues" });
+  try {
+    trackWorkspaceAppRequests("https://example.invalid/tasks");
+    const read = guestWindow.fetch("https://example.invalid/tasks/api/issues");
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(1);
+    const failure = expect(read).rejects.toThrow("offline");
+    reject(new Error("offline"));
+    await failure;
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("bounds background request waiting without waiting for the rendering deadline", async () => {
+  vi.useFakeTimers();
+  const requests = { pending: 1 };
+  const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("document", { documentElement: {} });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    let finished = false;
+    const pending = waitForWorkspaceAppScreen(() => ({
+      url: "https://example.invalid/calendar/week/2026/11/13",
+      title: "Calendar",
+      screen: "Focus time 15:00-16:00".repeat(5),
+      contentKey: "Focus time",
+      busy: false,
+      pendingRequests: requests.pending,
+      signIn: false,
+      conversationUnavailable: false,
+      truncated: false,
+    })).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(finished).toBe(false);
+    // Repeated polling must not restart the background request allowance.
+    guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+    await vi.advanceTimersByTimeAsync(180);
+    expect(finished).toBe(true);
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not count application-state writes as pending pane reads", async () => {
+  let complete!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const guestWindow = Object.assign(new EventTarget(), {
+    fetch: vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => response),
+    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+  });
+  vi.stubGlobal("window", guestWindow);
+  vi.stubGlobal("location", { href: "https://example.invalid/calendar" });
+  try {
+    trackWorkspaceAppRequests("https://example.invalid/calendar");
+    const write = guestWindow.fetch(
+      "https://example.invalid/calendar/_agent-native/application-state/localization",
+      { method: "PUT" },
+    );
+    expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+    complete(new Response());
+    await write;
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["loading", "unchanged"])("keeps the rendering deadline for a %s screen", async (state) => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), { __agentNativePaneRequests: { pending: 1 } }),
+  );
+  vi.stubGlobal("document", { documentElement: {} });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    let finished = false;
+    const pending = waitForWorkspaceAppScreen(
+      () => ({
+        url: "https://example.invalid/calendar",
+        title: "Calendar",
+        screen: "Calendar screen".repeat(10),
+        contentKey: "old",
+        busy: state === "loading",
+        pendingRequests: 1,
+        signIn: false,
+        conversationUnavailable: false,
+        truncated: false,
+      }),
+      state === "unchanged" ? "old" : undefined,
+    ).then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(580);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(1920);
+    await pending;
+    expect(finished).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

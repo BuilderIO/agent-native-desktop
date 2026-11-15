@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 
+import { APP_DISPLAY_NAME } from "../branding";
 import {
   canCheckForUpdate,
+  getArm64IntelBuildWarningDescription,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateInstallConfirmationMessage,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   resolveDesktopUpdateButtonAction,
@@ -66,16 +69,39 @@ describe("desktop update button state", () => {
 
 describe("desktop update UI helpers", () => {
   it.each(["owner/repo/extra", "owner#notes/repo", "owner/repo?tab=notes"])(
-    "falls back to upstream for an invalid configured repository: %s",
+    "falls back to the default repository for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases",
+        "https://github.com/BuilderIO/agent-native-desktop-releases/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
+        "https://github.com/BuilderIO/agent-native-desktop-releases/releases/tag/v1.2.3",
       );
     },
   );
+});
+
+describe("desktop update brand names", () => {
+  it("names the product in the Rosetta build warning", () => {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      hostArch: "arm64",
+      appArch: "x64",
+      runningUnderArm64Translation: true,
+      status: "available",
+      availableVersion: "1.1.0",
+    };
+    const description = getArm64IntelBuildWarningDescription(state);
+    expect(description).toContain(APP_DISPLAY_NAME);
+  });
+
+  it("names the product in the install confirmation", () => {
+    const message = getDesktopUpdateInstallConfirmationMessage({
+      availableVersion: "1.1.0",
+      downloadedVersion: "1.1.0",
+    });
+    expect(message).toContain(`restart ${APP_DISPLAY_NAME}`);
+  });
 });
 
 describe("canCheckForUpdate", () => {
@@ -88,5 +114,24 @@ describe("canCheckForUpdate", () => {
         downloadedVersion: "1.1.0",
       }),
     ).toBe(true);
+  });
+});
+
+describe("the downloading tooltip", () => {
+  // Steve, 11/5 11:40: the bar promised speed it could not keep. The tooltip must not quote a made-up
+  // percentage either, so an indeterminate download reads as a sentence with no number.
+  it("has no percentage before the updater reports received bytes", () => {
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: null }),
+    ).toBe("Downloading update");
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: 0 }),
+    ).toBe("Downloading update (0%)");
+  });
+
+  it("quotes the real percentage once bytes arrive", () => {
+    expect(
+      getDesktopUpdateButtonTooltip({ ...baseState, status: "downloading", downloadPercent: 12.7 }),
+    ).toBe("Downloading update (12%)");
   });
 });

@@ -22,6 +22,10 @@ export const isProviderDriverKind = Schema.is(ProviderDriverKind);
 export const ProviderInstanceId = slugSchema.pipe(Schema.brand("ProviderInstanceId"));
 export type ProviderInstanceId = typeof ProviderInstanceId.Type;
 
+/** The managed instance behind "Builder.io"; its driver is an implementation detail users never see. */
+export const BUILDER_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("builder");
+export const BUILDER_PROVIDER_DISPLAY_NAME = "Builder.io";
+
 export const ProviderInstanceEnvironmentVariableName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(ENVIRONMENT_VARIABLE_NAME_MAX_CHARS),
   Schema.isPattern(ENVIRONMENT_VARIABLE_NAME_PATTERN),
@@ -53,7 +57,7 @@ export const ProviderInstanceEnvironmentVariable = StoredProviderInstanceEnviron
       typeof StoredProviderInstanceEnvironmentVariable.Type
     >({
       decode: ({ secret, ...variable }) =>
-        secret === undefined ? variable : { ...variable, value: secret },
+        secret === undefined ? variable : { ...variable, value: secret, sensitive: true },
       encode: ({ value, ...variable }) =>
         typeof value === "string"
           ? { ...variable, value }

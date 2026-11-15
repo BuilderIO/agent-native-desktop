@@ -5,23 +5,29 @@ import * as Schema from "effect/Schema";
 import { NodeId, RunAttemptId, TrimmedNonEmptyString } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
+  OrchestrationV2CheckpointFileSummary,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderThreadJson,
   OrchestrationV2RpcSchemas,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShellJson,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2SubscribeShellInput,
   OrchestrationV2SubagentJson,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemJson,
 } from "./orchestrationV2.ts";
 
+const decodeSubscribeShellInput = Schema.decodeSync(OrchestrationV2SubscribeShellInput);
+
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 
 const decodeOrchestrationV2TurnItemJson = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
 const encodeOrchestrationV2TurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
 const decodeOrchestrationV2Subagent = Schema.decodeUnknownSync(OrchestrationV2Subagent);
+const decodeCheckpointFileSummary = Schema.decodeSync(OrchestrationV2CheckpointFileSummary);
 const encodeOrchestrationV2SubagentJson = Schema.encodeSync(OrchestrationV2SubagentJson);
 const decodeOrchestrationV2ProviderThreadJson = Schema.decodeUnknownSync(
   OrchestrationV2ProviderThreadJson,
@@ -397,6 +403,15 @@ describe("orchestration V2 contracts", () => {
     },
   );
 
+  it.each([" leading.ts", "src/trailing.ts "])(
+    "decodes the checkpoint file path %j exactly",
+    (path) => {
+      expect(
+        decodeCheckpointFileSummary({ path, kind: "added", additions: 1, deletions: 0 }).path,
+      ).toBe(path);
+    },
+  );
+
   it("decodes historical provider-thread JSON without pendingBackgroundTasks as empty roster", () => {
     const providerThread = decodeOrchestrationV2ProviderThreadJson({
       id: "provider-thread-1",
@@ -481,6 +496,21 @@ describe("thread open stats", () => {
       deletedAt: null,
     };
     const decode = Schema.decodeUnknownSync(OrchestrationV2ThreadShellJson);
+    const approvals = [{ id: "hold", headline: "Send an email" }];
+    expect(decode(shell).pendingAppActionApprovals).toBeUndefined();
+    expect(
+      decode({ ...shell, pendingAppActionApprovals: approvals }).pendingAppActionApprovals,
+    ).toEqual(approvals);
+    const { pendingAppActionApprovals: _newField, ...legacyFields } =
+      OrchestrationV2ThreadShell.fields;
+    const decodeLegacy = Schema.decodeUnknownSync(Schema.toCodecJson(Schema.Struct(legacyFields)));
+    expect(decodeLegacy({ ...shell, pendingAppActionApprovals: approvals }).id).toBe(shell.id);
+    const legacySubscribe = Schema.Struct({
+      afterSequence: Schema.optionalKey(Schema.Number),
+      requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+    });
+    expect(Schema.decodeUnknownSync(legacySubscribe)({ appActionApprovals: true })).toEqual({});
+    expect(decodeSubscribeShellInput({})).toEqual({});
     const opens = { openedAt: 1, score: 1, picks: [{ query: "upl", at: 1 }] };
     expect(decode({ ...shell, opens }).opens).toEqual(opens);
     expect(decode({ ...shell, opens: { openedAt: "2026-10-01", score: 1 } }).opens).toBeNull();

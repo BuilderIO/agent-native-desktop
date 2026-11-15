@@ -1,4 +1,4 @@
-import type { BrowserCommand, BrowserKey, BrowserModifier, NativeRequest } from "./protocol";
+import type { BrowserCommand, BrowserKey, BrowserModifier, NativeRequest } from "./protocol.ts";
 
 export class ProtocolValidationError extends Error {
   readonly code = "INVALID_COMMAND";

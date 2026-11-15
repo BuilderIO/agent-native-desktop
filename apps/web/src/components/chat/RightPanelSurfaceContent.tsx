@@ -50,6 +50,7 @@ interface RightPanelPullRequestProps {
 }
 
 interface RightPanelFileProps {
+  readonly projectId?: ProjectId | undefined;
   readonly projectName: string | null;
   readonly workspaceRoot: string | undefined;
   readonly availableEditors: ReadonlyArray<EditorId>;
@@ -95,6 +96,21 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
+    case "app":
+      // The app's own signed-in view. It is the same preview session the agent drives, shown under
+      // the app's name instead of a generic browser tab.
+      return (
+        <Suspense fallback={null}>
+          <PreviewPanel
+            mode="embedded"
+            threadRef={threadRef}
+            tabId={surface.tabId}
+            configuredUrls={props.configuredPreviewUrls}
+            visible={visible}
+            onSendAnnotation={props.onSendAnnotation}
+          />
+        </Suspense>
+      );
     case "terminal":
       return (
         <PersistentThreadTerminalPanel
@@ -123,7 +139,7 @@ export function RightPanelSurfaceContent(props: {
         return (
           <PullRequestsUnavailableState
             title="Pull requests unavailable"
-            error="Update this environment's T3 Code server to browse pull requests."
+            error="Update this environment's Agent-Native server to browse pull requests."
           />
         );
       }
@@ -149,6 +165,10 @@ export function RightPanelSurfaceContent(props: {
             number: surface.number,
           }}
           initialTab={surface.detailTab ?? "summary"}
+          revealUrl={surface.revealUrl}
+          onRevealSettled={(revealUrl) => {
+            useRightPanelStore.getState().settlePullRequestReveal(threadRef, surface.id, revealUrl);
+          }}
           onTabChange={(tab) => {
             useRightPanelStore.getState().setPullRequestDetailTab(threadRef, surface.id, tab);
           }}
@@ -209,6 +229,7 @@ export function RightPanelSurfaceContent(props: {
             environmentId={props.environmentId}
             cwd={files.workspaceRoot ?? ""}
             projectName={files.projectName ?? ""}
+            projectId={files.projectId}
             threadRef={threadRef}
             composerDraftTarget={props.composerDraftTarget}
             keybindings={props.keybindings}

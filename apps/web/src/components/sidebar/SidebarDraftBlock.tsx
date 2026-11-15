@@ -1,4 +1,8 @@
+import { AppIcon, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
+import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
+import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
+import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -27,14 +31,38 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   composer: ComposerThreadDraftState;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
+  /** The workspace app this draft was started from (Steve's per-app chats); null for a plain draft. */
+  originApp: string | null;
   isActive: boolean;
   onNavigate: (draftId: DraftId) => void;
   onDiscard: (draftId: DraftId) => void;
   onContextMenu: (draftId: DraftId, position: { x: number; y: number }) => void;
 }) {
   const { composer, draftId, onContextMenu, onDiscard, onNavigate } = props;
+  // A draft started from an app is that app's draft (Steve 11/4: never "No project" for something tied
+  // to an app), so it shows the app's icon and name exactly as a thread row does; a plain scratch draft
+  // shows neither instead of the placeholder.
+  const originAppEntry = resolveOriginAppLabel(workspaceAppEntries(), props.originApp);
+  const metaLabel = resolveThreadMetaLabel({
+    originAppName: originAppEntry?.displayName ?? null,
+    projectDisplayName: props.projectDisplayName,
+    scratchProjectTitle: SCRATCH_PROJECT_TITLE,
+  });
+  const metaIcon = originAppEntry ? (
+    <span
+      aria-hidden
+      data-origin-app={props.originApp}
+      className="flex size-4 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-3"
+    >
+      <AppIcon entry={originAppEntry} />
+    </span>
+  ) : props.project && metaLabel ? (
+    <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+  ) : null;
   const promptPreview =
-    replaceComposerContextReferences(composer.prompt, (occurrence) => occurrence.label)
+    assistantCitationsToPlainText(
+      replaceComposerContextReferences(composer.prompt, (occurrence) => occurrence.label),
+    )
       .trim()
       .split("\n", 1)[0] ?? "";
   // images mirrors persistedAttachments once rehydration finishes; before
@@ -80,10 +108,10 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     onDiscard(draftId);
   };
   return (
-    <li className="list-none py-0.5">
+    <li className="list-none">
       <div
-        role="treeitem"
-        tabIndex={-1}
+        role="button"
+        tabIndex={0}
         data-sidebar-row={`draft:${draftId}`}
         aria-label={accessibility.label}
         aria-current={accessibility.current}
@@ -96,15 +124,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
-        <span className="sr-only">{preview}</span>
-        <div className="relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
-          <div className="flex h-5 min-w-0 items-center gap-1.5">
+        <span className="sr-only">{metaLabel ?? preview}</span>
+        <div className="relative z-10 flex h-9 items-center px-2.5">
+          <div className="flex h-5 min-w-0 flex-1 items-center gap-2.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
-            {props.project ? (
-              <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-            ) : null}
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label">
-              {props.projectDisplayName}
+            {metaIcon}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/90">
+              {preview}
             </span>
             <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end">
               <Tooltip>
@@ -123,9 +149,6 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                 <TooltipPopup side="top">Discard draft</TooltipPopup>
               </Tooltip>
             </span>
-          </div>
-          <div aria-hidden className="mt-0.5 truncate text-sm font-medium text-foreground/90">
-            {preview}
           </div>
         </div>
       </div>
@@ -215,6 +238,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             composer={composer}
             project={props.projectByKey.get(projectKey) ?? null}
             projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+            originApp={session.originApp ?? null}
             isActive={draftId === props.routeDraftId}
             onNavigate={props.onNavigateToDraft}
             onDiscard={discardComposerDraft}

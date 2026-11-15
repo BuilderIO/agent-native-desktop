@@ -80,6 +80,16 @@ export const voiceModelArtifacts: readonly VoiceModelArtifact[] = [
   },
 ];
 
+async function sizeMatches(file: string, artifact: VoiceModelArtifact): Promise<boolean> {
+  try {
+    return (await NodeFSP.stat(file)).size === artifact.bytes;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+      return false;
+    throw error;
+  }
+}
+
 async function verify(file: string, artifact: VoiceModelArtifact): Promise<boolean> {
   try {
     if ((await NodeFSP.stat(file)).size !== artifact.bytes) return false;
@@ -97,7 +107,11 @@ export function createVoiceModelStore(options: {
   directory: string;
   fetch?: typeof fetch;
   artifacts?: readonly VoiceModelArtifact[];
-  onProgress?(modelId: string, state: "downloading" | "verifying" | "ready"): void;
+  onProgress?(
+    modelId: string,
+    state: "downloading" | "verifying" | "ready",
+    progress?: { downloadedBytes: number; totalBytes: number },
+  ): void;
 }) {
   const active = new Map<
     string,
@@ -106,7 +120,7 @@ export function createVoiceModelStore(options: {
   const prepare = async (modelId: string, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
     const artifact = (options.artifacts ?? voiceModelArtifacts).find((item) => item.id === modelId);
-    if (!artifact) throw new Error("This local speech model is not available in this build");
+    if (!artifact) throw new Error("This local speech model is not available in this build"); // placeholder-row: UB-desktop-1 owner=t3-integrate eta=11/07 - unbundled model id is a real limit, not a removed feature
     if (
       !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
       !Number.isSafeInteger(artifact.bytes) ||
@@ -126,7 +140,10 @@ export function createVoiceModelStore(options: {
         throw new Error("Not enough free disk space to download the local speech model");
       const temporary = `${file}.${NodeCrypto.randomUUID()}.download`;
       try {
-        options.onProgress?.(modelId, "downloading");
+        options.onProgress?.(modelId, "downloading", {
+          downloadedBytes: 0,
+          totalBytes: artifact.bytes,
+        });
         const response = await (options.fetch ?? fetch)(artifact.url, {
           signal: downloadSignal,
           redirect: "follow",
@@ -136,6 +153,7 @@ export function createVoiceModelStore(options: {
         if (header && Number(header) !== artifact.bytes)
           throw new Error("Local speech model size mismatch");
         let size = 0;
+        let percentage = 0;
         const body = response.body;
         const source = async function* () {
           const reader = body.getReader();
@@ -145,6 +163,14 @@ export function createVoiceModelStore(options: {
               if (done) return;
               size += value.length;
               if (size > artifact.bytes) throw new Error("Local speech model size mismatch");
+              const nextPercentage = Math.floor((100 * size) / artifact.bytes);
+              if (!downloadSignal.aborted && nextPercentage !== percentage) {
+                percentage = nextPercentage;
+                options.onProgress?.(modelId, "downloading", {
+                  downloadedBytes: size,
+                  totalBytes: artifact.bytes,
+                });
+              }
               yield value;
             }
           } finally {
@@ -207,5 +233,24 @@ export function createVoiceModelStore(options: {
       }
     }
   };
-  return { prepare };
+  return {
+    prepare,
+    /** Cheap status for the loopback surface: existence + byte length, no full re-hash. */
+    async status() {
+      const artifacts = options.artifacts ?? voiceModelArtifacts;
+      return Promise.all(
+        artifacts.map(async (artifact) => {
+          const file = NodePath.join(options.directory, `${artifact.sha256}.gguf`);
+          const ready = await sizeMatches(file, artifact);
+          return {
+            id: artifact.id,
+            state: (ready ? "ready" : "missing") as "ready" | "missing",
+            bytes: artifact.bytes,
+            downloadedBytes: ready ? artifact.bytes : 0,
+            license: artifact.license,
+          };
+        }),
+      );
+    },
+  };
 }

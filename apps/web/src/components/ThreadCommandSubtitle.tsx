@@ -1,4 +1,6 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+import { SCRATCH_PROJECT_TITLE } from "./settings/ProjectSettingsPanel.logic";
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
@@ -32,6 +34,9 @@ function WorkspaceIcon(props: { variant: ThreadCommandSubtitleVariant; isWorktre
 export function ThreadCommandSubtitle(props: {
   project: ProjectFaviconProject | null;
   projectTitle: string | null;
+  /** The workspace app this thread came from (Steve 11/4): it replaces the project label. */
+  originAppIcon?: ReactNode;
+  originAppName?: string | null;
   environmentLabel?: string | null;
   branch: string | null;
   worktreePath: string | null;
@@ -48,10 +53,17 @@ export function ThreadCommandSubtitle(props: {
   const showHarness =
     variant !== "favicon-workspace" && props.driverKind != null && props.providerDisplayName;
 
-  const projectLabel = props.projectTitle?.trim() || null;
+  // An app chat names its app, and a plain scratch chat shows no project name at all - never the
+  // "No project" placeholder (Steve 11/4).
+  const originAppName = props.originAppName?.trim() || null;
+  const projectTitle = props.projectTitle?.trim() || null;
+  const projectLabel =
+    originAppName !== null || projectTitle === null || projectTitle === SCRATCH_PROJECT_TITLE
+      ? null
+      : projectTitle;
   const branchLabel = props.branch?.trim() || null;
 
-  if (!projectLabel && !branchLabel && !props.isCurrent && !showHarness) {
+  if (!originAppName && !projectLabel && !branchLabel && !props.isCurrent && !showHarness) {
     return null;
   }
 
@@ -62,6 +74,19 @@ export function ThreadCommandSubtitle(props: {
         props.className,
       )}
     >
+      {originAppName ? (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          {props.originAppIcon ?? null}
+          <span className="min-w-0 truncate">{originAppName}</span>
+          {props.environmentLabel ? (
+            <>
+              <CommandPaletteMetaDot />
+              <span className="shrink-0">{props.environmentLabel}</span>
+            </>
+          ) : null}
+        </span>
+      ) : null}
+
       {projectLabel ? (
         <span className="inline-flex min-w-0 items-center gap-1">
           {props.project ? (

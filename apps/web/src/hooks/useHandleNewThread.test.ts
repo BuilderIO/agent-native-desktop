@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, RuntimeMode } from "@t3tools/contracts";
 
 const testState = vi.hoisted(() => {
-  let completeProjectFileRead: (value: null) => void = () => undefined;
-  let projectFileRead = Promise.resolve<null>(null);
+  type ProjectFile = { defaultThreadEnvMode: "worktree" } | null;
+  let completeProjectFileRead: (value: ProjectFile) => void = () => undefined;
+  let projectFileRead = Promise.resolve<ProjectFile>(null);
   let projectRemoved = false;
   let connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
   let targetSettings = {
@@ -53,7 +54,7 @@ const testState = vi.hoisted(() => {
   };
 
   return {
-    completeProjectFileRead: (value: null) => completeProjectFileRead(value),
+    completeProjectFileRead: (value: ProjectFile) => completeProjectFileRead(value),
     draftStore,
     get projectFileRead() {
       return projectFileRead;
@@ -107,7 +108,7 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
-      projectFileRead = new Promise<null>((resolve) => {
+      projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
     },
@@ -145,7 +146,8 @@ vi.mock("@effect/atom-react", () => ({
       : testServerConfigs(),
 }));
 vi.mock("@t3tools/client-runtime/environment", () => ({
-  scopedProjectKey: () => "remote-project",
+  scopedProjectKey: (ref: { environmentId: string; projectId: string }) =>
+    `${ref.environmentId}:${ref.projectId}`,
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
@@ -183,7 +185,9 @@ vi.mock("react", () => ({
   useCallback: <T>(callback: T) => callback,
   useMemo: <T>(factory: () => T) => factory(),
 }));
-vi.mock("../components/Sidebar.logic", () => ({ orderItemsByPreferredIds: () => [] }));
+vi.mock("../components/Sidebar.logic", () => ({
+  orderItemsByPreferredIds: ({ items }: { items: unknown[] }) => items,
+}));
 vi.mock("../composerDraftStore", () => {
   const useComposerDraftStore = Object.assign(() => null, {
     getState: () => testState.draftStore,
@@ -230,6 +234,7 @@ vi.mock("../state/entities", () => {
     useThread: () => null,
   };
 });
+vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({
   environmentSummaries: { connectedEnvironmentIdsAtom: "connected-environment-ids" },
@@ -245,9 +250,11 @@ vi.mock("../uiStateStore", () => ({
   legacyProjectCwdPreferenceKey: () => "remote-project",
   useUiStateStore: () => [],
 }));
+const revealChatPaneForNewThread = vi.hoisted(() => vi.fn());
+vi.mock("../lib/revealChatPane", () => ({ revealChatPaneForNewThread, revealPlainChat: vi.fn() }));
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
-import { useNewThreadHandler } from "./useHandleNewThread";
+import { resolveDefaultProjectRef, useNewThreadHandler } from "./useHandleNewThread";
 
 describe.each([
   ["new", null],
@@ -314,6 +321,72 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  it("opens a fresh plain chat before the project file resolves, preserving an existing draft", async () => {
+    testState.reset(
+      {
+        draftId: "draft-existing",
+        environmentId: "environment-ssh",
+        promotedTo: null,
+        threadId: "thread-existing",
+      },
+      { envMode: null, startFromOrigin: false },
+    );
+    testState.giveUserText("draft-existing");
+    const pending = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { fresh: true },
+    );
+    expect(testState.router.navigate).toHaveBeenCalledOnce();
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      expect.anything(),
+      "draft-delayed",
+      expect.objectContaining({ originApp: null }),
+    );
+    await expect(pending).resolves.toEqual({
+      draftId: "draft-delayed",
+      threadId: "thread-delayed",
+    });
+    expect(testState.draftStore.setPrompt).not.toHaveBeenCalled();
+    testState.completeProjectFileRead(null);
+  });
+
+  it.each([false, true])(
+    "applies late workspace defaults only while the fresh draft is untouched (typed: %s)",
+    async (typed) => {
+      testState.reset(null, { envMode: null, startFromOrigin: true });
+      const opened = await useNewThreadHandler()(
+        { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+        { fresh: true },
+      );
+      expect(opened?.draftId).toBe("draft-delayed");
+      testState.openEmptyDraft("draft-delayed");
+      if (typed) testState.giveUserText("draft-delayed");
+      let markInspected!: () => void;
+      const inspected = new Promise<void>((resolve) => {
+        markInspected = resolve;
+      });
+      testState.draftStore.getDraftSession.mockImplementationOnce(() => {
+        markInspected();
+        return {
+          promotedTo: null,
+          envMode: "local",
+          branch: null,
+          worktreePath: null,
+          startFromOrigin: false,
+        } as never;
+      });
+      testState.completeProjectFileRead({ defaultThreadEnvMode: "worktree" });
+      await inspected;
+      if (typed) expect(testState.draftStore.setDraftThreadContext).not.toHaveBeenCalled();
+      else
+        expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledExactlyOnceWith(
+          "draft-delayed",
+          { envMode: "worktree", startFromOrigin: true },
+        );
+    },
+  );
+
   it("keeps the text of a draft that gained some while it waited", async () => {
     testState.reset(null);
     const raced = {
@@ -363,5 +436,67 @@ describe("useNewThreadHandler", () => {
 
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
+  });
+
+  it("reveals the chat pane beside an open app when a thread is committed", async () => {
+    testState.reset(null);
+    revealChatPaneForNewThread.mockClear();
+    const pendingOpen = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      {},
+    );
+    testState.completeProjectFileRead(null);
+    const opened = await pendingOpen;
+    expect(opened).not.toBeNull();
+    expect(revealChatPaneForNewThread).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the layout alone when the draft open was abandoned", async () => {
+    testState.reset(null);
+    revealChatPaneForNewThread.mockClear();
+    const pendingOpen = useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { replace: true },
+    );
+    testState.router.state.location.href = "/usage";
+    testState.completeProjectFileRead(null);
+    await pendingOpen;
+    expect(revealChatPaneForNewThread).not.toHaveBeenCalled();
+  });
+});
+
+describe("default project selection", () => {
+  it("prefers the last used project in its environment and falls back when unavailable", () => {
+    const projects = [
+      { id: "project", environmentId: "first", workspaceRoot: "/first" },
+      { id: "project", environmentId: "last-used", workspaceRoot: "/last-used" },
+    ].map((project) => ({
+      ...project,
+      id: project.id as ProjectId,
+      environmentId: project.environmentId as EnvironmentId,
+      title: project.environmentId,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-11-09T00:00:00.000Z",
+      updatedAt: "2026-11-09T00:00:00.000Z",
+    }));
+    expect(resolveDefaultProjectRef(projects, [], "last-used:project")).toEqual({
+      environmentId: "last-used",
+      projectId: "project",
+    });
+    expect(
+      resolveDefaultProjectRef(projects.slice(0, 1), [], "last-used:project", false),
+    ).toBeNull();
+    expect(resolveDefaultProjectRef(projects.slice(0, 1), [], "last-used:project")).toEqual({
+      environmentId: "first",
+      projectId: "project",
+    });
+    expect(
+      resolveDefaultProjectRef(
+        [projects[0]!, { ...projects[1]!, archivedAt: "2026-11-09T00:00:00.000Z" }],
+        [],
+        "last-used:project",
+      ),
+    ).toEqual({ environmentId: "first", projectId: "project" });
   });
 });

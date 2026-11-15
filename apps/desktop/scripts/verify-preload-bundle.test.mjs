@@ -15,6 +15,21 @@ const validPreload = `
 `;
 
 describe("desktop preload bundle verifier", () => {
+  it("rejects a preload that requires a package the sandbox cannot load", () => {
+    assert.throws(
+      () => verifyPreloadBundle(`const Schema = require("effect/Schema");\n${validPreload}`),
+      /unsupported sandbox imports: effect\/Schema/,
+    );
+  });
+
+  it("accepts a preload that registers a window listener at load", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(
+        `${validPreload}\nwindow.addEventListener("DOMContentLoaded", () => {}, { once: true });`,
+      ),
+    );
+  });
+
   it("rejects required API names that only appear in strings", () => {
     assert.throws(
       () =>
@@ -76,6 +91,18 @@ describe("desktop preload bundle verifier", () => {
         require("node:events");
         require("node:timers");
         require("node:url");
+      `),
+    );
+  });
+
+  it("runs a preload that reads the page's DOM while loading", () => {
+    assert.doesNotThrow(() =>
+      verifyPreloadBundle(`
+        ${validPreload}
+        const report = () => document.fullscreenElement;
+        report();
+        document.addEventListener("fullscreenchange", report);
+        window.addEventListener("resize", report);
       `),
     );
   });

@@ -8,11 +8,26 @@ const trimNonEmptyOption = (value: string): Option.Option<string> => {
   return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
 };
 
-const trimmedString = (name: string) =>
+export const trimmedString = (name: string) =>
   Config.String(name).pipe(Config.option, Config.map(Option.flatMap(trimNonEmptyOption)));
 
 const optionalBoolean = (name: string) =>
   Config.Boolean(name).pipe(Config.option, Config.map(Option.getOrElse(() => false)));
+
+/**
+ * The same flag under our own environment name, with the pre-rename name still honoured: the About page shows this one
+ * to users, so it must not be another project's identifier (brand rule), and an operator who already set the old name
+ * must keep working. First defined wins.
+ */
+const optionalBooleanAliased = (...names: ReadonlyArray<string>) =>
+  Config.all(names.map((name) => Config.Boolean(name).pipe(Config.option))).pipe(
+    Config.map((resolved) =>
+      resolved.reduce<boolean>(
+        (chosen, next) => (chosen ? true : Option.getOrElse(next, () => false)),
+        false,
+      ),
+    ),
+  );
 
 const commaSeparatedStrings = (name: string) =>
   trimmedString(name).pipe(
@@ -35,6 +50,7 @@ const compactEnv = (env: Readonly<Record<string, string | undefined>>): Record<s
 
 export const DesktopConfig = Config.all({
   appDataDirectory: trimmedString("APPDATA"),
+  isolatedProfileRoot: trimmedString("AGENT_NATIVE_PROFILE_ROOT"),
   xdgConfigHome: trimmedString("XDG_CONFIG_HOME"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
   t3Home: trimmedString("T3CODE_HOME"),
@@ -57,7 +73,10 @@ export const DesktopConfig = Config.all({
   ),
   desktopLauncherPath: trimmedString("T3CODE_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
-  disableAutoUpdate: optionalBoolean("T3CODE_DISABLE_AUTO_UPDATE"),
+  disableAutoUpdate: optionalBooleanAliased(
+    "AGENT_NATIVE_DISABLE_AUTO_UPDATE",
+    "T3CODE_DISABLE_AUTO_UPDATE",
+  ),
   mockUpdates: optionalBoolean("T3CODE_DESKTOP_MOCK_UPDATES"),
   mockUpdateServerPort: Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(
     Config.withDefault(3000),

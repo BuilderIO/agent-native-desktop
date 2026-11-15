@@ -89,6 +89,7 @@ export type LinuxCaptureFeedback = {
 type FeedbackOptions = { readonly flash: boolean; readonly animate: boolean };
 
 function unavailable(error: unknown): boolean {
+  // placeholder-row: UB-desktop-10 owner=t3-integrate eta=11/07 - DBus error classifier named unavailable(); not a switched-off feature
   return (
     error instanceof DBusError &&
     ["ServiceUnknown", "NameHasNoOwner", "UnknownObject", "UnknownInterface", "UnknownMethod"].some(
@@ -304,7 +305,7 @@ class LinuxCaptureConnection {
       this.bus.requestName(`${appId}.SnapShot`, NameFlag.DO_NOT_QUEUE),
     );
     if (result !== RequestNameReply.PRIMARY_OWNER) {
-      throw new Error("Another T3 Code instance is capturing a window. Try again.");
+      throw new Error("Another Agent-Native instance is capturing a window. Try again.");
     }
     const withFeedback = this.feedbackAvailable && options !== undefined;
     const reply = await this.call({

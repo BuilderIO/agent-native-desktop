@@ -184,7 +184,7 @@ export const make = ElectronDialog.of({
     });
   }),
   showErrorBox: Effect.fn("ElectronDialog.showErrorBox")(function (title, content) {
-    if (process.env.AGENT_NATIVE_PROOF_MODE === "1") {
+    if (process.env.AGENT_NATIVE_ISOLATED === "1") {
       return Effect.logError("[proof-fatal-dialog-suppressed]", title);
     }
     return Effect.try({

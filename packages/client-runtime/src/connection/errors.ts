@@ -104,7 +104,7 @@ function relayProtectedError(error: RelayProtectedError): ConnectionAttemptError
         reason: "endpoint-unavailable",
         detail,
         traceId,
-        // The tunnel carried the request when T3 Code is what failed to answer.
+        // The tunnel carried the request when Agent-Native is what failed to answer.
         hop:
           endpointFailure === "origin_unreachable" || endpointFailure === "invalid_response"
             ? "server"
@@ -234,6 +234,15 @@ export function mapRemoteEnvironmentError(
         detail: `${error.message}${networkHint}`,
         hop: unreachableHop,
         via,
+      });
+    case "EnvironmentConnectApprovalPendingError":
+      return new ConnectionTransientError({
+        reason: "approval-pending",
+        detail: "This device is waiting for approval on the host.",
+        traceId: error.traceId,
+        hop: "server",
+        via,
+        failureCause: "approval_pending",
       });
     case "EnvironmentInternalError":
       return new ConnectionTransientError({

@@ -1,9 +1,6 @@
 import { matchers, routes, type Transform, type VercelConfig } from "@vercel/config/v1";
 
-const ROUTER_HOST = "app.t3.codes";
 const HOSTED_WEB_CHANNEL_COOKIE = "t3code_web_channel";
-const LATEST_ORIGIN = "https://latest.app.t3.codes";
-const NIGHTLY_ORIGIN = "https://nightly.app.t3.codes";
 const CLEAN_CHANNEL_QUERY_TRANSFORMS = [
   {
     type: "request.query",
@@ -51,16 +48,17 @@ export const config: VercelConfig = {
       },
       status: 302,
     },
-    {
-      src: "/(.*)",
-      has: [matchers.host(ROUTER_HOST), matchers.cookie(HOSTED_WEB_CHANNEL_COOKIE, "nightly")],
-      dest: `${NIGHTLY_ORIGIN}/$1`,
-    },
-    {
-      src: "/(.*)",
-      has: [matchers.host(ROUTER_HOST)],
-      dest: `${LATEST_ORIGIN}/$1`,
-    },
+    // The two channel endpoints above are ours: apps/web/src/hostedPairing.ts builds
+    // "/__t3code/channel" against the configured hosted app URL. There is deliberately no host router here:
+    // this repo deploys no hosted web project, and the previous routes forwarded a whole hostname to another
+    // project's production channels. See scripts/vercel-config-hosts.test.ts.
   ],
-  rewrites: [routes.rewrite("/(.*)", "/index.html")],
+  rewrites: [
+    // Apple fetches it without an extension; the .json file is served as application/json.
+    routes.rewrite(
+      "/.well-known/apple-app-site-association",
+      "/.well-known/apple-app-site-association.json",
+    ),
+    routes.rewrite("/(.*)", "/index.html"),
+  ],
 };

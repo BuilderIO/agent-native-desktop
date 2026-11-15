@@ -4,48 +4,662 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeVM from "node:vm";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import { configureQaCdp } from "./qaCdp.ts";
 
-async function boot(argv: string[]) {
+async function boot(
+  argv: string[],
+  existingHome?: string,
+  options?: {
+    realpathSync?: (path: string) => string;
+    mkdirSync?: (path: string) => void;
+    env?: Record<string, string>;
+    execPath?: string;
+    platform?: string;
+  },
+) {
   const source = await NodeFSP.readFile(
     new URL("../../apps/desktop/src/boot.ts", import.meta.url),
     "utf8",
   );
   const code = NodeModule.stripTypeScriptTypes(source);
   const env: Record<string, string> = { PATH: "/usr/bin", PRIVATE_TEST_VALUE: "discard" };
+  if (existingHome !== undefined) env.HOME = existingHome;
+  Object.assign(env, options?.env);
   let harness = false;
+  let inspectorCloseCount = 0;
+  const switches = new Map<string, string>();
+  for (const argument of argv) {
+    const match = /^--([^=]+)(?:=(.*))?$/.exec(argument);
+    if (match) switches.set(match[1]!, match[2] ?? "");
+  }
+  const commandLine = {
+    appendSwitch(name: string, value = "") {
+      switches.set(name, value);
+    },
+    getSwitchValue(name: string) {
+      return switches.get(name) ?? "";
+    },
+    hasSwitch(name: string) {
+      return switches.has(name);
+    },
+    removeSwitch(name: string) {
+      switches.delete(name);
+    },
+  };
   NodeVM.runInNewContext(code, {
-    process: { argv, env },
+    process: {
+      argv,
+      env,
+      platform: options?.platform ?? "darwin",
+      versions: { electron: "test" },
+      execPath:
+        options?.execPath ??
+        "/private/test-user/Applications/QA/update-qa-night/Agent-Native.app/Contents/MacOS/Agent-Native",
+    },
     require(id: string) {
+      if (id === "electron") return { app: { commandLine } };
+      if (id.includes("qaCdp")) return { configureQaCdp };
+      if (id === "node:inspector")
+        return {
+          close() {
+            inspectorCloseCount++;
+          },
+        };
       if (id === "node:path") return NodePath;
-      if (id === "node:os") return { userInfo: () => ({ homedir: "/private/test-user" }) };
-      if (id === "node:fs") return { mkdirSync() {}, realpathSync: (path: string) => path };
+      if (id === "node:os")
+        return {
+          userInfo: () => ({ homedir: "/private/test-user" }),
+          platform: () => options?.platform ?? "darwin",
+        };
+      if (id === "node:fs")
+        return {
+          mkdirSync: options?.mkdirSync ?? (() => {}),
+          realpathSync: options?.realpathSync ?? ((path: string) => path),
+        };
+      // boot validates a proof-project flag through this module before the harness loads. The
+      // sandbox has no such flag, so the faithful stub is "no project" rather than a missing export.
+      if (id.includes("proofProject")) return { proofProjectRoot: () => null };
+      // The QA relaunch quarantine reads a marker beside the bundle; the sandbox has none.
+      if (id.includes("QaUpdateRelaunch"))
+        return { qaRelaunchMarkerExists: () => false, qaRelaunchQuarantineUserData: () => null };
       if (id.includes("mainHarness"))
         return {
           installMainHarness: () => {
+            NodeAssert.equal(inspectorCloseCount, 1);
             harness = true;
           },
         };
       return {};
     },
   });
-  return { env, harness };
+  return { env, harness, switches, inspectorCloseCount };
 }
 
 NodeTest.test(
-  "daily launches share the persistent profile without enabling verification endpoints",
+  "shipped launches keep the real home so the keychain resolves (operator opt-out)",
   async () => {
-    const first = await boot([]);
-    const second = await boot([]);
-    NodeAssert.equal(first.env.HOME, second.env.HOME);
-    NodeAssert.ok(first.env.HOME?.endsWith("/daily-driver"));
-    NodeAssert.equal(first.env.PRIVATE_TEST_VALUE, undefined);
-    NodeAssert.equal(first.harness, false);
+    const { env, harness } = await boot([], undefined, {
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "1" },
+    });
+    NodeAssert.equal(env.HOME, undefined);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+    NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+    NodeAssert.equal(harness, false);
   },
 );
 
-NodeTest.test("verification is opt-in and keeps the daily profile", async () => {
-  const daily = await boot([]);
-  const verification = await boot(["--agent-native-verify"]);
-  NodeAssert.equal(verification.env.HOME, daily.env.HOME);
-  NodeAssert.equal(verification.harness, true);
+NodeTest.test("normal shipped launch leaves the real updater enabled by default", async () => {
+  const { env, harness } = await boot([]);
+  NodeAssert.equal(env.HOME, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+  NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_PROOF_MODE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, "discard");
+  NodeAssert.equal(harness, false);
+});
+
+NodeTest.test("normal launch removes Chromium debug switches supplied on argv", async () => {
+  const { switches, harness } = await boot([
+    "--remote-debugging-port=9222",
+    "--remote-debugging-address=0.0.0.0",
+    "--remote-debugging-pipe",
+    "--remote-allow-origins=*",
+  ]);
+  for (const name of [
+    "remote-debugging-port",
+    "remote-debugging-address",
+    "remote-debugging-pipe",
+    "remote-allow-origins",
+  ])
+    NodeAssert.equal(switches.has(name), false, name);
+  NodeAssert.equal(harness, false);
+});
+
+NodeTest.test("boot closes an inherited Node inspector before installing proof hooks", async () => {
+  const { inspectorCloseCount, harness } = await boot(["--agent-native-verify"]);
+  NodeAssert.equal(inspectorCloseCount, 1);
+  NodeAssert.equal(harness, true);
+});
+
+NodeTest.test(
+  "explicit QA CDP enables a loopback-only Chromium endpoint without proof isolation",
+  async () => {
+    const { env, harness, switches, inspectorCloseCount } = await boot(
+      [
+        "--agent-native-qa-cdp",
+        "--remote-debugging-port=9222",
+        "--remote-debugging-address=0.0.0.0",
+        "--remote-debugging-pipe",
+        "--remote-allow-origins=*",
+      ],
+      undefined,
+      {
+        execPath: "/private/test-user/Applications/QA/Agent-Native.app/Contents/MacOS/Agent-Native",
+      },
+    );
+    NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
+    NodeAssert.equal(switches.get("remote-debugging-port"), "9419");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, undefined);
+    NodeAssert.equal(harness, false);
+    NodeAssert.equal(inspectorCloseCount, 1);
+  },
+);
+
+NodeTest.test(
+  "QA CDP refuses the /Applications install even with a Chromium port argument",
+  async () => {
+    await NodeAssert.rejects(
+      boot(["--agent-native-qa-cdp", "--remote-debugging-port=9222"], undefined, {
+        execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      }),
+      /QA CDP is unavailable for the Applications install/,
+    );
+  },
+);
+
+NodeTest.test("QA CDP refuses an executable symlink that resolves into /Applications", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp"], undefined, {
+      execPath: "/Users/test/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      realpathSync: () => "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+    }),
+    /QA CDP is unavailable for the Applications install/,
+  );
+});
+
+NodeTest.test(
+  "QA CDP refuses a raw /Applications executable path that resolves outside",
+  async () => {
+    await NodeAssert.rejects(
+      boot(["--agent-native-qa-cdp"], undefined, {
+        execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+        realpathSync: () => "/Users/test/Agent-Native.app/Contents/MacOS/Agent-Native",
+      }),
+      /QA CDP is unavailable for the Applications install/,
+    );
+  },
+);
+
+NodeTest.test("QA CDP can also be opted into with the exact environment value", async () => {
+  const { env, harness, switches, inspectorCloseCount } = await boot([], undefined, {
+    env: { AGENT_NATIVE_QA_CDP: "1" },
+  });
+  NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
+  NodeAssert.equal(switches.get("remote-debugging-port"), "9419");
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+  NodeAssert.equal(harness, false);
+  NodeAssert.equal(inspectorCloseCount, 1);
+});
+
+NodeTest.test("an unrelated QA CDP environment value does not enable debugging", async () => {
+  const { switches } = await boot([], undefined, { env: { AGENT_NATIVE_QA_CDP: "true" } });
+  NodeAssert.equal(switches.has("remote-debugging-port"), false);
+  NodeAssert.equal(switches.has("remote-debugging-address"), false);
+});
+
+NodeTest.test("QA CDP rejects unsupported platforms and malformed opt-in flags", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp"], undefined, { platform: "linux" }),
+    /QA CDP is only available on macOS/,
+  );
+  await NodeAssert.rejects(
+    boot(["--agent-native-qa-cdp", "--agent-native-proof-profile=qa-test"]),
+    /QA CDP cannot be used with an isolated proof profile/,
+  );
+  for (const argv of [
+    ["--agent-native-qa-cdp", "--agent-native-qa-cdp"],
+    ["--agent-native-qa-cdp=1"],
+  ])
+    await NodeAssert.rejects(boot(argv), /Invalid QA CDP opt-in/);
+});
+
+for (const [label, value, expected] of [
+  ["false", "false", "false"],
+  ["true", "true", "true"],
+] as const) {
+  NodeTest.test(`normal launch honors explicit operator value ${label}`, async () => {
+    const { env } = await boot([], undefined, { env: { T3CODE_DISABLE_AUTO_UPDATE: value } });
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, expected);
+  });
+}
+
+NodeTest.test("default isolated proof launch stays forced-disabled", async () => {
+  const { env } = await boot(["--agent-native-verify"]);
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
+});
+
+NodeTest.test("verification is opt-in and isolated in the daily profile", async () => {
+  const { env, harness } = await boot(["--agent-native-verify"]);
+  NodeAssert.equal(env.HOME, undefined);
+  NodeAssert.equal(
+    env.AGENT_NATIVE_PROFILE_ROOT,
+    "/private/test-user/.agent-native-desktop-proof/daily-driver",
+  );
+  NodeAssert.equal(env.PATH, "/usr/bin");
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+  NodeAssert.equal(harness, true);
+});
+
+NodeTest.test(
+  "isolated proof preserves the real home while all runtime stores remain scoped",
+  async () => {
+    const { env, harness } = await boot(
+      ["--agent-native-proof-profile=qa-overnight-home"],
+      "/private/test-user",
+    );
+    const profile = "/private/test-user/.agent-native-desktop-proof/qa-overnight-home";
+    NodeAssert.equal(env.HOME, "/private/test-user");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    for (const key of [
+      "T3CODE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "PI_CODING_AGENT_DIR",
+      "TMPDIR",
+    ])
+      NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test(
+  "explicit proof root scopes every store under the root namespace and preserves HOME",
+  async () => {
+    const { env, harness } = await boot(
+      ["--agent-native-proof-root=/var/tmp/night-root", "--agent-native-proof-profile=qa-root"],
+      "/private/test-user",
+    );
+    const profile = "/var/tmp/night-root/.agent-native-desktop-proof/qa-root";
+    NodeAssert.equal(env.HOME, "/private/test-user");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    for (const key of [
+      "T3CODE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "PI_CODING_AGENT_DIR",
+      "TMPDIR",
+    ])
+      NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test(
+  "proof root alone opts into isolation with the default daily-driver profile",
+  async () => {
+    const { env, harness } = await boot(["--agent-native-proof-root=/var/tmp/night-root"]);
+    NodeAssert.equal(
+      env.AGENT_NATIVE_PROFILE_ROOT,
+      "/var/tmp/night-root/.agent-native-desktop-proof/daily-driver",
+    );
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(
+      env.T3CODE_HOME,
+      "/var/tmp/night-root/.agent-native-desktop-proof/daily-driver/.t3-proof",
+    );
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("proof roots containing '=' are supported", async () => {
+  const { env } = await boot(["--agent-native-proof-root=/var/tmp/cache=night"]);
+  NodeAssert.equal(
+    env.AGENT_NATIVE_PROFILE_ROOT,
+    "/var/tmp/cache=night/.agent-native-desktop-proof/daily-driver",
+  );
+});
+
+for (const [label, root] of [
+  ["empty", ""],
+  ["relative", "relative/night-root"],
+  ["non-normalized traversal", "/var/tmp/night/../root"],
+  ["non-normalized trailing slash", "/var/tmp/night-root/"],
+] as const) {
+  NodeTest.test(`proof root rejects ${label} paths`, async () => {
+    await NodeAssert.rejects(boot([`--agent-native-proof-root=${root}`]), /Invalid proof root/);
+  });
+}
+
+NodeTest.test("proof root rejects duplicate root arguments", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-proof-root=/var/tmp/one", "--agent-native-proof-root=/var/tmp/two"]),
+    /Duplicate proof root/,
+  );
+});
+
+function realpathFor(overrides: Record<string, string>) {
+  return (path: string) => overrides[path] ?? path;
+}
+
+NodeTest.test("an isolated profile creates every provider home its own env points at", async () => {
+  // A fresh profile must not start with a provider failing because its home is missing: the
+  // Codex app server exits with "CODEX_HOME points to ... but that path does not exist".
+  const root = "/var/tmp/provider-homes";
+  const home = `${root}/.agent-native-desktop-proof/daily-driver`;
+  const created: string[] = [];
+  await boot([`--agent-native-proof-root=${root}`, "--agent-native-verify"], undefined, {
+    mkdirSync: (path: string) => {
+      created.push(path);
+    },
+  }).catch(() => undefined);
+  for (const expected of [
+    `${home}/.codex`,
+    `${home}/.claude`,
+    `${home}/.pi/agent`,
+    `${home}/.config`,
+    `${home}/.local/share`,
+    `${home}/.cache`,
+    `${home}/.t3-proof`,
+    `${home}/tmp`,
+  ])
+    NodeAssert.ok(
+      created.includes(expected),
+      `expected the isolated boot to create ${expected}, created: ${created.join(", ")}`,
+    );
+});
+
+NodeTest.test("symlinked explicit proof root is refused before any mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot(["--agent-native-proof-root=/var/tmp/night-root"], undefined, {
+      realpathSync: realpathFor({ "/var/tmp/night-root": "/private/canonical-night" }),
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /non-symlink/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test(
+  "explicit proof root with only the full profile home symlinked is refused",
+  async () => {
+    const root = "/var/tmp/night-root";
+    const home = `${root}/.agent-native-desktop-proof/daily-driver`;
+    let created = 0;
+    await NodeAssert.rejects(
+      boot([`--agent-native-proof-root=${root}`], undefined, {
+        realpathSync: realpathFor({ [home]: `${home}-symlink` }),
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      /Proof home must be the dedicated non-symlink path/,
+    );
+    NodeAssert.ok(created > 0);
+  },
+);
+
+NodeTest.test("aliased namespace is refused before mkdir even with a canonical root", async () => {
+  const root = "/var/tmp/night-root";
+  const namespace = `${root}/.agent-native-desktop-proof`;
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([`--agent-native-proof-root=${root}`], undefined, {
+      realpathSync: realpathFor({ [namespace]: "/private/foreign-namespace" }),
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /non-symlink/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+for (const [label, argv] of [
+  ["bare root", ["--agent-native-proof-root"]],
+  ["bare profile", ["--agent-native-proof-profile"]],
+  ["space-joined root", ["--agent-native-proof-root", "/var/tmp/night-root"]],
+  ["space-joined profile", ["--agent-native-proof-profile", "qa-root"]],
+  ["typo root", ["--agent-native-proof-rootx=/var/tmp/night-root"]],
+  ["typo profile", ["--agent-native-proof-profilex=qa-root"]],
+] as const) {
+  NodeTest.test(`malformed proof option (${label}) fails closed before any mkdir`, async () => {
+    let created = 0;
+    await NodeAssert.rejects(
+      boot([...argv], "/private/test-user", {
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      /Malformed proof option/,
+    );
+    NodeAssert.equal(created, 0);
+  });
+}
+
+NodeTest.test("existing shorthand opt-out token is still accepted", async () => {
+  const { env, harness } = await boot(["--agent-native-proof-no-shortcut"]);
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, undefined);
+  NodeAssert.equal(env.T3CODE_HOME, "/private/test-user/.agent-native-desktop");
+  NodeAssert.equal(harness, false);
+});
+
+NodeTest.test(
+  "explicit proof roots reject symlinked parents before creating directories",
+  async () => {
+    let created = 0;
+    await NodeAssert.rejects(
+      boot(["--agent-native-proof-root=/var/tmp/night-root"], undefined, {
+        realpathSync: (path) =>
+          path === "/var/tmp/night-root" ? "/private/canonical-night" : path,
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      /non-symlink/,
+    );
+    NodeAssert.equal(created, 0);
+  },
+);
+
+const qaRoot = "/private/test-user/Applications/QA/update-qa-night";
+const qaBinary = `${qaRoot}/Agent-Native.app/Contents/MacOS/Agent-Native`;
+const qaArgv = [
+  "--agent-native-proof-update",
+  `--agent-native-proof-root=${qaRoot}`,
+  "--agent-native-proof-profile=qa-night",
+  "--agent-native-background-proof",
+  "--agent-native-proof-no-shortcut",
+  "--use-mock-keychain",
+];
+
+NodeTest.test(
+  "restricted QA update launch enables the updater with its own isolated stores",
+  async () => {
+    const { env, harness } = await boot([...qaArgv], "/private/test-user", {
+      execPath: qaBinary,
+    });
+    const profile = `${qaRoot}/.agent-native-desktop-proof/qa-night`;
+    NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+    NodeAssert.equal(env.HOME, "/private/test-user");
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, "qa-night");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    for (const key of [
+      "T3CODE_HOME",
+      "XDG_CONFIG_HOME",
+      "XDG_DATA_HOME",
+      "XDG_CACHE_HOME",
+      "CLAUDE_CONFIG_DIR",
+      "CODEX_HOME",
+      "PI_CODING_AGENT_DIR",
+      "TMPDIR",
+    ])
+      NodeAssert.ok(env[key]?.startsWith(profile + "/"), key);
+    NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+    NodeAssert.equal(harness, true);
+  },
+);
+
+NodeTest.test("restricted QA update preserves an explicit operator opt-out", async () => {
+  const { env } = await boot([...qaArgv], "/private/test-user", {
+    execPath: qaBinary,
+    env: { T3CODE_DISABLE_AUTO_UPDATE: "1" },
+  });
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, "qa-night");
+});
+
+NodeTest.test("restricted QA update refuses duplicate flag before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv, "--agent-native-proof-update"], "/private/test-user", {
+      execPath: qaBinary,
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /Duplicate proof update/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+for (const [label, argv] of [
+  ["missing root", qaArgv.filter((a) => !a.startsWith("--agent-native-proof-root="))],
+  ["missing profile", qaArgv.filter((a) => !a.startsWith("--agent-native-proof-profile="))],
+  ["missing background proof", qaArgv.filter((a) => a !== "--agent-native-background-proof")],
+  ["missing no-shortcut", qaArgv.filter((a) => a !== "--agent-native-proof-no-shortcut")],
+  ["missing mock keychain", qaArgv.filter((a) => a !== "--use-mock-keychain")],
+] as const) {
+  NodeTest.test(`restricted QA update rejects ${label} before mkdir`, async () => {
+    let created = 0;
+    await NodeAssert.rejects(
+      boot([...argv], "/private/test-user", {
+        execPath: qaBinary,
+        mkdirSync: () => {
+          created++;
+        },
+      }),
+      /Proof update (requires|missing)/,
+    );
+    NodeAssert.equal(created, 0);
+  });
+}
+
+NodeTest.test("restricted QA update rejects a foreign binary path before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv], "/private/test-user", {
+      execPath: "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native",
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /dedicated QA path/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("restricted QA update rejects a symlinked binary before mkdir", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv], "/private/test-user", {
+      execPath: qaBinary,
+      realpathSync: (path) => (path === qaBinary ? `${qaBinary}-symlink` : path),
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /dedicated QA path/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("restricted QA update rejects a mismatched run root before mkdir", async () => {
+  let created = 0;
+  const otherRoot = "/private/test-user/Applications/QA/update-other";
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-proof-update",
+        `--agent-native-proof-root=${otherRoot}`,
+        "--agent-native-proof-profile=qa-night",
+        "--agent-native-background-proof",
+        "--agent-native-proof-no-shortcut",
+        "--use-mock-keychain",
+      ],
+      "/private/test-user",
+      {
+        execPath: qaBinary,
+        mkdirSync: () => {
+          created++;
+        },
+      },
+    ),
+    /profile must match run root/,
+  );
+  NodeAssert.equal(created, 0);
+});
+
+NodeTest.test("unknown proof-update suffix is rejected as malformed", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-proof-updatex"], "/private/test-user"),
+    /Malformed proof option/,
+  );
+});
+
+for (const value of ["TRUE", "yes", "on", "invalid"] as const) {
+  NodeTest.test(
+    `restricted QA bootstrap preserves the supplied update setting ${value}`,
+    async () => {
+      const { env } = await boot([...qaArgv], "/private/test-user", {
+        execPath: qaBinary,
+        env: { T3CODE_DISABLE_AUTO_UPDATE: value },
+      });
+      NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, value);
+    },
+  );
+}
+
+NodeTest.test("duplicate proof profile is rejected before any profile creation", async () => {
+  let created = 0;
+  await NodeAssert.rejects(
+    boot([...qaArgv, "--agent-native-proof-profile=other"], "/private/test-user", {
+      execPath: qaBinary,
+      mkdirSync: () => {
+        created++;
+      },
+    }),
+    /Duplicate proof profile/,
+  );
+  NodeAssert.equal(created, 0);
 });

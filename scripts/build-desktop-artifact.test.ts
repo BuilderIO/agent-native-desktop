@@ -1,3 +1,4 @@
+import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Tests use Node's glob matcher to verify electron-builder exclusions.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
@@ -18,9 +19,12 @@ import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
+  runCommand,
   buildDesktopBundles,
   copyDesktopBuildArtifacts,
   DesktopBuildManifestRestoreError,
@@ -37,7 +41,9 @@ import {
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
+  renderMacDeveloperIdEntitlements,
   renderMacPasskeyEntitlements,
+  resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
@@ -46,8 +52,10 @@ import {
   ancestorNodeModulesPaths,
   copyDirectoryPreservingSymlinks,
   LinuxBrowserSecretHostError,
+  LinuxPackagedAppMissingError,
   MacPackagedAppMissingError,
   stageBrowserSecret,
+  validateLinuxPackagedPayload,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
@@ -214,8 +222,9 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
   } as const;
 });
 
-const makeMacPayloadFixture = Effect.fn("test.makeMacPayloadFixture")(function* (input: {
+const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function* (input: {
   readonly serverEntrySource?: string;
+  readonly resourcesPath?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -226,7 +235,10 @@ const makeMacPayloadFixture = Effect.fn("test.makeMacPayloadFixture")(function* 
   yield* fs.writeFileString(serverEntryPath, input.serverEntrySource ?? "console.log('server');\n");
 
   const stageDistDir = path.join(tempDir, "dist");
-  const resourcesDir = path.join(stageDistDir, "mac-arm64/T3 Code.app/Contents/Resources");
+  const resourcesDir = path.join(
+    stageDistDir,
+    input.resourcesPath ?? "mac-arm64/T3 Code.app/Contents/Resources",
+  );
   yield* fs.makeDirectory(resourcesDir, { recursive: true });
   yield* Effect.promise(() =>
     createPackageWithOptions(sourceDir, path.join(resourcesDir, "app.asar"), {}),
@@ -235,6 +247,130 @@ const makeMacPayloadFixture = Effect.fn("test.makeMacPayloadFixture")(function* 
 });
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect.each([
+    "HTTPError: Response code 504 (Gateway Time-out)",
+    "RequestError: read ECONNRESET",
+    "RequestError: Client network socket disconnected before secure TLS connection was established",
+  ])("retries packaging network fetch after transient %s", (diagnostic) =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(attempts === 1 ? 1 : 0, diagnostic);
+            }),
+          ),
+        ),
+        Effect.scoped,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("1999 millis");
+      assert.equal(attempts, 1);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.join(fiber);
+      assert.equal(attempts, 2);
+    }),
+  );
+
+  it.effect("caps packaging network retries at three and preserves final typed failure", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(7, `RequestError: read ECONNRESET attempt ${attempts}`);
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("2 seconds");
+      assert.equal(attempts, 2);
+      yield* TestClock.adjust("3999 millis");
+      assert.equal(attempts, 2);
+      yield* TestClock.adjust("1 millis");
+      const error = yield* Fiber.join(fiber);
+      assert.instanceOf(error, BuildCommandFailedError);
+      assert.equal(error.exitCode, 7);
+      assert.equal(error.stdoutTail, "RequestError: read ECONNRESET attempt 3");
+      assert.equal(attempts, 3);
+    }),
+  );
+
+  it.effect.each([
+    "TypeScript compile failed",
+    "HTTPError: Response code 403 (Forbidden)",
+    "HTTPError: Response code 401 (Unauthorized)",
+    "certificate has expired",
+    "HTTPError: Response code 403 (Forbidden)\nRequestError: read ECONNRESET",
+    "HTTPError: Response code 409 (Conflict)\nRequestError: read ECONNRESET",
+    "approval required\nRequestError: read ECONNRESET",
+    "action refused\nRequestError: read ECONNRESET",
+    "permission denied\nRequestError: read ECONNRESET",
+  ])("does not retry permanent packaging failure %s", (diagnostic) =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const error = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(1, diagnostic);
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+      );
+      assert.instanceOf(error, BuildCommandFailedError);
+      assert.equal(attempts, 1);
+    }),
+  );
+
+  it.effect("does not retry a network failure without explicit packaging opt-in", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      yield* runCommand(ChildProcess.make("unused"), {
+        label: "ordinary command",
+        verbose: false,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(1, "RequestError: read ECONNRESET");
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+      );
+      assert.equal(attempts, 1);
+    }),
+  );
+
   it.effect("rejects overlapping builds from another process until restoration finishes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -523,6 +659,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       );
       assert.equal(normal.appId, "com.agentnative.app");
+      assert.deepInclude(normal.extraResources, {
+        from: "apps/desktop/prod-resources/chrome-extension",
+        to: "chrome-extension",
+      });
       assert.equal(proof.appId, "com.agentnative.nativeproof");
       assert.equal(
         (proof.mac as { extendInfo: { CFBundleIdentifier: string } }).extendInfo.CFBundleIdentifier,
@@ -531,7 +671,117 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("omits update feeds for pull request preview builds", () =>
+  it.effect("ignores environment signing opt-in for unattended builds", () =>
+    Effect.gen(function* () {
+      const result = yield* resolveBuildOptions({
+        platform: Option.some("mac" as const),
+        target: Option.some("dir"),
+        arch: Option.some("arm64" as const),
+        buildVersion: Option.none(),
+        outputDir: Option.none(),
+        skipBuild: Option.none(),
+        keepStage: Option.none(),
+        signed: Option.none(),
+        verbose: Option.none(),
+        mockUpdates: Option.none(),
+        mockUpdateServerPort: Option.none(),
+        wslRuntime: Option.none(),
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_SIGNED: "true" } })),
+        ),
+      );
+      assert.equal(result.signed, false);
+    }),
+  );
+  it.effect("keeps ordinary mac packages ad-hoc without notarization or a signing wrapper", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+      );
+      const mac = config.mac as Record<string, unknown>;
+      assert.equal(mac.identity, "-");
+      assert.equal(mac.notarize, false);
+      assert.equal(config.forceCodeSigning, false);
+      assert.notProperty(mac, "sign");
+    }),
+  );
+  it("strips inherited signing configuration from unattended child environments", () => {
+    const childEnv: NodeJS.ProcessEnv = {
+      CSC_NAME: "unused",
+      CSC_LINK: "unused",
+      CSC_KEY_PASSWORD: "unused",
+      CSC_KEYCHAIN: "unused",
+      APPLE_SIGNING_IDENTITY: "unused",
+      APPLE_ID: "unused",
+      APPLE_API_KEY: "unused",
+      PATH: "/usr/bin:/bin",
+    };
+    configureAdHocSigningEnvironment(childEnv);
+    assert.deepStrictEqual(childEnv, {
+      PATH: "/usr/bin:/bin",
+      CSC_IDENTITY_AUTO_DISCOVERY: "false",
+    });
+  });
+
+  it.effect("embeds a local companion only when the local bundle option is explicit", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dir",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        true,
+      );
+      assert.deepInclude(config.extraResources, {
+        from: "apps/desktop/prod-resources/companion",
+        to: "companion",
+      });
+      assert.equal(
+        (config.mac as { extendInfo: Record<string, unknown> }).extendInfo
+          .AgentNativeLocalCompanionProtocol,
+        1,
+      );
+    }),
+  );
+  it.effect("rejects embedded companions in release signing and installer modes", () =>
+    Effect.gen(function* () {
+      for (const [signed, target] of [
+        [true, "dir"],
+        [false, "dmg"],
+      ] as const) {
+        const result = yield* Effect.exit(
+          createBuildConfig(
+            "mac",
+            target,
+            "0.1.0",
+            signed,
+            false,
+            undefined,
+            undefined,
+            false,
+            "arm64",
+            true,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(result));
+      }
+    }),
+  );
+  it.effect("omits update feeds for all private desktop builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(
         "mac",
@@ -564,14 +814,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
-      assert.deepStrictEqual(release.publish, [
-        {
-          provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
-          releaseType: "release",
-        },
-      ]);
+      // oracle-change: the approved private desktop stage has no update feed, including local release versions.
+      assert.isNull(release.publish);
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -579,6 +823,73 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect("names the Electron window class in the Linux desktop entry", () =>
+    Effect.gen(function* () {
+      const linux = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.33",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+    }),
+  );
+
+  // Builds carry no update feed, so AppImages keep electron-builder's default versioned name.
+  it.effect("leaves AppImage naming alone without an update feed", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.0.37",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.isNull(config.publish);
+      assert.isUndefined(config.appImage);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "pingdotgg/t3code" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("declares Calendar access for hosted commands in macOS builds", () =>
+    Effect.gen(function* () {
+      for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
+        for (const signed of [false, true]) {
+          const config = yield* createBuildConfig(
+            "mac",
+            "dmg",
+            version,
+            signed,
+            false,
+            undefined,
+            undefined,
+          );
+          const mac = config.mac as { extendInfo: Record<string, unknown> };
+          for (const key of [
+            "NSCalendarsUsageDescription",
+            "NSCalendarsFullAccessUsageDescription",
+            "NSCalendarsWriteOnlyAccessUsageDescription",
+          ]) {
+            assert.isString(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
+            assert.isNotEmpty(mac.extendInfo[key]);
+          }
+        }
+      }
+    }),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
@@ -698,6 +1009,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }),
     ),
   );
+
+  it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
+    const excludes = (arch: "arm64" | "x64" | "universal", file: string) =>
+      resolveMacFileExclusions(arch).some((glob) => NodePath.matchesGlob(file, glob.slice(1)));
+    const x64 = [
+      "node_modules/node-pty/prebuilds/darwin-x64/pty.node",
+      "node_modules/objc-js/prebuilds/darwin-x64/node.napi.node",
+    ];
+    const arm64 = [
+      "node_modules/node-pty/prebuilds/darwin-arm64/pty.node",
+      "node_modules/objc-js/prebuilds/darwin-arm64/node.napi.armv8.node",
+    ];
+
+    for (const file of x64) {
+      assert.isTrue(excludes("arm64", file), file);
+      assert.isFalse(excludes("x64", file), file);
+      assert.isFalse(excludes("universal", file), file);
+    }
+    for (const file of arm64) {
+      assert.isTrue(excludes("x64", file), file);
+      assert.isFalse(excludes("arm64", file), file);
+      assert.isFalse(excludes("universal", file), file);
+    }
+  });
 
   it.effect("unpacks target Windows natives while excluding the other architecture", () =>
     Effect.scoped(
@@ -1347,7 +1682,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it.effect("rejects a macOS app whose packaged server bundle cannot resolve", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const fixture = yield* makeMacPayloadFixture({
+        const fixture = yield* makePackagedAppFixture({
           serverEntrySource: 'import "t3code-deliberately-missing-package";\n',
         });
         const error = yield* validateMacPackagedPayload({
@@ -1363,10 +1698,61 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it.effect("accepts a macOS app whose packaged server bundle resolves", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const fixture = yield* makeMacPayloadFixture({});
+        const fixture = yield* makePackagedAppFixture({});
         yield* validateMacPackagedPayload({ stageDistDir: fixture.stageDistDir });
       }),
     ),
+  );
+
+  it.effect("never runs an untrusted macOS bundle", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const marker = path.join(yield* fs.makeTempDirectoryScoped(), "ran");
+        const fixture = yield* makePackagedAppFixture({
+          serverEntrySource: `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(marker)}, "");\n`,
+        });
+        yield* validateMacPackagedPayload({ stageDistDir: fixture.stageDistDir });
+        assert.isFalse(yield* fs.exists(marker));
+      }),
+    ).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { T3CODE_DESKTOP_UNTRUSTED_BUNDLE: "true" } }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workflow = yield* fs.readFileString(
+        yield* path.fromFileUrl(
+          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
+        ),
+      );
+      const { jobs } = yield* Schema.decodeEffect(
+        fromYaml(
+          Schema.Struct({
+            jobs: Schema.Record(
+              Schema.String,
+              Schema.Struct({
+                uses: Schema.optional(Schema.String),
+                with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+              }),
+            ),
+          }),
+        ),
+      )(workflow);
+      const packaging = Object.values(jobs).filter(
+        (job) => job.uses === "./.github/workflows/release-desktop.yml",
+      );
+      assert.isNotEmpty(packaging);
+      for (const job of packaging) assert.strictEqual(job.with?.untrusted_bundle, true);
+    }),
   );
 
   it.effect("rejects a macOS stage without a packaged app", () =>
@@ -1392,6 +1778,29 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const error = yield* validateMacPackagedPayload({ stageDistDir }).pipe(Effect.flip);
 
         assert.instanceOf(error, BundleNotSelfContainedError);
+      }),
+    ),
+  );
+
+  it.effect("rejects a Linux app whose packaged server bundle cannot resolve", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const fixture = yield* makePackagedAppFixture({
+          resourcesPath: "linux-arm64-unpacked/resources",
+          serverEntrySource: 'import "t3code-deliberately-missing-package";\n',
+        });
+        const error = yield* validateLinuxPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+        }).pipe(Effect.flip);
+        assert.instanceOf(error, BundleNotSelfContainedError);
+        assert.include(error.output, "t3code-deliberately-missing-package");
+
+        const emptyStage = yield* fs.makeTempDirectoryScoped({ prefix: "t3-linux-payload-test-" });
+        const missing = yield* validateLinuxPackagedPayload({ stageDistDir: emptyStage }).pipe(
+          Effect.flip,
+        );
+        assert.instanceOf(missing, LinuxPackagedAppMissingError);
       }),
     ),
   );
@@ -1597,6 +2006,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(error.message, "Failed to resolve macOS passkey signing configuration.");
     assert.notInclude(error.message, secret);
   });
+
+  it("keeps camera and microphone in Developer ID builds without a provisioning profile", () => {
+    const entitlements = renderMacDeveloperIdEntitlements();
+
+    assert.include(entitlements, "com.apple.security.device.audio-input");
+    assert.include(entitlements, "com.apple.security.device.camera");
+    assert.notInclude(entitlements, "com.apple.application-identifier");
+    assert.notInclude(entitlements, "com.apple.developer.");
+  });
+
+  it.effect("inherits entitlements only when no provisioning profile is set", () =>
+    Effect.gen(function* () {
+      const developerId = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      const mac = developerId.mac as Record<string, unknown>;
+      assert.equal(mac.entitlements, "/stage/entitlements.mac.plist");
+      assert.equal(mac.entitlementsInherit, "/stage/entitlements.mac.plist");
+      assert.notProperty(mac, "provisioningProfile");
+      assert.notProperty(mac, "notarize");
+
+      const passkey = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
+        entitlementsPath: "/stage/entitlements.mac.plist",
+        provisioningProfilePath: "/stage/app.provisionprofile",
+      });
+      const passkeyMac = passkey.mac as Record<string, unknown>;
+      assert.equal(passkeyMac.provisioningProfile, "/stage/app.provisionprofile");
+      assert.notProperty(passkeyMac, "entitlementsInherit");
+    }).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+  );
 
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {

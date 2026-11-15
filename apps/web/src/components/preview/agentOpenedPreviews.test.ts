@@ -1,3 +1,4 @@
+import { workspaceAppEntries } from "@agent-native/shell";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type DeviceServiceState,
@@ -26,6 +27,8 @@ import {
   revealServerTabs,
   startAgentOpenedPreviews,
 } from "./agentOpenedPreviews";
+
+vi.mock("../../env", () => ({ isElectron: false }));
 
 vi.mock("../../state/entities", () => ({
   readEnvironmentSupportsServerBrowser: () => true,
@@ -230,11 +233,14 @@ describe("revealServerTabs", () => {
     expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).not.toBe(
       browserSurfaceId,
     );
+    const userActionRevision = useRightPanelStore.getState().getUserActionRevision(ref);
     revealServerTabs(ref, [tab("tab_a", true)], { autoShowFloatingPreview: true });
     expect(useRightPanelStore.getState().byThreadKey[threadKey]?.activeSurfaceId).toBe(
       browserSurfaceId,
     );
     expect(floatingTabId()).toBeNull();
+    // A user action moves keyboard focus into the panel; an agent reveal must not.
+    expect(useRightPanelStore.getState().getUserActionRevision(ref)).toBe(userActionRevision);
   });
 });
 
@@ -259,6 +265,25 @@ describe("followPreviewSessions", () => {
       .getState()
       .byThreadKey[threadKey]?.surfaces.filter((surface) => surface.kind === "preview")
       .map((surface) => surface.id) ?? [];
+
+  it("keeps recognized app sessions in the server browser in plain web", () => {
+    setup();
+    const app = workspaceAppEntries()[0]!;
+    const appSession = {
+      ...snapshot("tab_app"),
+      profileId: app.profileId,
+      navStatus: { _tag: "Loading" as const, url: app.url, title: "" },
+    };
+    revealServerTabs(ref, [appSession], { autoShowFloatingPreview: true });
+    expect(miniPlayerSource()).toMatchObject({ kind: "browser", tabId: "tab_app" });
+    followPreviewSessions(ref, previewState([appSession]));
+    expect(browserTabs()).toEqual(["browser:tab_app"]);
+    expect(
+      useRightPanelStore
+        .getState()
+        .byThreadKey[threadKey]?.surfaces.some((surface) => surface.kind === "app"),
+    ).toBe(false);
+  });
 
   it("adds visible sessions as tabs and drops tabs whose session ended", () => {
     setup();

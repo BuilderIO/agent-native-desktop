@@ -44,6 +44,14 @@ import {
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
+import {
+  BUILDER_RUNTIME_EXTRA_RESOURCE,
+  BUILDER_RUNTIME_PROD_RESOURCE_PATH,
+  stageBuilderRuntime,
+} from "./lib/builder-runtime.ts";
+import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
+import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -177,6 +185,7 @@ const PLATFORM_CONFIG: Record<typeof BuildPlatform.Type, PlatformConfig> = {
 };
 
 interface BuildCliInput {
+  readonly companionBundle?: Option.Option<string>;
   readonly platform: Option.Option<typeof BuildPlatform.Type>;
   readonly target: Option.Option<string>;
   readonly arch: Option.Option<typeof BuildArch.Type>;
@@ -649,6 +658,15 @@ export class InlinedExternalPackageError extends Schema.TaggedError<InlinedExter
   }
 }
 
+export class DesktopWebClientSyncError extends Schema.TaggedError<DesktopWebClientSyncError>()(
+  "DesktopWebClientSyncError",
+  { targetDir: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not copy the current web build into ${this.targetDir}.`;
+  }
+}
+
 export class MissingDesktopBuildInputError extends Schema.TaggedError<MissingDesktopBuildInputError>()(
   "MissingDesktopBuildInputError",
   {
@@ -683,6 +701,15 @@ export class DesktopBuildDistDirectoryMissingError extends Schema.TaggedError<De
 ) {
   override get message(): string {
     return `Build completed but dist directory was not found at ${this.distPath}`;
+  }
+}
+
+export class DesktopBuildArtifactCopyError extends Schema.TaggedError<DesktopBuildArtifactCopyError>()(
+  "DesktopBuildArtifactCopyError",
+  { from: Schema.String, to: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Failed to copy build artifact ${this.from} to ${this.to}.`;
   }
 }
 
@@ -939,6 +966,7 @@ const resolvePythonForNodeGyp = Effect.fn("resolvePythonForNodeGyp")(function* (
 });
 
 interface ResolvedBuildOptions {
+  readonly companionBundle?: string;
   readonly platform: typeof BuildPlatform.Type;
   readonly target: string;
   readonly arch: typeof BuildArch.Type;
@@ -992,6 +1020,9 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
+  // The bundled agent runtime ships as its own external resource; it never belongs in app.asar.
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}`,
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}/**/*`,
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
@@ -1006,14 +1037,15 @@ export const LINUX_FILE_EXCLUSIONS = [
   "!**/node_modules/node-pty/prebuilds/darwin-*/**/*",
 ] as const;
 
-// node-pty bundles both Darwin architectures; only universal apps need both.
+// Native packages (node-pty, objc-js) ship prebuilds for both Darwin architectures; only universal
+// apps need both. macOS 27 warns that an arm64 app holding x64-only code won't open on macOS 28.
 export function resolveMacFileExclusions(arch?: typeof BuildArch.Type) {
   if (arch === undefined || arch === "universal") {
     return [...MAC_FILE_EXCLUSIONS];
   }
 
   const unusedArch = arch === "arm64" ? "x64" : "arm64";
-  return [...MAC_FILE_EXCLUSIONS, `!**/node_modules/node-pty/prebuilds/darwin-${unusedArch}/**/*`];
+  return [...MAC_FILE_EXCLUSIONS, `!**/node_modules/**/prebuilds/darwin-${unusedArch}/**/*`];
 }
 // Large ASAR sidecars avoid NSIS extracting thousands of loose files during installs and updates.
 export const WINDOWS_SERVER_ASAR_RESOURCE = "server.asar";
@@ -1342,6 +1374,21 @@ export function resolveMacWebAuthnEntitlements(
   };
 }
 
+const MAC_HARDENED_RUNTIME_ENTITLEMENTS = `    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!-- The hardened runtime denies camera and microphone to the app and every
+         child process, with no prompt, unless the app claims these. Terminals
+         and coding agents inherit the app's TCC identity, so without these a
+         command like ffmpeg or imagesnap gets silent access-denied. -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>`;
+
 export function renderMacPasskeyEntitlements(
   configuration: MacPasskeySigningConfiguration,
   webAuthn: MacWebAuthnEntitlements,
@@ -1374,20 +1421,19 @@ export function renderMacPasskeyEntitlements(
     <array>
 ${associatedDomains}
     </array>${keychainAccessGroups}${browserPasskeys}
-    <key>com.apple.security.cs.allow-jit</key>
-    <true/>
-    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-    <true/>
-    <key>com.apple.security.cs.disable-library-validation</key>
-    <true/>
-    <!-- The hardened runtime denies camera and microphone to the app and every
-         child process, with no prompt, unless the app claims these. Terminals
-         and coding agents inherit the app's TCC identity, so without these a
-         command like ffmpeg or imagesnap gets silent access-denied. -->
-    <key>com.apple.security.device.camera</key>
-    <true/>
-    <key>com.apple.security.device.audio-input</key>
-    <true/>
+${MAC_HARDENED_RUNTIME_ENTITLEMENTS}
+  </dict>
+</plist>
+`;
+}
+
+/** Developer ID signing without a provisioning profile, so no restricted entitlements. */
+export function renderMacDeveloperIdEntitlements(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+${MAC_HARDENED_RUNTIME_ENTITLEMENTS}
   </dict>
 </plist>
 `;
@@ -1719,7 +1765,15 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
 
   const skipBuild = resolveBooleanFlag(input.skipBuild, env.skipBuild);
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
-  const signed = resolveBooleanFlag(input.signed, env.signed);
+  // Signing requires an explicit human CLI opt-in; environment defaults never enable it.
+  const signed = Option.getOrElse(input.signed, () => false);
+  const companionBundle = Option.getOrUndefined(input.companionBundle ?? Option.none());
+  if (companionBundle !== undefined && (platform !== "mac" || target !== "dir" || signed))
+    return yield* new BuildCommandFailedError({
+      command: "configure embedded companion",
+      exitCode: 1,
+      stderrTail: "Embedded companions require an ad-hoc macOS dir build",
+    });
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
@@ -1743,6 +1797,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     arch,
     version,
     outputDir,
+    ...(companionBundle ? { companionBundle: path.resolve(repoRoot, companionBundle) } : {}),
     skipBuild,
     keepStage,
     signed,
@@ -1753,25 +1808,51 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   } satisfies ResolvedBuildOptions;
 });
 
-const runCommand = Effect.fn("runCommand")(function* (
+export const runCommand = Effect.fn("runCommand")(function* (
   command: ChildProcess.Command,
   options: {
     readonly label: string;
     readonly verbose: boolean;
+    readonly retryNetworkFailures?: boolean;
   },
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* commandSpawner.spawn(command);
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      collectCommandStream(child.stdout, process.stdout, options.verbose),
-      collectCommandStream(child.stderr, process.stderr, options.verbose),
-      child.exitCode.pipe(Effect.map(Number)),
-    ],
-    { concurrency: "unbounded" },
-  );
-
-  if (exitCode !== 0) {
+  const maxAttempts = options.retryNetworkFailures ? 3 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // Release each finished child before starting the next attempt.
+    const [stdout, stderr, exitCode] = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* commandSpawner.spawn(command);
+        return yield* Effect.all(
+          [
+            collectCommandStream(child.stdout, process.stdout, options.verbose),
+            collectCommandStream(child.stderr, process.stderr, options.verbose),
+            child.exitCode.pipe(Effect.map(Number)),
+          ],
+          { concurrency: "unbounded" },
+        );
+      }),
+    );
+    if (exitCode === 0) return;
+    const output = `${stdout}\n${stderr}`;
+    // Denials and certificate failures are never transient, even if an earlier
+    // download in the same command logged a retryable transport error.
+    const permanent =
+      /(?:Response code\s+|HTTP(?:Error)?[: /]*|status(?: code)?[=: ]+)(?:401|403|409)\b|approval required|needs[_ -]approval|permission denied|access denied|action refused|certificate|CERT_|ERR_TLS_CERT/i.test(
+        output,
+      );
+    const transient =
+      /Response code (?:502|503|504)\b|(?:read|write|connect) E(?:CONNRESET|TIMEDOUT)\b|socket hang up|Client network socket disconnected before secure TLS connection was established/i.test(
+        output,
+      );
+    if (attempt < maxAttempts && !permanent && transient) {
+      const delayMs = 2_000 * attempt;
+      yield* Effect.logWarning(
+        `[desktop-artifact] Packaging network fetch failed (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+      );
+      yield* Effect.sleep(delayMs);
+      continue;
+    }
     return yield* new BuildCommandFailedError({
       command: options.label,
       exitCode,
@@ -2096,7 +2177,7 @@ const NativeMarkerManifest = Schema.Struct({
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
-const decodeNativeMarkerManifest = Schema.decodeUnknownSync(
+const decodeNativeMarkerManifest = Schema.decodeUnknownOption(
   Schema.fromJsonString(NativeMarkerManifest),
 );
 
@@ -2136,13 +2217,12 @@ const hasNativeLoaderMarkers = Effect.fn("hasNativeLoaderMarkers")(function* (pa
   if (!(yield* exists(manifestPath))) return false;
   const source = yield* fs.readFileString(manifestPath).pipe(Effect.orElseSucceed(() => ""));
   if (source === "") return false;
-  const manifest = yield* Effect.try(() => decodeNativeMarkerManifest(source)).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  if (manifest === null) return false;
-  return Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies }).some(
-    (dependency) => dependency.startsWith("node-gyp-build"),
-  );
+  const manifest = decodeNativeMarkerManifest(source);
+  if (Option.isNone(manifest)) return false;
+  return Object.keys({
+    ...manifest.value.dependencies,
+    ...manifest.value.optionalDependencies,
+  }).some((dependency) => dependency.startsWith("node-gyp-build"));
 });
 
 export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservingSymlinks")(
@@ -2203,6 +2283,13 @@ export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservin
 
 export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBundleIsSelfContained")(
   function* (input: { readonly asarPath: string; readonly verbose: boolean }) {
+    // A PR preview's bundle is untrusted and this job may hold signing secrets, so never run it.
+    if (yield* Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE").pipe(Config.withDefault(false))) {
+      yield* Effect.log(
+        "[desktop-artifact] Skipped the bundle self-check for an untrusted bundle.",
+      );
+      return;
+    }
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
@@ -2726,21 +2813,29 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   signed: boolean,
   mockUpdates: boolean,
   mockUpdateServerPort: number | undefined,
-  macPasskeySigning:
+  macSigning:
     | {
         readonly entitlementsPath: string;
-        readonly provisioningProfilePath: string;
+        readonly provisioningProfilePath: string | undefined;
       }
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  localCompanionBundled = false,
 ) {
+  if (localCompanionBundled && (signed || platform !== "mac" || target !== "dir"))
+    return yield* new BuildCommandFailedError({
+      command: "configure embedded companion",
+      exitCode: 1,
+      stderrTail: "Embedded companions require an ad-hoc macOS dir build",
+    });
   const backgroundProof = yield* Config.Boolean("AGENT_NATIVE_BACKGROUND_PROOF").pipe(
     Config.withDefault(false),
   );
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: backgroundProof ? "com.agentnative.nativeproof" : "com.agentnative.app",
+    copyright: "Builder.io",
     productName: "Agent-Native",
     extraMetadata: { productName: "Agent-Native" },
     artifactName: "Agent-Native-${version}-${arch}.${ext}",
@@ -2759,29 +2854,47 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
     ...(platform === "win"
       ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }
-      : {}),
+      : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(platform === "mac" ? [{ from: "apps/desktop/prod-resources/native", to: "native" }] : []),
+      ...(localCompanionBundled
+        ? [{ from: "apps/desktop/prod-resources/companion", to: "companion" }]
+        : []),
+      ...(platform === "mac"
+        ? [
+            { from: "apps/desktop/prod-resources/native", to: "native" },
+            { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
+            BUILDER_RUNTIME_EXTRA_RESOURCE,
+          ]
+        : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
   };
+  if (platform === "mac" && !signed) buildConfig.forceCodeSigning = false;
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
-  buildConfig.publish = null;
+  // Only an explicit T3CODE_DESKTOP_UPDATE_REPOSITORY gets a feed: it writes app-update.yml and latest-mac.yml, so the app
+  // can update itself. The GITHUB_REPOSITORY fallback would point installs at a repository users may not be able to read.
+  const explicitUpdateRepository = yield* Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(
+    Config.option,
+  );
+  buildConfig.publish = Option.isSome(explicitUpdateRepository)
+    ? ((yield* resolveGitHubPublishConfig(updateChannel)) ?? null)
+    : null;
 
   if (platform === "mac") {
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
-      ...(!signed ? { identity: "-", hardenedRuntime: false } : {}),
+      ...(!signed ? { identity: "-", hardenedRuntime: false, notarize: false } : {}),
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
+        ...(localCompanionBundled ? { AgentNativeLocalCompanionProtocol: 1 } : {}),
         ...(backgroundProof
           ? { LSUIElement: true, CFBundleIdentifier: "com.agentnative.nativeproof" }
           : {}),
@@ -2789,16 +2902,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
           "Agent-Native connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
+        NSCalendarsWriteOnlyAccessUsageDescription:
+          "Commands you run in Agent-Native may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
           "Agent-Native captures the active window when you use the window capture shortcut.",
+        NSAudioCaptureUsageDescription:
+          "Agent-Native records system audio when you enable Record system audio for a screen recording.",
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
           "Agent-Native records your microphone when you start dictation or a meeting recording.",
-        NSCalendarsUsageDescription:
-          "Agent-Native reads your calendar when you enable upcoming meeting features.",
-        NSCalendarsFullAccessUsageDescription:
-          "Agent-Native reads your calendar when you enable upcoming meeting features.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -2822,12 +2935,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
-      ...(macPasskeySigning
-        ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
-          }
-        : {}),
+      ...(macSigning ? { entitlements: macSigning.entitlementsPath } : {}),
+      ...(macSigning?.provisioningProfilePath
+        ? { provisioningProfile: macSigning.provisioningProfilePath }
+        : macSigning
+          ? { entitlementsInherit: macSigning.entitlementsPath }
+          : {}),
     };
   }
 
@@ -2855,6 +2968,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.toolsets = { appimage: "1.0.3" };
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
+    buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
       executableName: "t3code",
@@ -2870,10 +2984,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       desktop: {
         entry: {
-          StartupWMClass: "t3code",
+          // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
+          StartupWMClass: "com.t3tools.T3Code",
         },
       },
     };
+    // electron-updater replaces an installed AppImage in place only when its name has no x.y.z version.
+    if (buildConfig.publish) {
+      buildConfig.appImage = {
+        artifactName:
+          updateChannel === "nightly" ? "T3-Code-Nightly-${arch}.${ext}" : "T3-Code-${arch}.${ext}",
+      };
+    }
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
@@ -3523,6 +3645,34 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
   },
 );
 
+export class LinuxPackagedAppMissingError extends Schema.TaggedError<LinuxPackagedAppMissingError>()(
+  "LinuxPackagedAppMissingError",
+  { stageDistDir: Schema.String },
+) {
+  override get message(): string {
+    return `Expected electron-builder to leave resources/app.asar under ${this.stageDistDir}/linux*-unpacked.`;
+  }
+}
+
+export const validateLinuxPackagedPayload = Effect.fn(
+  "desktopArtifact.validateLinuxPackagedPayload",
+)(function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const asarPaths = (yield* fs.readDirectory(input.stageDistDir))
+    .filter((entry) => entry.startsWith("linux") && entry.endsWith("-unpacked"))
+    .map((entry) => path.join(input.stageDistDir, entry, "resources/app.asar"));
+  if (asarPaths.length === 0) {
+    return yield* new LinuxPackagedAppMissingError({ stageDistDir: input.stageDistDir });
+  }
+  for (const asarPath of asarPaths) {
+    yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+  }
+  yield* Effect.log(
+    `[desktop-artifact] Validated Linux payload (${String(asarPaths.length)} app bundle(s)).`,
+  );
+});
+
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
   options: ResolvedBuildOptions,
 ) {
@@ -3599,7 +3749,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       }),
   });
 
-  const appVersion = options.version ?? serverPackageJson.version;
+  const appVersion =
+    options.version ?? resolveTaggedSourceVersion(repoRoot, serverPackageJson.version);
   const commitHash = yield* resolveGitCommitHash(repoRoot);
   const mkdir = options.keepStage ? fs.makeTempDirectory : fs.makeTempDirectoryScoped;
   const stageRoot = yield* mkdir({
@@ -3678,9 +3829,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     }
   }
 
-  yield* Effect.tryPromise(() =>
-    syncDesktopWebClient(path.join(repoRoot, "apps/web/dist"), path.dirname(bundledClientEntry)),
-  );
+  yield* Effect.tryPromise({
+    try: () =>
+      syncDesktopWebClient(path.join(repoRoot, "apps/web/dist"), path.dirname(bundledClientEntry)),
+    catch: (cause) =>
+      new DesktopWebClientSyncError({ targetDir: path.dirname(bundledClientEntry), cause }),
+  });
 
   if (!(yield* fs.exists(bundledClientEntry))) {
     return yield* new MissingDesktopBuildInputError({
@@ -3773,16 +3927,47 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       { label: "build native helpers", verbose: options.verbose },
     );
   }
+  if (options.platform === "mac") {
+    yield* Effect.tryPromise({
+      try: () =>
+        stageBuilderRuntime({
+          destination: path.join(stageResourcesDir, BUILDER_RUNTIME_EXTRA_RESOURCE.to),
+          verbose: options.verbose,
+        }),
+      catch: (cause) =>
+        new BuildCommandFailedError({
+          command: "stage the bundled Builder.io runtime",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: cause instanceof Error ? cause.message : String(cause),
+        }),
+    });
+  }
+  if (options.companionBundle)
+    yield* Effect.tryPromise({
+      try: () =>
+        stageDesktopCompanion(
+          options.companionBundle!,
+          path.join(stageResourcesDir, "companion/Clips.app"),
+        ),
+      catch: () =>
+        new BuildCommandFailedError({
+          command: "validate embedded companion",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: "Companion validation failed",
+        }),
+    });
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
-  const configuredMacPasskeySigning =
-    options.platform === "mac" && options.signed
-      ? yield* Effect.try({
-          try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
-          catch: MacPasskeySigningConfigurationResolutionError.fromCause,
-        })
-      : undefined;
+  const macRepoEnv = options.platform === "mac" && options.signed ? loadRepoEnv({ repoRoot }) : {};
+  const configuredMacPasskeySigning = macRepoEnv.T3CODE_MACOS_PROVISIONING_PROFILE?.trim()
+    ? yield* Effect.try({
+        try: () => resolveMacPasskeySigningConfiguration(macRepoEnv),
+        catch: MacPasskeySigningConfigurationResolutionError.fromCause,
+      })
+    : undefined;
   const macPasskeySigning = configuredMacPasskeySigning
     ? {
         ...configuredMacPasskeySigning,
@@ -3792,9 +3977,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const macEntitlementsPath = macPasskeySigning
-    ? path.join(stageAppDir, "entitlements.mac.plist")
-    : undefined;
+  const macEntitlementsPath =
+    options.platform === "mac" && options.signed
+      ? path.join(stageAppDir, "entitlements.mac.plist")
+      : undefined;
   let macWebAuthn: MacWebAuthnEntitlements | undefined;
   if (macPasskeySigning && macEntitlementsPath) {
     if (!(yield* fs.exists(macPasskeySigning.provisioningProfilePath))) {
@@ -3813,6 +3999,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       macEntitlementsPath,
       renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
     );
+  } else if (macEntitlementsPath) {
+    yield* fs.writeFileString(macEntitlementsPath, renderMacDeveloperIdEntitlements());
   }
 
   const stageDependencies =
@@ -3843,10 +4031,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "Agent-Native is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: "https://www.builder.io/",
+    author: "Builder.io",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -3855,14 +4043,15 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.signed,
       options.mockUpdates,
       options.mockUpdateServerPort,
-      macPasskeySigning && macEntitlementsPath
+      macEntitlementsPath
         ? {
             entitlementsPath: macEntitlementsPath,
-            provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
+            provisioningProfilePath: macPasskeySigning?.provisioningProfilePath,
           }
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      options.companionBundle !== undefined,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -3956,14 +4145,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
   }
-  if (!options.signed) {
-    buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
-    delete buildEnv.CSC_LINK;
-    delete buildEnv.CSC_KEY_PASSWORD;
-    delete buildEnv.APPLE_API_KEY;
-    delete buildEnv.APPLE_API_KEY_ID;
-    delete buildEnv.APPLE_API_ISSUER;
-  }
+  if (!options.signed) configureAdHocSigningEnvironment(buildEnv);
 
   if (hostPlatform === "win32") {
     const python = yield* resolvePythonForNodeGyp();
@@ -4023,6 +4205,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     {
       label: `vp exec --filter @t3tools/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
       verbose: options.verbose,
+      retryNetworkFailures: true,
     },
   );
 
@@ -4035,18 +4218,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
-  if (options.platform === "win") {
-    yield* validateWindowsPackagedPayload({
-      stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
-      targetArch: options.arch,
-      appVersion,
-      expectWslRuntime: bundlesWslRuntime({
-        platform: options.platform,
-        runtimeArchivePath: options.wslRuntime,
-      }),
-      verbose: options.verbose,
-    });
+  // The probe runs on the host Node, so a cross-arch build skips it.
+  if (
+    options.platform === "linux" &&
+    hostPlatform === "linux" &&
+    options.arch === (yield* HostProcess.Architecture)
+  ) {
+    yield* validateLinuxPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
@@ -4101,13 +4279,15 @@ export const copyDesktopBuildArtifacts = Effect.fn("copyDesktopBuildArtifacts")(
     // overwrite a directory with a file or a file with a directory, and only merges into
     // an existing directory, so a stale entry of either type must go first.
     yield* fs.remove(to, { recursive: true, force: true });
-    yield* Effect.tryPromise(() =>
-      NodeFSP.cp(from, to, {
-        recursive: true,
-        force: true,
-        verbatimSymlinks: true,
-      }),
-    );
+    yield* Effect.tryPromise({
+      try: () =>
+        NodeFSP.cp(from, to, {
+          recursive: true,
+          force: true,
+          verbatimSymlinks: true,
+        }),
+      catch: (cause) => new DesktopBuildArtifactCopyError({ from, to, cause }),
+    });
     copiedArtifacts.push(to);
   }
 
@@ -4149,10 +4329,14 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.withDescription("Keep temporary staging files (env: T3CODE_DESKTOP_KEEP_STAGE)."),
     Flag.optional,
   ),
-  signed: Flag.Boolean("signed").pipe(
+  companionBundle: Flag.String("companion-bundle").pipe(
     Flag.withDescription(
-      "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
+      "Embed an explicitly supplied ad-hoc companion in a local macOS dir build.",
     ),
+    Flag.optional,
+  ),
+  signed: Flag.Boolean("signed").pipe(
+    Flag.withDescription("Manual signing opt-in only; never use in unattended local builds."),
     Flag.optional,
   ),
   verbose: Flag.Boolean("verbose").pipe(

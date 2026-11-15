@@ -1,0 +1,118 @@
+import type { BrowserWindow, WebContents } from "electron";
+import type * as NodeEvents from "node:events";
+
+const guests = new Map<WebContents, BrowserWindow>();
+const pending = new WeakMap<WebContents, Promise<boolean>>();
+const closedListeners = new Set<(owner: BrowserWindow, guestId: number) => void>();
+export function observeWorkspaceGuestClosed(
+  listener: (owner: BrowserWindow, guestId: number) => void,
+): () => void {
+  closedListeners.add(listener);
+  return () => {
+    closedListeners.delete(listener);
+  };
+}
+
+/** Called only by the host after it recognizes an app session. */
+export function registerWorkspaceGuest(guest: WebContents, owner: BrowserWindow): void {
+  if (guests.has(guest)) return;
+  guests.set(guest, owner);
+  // Electron 44.10.0 delegates guest closure to this internal event and otherwise
+  // ignores the page's false result. Keep the native veto; never override it via
+  // will-prevent-unload.preventDefault(), which would discard the page instead.
+  // See electron_api_web_contents.cc::BeforeUnloadFired in the pinned runtime.
+  (guest as unknown as NodeEvents.EventEmitter).on(
+    "-before-unload-fired",
+    (event: Electron.Event, proceed: boolean) => {
+      if (!proceed) event.preventDefault();
+    },
+  );
+  guest.once("destroyed", () => {
+    guests.delete(guest);
+    for (const listener of closedListeners) listener(owner, guest.id);
+  });
+}
+
+function ownedGuests(owner?: BrowserWindow): WebContents[] {
+  return [...guests].flatMap(([guest, host]) => {
+    if (guest.isDestroyed() || host.isDestroyed() || guest.hostWebContents !== host.webContents) {
+      guests.delete(guest);
+      return [];
+    }
+    return !owner || host === owner ? [guest] : [];
+  });
+}
+
+export function hasWorkspaceGuests(owner?: BrowserWindow): boolean {
+  return ownedGuests(owner).length > 0;
+}
+
+function closeGuest(guest: WebContents): Promise<boolean> {
+  const existing = pending.get(guest);
+  if (existing) return existing;
+  const owner = guests.get(guest);
+  const result = new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (closed: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      guest.removeListener("destroyed", destroyed);
+      guest.removeListener("will-prevent-unload", blocked);
+      if (!closed && owner && !owner.isDestroyed()) {
+        void owner.webContents
+          .executeJavaScript(
+            `window.dispatchEvent(new CustomEvent("agent-native-app-close-blocked", {detail: {guestId: ${guest.id}}}))`,
+          )
+          .catch(() => {});
+      }
+      resolve(closed);
+    };
+    const destroyed = () => finish(true);
+    // Do not preventDefault here: that would override the page's veto.
+    const blocked = () => finish(false);
+    // @effect-diagnostics-next-line globalTimers:off - Bound a native Electron event pair outside the Effect runtime.
+    const timer = setTimeout(() => finish(false), 5_000);
+    guest.once("destroyed", destroyed);
+    guest.once("will-prevent-unload", blocked);
+    try {
+      guest.close({ waitForBeforeUnload: true });
+    } catch {
+      finish(false);
+    }
+  });
+  pending.set(guest, result);
+  void result.then(() => pending.delete(guest));
+  return result;
+}
+
+export async function closeWorkspaceGuest(owner: BrowserWindow, guestId: number): Promise<boolean> {
+  const guest = ownedGuests(owner).find((candidate) => candidate.id === guestId);
+  return guest ? closeGuest(guest) : false;
+}
+
+/** Targets come exclusively from host-owned attachments, never renderer IDs. */
+export async function closeWorkspaceGuests(owner?: BrowserWindow): Promise<boolean> {
+  for (const guest of ownedGuests(owner)) {
+    if (!(await closeGuest(guest))) return false;
+  }
+  return !hasWorkspaceGuests(owner);
+}
+
+export function protectWorkspaceWindowClose(window: BrowserWindow): void {
+  let checking = false;
+  window.on("close", (event) => {
+    if (!hasWorkspaceGuests(window)) return;
+    event.preventDefault();
+    if (checking) return;
+    checking = true;
+    void closeWorkspaceGuests(window)
+      .then((closed) => {
+        checking = false;
+        if (closed && !window.isDestroyed()) window.close();
+      })
+      .catch(() => {
+        checking = false;
+      });
+  });
+}

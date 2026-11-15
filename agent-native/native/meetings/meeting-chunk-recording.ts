@@ -1,12 +1,14 @@
+import { meetingAppEndpoint, meetingJournalMatchesApp } from "./app-endpoint.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
 
 import { MeetingChunkStore, type StoredChunk } from "./meeting-chunk-store.ts";
 
 type CapabilityApp = { id: string };
-type CapabilityResult = { status: "ok" } | { status: "unavailable"; reason: string };
+type CapabilityResult =
+  | { status: "ok"; captureStartedAtUnixMs?: number }
+  | { status: "unavailable"; reason: string };
 export interface CaptureRouter {
   call(
     app: CapabilityApp,
@@ -22,6 +24,25 @@ export interface BoundCaptureSession {
   assertValid(): void;
   fetch: CaptureFetch;
 }
+/** A cancellable sleep that uses the global timer, so tests can drive the retry backoff deterministically. */
+function retryPause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function captureRecordingDirectory(userData: string, appId: string, recordingId: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(recordingId))
     throw new Error("Invalid recording ID");
@@ -33,7 +54,31 @@ function captureRecordingDirectory(userData: string, appId: string, recordingId:
   );
 }
 
-type Context = { app: CapabilityApp; scope: string; baseUrl: string };
+type Context = {
+  app: CapabilityApp;
+  scope: string;
+  baseUrl: string;
+};
+/**
+ * Failed upload cycles the widget tolerates before it is told the call failed: `upload` retries each chunk
+ * itself first, then this many cycles (~15 s at the backoff below) have to fail before the error state is
+ * the truth. Every cycle is logged with its reason, so a blip is never hidden, only not fatal.
+ */
+const UPLOAD_FAILURES_BEFORE_REPORT = 5;
+
+/** What a failed upload cycle means: keep retrying (and log), or tell the widget the call has failed. */
+export function uploadFailureOutcome(
+  consecutiveFailures: number,
+  fatal: boolean,
+): "report" | "retry" {
+  return fatal || consecutiveFailures >= UPLOAD_FAILURES_BEFORE_REPORT ? "report" : "retry";
+}
+
+/** Backoff between failed upload cycles, capped so a long outage keeps trying every half minute. */
+export function uploadRetryDelayMs(consecutiveFailures: number): number {
+  return Math.min(30_000, 500 * 2 ** Math.max(0, consecutiveFailures - 1));
+}
+
 type Owned = Context & { session?: BoundCaptureSession };
 type Active = {
   context: Owned;
@@ -49,10 +94,20 @@ type Active = {
 
 class ChunkUploadError extends Error {
   readonly retryable: boolean;
-  constructor(message: string, retryable: boolean) {
+  readonly status: number | undefined;
+  constructor(message: string, retryable: boolean, status?: number) {
     super(message);
     this.retryable = retryable;
+    this.status = status;
   }
+}
+
+/**
+ * The app's own upload route lives under its base path (e.g. /meeting-notes-2); a
+ * leading-slash request would resolve to the server root and 404.
+ */
+export function meetingRecordingUrl(appBaseUrl: string): string {
+  return meetingAppEndpoint(appBaseUrl, "/api/meeting-recording").toString();
 }
 
 export class MeetingChunkRecording {
@@ -75,7 +130,9 @@ export class MeetingChunkRecording {
   private readonly userData: string;
   private readonly report: (error: unknown) => void;
   private readonly terminateCapture: (appId: string) => Promise<void>;
+  private readonly captureSystem: boolean;
   private readonly bindSession: ((context: Context) => Promise<BoundCaptureSession>) | undefined;
+  private readonly log: (line: string) => void;
   constructor(
     router: CaptureRouter,
     context: () => Context | null,
@@ -86,7 +143,11 @@ export class MeetingChunkRecording {
       throw new Error("Cannot confirm capture helper has stopped");
     },
     bindSession?: (context: Context) => Promise<BoundCaptureSession>,
+    sources: { systemAudio: boolean } = { systemAudio: true },
+    log: (line: string) => void = () => {},
   ) {
+    if (typeof sources.systemAudio !== "boolean") throw new Error("Invalid meeting audio source");
+    this.captureSystem = sources.systemAudio;
     this.router = router;
     this.context = context;
     this.fetchSession = fetchSession;
@@ -94,6 +155,7 @@ export class MeetingChunkRecording {
     this.report = report;
     this.terminateCapture = terminateCapture;
     this.bindSession = bindSession;
+    this.log = log;
   }
 
   private validate(context: Owned): void {
@@ -121,6 +183,18 @@ export class MeetingChunkRecording {
       current.app.id !== previous.app.id ||
       current.baseUrl !== previous.baseUrl
     );
+  }
+
+  currentRecording(): { clientRecordingId: string; captureStartedAtUnixMs?: number } | null {
+    const active = this.active;
+    if (!active) return null;
+    this.validate(active.context);
+    return {
+      clientRecordingId: active.store.manifest.id,
+      ...(active.store.manifest.captureStartedAtUnixMs === undefined
+        ? {}
+        : { captureStartedAtUnixMs: active.store.manifest.captureStartedAtUnixMs }),
+    };
   }
 
   start(documentId: string, expectedScope?: string, signal?: AbortSignal): Promise<void> {
@@ -160,6 +234,7 @@ export class MeetingChunkRecording {
     const directory = captureRecordingDirectory(this.userData, context.app.id, id);
     let store: MeetingChunkStore | null = null;
     let recoverFailedStart = false;
+    let nativeStartAttempted = false;
     try {
       if (this.bindSession) context.session = await this.bindSession(current);
       await NodeFSP.mkdir(NodePath.dirname(directory), { recursive: true, mode: 0o700 });
@@ -171,6 +246,8 @@ export class MeetingChunkRecording {
         appId: context.app.id,
         baseUrl: context.baseUrl,
         finalized: false,
+        systemAudio: this.captureSystem,
+        firstChunkDurationMs: 10000,
         chunks: [],
       });
       const validate = () => {
@@ -179,6 +256,7 @@ export class MeetingChunkRecording {
         this.validate(context);
       };
       validate();
+      nativeStartAttempted = true;
       const result = await this.router.call(
         context.app,
         "capture.audio@1",
@@ -187,6 +265,17 @@ export class MeetingChunkRecording {
         validate,
       );
       if (result.status !== "ok") throw new Error(result.reason);
+      if (result.captureStartedAtUnixMs !== undefined) {
+        if (
+          !Number.isSafeInteger(result.captureStartedAtUnixMs) ||
+          result.captureStartedAtUnixMs <= 0
+        )
+          throw new Error("Invalid capture helper start time");
+        store.manifest.captureStartedAtUnixMs = result.captureStartedAtUnixMs;
+        validate();
+        await store.save();
+        validate();
+      }
       const active: Active = {
         context,
         store,
@@ -205,8 +294,25 @@ export class MeetingChunkRecording {
       if (this.active) {
         const active = this.active;
         active.running = false;
-        await this.stopNative(active);
+        try {
+          await this.stopNative(active);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
         this.active = null;
+      } else if (store && nativeStartAttempted) {
+        try {
+          await this.terminateCapture(context.app.id);
+          await MeetingChunkStore.waitForLease(directory);
+        } catch (stopError) {
+          throw new Error(
+            "Native capture could not be confirmed stopped after start failed; recording journal preserved",
+            { cause: stopError },
+          );
+        }
       }
       if (store) {
         const names = await NodeFSP.readdir(directory);
@@ -237,23 +343,46 @@ export class MeetingChunkRecording {
       active.worker = work;
       void work.then(
         () => {
+          if (active.failures > 0)
+            this.log(
+              `meetings: the audio upload recovered after ${active.failures} failed attempts`,
+            );
           active.failures = 0;
           if (active.worker === work) active.worker = null;
           this.schedule(active, 1000);
         },
         (error: unknown) => {
           if (active.worker === work) active.worker = null;
-          if (!active.abort.signal.aborted) {
-            this.report(error);
-            if (error instanceof ChunkUploadError && !error.retryable) {
-              active.fatal = error;
-              return;
-            }
-            this.schedule(active, Math.min(30000, 500 * 2 ** active.failures++));
+          if (active.abort.signal.aborted) return;
+          const fatal = error instanceof ChunkUploadError && !error.retryable;
+          active.failures += 1;
+          // A retryable failure used to reach the widget on the first failed cycle, which put the dock into
+          // its terminal error state: the meter stopped, the live note was dropped and the `!` badge
+          // appeared - the "bars stop, then static dots, then !" report. The recording was never dead;
+          // it was retrying. Report only once the failure is sustained, and log every cycle.
+          if (uploadFailureOutcome(active.failures, fatal) === "report") this.report(error);
+          else
+            this.log(
+              `meetings: the audio upload failed (attempt ${active.failures}); retrying: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          if (fatal) {
+            active.fatal = error as Error;
+            return;
           }
+          this.schedule(active, uploadRetryDelayMs(active.failures));
         },
       );
     }, delay);
+  }
+
+  private logPending(active: Active, stage: string): void {
+    const chunks = active.store.manifest.chunks;
+    const uploaded = chunks.filter((chunk) => chunk.uploaded).length;
+    this.log(`capture: ${stage} uploaded=${uploaded} total=${chunks.length}`);
+    if (chunks.length > 0 && uploaded < chunks.length)
+      this.log(`capture: ${stage} incomplete; the audio that did not upload is still on disk`);
   }
 
   private async uploadPending(active: Active): Promise<void> {
@@ -271,15 +400,21 @@ export class MeetingChunkRecording {
         await this.uploadOnce(active, chunk);
         return;
       } catch (error) {
+        // Re-binding the session here would change nothing: the flow's bindSession re-reads the same
+        // Electron session it already holds, so a retry would carry the same credentials. Say exactly
+        // what the server refused and stop, instead of pretending a renewal happened.
         if (
           active.abort.signal.aborted ||
           (error instanceof ChunkUploadError && !error.retryable) ||
           attempt >= 3
-        )
+        ) {
+          if (error instanceof ChunkUploadError)
+            this.log(
+              `capture: chunk upload rejected ${chunk.track}#${chunk.seq} ${error.message} retryable=${error.retryable}`,
+            );
           throw error;
-        await NodeTimersPromises.setTimeout(250 * 2 ** attempt, undefined, {
-          signal: active.abort.signal,
-        });
+        }
+        await retryPause(250 * 2 ** attempt, active.abort.signal);
       }
     }
   }
@@ -298,22 +433,21 @@ export class MeetingChunkRecording {
     body.set("clientRecordingId", active.store.manifest.id);
     body.set("track", chunk.track);
     body.set("seq", String(chunk.seq));
-    body.set("startOffsetMs", String(chunk.seq * 60000));
+    body.set("startOffsetMs", String(active.store.startOffsetMs(chunk)));
     body.set("durationMs", String(Math.max(1, Math.round(chunk.samples / 16))));
+    if (active.store.manifest.captureStartedAtUnixMs !== undefined)
+      body.set("captureStartedAtUnixMs", String(active.store.manifest.captureStartedAtUnixMs));
     body.set("file", new Blob([file], { type: "audio/wav" }), `${chunk.track}-${chunk.seq}.wav`);
     this.validate(active.context);
     active.abort.signal.throwIfAborted();
-    const response = await this.send(active)(
-      new URL("/api/meeting-recording", active.context.baseUrl).toString(),
-      {
-        method: "POST",
-        credentials: "include",
-        redirect: "error",
-        headers: { "X-Agent-Native-CSRF": "1" },
-        body,
-        signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
-      },
-    );
+    const response = await this.send(active)(meetingRecordingUrl(active.context.baseUrl), {
+      method: "POST",
+      credentials: "include",
+      redirect: "error",
+      headers: { "X-Agent-Native-CSRF": "1" },
+      body,
+      signal: AbortSignal.any([active.abort.signal, AbortSignal.timeout(30000)]),
+    });
     if (!response.ok) {
       let message = `Meeting chunk upload failed (${response.status})`;
       let data: unknown;
@@ -352,7 +486,7 @@ export class MeetingChunkRecording {
         typeof detail.retryable === "boolean"
           ? detail.retryable
           : response.status === 408 || response.status === 429 || response.status >= 500;
-      throw new ChunkUploadError(message, retryable);
+      throw new ChunkUploadError(message, retryable, response.status);
     }
     await response.arrayBuffer();
     this.validate(active.context);
@@ -364,7 +498,10 @@ export class MeetingChunkRecording {
     const chunkCounts = active.store.counts(active.store.manifest.interrupted === true);
     active.abort.signal.throwIfAborted();
     const response = await this.send(active)(
-      new URL("/_agent-native/actions/finish-meeting-recording", active.context.baseUrl).toString(),
+      meetingAppEndpoint(
+        active.context.baseUrl,
+        "/_agent-native/actions/finish-meeting-recording",
+      ).toString(),
       {
         method: "POST",
         credentials: "include",
@@ -438,7 +575,10 @@ export class MeetingChunkRecording {
     this.validate(active.context);
     if (!active.finalized) {
       const interrupted = await this.stopNative(active);
-      if (interrupted) active.store.manifest.interrupted = true;
+      if (interrupted) {
+        active.store.manifest.interrupted = true;
+        this.log("capture: helper did not stop; recording marked interrupted");
+      }
       active.finalized = true;
     }
     try {
@@ -447,10 +587,47 @@ export class MeetingChunkRecording {
       active.store.manifest.finalized = true;
       await active.store.save();
       active.fatal = null;
-      await this.uploadPending(active);
+      try {
+        await this.uploadPending(active);
+      } catch (error) {
+        // Say it before rethrowing: a recording whose audio never reached the server must never read as
+        // finished, and the log is what the next run can be read from.
+        this.logPending(active, "finalize failed");
+        throw error;
+      }
+      this.logPending(active, "finalize");
       await this.finish(active);
     } finally {
       if (this.active === active) this.active = null;
+    }
+  }
+
+  /** Stop local capture and background work while retaining recoverable audio. */
+  async suspend(): Promise<void> {
+    this.epoch++;
+    this.cancelling = true;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
+    try {
+      if (this.starting) await this.starting.catch(() => {});
+      const active = this.active;
+      if (active) {
+        active.running = false;
+        if (active.timer) clearTimeout(active.timer);
+        active.timer = null;
+        active.abort.abort();
+        if (this.stopping) await this.stopping.catch(() => {});
+        if (active.worker) await active.worker.catch(() => {});
+        if (!active.finalized) await this.stopNative(active);
+        await active.store.discover(true);
+        active.store.manifest.interrupted = true;
+        active.store.manifest.finalized = true;
+        await active.store.save();
+        if (this.active === active) this.active = null;
+      }
+      if (this.recovering) await this.recovering.catch(() => {});
+    } finally {
+      this.cancelling = false;
     }
   }
 
@@ -576,10 +753,12 @@ export class MeetingChunkRecording {
       if (store.manifest.appId !== context.app.id)
         throw new Error("Invalid meeting recording owner");
       if (store.manifest.scope !== context.scope) continue;
-      if (store.manifest.baseUrl !== context.baseUrl)
+      if (!meetingJournalMatchesApp(store.manifest.baseUrl, context.baseUrl))
         throw new Error("Meeting recording server changed");
       const owned: Owned = { ...context };
       if (this.bindSession) owned.session = await this.bindSession(context);
+      if (this.epoch !== epoch) throw new Error("Meeting recovery cancelled");
+      this.validate(owned);
       const active: Active = {
         context: owned,
         store,
@@ -597,7 +776,15 @@ export class MeetingChunkRecording {
         if (!store.manifest.finalized) store.manifest.interrupted = true;
         store.manifest.finalized = true;
         await store.save();
-        await this.uploadPending(active);
+        try {
+          await this.uploadPending(active);
+        } catch (error) {
+          // Recovery is where a failed recording is retried after a relaunch; if it fails again the log
+          // must say so, never a silent done.
+          this.logPending(active, "recovery failed");
+          throw error;
+        }
+        this.logPending(active, "recovery");
         await this.finish(active);
       })();
       active.worker = work;

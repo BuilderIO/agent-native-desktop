@@ -2,8 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import { createRootRuntime, TrustEvents } from "./root.ts";
 import { createPairingOwner, type PendingNativeHostInstall } from "./pairing.ts";
-import { snapshot } from "./core.ts";
-import type { CallerContext, Result } from "./core.ts";
+import { clipsAppBase, snapshot } from "./core.ts";
+import type { ApprovalView, CallerContext, Result } from "./core.ts";
 
 export type HostedTarget = Readonly<{
   authority: string;
@@ -45,6 +45,16 @@ export function createHostedExecution(options: {
       (context: CallerContext, signal: AbortSignal, input: unknown) => Promise<unknown>
     >
   >;
+  scopedChrome?: {
+    request(credential: string, context: CallerContext): Promise<Result<ApprovalView>>;
+    grant(credential: string, approvalId: string): Promise<Result<string>>;
+    command(credential: string, input: unknown): Promise<Result<unknown>>;
+    approvalTarget(
+      id: string,
+    ):
+      | Readonly<{ tabId: number; url: string; origins: readonly string[]; title: string }>
+      | undefined;
+  };
   preparePairing?(
     credential: string,
     context: CallerContext,
@@ -105,10 +115,22 @@ export function createHostedExecution(options: {
     ...(options.compiledApps ? { compiledApps: options.compiledApps } : {}),
     source: { resolve: current, subscribe: (listener) => events.subscribe(listener) },
     declarations: {
-      read: async () => ({
+      read: async (context) => ({
         status: "ok",
         value: [
-          { id: "desktop", uses: ["computer.observe@1", "computer.control@1", "chrome.pair"] },
+          {
+            id: "desktop",
+            uses: [
+              "computer.observe@1",
+              "computer.control@1",
+              "chrome.pair",
+              ...(options.scopedChrome ? ["chrome.control"] : []),
+              ...(clipsAppBase(context.connection.authority) !== undefined &&
+              !context.connection.workspaceId.startsWith("personal:")
+                ? ["clips.record@1"]
+                : []),
+            ],
+          },
         ],
       }),
     },
@@ -123,9 +145,11 @@ export function createHostedExecution(options: {
   }
   const list = () => {
     const paired = [...pairings.values()].flatMap((owner) => owner.list());
-    return runtime.approvals
-      .list()
-      .map((approval) => paired.find((p) => p.id === approval.id) ?? approval);
+    return runtime.approvals.list().map((approval) => {
+      const pairing = paired.find((p) => p.id === approval.id);
+      const browserTarget = options.scopedChrome?.approvalTarget(approval.id);
+      return pairing ?? (browserTarget ? { ...approval, browserTarget } : approval);
+    });
   };
   return {
     runtime,
@@ -228,6 +252,27 @@ export function createHostedExecution(options: {
           pairings.set(id, owner);
           return await owner.prepare();
         }
+        if (raw.capability === "chrome.control" && options.scopedChrome) {
+          if (method === "request") return await options.scopedChrome.request(id, verified.value);
+          if (
+            method === "execute" &&
+            string(raw.approvalId) &&
+            record(raw.input) &&
+            Object.keys(raw.input).length === 0
+          )
+            return await options.scopedChrome.grant(id, raw.approvalId);
+          return { status: "invalid" };
+        }
+        if (raw.capability === "chrome.command@1" && options.scopedChrome) {
+          if (
+            method !== "execute" ||
+            !string(raw.approvalId) ||
+            !record(raw.input) ||
+            raw.input.taskId !== raw.approvalId
+          )
+            return { status: "invalid" };
+          return await options.scopedChrome.command(id, raw.input);
+        }
         const handler = options.handlers[raw.capability];
         if (!handler) return { status: "unavailable" };
         if (method === "request") return await runtime.broker.request(id, raw.capability);
@@ -236,7 +281,14 @@ export function createHostedExecution(options: {
             id,
             raw.capability,
             raw.approvalId,
-            (context, abortSignal) => handler(context, abortSignal, raw.input),
+            (context, abortSignal) =>
+              (async () => {
+                if (raw.capability === "clips.record@1") {
+                  const invocation = invocations.get(id);
+                  if (invocation) invocation.expires = Date.now() + 660000;
+                }
+                return handler(context, abortSignal, raw.input);
+              })(),
           );
         return { status: "invalid" };
       } finally {

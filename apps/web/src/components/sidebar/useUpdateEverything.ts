@@ -6,8 +6,10 @@ import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { environmentUpdateStatesAtom } from "~/state/server";
+import { readRunningThreadCount } from "./updateEverythingRunningThreads";
+import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { getProviderUpdateRunOutcome } from "../ProviderUpdateLaunchNotification.logic";
 import { useProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
@@ -20,6 +22,7 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   runUpdateEverything,
+  waitUntilNoTurnsRunning,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -33,6 +36,8 @@ import {
 } from "./updateEverythingRun";
 
 const UPDATE_RESTART_DELAY_MS = 5_000;
+/** How long the run waits for running turns before it gives up and says so. */
+const UPDATE_IDLE_DEADLINE_MS = 15 * 60_000;
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(
@@ -76,6 +81,9 @@ export function useUpdateEverything(
   // A track switch moves app and servers only; provider updates stay a separate choice.
   const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
   const updateServer = useServerUpdate();
+  const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
+    reportFailure: false,
+  });
 
   const view = describeUpdateEverything({
     localVersion: localUpdateVersion,
@@ -181,8 +189,42 @@ export function useUpdateEverything(
             );
             return outcomes;
           },
-          updateServers: async () => {
+          ...(providers.machines.length > 0
+            ? {
+                stageServers: () =>
+                  new Map(
+                    servers
+                      .filter(
+                        (server) =>
+                          machines.find((machine) => machine.environmentId === server.environmentId)
+                            ?.serverConfig?.environment.capabilities.serverUpdateStaging === true,
+                      )
+                      .map((server) => [
+                        server.environmentId,
+                        stageServerUpdate({
+                          environmentId: server.environmentId,
+                          input: { targetVersion: server.targetVersion, stageOnly: true },
+                        }),
+                      ]),
+                  ),
+              }
+            : {}),
+          updateServers: async (staged) => {
+            // Never restart a machine under a running turn. The dialog used to ask; the run now
+            // waits, and says so instead of restarting into a turn (Steve 11/4 15:13 + 15:40 A).
+            if (
+              !(await waitUntilNoTurnsRunning({
+                runningCount: () => readRunningThreadCount(environmentIds),
+                sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+                now: () => Date.now(),
+                deadlineMs: UPDATE_IDLE_DEADLINE_MS,
+              }))
+            )
+              throw new Error(
+                `Threads were still running after ${Math.round(UPDATE_IDLE_DEADLINE_MS / 60_000)} minutes, so nothing was restarted. Start the update again once they finish.`,
+              );
             const runs = servers.map(async (server) => {
+              await staged.get(server.environmentId);
               const serverOutcome = await updateServer(server, { quiet: true });
               settleUpdateRunMachine(
                 server.environmentId,

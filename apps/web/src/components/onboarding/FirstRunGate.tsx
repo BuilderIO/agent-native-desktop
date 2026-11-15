@@ -1,6 +1,5 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
@@ -73,8 +72,6 @@ export function FirstRunGate({
   readonly hostedStatic: boolean;
   readonly children: React.ReactNode;
 }) {
-  const navigate = useNavigate();
-  const pathname = useLocation({ select: (location) => location.pathname });
   const hydrationStatus = useClientSettingsHydrationStatus();
   const hydrated = hydrationStatus === "ready";
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
@@ -140,10 +137,11 @@ export function FirstRunGate({
     if (transitioned !== gateState) setGateState(transitioned);
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists onboarding completion to settings once the gate settles on skipping the wizard
+  // There is no setup screen, so a first run that would have opened one is recorded as done.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists onboarding completion to settings once the gate settles
   useEffect(() => {
-    if (decision === "wizard" || !hydrated) return;
-    if (persistCompletion && onboardingCompletedAt === null) {
+    if (!hydrated || onboardingCompletedAt !== null) return;
+    if (decision === "wizard" || persistCompletion) {
       void completeOnboarding().catch(() => undefined);
     }
   }, [decision, hydrated, onboardingCompletedAt, persistCompletion]);
@@ -158,23 +156,10 @@ export function FirstRunGate({
     return () => window.clearTimeout(timer);
   }, [decision, enabled, hydrated]);
 
-  // Setup opens by itself only from the home route. A direct link, such as
-  // Settings, opens as asked so setup can never lock a user out of the app.
-  const wizardOwnsRoute = pathname === "/";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigates from the home route to /welcome when the gate decides on the wizard
-  useEffect(() => {
-    if (decision === "wizard" && wizardOwnsRoute) {
-      void navigate({ to: "/welcome", replace: true });
-    }
-  }, [decision, navigate, wizardOwnsRoute]);
-
   if (settingsReadFailed) {
     return <FirstRunRecovery reason="settings" retrying={hydrationStatus === "retrying"} />;
   }
-  if (decision === "wizard" && !wizardOwnsRoute) {
-    return children;
-  }
-  if (decision !== "app") {
+  if (decision !== "app" && decision !== "wizard") {
     return stalled ? <FirstRunRecovery reason="connection" /> : null;
   }
   return children;
@@ -197,7 +182,7 @@ function FirstRunRecovery({
         <p className="mt-2 text-sm text-muted-foreground">
           {settingsReadFailed
             ? "Your saved settings could not be loaded."
-            : "T3 Code could not confirm this workspace."}
+            : "Agent-Native could not confirm this workspace."}
         </p>
         <Button
           className="mt-5"

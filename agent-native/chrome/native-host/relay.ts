@@ -115,7 +115,8 @@ export async function createNativeRelay(
     return result;
   };
   let revocation: Promise<void> | undefined;
-  const bridge: Bridge = {
+  const bridge: Bridge & { control(payload: unknown, context: Context): Promise<unknown> } = {
+    control: (payload, context) => call("control", { request: payload, context }),
     begin: (context: Context) => call<string>("begin", { context }),
     accept: (response, origin) => call<boolean>("accept", { response, origin }),
     pushInventory: (raw, context) => call<boolean>("inventory", { raw, context }),

@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
@@ -64,6 +65,113 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("retains the approved team feed and strips every other publish shape", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-"));
+  const approvedStable = {
+    provider: "github",
+    owner: "BuilderIO",
+    repo: "agent-native-desktop-releases",
+    releaseType: "release",
+  };
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { publish: approvedStable } }),
+    );
+    await transformStage(dir);
+    const kept = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+    NodeAssert.deepEqual(kept.build.publish, approvedStable);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("retains an approved nightly feed with its channel", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-nightly-"));
+  const approvedNightly = {
+    provider: "github",
+    owner: "BuilderIO",
+    repo: "agent-native-desktop-releases",
+    releaseType: "prerelease",
+    channel: "nightly",
+  };
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { publish: approvedNightly } }),
+    );
+    await transformStage(dir);
+    const kept = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+    NodeAssert.deepEqual(kept.build.publish, approvedNightly);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("strips feed shapes that are not the approved team repository", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-deny-"));
+  const denied = [
+    [{ url: "https://www.agent-native.com/api/desktop-updates" }],
+    {
+      provider: "generic",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+    },
+    {
+      provider: "github",
+      owner: "someone",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+    },
+    { provider: "github", owner: "BuilderIO", repo: "other-releases", releaseType: "release" },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "draft",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      channel: "beta",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      token: "secret",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      unknown: true,
+    },
+    null,
+    ["anything"],
+  ];
+  try {
+    for (const publish of denied) {
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "package.json"),
+        JSON.stringify({ build: { publish } }),
+      );
+      await transformStage(dir);
+      const stripped = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"),
+      );
+      NodeAssert.equal(stripped.build.publish, null);
+    }
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
 
 NodeTest.test("validator flags update URLs and refuses assembled app transforms", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-test-"));
@@ -146,3 +254,41 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("preserves a verified embedded ad-hoc companion seal", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-companion-"));
+  try {
+    const child = NodePath.join(dir, "apps/desktop/prod-resources/companion/Clips.app");
+    await NodeFSP.mkdir(NodePath.join(child, "Contents/MacOS"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(child, "Contents/Resources"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(child, "Contents/Info.plist"),
+      '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.clips.tray</string><key>CFBundleExecutable</key><string>Clips</string><key>CFBundlePackageType</key><string>APPL</string><key>AgentNativeReturnProtocol</key><integer>1</integer></dict></plist>',
+    );
+    await NodeFSP.writeFile(NodePath.join(child, "Contents/Resources/text.txt"), "T3 Code");
+    NodeChildProcess.execFileSync(
+      "/usr/bin/xcrun",
+      ["clang", "-x", "c", "-", "-o", NodePath.join(child, "Contents/MacOS/Clips")],
+      { input: "int main(void){return 0;}", stdio: ["pipe", "pipe", "pipe"] },
+    );
+    NodeChildProcess.execFileSync(
+      "/usr/bin/codesign",
+      ["--force", "--sign", "-", "--timestamp=none", child],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { mac: { extendInfo: { AgentNativeLocalCompanionProtocol: 1 } } } }),
+    );
+    await transformStage(dir);
+    NodeAssert.equal(
+      await NodeFSP.readFile(NodePath.join(child, "Contents/Resources/text.txt"), "utf8"),
+      "T3 Code",
+    );
+    NodeChildProcess.execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", child], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});

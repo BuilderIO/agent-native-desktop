@@ -1,0 +1,4 @@
+// Public unpacked-extension identity; no signing private key is stored.
+export const extensionPublicKey =
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwvqaHLx0HJMeijl1cCC39lXH600DywyoMmJwJtL9q0eYFyEt8hNXA54B7BDQx+/3dua/XmSEJ9/bKL4EFCMjo/fmVler7RhoQHpSRT5tNO3SA9PEL9J5O5j/TlURMEZ8rQa+aikVldZR+J+pWPPfkkphL752dYkSk+0Y8MjZBPwGr9lLBZivKjiQVlvu6hFPsamC03DPK7qRdjWGa8tUn7J4l/4RA0lzgtqlg4+amGfQcZTLli06yMlJw+V63QxIjVqUprUflPilqpaBGUvp9spIUkEl1TxhM4ysUF3x6DCwPXIznuL7xqDvF9EFceejxDAWdmvSJL0LNM1pSIWkTwIDAQAB";
+export const extensionId = "abbjlmbeipfijmdncomnnhpjhhkkhmih";

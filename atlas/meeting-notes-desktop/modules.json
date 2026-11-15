@@ -1,0 +1,142 @@
+{
+  "ownerRound": "menubar-r3",
+  "baseline": "0cbbc0d92161a13e1e79e6e3cf316638a9e6ec21",
+  "modules": [
+    {
+      "path": "agent-native/native/meetings/desktop.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Desktop lifecycle, ask/start/end/finalize, owner epoch",
+      "proof": "agent-native/native/meetings/desktop.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/electron.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Electron lifecycle, optional auxiliary surfaces, listening state and revoke/quit teardown",
+      "proof": "agent-native/native/meetings/electron.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/identity.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Typed revoked/unavailable identity boundary",
+      "proof": "agent-native/native/meetings/identity.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/detection.ts",
+      "ownerRound": "desktop-r1",
+      "status": "partial",
+      "obligation": "Calendar/call notices, end/abstain routing",
+      "proof": "agent-native/native/meetings/detection.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/calendar-source.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Authenticated bounded action paging and deduplication",
+      "proof": "agent-native/native/meetings/calendar-source.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/flow.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "New private note, capture, pause/finish/recovery",
+      "proof": "agent-native/native/meetings/note-start.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/meeting-chunk-recording.ts",
+      "ownerRound": "desktop-r1",
+      "status": "partial",
+      "obligation": "Chunk worker lifecycle and journal suspension",
+      "proof": "agent-native/native/meetings/note-start.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/surfaces.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Tray/dock/notices/chat with per-render window action capabilities",
+      "proof": "agent-native/native/meetings/surfaces.test.ts",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance. Final native-panel/local-layout fixture passed after the disk gate cleared. No matched-reference visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/helper/src/meetings.rs",
+      "ownerRound": "desktop-r1",
+      "status": "partial",
+      "obligation": "Authenticated helper notification dispatch",
+      "proof": "agent-native/native/meetings/helper/src/meetings.rs",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/helper/src/adhoc_meetings_watcher.rs",
+      "ownerRound": "desktop-r1",
+      "status": "partial",
+      "obligation": "Native/browser end and abstention evidence",
+      "proof": "agent-native/native/meetings/helper/src/adhoc_meetings_watcher.rs",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/helper/src/meetings_watcher.rs",
+      "ownerRound": "desktop-r1",
+      "status": "partial",
+      "obligation": "Scheduled reminder refresh semantics",
+      "proof": "agent-native/native/meetings/helper/src/meetings_watcher.rs",
+      "acceptance": "Main host wiring and live/visual acceptance pending; fixture proof is not complete product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/image-preview.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Local captured-image preview, display bounds, click-through and disposal",
+      "proof": "agent-native/native/meetings/image-preview.test.ts",
+      "acceptance": "Packaged local-image fixture verifies decoding and large-image native resizing; stale loads and owner changes tested. Main host capture source and matched visual reference pending. Final native-panel/local-layout fixture passed after the disk gate cleared. No matched-reference visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/auxiliary.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Permission guides, presence, privacy and local auxiliary notices",
+      "proof": "agent-native/native/meetings/auxiliary-boundary.test.ts",
+      "acceptance": "Local packaged fixture covers permission states, rail/card transitions, pending/retry/requested, privacy, accessibility, listening and status. Main host evidence/services and matched visual reference pending. Final native-panel/local-layout fixture passed after the disk gate cleared. No matched-reference visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/permission-spotlight.ts",
+      "ownerRound": "desktop-r2",
+      "status": "partial",
+      "obligation": "Mouse-transparent settings spotlight with display clipping and revocation",
+      "proof": "agent-native/native/meetings/permission-spotlight.test.ts",
+      "acceptance": "Fixture settings bounds only. Existing native watcher connection and matched visual reference pending. Final native-panel/local-layout fixture passed after the disk gate cleared. No matched-reference visual acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/menubar.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "One native tray, meeting title/grouping, guarded menu actions and feature feeds",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/menubar-session.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Connected home action, background session lifecycle, default detection and note/capture callback",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
+    },
+    {
+      "path": "agent-native/native/meetings/provider-icons.ts",
+      "ownerRound": "menubar-r3",
+      "status": "partial",
+      "obligation": "Open icon artwork for conference providers",
+      "proof": "agent-native/native/meetings/menubar.test.ts",
+      "acceptance": "Main host mount and matched reference scoring pending; native fixture alone is not product acceptance."
+    }
+  ]
+}

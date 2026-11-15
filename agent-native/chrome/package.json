@@ -1,0 +1,20 @@
+{
+  "name": "@agent-native/chrome",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./host": "./host/root.ts",
+    "./desktop": "./desktop.ts",
+    "./mcp": "./mcp.ts",
+    "./install": "./native-host/install.ts",
+    "./installation": "./installation.ts"
+  },
+  "dependencies": {
+    "@agent-native/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

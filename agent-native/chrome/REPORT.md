@@ -1,5 +1,26 @@
 # Chrome track report
 
+> **Current state (2026-11-01, supersedes the first-pass notes below).** The sections
+> after this note are an early, retained first pass and no longer describe the tree.
+> The shipped implementation is:
+>
+> - C0–C7 and C11 are implemented, reviewed and merged; C8–C10 landed against the real
+>   root seams and are re-proven below.
+> - C2 has a winner: `control-comparison/DECISION.md` selects the guarded reviewed core.
+>   `control-comparison/verify.ts` passes all 18 rows; the earlier
+>   partial exploratory fixture and is not the decision record.
+> - Control lives in `control/`; the extension in `extension/` (WXT 0.21.5, no agent or
+>   LLM layers); the native host and desktop owner in `native-host/` and
+>   `../desktop/browserBridge.ts`; normal-Chrome tools in `../mcp/chrome/`.
+> - Proofs re-run on landed root 2026-11-01: `desktop-proof.ts` 8/8 pass
+>   (`receipts/c8-landed-root/receipt.json`); `proof.ts` capture run 18 pass plus one
+>   unmeasured real consent-dialog row (`receipts/proof-landed-root-pregrant/`).
+> - Fixed in this pass: `proof.ts` now removes the manifest key from its synthetic copy
+>   so Chrome derives the path-based fixture id it asserts, matching `desktop-proof.ts`.
+>   Without it the keyed shipping manifest made the harness fail `Extension ID mismatch`.
+> - Still not measured anywhere: the first-time capture consent dialog, a manual
+>   desktop-shell approval click, and any real account/profile use.
+
 ## Outcome
 
 C0 is implemented; C1 has a buildable MV3 skeleton but remains incomplete as a product; C11's prior checker is retained and passes. C2 is incomplete, with no winner. C3–C7 are not implemented. The extension is **not ready to install or use**: the popup and side panel display connection placeholders only. There is no host pairing, inventory, app surface, Clips recorder, control transport, or chat. Nothing was installed into Chrome or run in a browser. No API key, account, credential, environment file, ordinary browser profile, GUI, Git mutation, push, or deployment was used.

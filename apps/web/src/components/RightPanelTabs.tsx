@@ -24,6 +24,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
+
+import { useWorkspaceAppLauncher, type WorkspaceAppLauncher } from "./chat/workspaceAppLauncher";
 import {
   closestCenter,
   DndContext,
@@ -46,8 +49,10 @@ import {
   MessagesSquare,
   Plus,
   TerminalSquare,
+  AppWindow,
+  Volume2Icon,
+  VolumeOffIcon,
 } from "lucide-react";
-import { Volume2, VolumeOff } from "lucide";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -67,7 +72,6 @@ import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings
 import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
-import { MorphIcon } from "~/components/MorphIcon";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Kbd } from "~/components/ui/kbd";
@@ -99,6 +103,8 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
 import { previewBridge } from "./preview/previewBridge";
+import { dispatchPreviewAction } from "./preview/previewActionBus";
+import { preventThumbButtonFocus, takeThumbButtonNavigation } from "./preview/thumbButtons";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -167,12 +173,60 @@ export interface PullRequestTabStatus {
 
 export type PullRequestTabStatusSeed = Pick<PullRequestTabStatus, "state" | "isDraft">;
 
+/** The launcher rows for the workspace apps, shared by "Open a surface" and the tab "+" menu. */
+function workspaceAppActionsFor(
+  launcher: WorkspaceAppLauncher | null,
+  apps: ReturnType<typeof useWorkspaceAppEntries>,
+) {
+  if (launcher === null) return [];
+  return workspaceAppLauncherEntries(apps, ["B", "T", "F", "D", "P", "L", "M", "S"]).map(
+    (entry) => ({
+      label: entry.label,
+      description: `Open ${entry.label} beside this chat.`,
+      icon: AppWindow,
+      shortcut: entry.shortcut,
+      available: true,
+      disabledReason: "",
+      onClick: () => {
+        const app = apps.find((candidate) => candidate.appId === entry.appId);
+        if (app) launcher.openApp(app);
+      },
+    }),
+  );
+}
+
 function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | undefined): boolean {
   return pointerType !== "touch";
 }
 
+export interface WorkspaceAppLauncherEntry {
+  readonly appId: string;
+  readonly label: string;
+  readonly shortcut: string;
+}
+
+/** One launcher entry per workspace app, each with the first letter of its name that is free. */
+export function workspaceAppLauncherEntries(
+  apps: readonly { readonly appId: string; readonly displayName: string }[],
+  takenShortcuts: readonly string[],
+): ReadonlyArray<WorkspaceAppLauncherEntry> {
+  const used = new Set(takenShortcuts.map((shortcut) => shortcut.toUpperCase()));
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  return apps.map((app) => {
+    const letters = [...`${app.displayName}${app.appId}`.toUpperCase()].filter((letter) =>
+      alphabet.includes(letter),
+    );
+    const shortcut =
+      letters.find((letter) => !used.has(letter)) ??
+      alphabet.find((letter) => !used.has(letter)) ??
+      "A";
+    used.add(shortcut);
+    return { appId: app.appId, label: app.displayName, shortcut };
+  });
+}
+
 const SURFACE_DISABLED_REASONS = {
-  browser: "Browser previews are only available in the T3 Code desktop app.",
+  browser: "Browser previews are only available in the Agent-Native desktop app.",
   terminal: "Terminal surfaces are only available from a project thread.",
   files: "Files are only available when a project is open.",
   diff: "Diff is only available for server threads in Git repositories.",
@@ -336,6 +390,11 @@ function RightPanelEmptyState(props: {
 }) {
   const [highlight, setHighlight] = useState(-1);
 
+  const workspaceAppActions = workspaceAppActionsFor(
+    useWorkspaceAppLauncher(),
+    useWorkspaceAppEntries(),
+  );
+
   const actions = [
     {
       label: "Browser",
@@ -407,6 +466,7 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
+    ...workspaceAppActions,
   ] as const;
 
   type SurfaceAction = (typeof actions)[number];
@@ -594,6 +654,8 @@ function surfaceTitle(
       return surface.title ?? surface.target?.name ?? "Device";
     case "side-chat":
       return "Side chat";
+    case "app":
+      return surface.title ?? surface.appId;
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return "Browser";
@@ -940,7 +1002,11 @@ function RightPanelTab(
                     .catch(() => undefined);
                 }}
               >
-                <MorphIcon className="size-3" icon={audio === "muted" ? VolumeOff : Volume2} />
+                {audio === "muted" ? (
+                  <VolumeOffIcon className="size-3" />
+                ) : (
+                  <Volume2Icon className="size-3" />
+                )}
               </button>
             }
           />
@@ -959,6 +1025,7 @@ function RightPanelTab(
           onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
           onKeyDown={(event) => {
             event.stopPropagation();
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter") event.currentTarget.blur();
             if (event.key === "Escape") {
               event.currentTarget.value = title;
@@ -1090,6 +1157,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     });
   };
 
+  const workspaceAppActions = workspaceAppActionsFor(
+    useWorkspaceAppLauncher(),
+    useWorkspaceAppEntries(),
+  );
+
   const addSurfaceActions = [
     {
       label: "Browser",
@@ -1159,6 +1231,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...workspaceAppActions,
   ] as const;
 
   const handleAddSurfaceMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1287,12 +1360,13 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (!viewport) return;
 
     const update = () => updateTabScrollState(viewport);
+    // Only a vertical mouse wheel is translated. Horizontal input scrolls natively, since
+    // consuming it keeps Chromium from starting the gesture scroll that swipe navigation tracks.
     const handleWheel = (event: WheelEvent) => {
-      if (event.ctrlKey) return;
-      let delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      let delta = event.deltaY;
       if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16;
       if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= viewport.clientWidth;
-      if (delta === 0) return;
 
       const previousScrollLeft = viewport.scrollLeft;
       viewport.scrollLeft += delta;
@@ -1330,6 +1404,13 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       {...(props.widthStorageKey !== undefined ? { widthStorageKey: props.widthStorageKey } : {})}
       {...(props.defaultWidth !== undefined ? { defaultWidth: props.defaultWidth } : {})}
       {...(props.inlineSize ? { inlineSize: props.inlineSize } : {})}
+      onMouseDown={preventThumbButtonFocus}
+      onMouseUp={(event) =>
+        takeThumbButtonNavigation(
+          event,
+          focusedSurface?.kind === "preview" ? dispatchPreviewAction : undefined,
+        )
+      }
     >
       <div
         className={cn(

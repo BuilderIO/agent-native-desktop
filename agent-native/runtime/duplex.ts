@@ -70,8 +70,20 @@ export function createRpcEndpoint(options: {
     }
   }
   return Object.freeze({
-    call(method: string, args: unknown, signal?: AbortSignal): Promise<unknown> {
-      if (closed || signal?.aborted || outgoing.size >= 32)
+    call(
+      method: string,
+      args: unknown,
+      signal?: AbortSignal,
+      timeoutMs = 60_000,
+    ): Promise<unknown> {
+      if (
+        closed ||
+        signal?.aborted ||
+        outgoing.size >= 32 ||
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 1 ||
+        timeoutMs > 660_000
+      )
         return Promise.reject(new Error("Private channel unavailable"));
       const id = NodeCrypto.randomUUID();
       return new Promise((resolve, reject) => {
@@ -89,7 +101,7 @@ export function createRpcEndpoint(options: {
           }
           reject(new Error("Private invocation cancelled"));
         };
-        const timer = setTimeout(abort, 60_000);
+        const timer = setTimeout(abort, timeoutMs);
         outgoing.set(id, { resolve, reject, cleanup });
         signal?.addEventListener("abort", abort, { once: true });
         try {

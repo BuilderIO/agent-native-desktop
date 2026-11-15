@@ -1,12 +1,99 @@
+import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { autoUpdater } from "electron-updater";
+import { AppImageUpdater, autoUpdater } from "electron-updater";
+
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
+import { configureQaUpdater, type QaUpdaterResult } from "./QaUpdateConfiguration.ts";
+import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
+import { qaRelaunchMarkerPath } from "./QaUpdateRelaunch.ts";
 
 type AutoUpdater = typeof autoUpdater;
+type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
+
+// Electron holds the AppImage runtime's keepalive pipe and some files without O_CLOEXEC; a
+// relaunched AppImage inherits them, so old runtimes and FUSE mounts never exit. bash (AppRun
+// already needs it; dash cannot close multi-digit fds) closes them before exec'ing the AppImage.
+// -p skips BASH_ENV and exported functions in the helper only; the AppImage still receives both.
+const CLOSE_INHERITED_FDS_THEN_EXEC =
+  'for fd in /proc/self/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|[012]) ;; *) eval "exec $fd>&-" ;; esac; done; exec "$@"';
+
+const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
+  const spawnLog = (AppImageUpdater.prototype as unknown as { spawnLog: SpawnLog }).spawnLog;
+  (updater as unknown as { spawnLog: SpawnLog }).spawnLog = function (cmd, args = [], ...rest) {
+    return spawnLog.call(
+      this,
+      "bash",
+      ["-p", "-c", CLOSE_INHERITED_FDS_THEN_EXEC, cmd, cmd, ...args],
+      ...rest,
+    );
+  };
+};
+
+const QA_UPDATE_FLAG = "--agent-native-proof-update";
+
+// electron-updater's macOS install hands the staged bundle to Squirrel and then waits for
+// Electron's native `update-downloaded` event, which has been measured not to arrive: the app
+// never quits and the update is never installed. After a bounded wait, drive the platform
+// installer from the update Squirrel already staged.
+const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+
+function schedulePlatformInstallFallback(
+  platform: NodeJS.Platform,
+): Effect.Effect<void, never, never> {
+  if (platform !== "darwin") return Effect.void;
+  return Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS).pipe(
+    Effect.andThen(Effect.sync(() => drivePlatformInstall(platform, autoUpdater))),
+    Effect.forkDetach,
+    Effect.asVoid,
+  );
+}
+
+/** Mark this bundle as an isolated QA copy so a platform-installer relaunch cannot open the
+ * daily profile. Returns false when the marker cannot be written, in which case the caller keeps
+ * the conservative QA behaviour instead of risking a relaunch outside the isolated profile. */
+function writeQaRelaunchMarker(execPath: string): boolean {
+  const marker = qaRelaunchMarkerPath(execPath);
+  if (marker === null) return false;
+  try {
+    require("node:fs").writeFileSync(marker, "qa-relaunch\n", { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Configure the isolated QA updater cache only on a strictly validated QA launch.
+// Normal launches (no QA flag) are a pure no-op: this function requires nothing,
+// reads no files, and mutates no updater properties. It runs synchronously before
+// the real `autoUpdater` API is invoked so the app userdata is already configured.
+function applyQaUpdaterConfig(): QaUpdaterResult {
+  if (!process.argv.includes(QA_UPDATE_FLAG)) return { applied: false };
+  const profile = process.env.AGENT_NATIVE_QA_UPDATE_PROFILE ?? "";
+  const qaParent = `${NodeOS.userInfo().homedir}/Applications/QA/update-${profile}`;
+  const { app } = require("electron") as typeof import("electron");
+  const fs = require("node:fs") as typeof import("node:fs");
+  return configureQaUpdater({
+    argv: process.argv,
+    env: process.env,
+    execPath: process.execPath,
+    userHome: NodeOS.userInfo().homedir,
+    fs,
+    updater: autoUpdater as unknown as {
+      updateConfigPath: unknown;
+      autoRunAppAfterInstall: unknown;
+    },
+    isPackaged: app.isPackaged,
+    userDataPath: app.getPath("userData"),
+    qaConfigPath: `${qaParent}/.agent-native-desktop-proof/${profile}/app-update-qa.yml`,
+    originalConfigPath: `${qaParent}/Agent-Native.app/Contents/Resources/app-update.yml`,
+  });
+}
 
 export type ElectronUpdaterFeedUrl = Parameters<AutoUpdater["setFeedURL"]>[0];
 
@@ -136,34 +223,51 @@ export const make = ElectronUpdater.of({
   checkForUpdates: Effect.suspend(() => {
     const channel = autoUpdater.channel;
     return Effect.tryPromise({
-      try: () => autoUpdater.checkForUpdates(),
+      try: () => {
+        applyQaUpdaterConfig();
+        return autoUpdater.checkForUpdates();
+      },
       catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
   downloadUpdate: Effect.suspend(() => {
     const channel = autoUpdater.channel;
     return Effect.tryPromise({
-      try: () => autoUpdater.downloadUpdate(),
+      try: () => {
+        applyQaUpdaterConfig();
+        return autoUpdater.downloadUpdate();
+      },
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
-  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
+  quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
   }) {
-    return Effect.suspend(() => {
-      const channel = autoUpdater.channel;
-      return Effect.try({
-        try: () => autoUpdater.quitAndInstall(isSilent, isForceRunAfter),
-        catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
-      });
+    const platform = yield* HostProcess.Platform;
+    const channel = autoUpdater.channel;
+    const quarantined = yield* Effect.try({
+      try: () => {
+        const applied = applyQaUpdaterConfig();
+        // An isolated install may be relaunched by the platform installer, so it first marks its
+        // own bundle. Only a written marker allows the install to run through the updater's
+        // install branch and through the platform fallback.
+        const marked = applied.applied ? writeQaRelaunchMarker(process.execPath) : true;
+        if (applied.applied && marked) autoUpdater.autoRunAppAfterInstall = true;
+        if (autoUpdater instanceof AppImageUpdater)
+          relaunchWithoutInheritedDescriptors(autoUpdater);
+        autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+        return marked;
+      },
+      catch: (cause) =>
+        new ElectronUpdaterQuitAndInstallError({
+          channel,
+          isSilent,
+          isForceRunAfter,
+          cause,
+        }),
     });
+    if (quarantined) yield* schedulePlatformInstallFallback(platform);
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {

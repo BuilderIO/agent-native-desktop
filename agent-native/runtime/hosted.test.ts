@@ -243,3 +243,128 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "scoped Chrome uses the hosted broker and rejects forged connection and lease",
+  async () => {
+    let commands = 0;
+    const approvedTarget = {
+      tabId: 7,
+      url: "https://example.test/",
+      origins: ["https://example.test"],
+      title: "Owned",
+    };
+    const host = createHostedExecution({
+      target: async () => ({ status: "ok", value: target }),
+      handlers: {},
+      scopedChrome: {
+        request: (credential) => host.runtime.broker.request(credential, "chrome.control"),
+        grant: (credential, approvalId) =>
+          host.runtime.broker.execute(
+            credential,
+            "chrome.control",
+            approvalId,
+            async () => "lease",
+          ),
+        command: async (_credential, input) => {
+          commands++;
+          return { status: "ok", value: input };
+        },
+        approvalTarget: () => approvedTarget,
+      },
+    });
+    const call = (connection: string, method: string, payload: unknown) =>
+      host.handle(connection, method, payload, signal()) as Promise<Reply>;
+    try {
+      const invocation = (await call("a", "resolve", scope)).value.invocationId;
+      const request = await call("a", "request", {
+        invocationId: invocation,
+        capability: "chrome.control",
+      });
+      NodeAssert.equal(request.status, "ok");
+      NodeAssert.deepEqual(host.list()[0]?.browserTarget, approvedTarget);
+      NodeAssert.equal(
+        (
+          await call("b", "execute", {
+            invocationId: invocation,
+            capability: "chrome.control",
+            approvalId: request.value.id,
+            input: {},
+          })
+        ).status,
+        "unauthenticated",
+      );
+      NodeAssert.equal(
+        (
+          await call("a", "execute", {
+            invocationId: invocation,
+            capability: "chrome.control",
+            approvalId: request.value.id,
+            input: {},
+          })
+        ).status,
+        "denied",
+      );
+      NodeAssert.equal((await host.decide(request.value.id, true)).status, "ok");
+      NodeAssert.equal(
+        (
+          await call("a", "execute", {
+            invocationId: invocation,
+            capability: "chrome.control",
+            approvalId: request.value.id,
+            input: {},
+          })
+        ).status,
+        "ok",
+      );
+      NodeAssert.equal(
+        (
+          await call("a", "execute", {
+            invocationId: invocation,
+            capability: "chrome.command@1",
+            approvalId: "other",
+            input: { taskId: "lease" },
+          })
+        ).status,
+        "invalid",
+      );
+      NodeAssert.equal(commands, 0);
+      NodeAssert.equal(
+        (
+          await call("a", "execute", {
+            invocationId: invocation,
+            capability: "chrome.command@1",
+            approvalId: "lease",
+            input: { taskId: "lease" },
+          })
+        ).status,
+        "ok",
+      );
+      NodeAssert.equal(commands, 1);
+    } finally {
+      host.close();
+    }
+  },
+);
+
+NodeTest.test("grants the Clips companion only to a Clips app authority", async () => {
+  const f = fixture();
+  try {
+    const resolved = await f.resolve("a");
+    const context = resolved.context;
+    const read = async (authority: string) => {
+      const value = await f.host.runtime.declarations({
+        ...context,
+        connection: { ...context.connection, authority },
+        identity: { ...context.identity, authority },
+      });
+      NodeAssert.equal(value.status, "ok");
+      return JSON.stringify(value.value);
+    };
+    NodeAssert.match(await read("https://beta.clips.agent-native.com"), /clips\.record@1/);
+    NodeAssert.match(await read("https://labs.agent-native.com"), /clips\.record@1/);
+    NodeAssert.doesNotMatch(await read("https://clips.agent-native.com"), /clips\.record@1/);
+  } finally {
+    f.host.close();
+  }
+});

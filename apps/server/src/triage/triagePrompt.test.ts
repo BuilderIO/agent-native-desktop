@@ -56,7 +56,10 @@ it("in-app context warns the agent off its own server and points at the clone in
   });
   assert.notInclude(context, "Triage CLI version");
   assert.include(context, "- Started from: T3 Code Desktop version 0.1.1 on macos (");
-  assert.include(context, "## This session runs inside T3 Code");
+  // Product name change, on purpose: the shipped context names our own product (triageIdentity.ts). The old line
+  // asserted another project's name; the assertion is kept, aimed at the current behaviour. This fixture's client
+  // string is echoed back as user data, so it is not a guard on emitted copy - triageIdentity.test.ts is.
+  assert.include(context, "## This session runs inside Agent-Native");
   assert.include(context, "/home/u/.t3/source/abc123  (v0.1.1, commit abc123)");
   assert.include(context, "Wait for it instead of\ncloning again.");
 });
@@ -72,6 +75,7 @@ const contextInput = {
     logsDir: "/home/u/.t3/userdata/logs",
     serviceLogPath: "/home/u/.t3/userdata/logs/boot-service.log",
     desktopBackendLogGlob: "/home/u/.t3/userdata/logs/server-child*.log*",
+    relayClientLogPath: "/home/u/.t3/userdata/logs/relay-client.ndjson",
     serverTracePath: "/home/u/.t3/userdata/logs/server.trace.ndjson",
     providerEventLogPath: "/home/u/.t3/userdata/logs/provider/events.log",
     terminalLogsDir: "/home/u/.t3/userdata/logs/terminals",

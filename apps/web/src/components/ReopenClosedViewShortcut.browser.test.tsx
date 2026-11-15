@@ -10,10 +10,15 @@ const state = vi.hoisted(() => ({
   keybindings: [] as ResolvedKeybindingsConfig,
   params: {} as Record<string, string>,
   workspaceAvailable: true,
+  appSelected: false,
   navigate: vi.fn(),
   openPreview: vi.fn(),
-  setShortcuts: vi.fn(async () => undefined),
+  setShortcuts: vi.fn(async (_shortcuts: ReadonlyArray<{ command: string }>) => undefined),
   toast: vi.fn(),
+}));
+
+vi.mock("@agent-native/shell", () => ({
+  useWorkspaceApp: () => (state.appSelected ? { appId: "mail" } : null),
 }));
 
 vi.mock(import("./preview/openPreviewSession"), async (original) => ({
@@ -96,6 +101,7 @@ function setup() {
     keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
     params: {},
     workspaceAvailable: true,
+    appSelected: false,
   });
   state.navigate.mockResolvedValue(undefined);
   state.openPreview.mockReset();
@@ -265,11 +271,30 @@ describe("root reopen shortcut", () => {
       expect(useClosedViewStore.getState().entries).toEqual([]);
     },
   );
-  it("forwards address-bar focus from a focused desktop page", async () => {
+  it("forwards address-bar focus and zoom from a focused desktop page", async () => {
     setup();
     await using _shortcut = await renderShortcut();
     expect(state.setShortcuts).toHaveBeenLastCalledWith(
-      expect.arrayContaining([expect.objectContaining({ command: "preview.focusUrl" })]),
+      expect.arrayContaining(
+        ["preview.focusUrl", "preview.zoomIn", "preview.zoomOut", "preview.resetZoom"].map(
+          (command) => expect.objectContaining({ command }),
+        ),
+      ),
     );
   });
 });
+
+it.each([false, true])(
+  "forwards the app chat shortcut only with an app selected (%s)",
+  async (selected) => {
+    setup();
+    state.appSelected = selected;
+    await using _screen = await renderShortcut();
+    await vi.waitFor(() => {
+      const shortcuts = state.setShortcuts.mock.calls.at(-1)?.[0] as unknown as ReadonlyArray<{
+        command: string;
+      }>;
+      expect(shortcuts.some(({ command }) => command === "workspaceApp.toggleChat")).toBe(selected);
+    });
+  },
+);

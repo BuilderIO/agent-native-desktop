@@ -1,9 +1,11 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { projectKey } from "@t3tools/client-runtime/state/entities";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
+import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { SidebarDraftBlock } from "./SidebarDraftBlock";
 
@@ -53,6 +55,21 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   await act(() => initial.setPrompt(draftId, "Updated draft preview"));
   await expect.element(row).toHaveAccessibleName("Updated draft preview, Unsent draft");
 
+  const quote = "Cache the parsed config per worktree.";
+  const citation = formatAssistantCitationForComposer({
+    version: 1,
+    environmentId,
+    threadId: ThreadId.make("source-thread"),
+    messageId: MessageId.make("source-message"),
+    text: quote,
+    start: 0,
+    end: quote.length,
+    prefix: "",
+    suffix: "",
+  });
+  await act(() => initial.setPrompt(draftId, `${citation}Why per worktree?`));
+  await expect.element(row).toHaveAccessibleName(`${quote} Why per worktree?, Unsent draft`);
+
   await act(() => initial.markDraftThreadPromoting(draftId));
   await expect.element(row).not.toBeInTheDocument();
   await act(() => initial.clearDraftThread(draftId));
@@ -65,4 +82,64 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   await expect.element(row).toHaveAccessibleName("Next draft preview, Unsent draft");
   await act(() => initial.clearDraftThread(nextDraftId));
   await expect.element(row).not.toBeInTheDocument();
+});
+
+it("labels a draft from an app with that app, and never says 'No project'", async () => {
+  // Steve 11/4: a chat tied to an app shows that app's icon and name, and a plain scratch chat shows
+  // neither - the draft row has to follow the same rule as a thread row, not the project placeholder.
+  const initial = useComposerDraftStore.getState();
+  using _store = {
+    [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
+  };
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
+  const environmentId = EnvironmentId.make("draft-label-environment");
+  const projectId = ProjectId.make("draft-label-project");
+  const projectRef = scopeProjectRef(environmentId, projectId);
+  await using _screen = await render(
+    <ul>
+      <SidebarDraftBlock
+        projectByKey={new Map()}
+        projectDisplayNameByKey={new Map([[projectKey(projectRef), "No project"]])}
+        scopedProjectKeys={null}
+        routeDraftId={null}
+        onNavigateToDraft={vi.fn()}
+        onDraftContextMenu={vi.fn()}
+      />
+    </ul>,
+  );
+
+  const mailDraftId = DraftId.make("draft-label-mail");
+  await act(() => {
+    initial.setLogicalProjectDraftThreadId("draft-label-logical", projectRef, mailDraftId, {
+      threadId: ThreadId.make("draft-label-mail-thread"),
+      originApp: "mail",
+    });
+    initial.setPrompt(mailDraftId, "Reply to Ada");
+  });
+  const draftRows = () =>
+    Array.from(document.querySelectorAll('[data-testid="sidebar-draft-row"]')).map((row) =>
+      row.closest("li"),
+    );
+  const rowFor = (preview: string) =>
+    draftRows().find((row) => row?.textContent?.includes(preview)) ?? null;
+  const mailRow = rowFor("Reply to Ada");
+  expect(mailRow).not.toBeNull();
+  expect(mailRow?.textContent).toContain("Mail");
+  expect(mailRow?.textContent).not.toContain("No project");
+
+  const plainDraftId = DraftId.make("draft-label-plain");
+  await act(() => {
+    initial.setLogicalProjectDraftThreadId("draft-label-logical", projectRef, plainDraftId, {
+      threadId: ThreadId.make("draft-label-plain-thread"),
+    });
+    initial.setPrompt(plainDraftId, "Unsent plain chat");
+  });
+  const plainRow = rowFor("Unsent plain chat");
+  expect(plainRow).not.toBeNull();
+  expect(plainRow?.textContent).toContain("Unsent plain chat");
+  expect(plainRow?.textContent).not.toContain("No project");
 });
