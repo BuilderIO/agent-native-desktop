@@ -895,6 +895,80 @@ it.layer(
   });
 
   describe("ProviderRegistry.layer", () => {
+    it.effect("classifies managed gateway models on initial snapshots and refresh", () =>
+      Effect.gen(function* () {
+        const provider = {
+          instanceId: ProviderInstanceId.make("builder"),
+          driver: ProviderDriverKind.make("pi"),
+          status: "ready",
+          enabled: true,
+          installed: true,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-10-03T00:00:00.000Z",
+          version: "1.0.0",
+          models: [
+            { slug: "builder/claude-fable-5", name: "Fable", isCustom: false, capabilities: null },
+          ],
+          slashCommands: [],
+          skills: [],
+        } satisfies ServerProvider;
+        const instance = {
+          instanceId: provider.instanceId,
+          driverKind: provider.driver,
+          continuationIdentity: {
+            driverKind: provider.driver,
+            continuationKey: "pi:instance:builder",
+          },
+          displayName: undefined,
+          enabled: true,
+          snapshot: {
+            resolveMaintenance: () =>
+              Effect.succeed(
+                makeManualOnlyProviderMaintenanceCapabilities({
+                  provider: provider.driver,
+                  packageName: null,
+                }),
+              ),
+            getSnapshot: Effect.succeed(provider),
+            refresh: Effect.succeed(provider),
+            streamChanges: Stream.empty,
+            applyUsageLimits: () => Effect.void,
+          },
+          orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+          textGeneration: {} as ProviderInstance["textGeneration"],
+        } satisfies ProviderInstance;
+        const layerInstances = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+          getInstance: (id) => Effect.succeed(id === instance.instanceId ? instance : undefined),
+          listInstances: Effect.succeed([instance]),
+          listUnavailable: Effect.succeed([]),
+          streamChanges: Stream.empty,
+          subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+        });
+        yield* Effect.gen(function* () {
+          const registry = yield* ProviderRegistry.ProviderRegistry;
+          assert.strictEqual((yield* registry.getProviders)[0]?.models[0]?.isLegacy, true);
+          assert.strictEqual(
+            (yield* registry.refreshInstance(provider.instanceId))[0]?.models[0]?.isLegacy,
+            true,
+          );
+        }).pipe(
+          Effect.provide(
+            ProviderRegistry.layer.pipe(
+              Layer.provide(layerInstances),
+              Layer.provide(layerUnusedMutator),
+            ),
+          ),
+          Effect.scoped,
+        );
+      }).pipe(
+        Effect.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "gateway-model-classification-" }).pipe(
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      ),
+    );
+
     it("marks folder catalogs pending when a machine refresh changes the machine models", () => {
       const machineModel = {
         slug: "opencode/big-pickle",

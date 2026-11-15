@@ -99,6 +99,9 @@ const T3_MCP_SERVER_ALIASES = new Set([
   "agentnative",
   "t3-code-direct",
   "t3_code_direct",
+  "agent-native",
+  "agent_native",
+  "agentnative",
 ]);
 
 const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {

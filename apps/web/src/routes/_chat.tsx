@@ -54,6 +54,7 @@ import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 
 function threadRouteTargetKey(target: ThreadRouteTarget | null) {
   if (!target) return null;
@@ -65,6 +66,11 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
   if (!bridge) return Promise.reject(new Error("Desktop bridge unavailable"));
   return bridge.getPreviewConfig(environmentId, profileId);
 };
+
+function threadRouteTargetKey(target: ThreadRouteTarget | null) {
+  if (!target) return null;
+  return target.kind === "server" ? scopedThreadKey(target.threadRef) : target.draftId;
+}
 
 function ChatRouteLayout() {
   const navigate = useNavigate();
