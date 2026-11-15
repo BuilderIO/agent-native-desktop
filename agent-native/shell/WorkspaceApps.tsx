@@ -1,6 +1,6 @@
 import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspaceAppChat";
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
-import { workspaceAppContext } from "./workspaceAppContext";
+import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
 import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
 import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
@@ -1117,7 +1117,87 @@ export async function mintWorkspaceAppPaneTurnGrant(
   }
 }
 
-/** Uses only the foreground workspace guest, never the preview browser's cookie jar. */
+function waitForWorkspaceAppGuest(entry: ShellAppEntry, visible = true, timeoutMs = 4000) {
+  const deadline = performance.now() + timeoutMs;
+  return new Promise<WorkspaceAppGuest | null>((resolve) => {
+    const ready = () => {
+      const guest = guestFor(entry);
+      if (
+        guest?.executeJavaScript &&
+        (!visible ||
+          (guest.getBoundingClientRect().width > 0 &&
+            !guest.closest('[aria-hidden="true"], [inert]'))) &&
+        guest.getURL?.() &&
+        guest.getURL() !== "about:blank"
+      ) {
+        finish(guest);
+        return true;
+      }
+      return false;
+    };
+    let observer: MutationObserver | undefined;
+    const timer = window.setTimeout(() => finish(null), Math.max(0, deadline - performance.now()));
+    const onReady = () => {
+      try {
+        ready();
+      } catch {}
+    };
+    const finish = (guest: WorkspaceAppGuest | null) => {
+      clearTimeout(timer);
+      observer?.disconnect();
+      document.removeEventListener("dom-ready", onReady, true);
+      resolve(guest);
+    };
+    try {
+      if (ready()) return;
+    } catch {
+      /* A mounting Electron guest has no URL yet. */
+    }
+    observer = new MutationObserver(() => {
+      try {
+        ready();
+      } catch {}
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    document.addEventListener("dom-ready", onReady, { capture: true });
+  });
+}
+
+async function readWorkspaceAppIdentity(
+  entry: ShellAppEntry,
+): Promise<ReturnType<typeof workspaceAppContext> | undefined> {
+  const deadline = performance.now() + 3000;
+  const environment = cacheEnvironment;
+  const key = shellAppKey(entry);
+  const cached = cachedApps.find((app) => shellAppKey(app.entry) === key);
+  if (cached?.environmentId !== undefined && cached.environmentId !== environment) return;
+  if (!guestFor(entry) && hasPerGuestClose()) {
+    const request = selectionRequest;
+    const protectedKeys = new Set([key]);
+    if (selected) protectedKeys.add(shellAppKey(selected));
+    if (!(await makeRoom(protectedKeys, request)) || request !== selectionRequest) return;
+    if (!cachedApps.some((app) => shellAppKey(app.entry) === key)) {
+      cachedApps = [
+        { entry, environmentId: environment, guestId: null, lastUsed: 0 },
+        ...cachedApps,
+      ];
+      notify();
+    }
+  }
+  const guest = await waitForWorkspaceAppGuest(
+    entry,
+    false,
+    Math.max(0, deadline - performance.now()),
+  );
+  if (!guest?.executeJavaScript || environment !== cacheEnvironment) return;
+  resolveWorkspaceAppPath(entry.url, guest.getURL?.());
+  const context = (await guest.executeJavaScript(
+    `(${waitForWorkspaceAppContext.toString()})(() => (${workspaceAppContext.toString()})(), ${Math.max(0, deadline - performance.now())})`,
+  )) as ReturnType<typeof workspaceAppContext>;
+  return environment === cacheEnvironment ? context : undefined;
+}
+
+/** Reads the workspace guest, never the preview browser's cookie jar. */
 export async function readWorkspaceAppPane(
   input: WorkspaceAppPaneInput,
 ): Promise<WorkspaceAppPaneResult> {
@@ -1132,11 +1212,16 @@ export async function readWorkspaceAppPane(
       "pane_not_available",
       "This client cannot show a signed-in workspace pane. Use the app's tools.",
     );
-  if (selected && effectiveWorkspaceAppMode() === "fullPage")
-    return fail(
-      "navigation_failed",
-      "The app fills the window. Open chat before showing another view beside it.",
-    );
+  if (input.operation === "readContext") {
+    try {
+      const context = await readWorkspaceAppIdentity(entry);
+      if (!context || !("calendarId" in context) || !context.calendarId)
+        return fail("pane_not_available", "The Calendar guest has no signed-in own calendar.");
+      return { app: input.app, url: entry.url, title: entry.displayName, screen: "", context };
+    } catch {
+      return fail("pane_not_available", "The Calendar guest identity could not be read.");
+    }
+  }
   if (input.toolDone && input.path === undefined) {
     const guest = guestFor(entry);
     if (!guest?.executeJavaScript)
@@ -1145,13 +1230,24 @@ export async function readWorkspaceAppPane(
         "The write succeeded; no mounted pane is available to refresh.",
       );
     try {
+      const reloadCalendar = input.app === "calendar" && input.toolDone === "manage-event";
+      if (reloadCalendar) {
+        if (!guest.loadURL) throw new Error("Calendar guest cannot reload");
+        const current = new URL(guest.getURL?.() || entry.url);
+        const target = new URL(
+          resolveWorkspaceAppPath(entry.url, input.refreshPath ?? current.href),
+        );
+        const account = current.searchParams.get("account");
+        if (account) target.searchParams.set("account", account);
+        await guest.loadURL(target.href);
+      }
       await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
         const previous = snapshot().contentKey;
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, 2500);
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, ${reloadCalendar ? "undefined" : "previous"}, 2500);
         const current = snapshot();
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen };
       })()`)) as WorkspaceAppPaneResult;
@@ -1162,6 +1258,11 @@ export async function readWorkspaceAppPane(
       );
     }
   }
+  if (selected && effectiveWorkspaceAppMode() === "fullPage")
+    return fail(
+      "navigation_failed",
+      "The app fills the window. Open chat before showing another view beside it.",
+    );
   let target: string;
   try {
     target = resolveWorkspaceAppPath(entry.url, input.path);
@@ -1175,52 +1276,7 @@ export async function readWorkspaceAppPane(
     (await openWorkspaceApp(entry, "panel")) === null
   )
     return fail("navigation_failed", "The app could not be shown. Retry opening it.");
-  const deadline = performance.now() + 4000;
-  const waitForGuest = () =>
-    new Promise<WorkspaceAppGuest | null>((resolve) => {
-      const ready = () => {
-        const guest = guestFor(entry);
-        if (
-          guest?.executeJavaScript &&
-          guest.getBoundingClientRect().width > 0 &&
-          !guest.closest('[aria-hidden="true"], [inert]') &&
-          guest.getURL?.()
-        ) {
-          finish(guest);
-          return true;
-        }
-        return false;
-      };
-      let observer: MutationObserver | undefined;
-      const timer = window.setTimeout(
-        () => finish(null),
-        Math.max(0, deadline - performance.now()),
-      );
-      const onReady = () => {
-        try {
-          ready();
-        } catch {}
-      };
-      const finish = (guest: WorkspaceAppGuest | null) => {
-        clearTimeout(timer);
-        observer?.disconnect();
-        document.removeEventListener("dom-ready", onReady, true);
-        resolve(guest);
-      };
-      try {
-        if (ready()) return;
-      } catch {
-        /* A mounting Electron guest has no URL yet. */
-      }
-      observer = new MutationObserver(() => {
-        try {
-          ready();
-        } catch {}
-      });
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-      document.addEventListener("dom-ready", onReady, { capture: true });
-    });
-  const guest = await waitForGuest();
+  const guest = await waitForWorkspaceAppGuest(entry);
   if (!guest?.executeJavaScript)
     return fail("navigation_failed", "The visible app did not mount. Use Retry in the pane.");
   await workspaceAppCapabilitySettled(guest);
@@ -1237,7 +1293,7 @@ export async function readWorkspaceAppPane(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
     );
     let current = await snapshot();
-    if (input.toolDone) {
+    if (input.toolDone && !(input.app === "calendar" && input.toolDone === "manage-event")) {
       const previousContent = current.contentKey;
       await guest.executeJavaScript(
         `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
@@ -1260,6 +1316,13 @@ export async function readWorkspaceAppPane(
         "sign_in_required",
         "The visible app requires sign-in. No credentials were entered.",
       );
+    if (input.app === "calendar" && input.toolDone === "manage-event") {
+      if (!guest.loadURL) throw new Error("Calendar guest cannot reload");
+      await guest.loadURL(target);
+      await workspaceAppCapabilitySettled(guest, 4000);
+      await settle();
+      current = await snapshot();
+    }
     if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
       const previous = current;
       for (let attempt = 0; attempt < 2; attempt++) {

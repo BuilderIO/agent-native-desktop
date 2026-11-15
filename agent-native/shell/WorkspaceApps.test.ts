@@ -1219,3 +1219,68 @@ it("delivers a view requested while the retained guest is still attaching", asyn
   await navigation;
   expect(executeJavaScript.mock.calls[0]?.[0]).toContain("folder=drafts");
 });
+
+it.each([false, true])(
+  "reads a Calendar identity without changing pane selection (visible: %s)",
+  async (visible) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "calendar")!;
+    if (visible) await app.openWorkspaceApp(entry, "fullPage");
+    const context = { calendarId: "own-calendar", accountEmail: "user@example.com" };
+    const guest = {
+      getURL: () => entry.url,
+      executeJavaScript: vi.fn(async () => context),
+      getBoundingClientRect: () => ({ width: visible ? 800 : 0 }),
+      closest: () => (visible ? null : {}),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    const selection = app.useWorkspaceApp();
+    expect(
+      await app.readWorkspaceAppPane({
+        app: "calendar",
+        baseUrl: entry.url,
+        operation: "readContext",
+      }),
+    ).toMatchObject({ context });
+    expect(app.useWorkspaceApp()).toBe(selection);
+    expect(guest.executeJavaScript).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([undefined, "/day/2026/11/16"])(
+  "reloads the Calendar after a write even in full-page mode (day: %s)",
+  async (refreshPath) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "calendar")!;
+    await app.openWorkspaceApp(entry, "fullPage");
+    const current = `${entry.url}/day/2026/11/15?account=user%40example.com`;
+    const guest = {
+      getURL: () => current,
+      loadURL: vi.fn(async () => {}),
+      executeJavaScript: vi.fn(async () => ({ app: "calendar", screen: "Fresh Calendar" })),
+    };
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+    });
+    expect(
+      await app.readWorkspaceAppPane({
+        app: "calendar",
+        baseUrl: entry.url,
+        toolDone: "manage-event",
+        refreshPath,
+      }),
+    ).toMatchObject({ screen: "Fresh Calendar" });
+    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(
+      refreshPath ? `${entry.url}${refreshPath}?account=user%40example.com` : current,
+    );
+    expect(app.currentWorkspaceAppMode()).toBe("fullPage");
+  },
+);
