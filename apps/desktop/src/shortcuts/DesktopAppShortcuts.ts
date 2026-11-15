@@ -92,6 +92,7 @@ type ProofOwner = {
 /** All targets and window actions are chosen by the main process. */
 export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(function* (
   workspaces: WorkspaceService,
+  activateClips?: () => Promise<boolean>,
 ) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const windows = yield* ElectronWindow.ElectronWindow;
@@ -101,6 +102,7 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const currentWindow = () => Option.getOrNull(runSync(windows.main));
   const backgroundProof =
+    // @effect-diagnostics-next-line processEnvInEffect:off -- Isolated QA runs are selected by the launching shell.
     process.env.AGENT_NATIVE_ISOLATED === "1" &&
     process.argv.includes("--agent-native-background-proof");
   let proofFrontmost = false;
@@ -205,6 +207,12 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
       storage: privateFileStorage(NodePath.join(environment.stateDir, "app-shortcuts.json")),
       registrar: Electron.globalShortcut,
       port: {
+        activateNative: async (appKey) => {
+          const clips = catalog(workspaces).find(
+            (entry) => entry.appId === "clips" && entry.appKey === appKey,
+          );
+          return clips && activateClips ? activateClips() : false;
+        },
         snapshot,
         open: (appKey) => open(appKey),
         reveal: async () => {

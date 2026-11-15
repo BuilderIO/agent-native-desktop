@@ -262,6 +262,8 @@ export interface BackendInstanceSpec {
   readonly onShutdown?: () => Effect.Effect<void>;
   readonly onPreflightFailed?: (failure: PreflightFailure) => Effect.Effect<boolean>;
   readonly onStateDirOwned?: () => Effect.Effect<void>;
+  /** A run exited before it ever became ready; the next attempt may need a different endpoint. */
+  readonly onExitBeforeReady?: () => Effect.Effect<void>;
   /** Fires on each repeated crash or readiness timeout until the backend becomes ready. */
   readonly onStartupFailure?: (failure: BackendStartupFailure) => Effect.Effect<void>;
 }
@@ -943,7 +945,14 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                   yield* (spec.onStateDirOwned?.() ?? Effect.void).pipe(Effect.ignore);
                   return;
                 }
-                yield* scheduleRestart(reason, exitCode);
+                if (!wasReady && !stopRequested) {
+                  // Let the owner move the endpoint before we retry: a start that lost a port race
+                  // can never succeed on the port it lost.
+                  yield* (spec.onExitBeforeReady?.() ?? Effect.void).pipe(Effect.ignore);
+                }
+                // A run that never became ready is a startup failure: after the cap it must stop
+                // retrying instead of spinning on the same unusable endpoint forever.
+                yield* scheduleRestart(reason, exitCode, { neverReady: !wasReady });
               }
             }),
           );
@@ -1067,6 +1076,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const scheduleRestart = Effect.fn("desktop.backendInstance.scheduleRestart")(function* (
     reason: string,
     exitCode?: number,
+    options?: { readonly neverReady?: boolean },
   ) {
     const scheduled = yield* SubscriptionRef.modify(state, (latest) => {
       if (!latest.desiredRunning || Option.isSome(latest.restartFiber)) {
@@ -1094,6 +1104,21 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         const managedPolicy = exitCode === SERVER_EXIT_CODE_MANAGED_POLICY;
         if (managedPolicy || attempt >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
           yield* reportStartupFailure(`The server could not start (${reason}).`, managedPolicy);
+          // Stop after the report when no run has ever reached readiness: restarting the same
+          // configuration cannot succeed, and an endless loop keeps the window on a failure page.
+          // A backend that was once ready keeps its current retry behaviour (a later crash may be
+          // transient, and the user is not looking at a startup error).
+          if (options?.neverReady === true) {
+            yield* SubscriptionRef.update(state, (latest) => ({
+              ...latest,
+              desiredRunning: false,
+            }));
+            yield* logInstanceError("backend never became ready; stopped retrying", {
+              reason,
+              attempts: attempt,
+            });
+            return;
+          }
         }
         const restartFiber = yield* Effect.forkIn(
           Effect.sleep(delay).pipe(

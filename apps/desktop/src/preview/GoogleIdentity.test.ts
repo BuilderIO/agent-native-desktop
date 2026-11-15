@@ -73,6 +73,7 @@ function navigationFixture(origin: string) {
       storagePath: null,
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
+      setDisplayMediaRequestHandler: vi.fn(),
     } as unknown as Session;
     vi.mocked(session.fromPartition).mockImplementation((partition) =>
       partition === "persist:agent-native-google-identity" ? shared : app,

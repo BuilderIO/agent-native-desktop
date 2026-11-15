@@ -26,7 +26,7 @@ export function normalizeCaptureFailure(
         stage = "capture-page";
         if (
           error.cause instanceof Error &&
-          error.cause.message === "Current display surface not available for capture"
+          error.cause.message === "Current display surface not available for capture" // placeholder-row: UB-desktop-4 owner=t3-integrate eta=11/07 - classifies a Chromium failure message; not copy and not a control
         ) {
           reason = "capture-unavailable";
         }

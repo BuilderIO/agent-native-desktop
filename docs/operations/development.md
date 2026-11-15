@@ -358,3 +358,14 @@ passed as `--wsl-runtime`; see the
 Add `--signed` after configuring the platform credentials in the
 [release runbook](./release.md). macOS passkeys need a signed, provisioned app; follow the
 [Connect setup](./connect-setup.md#desktop-passkeys) for local signing and renderer HMR.
+
+## Upstream sync
+
+`.github/workflows/sync-upstream.yml` runs daily (and on `workflow_dispatch`) to merge
+`pingdotgg/t3code` `main` into this repo with `scripts/sync-upstream.ts`. It always merges, never
+rebases. A clean merge is pushed to `sync/upstream-YYYY-MM-DD` and opens one ready PR, "Sync
+upstream YYYY-MM-DD"; while that PR is open, later runs add to it. Land it with a merge commit, not
+a squash. A conflicting merge is aborted, nothing is pushed, and the one open "Upstream sync
+conflicts" issue lists the files and the upstream range. To resolve it, run
+`git merge --no-ff upstream/main` in a task worktree and land the result with a merge commit. Add
+`--dry-run` to see the outcome locally without pushing.

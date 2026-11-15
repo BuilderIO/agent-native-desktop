@@ -1,5 +1,4 @@
-import { MenuBarSettings } from "./MenuBarSettings";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -10,14 +9,11 @@ import type {
   DesktopWorkspaceMetadata,
   NativePermission,
   NativePermissionList,
-  DesktopVoiceResult,
 } from "@t3tools/contracts";
 import { Button } from "../../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "../settingsLayout";
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
 import { BrowserControlSettings } from "@agent-native/shell/settings/browserControl";
-import { VoiceSettings } from "@agent-native/shell/voice";
-
 type CatalogState =
   | { readonly status: "loading" }
   | { readonly status: "unavailable" | "unreadable"; readonly rows: readonly [] }
@@ -126,49 +122,12 @@ const permissionsQuery = Atom.make(
   }),
 ).pipe(Atom.withLabel("agent-native:permissions"));
 
-const companionWarningsQuery = Atom.make(
-  Effect.tryPromise({
-    try: async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
-      window.desktopBridge?.native.companionWarnings() ?? [],
-    catch: toBridgeError,
-  }),
-).pipe(Atom.withLabel("agent-native:companion-warnings"));
 export function NativeSettings() {
   const api = window.desktopBridge?.native;
-  const [voice, setVoice] = useState<DesktopVoiceResult | null>(null);
-  const [voiceUpdating, setVoiceUpdating] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const voiceReading = useRef(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls the external authenticated native owner while settings is mounted.
-  useEffect(() => {
-    let active = true;
-    const refreshVoice = () => {
-      if (!api?.voicePreferences || voiceUpdating || voiceReading.current) return;
-      voiceReading.current = true;
-      void api
-        .voicePreferences()
-        .then((result) => {
-          if (active) setVoice(result);
-        })
-        .catch(() => {
-          if (active) setVoice({ status: "unavailable" });
-        })
-        .finally(() => {
-          voiceReading.current = false;
-        });
-    };
-    refreshVoice();
-    const timer = window.setInterval(refreshVoice, 5000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [api, voiceUpdating]);
   const [actionError, setError] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [connectingLocal, setConnectingLocal] = useState(false);
   const query = useEnvironmentQuery(api ? permissionsQuery : null);
-  const companionWarnings = useEnvironmentQuery(api ? companionWarningsQuery : null);
   const bridge = window.desktopBridge;
   const [catalogStore] = useState(() => (bridge ? createCatalogStore(bridge.workspaces) : null));
   const catalog = useSyncExternalStore(
@@ -235,7 +194,6 @@ export function NativeSettings() {
     catalog.status === "ok" ? catalog.rows.flatMap((row) => row.snapshot.apps) : [];
   return (
     <SettingsPageContainer>
-      <MenuBarSettings />
       <SettingsSection
         title="Workspaces"
         id="native-workspaces"
@@ -391,77 +349,6 @@ export function NativeSettings() {
           host={window.desktopBridge?.scopedBrowserControl}
         />
         <BrowserControlSettings host={window.desktopBridge?.browserControl} />
-      </SettingsSection>
-      <SettingsSection title="Voice">
-        {voice?.status === "ok" ? (
-          <fieldset disabled={voiceUpdating}>
-            <VoiceSettings
-              preferences={{
-                ...voice.preferences,
-                dictionary: voice.preferences.dictionary.map(({ spoken, replacement, appId }) => ({
-                  spoken,
-                  replacement,
-                  ...(appId === undefined ? {} : { appId }),
-                })),
-              }}
-              {...(voice.error ? { localError: voice.error } : {})}
-              onChange={(preferences) => {
-                setVoiceUpdating(true);
-                setVoiceError(null);
-                void api
-                  ?.updateVoicePreferences(preferences)
-                  .then((result) => {
-                    if (result.status === "ok") setVoice(result);
-                    else
-                      setVoiceError(
-                        "Voice settings are unavailable. Check your workspace sign-in.",
-                      );
-                  })
-                  .catch(() => setVoiceError("Could not update voice settings."))
-                  .finally(() => setVoiceUpdating(false));
-              }}
-            />
-            <p role="status">{voice.state}</p>
-          </fieldset>
-        ) : (
-          <p>
-            {voice == null && api?.voicePreferences
-              ? "Loading voice settings…"
-              : "Sign in to a Voice workspace to change settings."}
-          </p>
-        )}
-        {voiceError && <p role="alert">{voiceError}</p>}
-      </SettingsSection>
-      <SettingsSection title="Clips">
-        {companionWarnings.data?.includes("files-retained") && (
-          <SettingsRow
-            title="Recording files were retained because capture cleanup could not be confirmed."
-            role="alert"
-          />
-        )}
-        {companionWarnings.data?.includes("remote-cleanup-unconfirmed") && (
-          <SettingsRow
-            title="An interrupted recording may need cleanup in Clips. Check your private recordings."
-            role="alert"
-          />
-        )}
-        <SettingsRow
-          title="Clips companion"
-          control={
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!api}
-              onClick={() => {
-                void api
-                  ?.openClips()
-                  .catch(() => setError("Could not open Clips. Make sure it is installed."));
-              }}
-            >
-              Open Clips
-            </Button>
-          }
-        />
       </SettingsSection>
     </SettingsPageContainer>
   );

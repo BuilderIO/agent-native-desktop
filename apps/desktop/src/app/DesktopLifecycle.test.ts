@@ -41,7 +41,7 @@ function layerElectronApp(
 
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("T3 Code"),
+    name: Effect.succeed("Agent-Native"),
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady: Effect.void,
@@ -123,6 +123,7 @@ describe("DesktopLifecycle", () => {
       const state = {
         quitting: yield* Ref.make(false),
         backendReady: yield* Ref.make(false),
+        canInstallUpdates: yield* Ref.make(false),
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
           _tag: "Starting",
         }),

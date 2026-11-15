@@ -54,6 +54,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
+    "@agent-native/shell": "workspace:*",
     "@clerk/expo": "catalog:",
     "@clerk/expo-native-components": "0.4.4",
     "@effect/atom-react": "catalog:",

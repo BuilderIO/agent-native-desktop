@@ -22,6 +22,8 @@ it("defaults and persists preferences separately for each owner", async () => {
   const changed = {
     ...defaultPreferences(),
     mode: "cloud" as const,
+    holdShortcut: "control+space" as const,
+    microphoneId: "qa-device-uid",
     dictionary: [{ spoken: "foo", replacement: "Foo", appId: "editor" }],
   };
   await first.save(changed);

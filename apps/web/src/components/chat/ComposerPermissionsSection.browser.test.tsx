@@ -173,6 +173,22 @@ function PermissionsChip() {
   );
 }
 
+// A control that advertises a menu (aria-haspopup) but carries no aria-expanded has no menu trigger
+// attached at all: the click lands on whatever else wrapped the element and nothing opens. Measured in
+// a fresh profile on 0.2.332 - "Permissions: Full access", aria-haspopup=menu, aria-expanded null, and
+// a real click, element.click() and focus+Enter all left role=menu at 0.
+it("advertises and opens its menu from the chip itself", async () => {
+  await using screen = await render(<PermissionsChip />, { router: false });
+  const trigger = screen.getByRole("button", { name: "Permissions: Supervised" });
+
+  await expect.element(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+
+  await userEvent.click(trigger);
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect.element(page.getByRole("menuitemradio", { name: "Full access" })).toBeVisible();
+});
+
 it("returns focus to the editor when picking the default hides the chip", async () => {
   const { handle, ui } = withComposer(<PermissionsChip />);
   await using screen = await render(ui, { router: false }); // no routes involved

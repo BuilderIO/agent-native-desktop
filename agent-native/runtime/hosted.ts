@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import { createRootRuntime, TrustEvents } from "./root.ts";
 import { createPairingOwner, type PendingNativeHostInstall } from "./pairing.ts";
-import { snapshot } from "./core.ts";
+import { clipsAppBase, snapshot } from "./core.ts";
 import type { ApprovalView, CallerContext, Result } from "./core.ts";
 
 export type HostedTarget = Readonly<{
@@ -125,7 +125,7 @@ export function createHostedExecution(options: {
               "computer.control@1",
               "chrome.pair",
               ...(options.scopedChrome ? ["chrome.control"] : []),
-              ...(context.connection.authority === "https://beta.clips.agent-native.com" &&
+              ...(clipsAppBase(context.connection.authority) !== undefined &&
               !context.connection.workspaceId.startsWith("personal:")
                 ? ["clips.record@1"]
                 : []),

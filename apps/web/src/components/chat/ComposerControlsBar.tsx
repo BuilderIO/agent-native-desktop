@@ -65,8 +65,8 @@ export function ComposerControlsBar(props: {
   restingHiddenBlockCount: number;
   iconOnlyBlockCount: number;
   showProviderUnavailable: boolean;
-  providerSetupInstanceId: ProviderInstanceId | undefined;
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
+  onConnectAi: ChatComposerProps["onConnectAi"];
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
@@ -109,8 +109,8 @@ export function ComposerControlsBar(props: {
     restingHiddenBlockCount: measuredHiddenBlockCount,
     iconOnlyBlockCount,
     showProviderUnavailable,
-    providerSetupInstanceId,
     onOpenProviderSetup,
+    onConnectAi,
     providerCatalogPending,
     isSendBusy,
     multipleModelsEnabled,
@@ -248,17 +248,12 @@ export function ComposerControlsBar(props: {
   return showProviderUnavailable ? (
     <ComposerControl
       type="button"
-      disabled={!providerSetupInstanceId}
-      onClick={() => {
-        if (providerSetupInstanceId) {
-          onOpenProviderSetup(providerSetupInstanceId);
-        }
-      }}
+      onClick={onConnectAi}
       data-chat-provider-unavailable="true"
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? "Open provider settings" : "No provider available"}
+      Connect AI
     </ComposerControl>
   ) : (
     <>

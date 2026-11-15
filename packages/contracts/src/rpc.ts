@@ -1,3 +1,10 @@
+import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
+import {
+  AppActionApprovalListInput,
+  PendingAppActionApproval,
+  AppActionApprovalDecisionInput,
+  AppActionApprovalError,
+} from "./agentNativeApps.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -445,6 +452,8 @@ export const WS_METHODS = {
   providerUploadFeedback: "provider.uploadFeedback",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
+  providerBuilderConnect: "provider.builder.connect",
+  providerBuilderDisconnect: "provider.builder.disconnect",
   providerAuthComplete: "provider.auth.complete",
   chatGptReconnectProfile: "provider.chatgpt.reconnect-profile",
   chatGptImportProfile: "provider.chatgpt.import-profile",
@@ -492,6 +501,8 @@ export const WS_METHODS = {
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
+  workspaceAppHostSubscribe: "preview.workspaceAppHostSubscribe",
+  workspaceAppHostRespond: "preview.workspaceAppHostRespond",
   previewStopLocalServer: "preview.stopLocalServer",
 
   deviceConfigure: "device.configure",
@@ -518,6 +529,8 @@ export const WS_METHODS = {
   serverRunStorageCleanup: "server.runStorageCleanup",
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
+  appActionApprovalsList: "appActionApproval.list",
+  appActionApprovalDecide: "appActionApproval.decide",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
@@ -707,6 +720,18 @@ const WsProviderConsumeResetCreditRpc = Rpc.make(WS_METHODS.providerConsumeReset
   error: Schema.Union([ProviderSetupError, UsageLimitSourceError, EnvironmentAuthorizationError]),
 });
 
+const WsProviderBuilderConnectRpc = Rpc.make(WS_METHODS.providerBuilderConnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ authUrl: Schema.String }),
+  error: ProviderSetupRpcError,
+});
+
+const WsProviderBuilderDisconnectRpc = Rpc.make(WS_METHODS.providerBuilderDisconnect, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: ProviderSetupRpcError,
+});
+
 const WsProviderAuthStartRpc = Rpc.make(WS_METHODS.providerAuthStart, {
   payload: ProviderAuthStartInput,
   success: ProviderAuthState,
@@ -834,6 +859,17 @@ const WsServerGetDatabaseStorageRpc = Rpc.make(WS_METHODS.serverGetDatabaseStora
   success: Schema.NullOr(DatabaseStorageStatus),
   stream: true,
   error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, {
+  payload: AppActionApprovalListInput,
+  success: Schema.Array(PendingAppActionApproval),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
+  payload: AppActionApprovalDecisionInput,
+  error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
 });
 
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
@@ -1670,6 +1706,17 @@ const WsTerminalCloseRpc = Rpc.make(WS_METHODS.terminalClose, {
   error: Schema.Union([TerminalError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkspaceAppHostSubscribeRpc = Rpc.make(WS_METHODS.workspaceAppHostSubscribe, {
+  payload: Schema.Struct({ clientId: TrimmedNonEmptyString }),
+  success: PreviewAutomationStreamEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+const WsWorkspaceAppHostRespondRpc = Rpc.make(WS_METHODS.workspaceAppHostRespond, {
+  payload: PreviewAutomationResponse,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPreviewOpenRpc = Rpc.make(WS_METHODS.previewOpen, {
   payload: PreviewOpenInput,
   success: PreviewSessionSnapshot,
@@ -2103,12 +2150,16 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  WsWorkspaceAppHostSubscribeRpc,
+  WsWorkspaceAppHostRespondRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
+  WsProviderBuilderConnectRpc,
+  WsProviderBuilderDisconnectRpc,
   WsProviderAuthStartRpc,
   WsProviderAuthCompleteRpc,
   WsChatGptReconnectProfileRpc,
@@ -2134,6 +2185,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsAppActionApprovalsListRpc,
+  WsAppActionApprovalDecideRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,

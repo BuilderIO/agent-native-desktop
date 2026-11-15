@@ -29,6 +29,8 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendPool from "./DesktopBackendPool.ts";
+import * as DesktopServerExposure from "./DesktopServerExposure.ts";
+import * as NetService from "@t3tools/shared/Net";
 import type { DesktopBackendStartConfig } from "./DesktopBackendManager.ts";
 
 // Models the spawner's release for a backend that ignores SIGTERM, without OS signals.
@@ -157,6 +159,18 @@ function layerPool(
                   ),
             ),
         ),
+        // The pool re-selects a port after a start that never became ready; these tests never do.
+        Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
+          getState: Effect.die("unexpected exposure state read"),
+          backendConfig: Effect.die("unexpected backend config read"),
+          configureFromSettings: () => Effect.die("unexpected exposure change"),
+          setMode: () => Effect.die("unexpected exposure change"),
+          setTailscaleServeEnabled: () => Effect.die("unexpected exposure change"),
+          getAdvertisedEndpoints: Effect.die("unexpected exposure read"),
+        } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
+        Layer.succeed(NetService.NetService, {
+          canListenOnHost: () => Effect.succeed(true),
+        } as unknown as NetService.NetService["Service"]),
         Layer.succeed(DesktopObservability.DesktopBackendOutputLogFactory, {
           forInstance: () =>
             Effect.succeed({

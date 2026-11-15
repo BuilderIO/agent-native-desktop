@@ -376,6 +376,28 @@ export async function runUpdateEverything<Providers, Servers>(
   return { localReady, ...remote };
 }
 
+/**
+ * The update control starts the run on the first click (Steve 11/4 15:13: "just start the update when
+ * clicked", no "Update N machines?" dialog). What that dialog protected — never restarting a machine
+ * under a running turn — waits here instead: the run polls until no turn is running, up to a deadline,
+ * and reports whether it became idle so the caller can say so plainly when it did not.
+ */
+export async function waitUntilNoTurnsRunning(input: {
+  readonly runningCount: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+  readonly now: () => number;
+  readonly deadlineMs: number;
+  readonly pollMs?: number;
+}): Promise<boolean> {
+  const pollMs = input.pollMs ?? 1_000;
+  const startedAt = input.now();
+  for (;;) {
+    if (input.runningCount() === 0) return true;
+    if (input.now() - startedAt >= input.deadlineMs) return false;
+    await input.sleep(pollMs);
+  }
+}
+
 export type UpdateRunMachineStatus =
   | "providers"
   | "waiting"

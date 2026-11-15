@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import {
   createMeetingCaptureAccess,
+  prepareCaptureWith,
   type MeetingCaptureAccessDependencies,
   type MeetingCapturePermissionStatus,
 } from "./MeetingCaptureAccess.ts";
@@ -209,4 +210,32 @@ it("does not refresh the menu when a fix request is no longer valid", async () =
   await f.access.fix(() => current);
   expect(f.changed).not.toHaveBeenCalled();
   expect(f.showGuide).not.toHaveBeenCalled();
+});
+
+it("microphone-only capture and repair never request or require system audio", async () => {
+  const f = fixture({ "system-audio": "denied" });
+  await f.access.prepare(() => true, { systemAudio: false });
+  expect(f.calls).toEqual([]);
+  await f.access.fix(() => true, { systemAudio: false });
+  expect(f.calls).toEqual(["changed"]);
+});
+
+it("prepareCaptureWith resolves the preference at demand time and honors a microphone-only change", async () => {
+  const f = fixture({ "system-audio": "denied" });
+  let systemAudio = true;
+  const prepare = () =>
+    prepareCaptureWith(
+      f.access,
+      () => ({ systemAudio }),
+      () => true,
+    );
+  // Screen recording denied while system audio is still required: the guide shows and it throws.
+  await expect(prepare()).rejects.toThrow("Meeting capture permission required");
+  expect(f.requestScreen).not.toHaveBeenCalled();
+  f.calls.length = 0;
+  // The user switched to microphone-only: the same bound helper no longer requires system audio.
+  systemAudio = false;
+  await prepare();
+  expect(f.calls).toEqual([]);
+  expect(f.requestScreen).not.toHaveBeenCalled();
 });

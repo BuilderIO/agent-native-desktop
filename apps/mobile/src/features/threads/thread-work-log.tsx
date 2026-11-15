@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import {
@@ -86,6 +87,7 @@ import {
 } from "./thread-feed-scroll-position";
 import {
   resolveWorkEntryToolPresentation,
+  workEntryAppTool,
   toolGroupAction,
   type ToolGroupSummaryKind,
   workEntryViewedImagePath,
@@ -684,7 +686,9 @@ function ThreadWorkGroupList(props: {
     };
   }, [handleMetricsChange]);
   const getFixedItemSize = (row: ThreadFeedActivity, index: number) =>
-    props.expandedRows[row.id] || props.rowSizing.fixedRowHeight === undefined
+    props.expandedRows[row.id] ||
+    workEntryAppTool(row.workEntry) ||
+    props.rowSizing.fixedRowHeight === undefined
       ? undefined
       : props.rowSizing.fixedRowHeight + (index < props.activities.length - 1 ? WORK_ROW_GAP : 0);
   const renderItem = ({ item, index }: { item: ThreadFeedActivity; index: number }) => (
@@ -880,7 +884,14 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     readonly expanded: boolean;
   },
 ) {
-  const { row, expanded } = props;
+  const { row } = props;
+  const item = row.projectedItem.item;
+  const appTool =
+    item.type === "dynamic_tool"
+      ? describeAppTool(item.toolName ?? item.title, item.input, item.output, item.status)
+      : null;
+  const [appDetailsOpen, setAppDetailsOpen] = useState(false);
+  const expanded = appTool ? appDetailsOpen : props.expanded;
   const openLinkedThread = useOpenLinkedThread();
   const streamsOutput =
     useCommandOutputStreaming(props.environmentId) &&
@@ -890,6 +901,49 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       ? { environmentId: props.environmentId, row: row.projectedItem }
       : null,
   );
+  if (appTool) {
+    const details = expanded ? JSON.stringify(fetchedDetail.data?.item ?? item, null, 2) : null;
+    return (
+      <View className="gap-1 py-1">
+        <View
+          accessible
+          accessibilityLabel={appTool.title}
+          accessibilityHint={appTool.outcome ?? undefined}
+        >
+          <Text className="text-sm text-foreground-secondary">{appTool.title}</Text>
+          {appTool.outcome ? (
+            <Text className="text-xs text-foreground-muted">{appTool.outcome}</Text>
+          ) : null}
+        </View>
+        <View className="flex-row">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Details"
+            accessibilityState={{ expanded }}
+            onPress={() => setAppDetailsOpen(!appDetailsOpen)}
+            className="min-h-11 justify-center px-1"
+          >
+            <Text className="text-sm text-primary-text">Details</Text>
+          </Pressable>
+        </View>
+        {expanded ? (
+          <View className="gap-1">
+            <Button
+              label={props.copied ? "Copied" : "Copy"}
+              tone="text"
+              onPress={() => props.onCopyRow(row.id, details ?? "")}
+            />
+            <ScrollView nestedScrollEnabled className="max-h-60">
+              <Text selectable className="font-mono text-2xs text-foreground-muted">
+                {details}
+              </Text>
+              {fetchedDetail.error ? <Text>{fetchedDetail.error}</Text> : null}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
   const failureItem = row.projectedItem.item;
   if (failureItem.type === "error" && failureItem.status === "failed") {
     const warning = failureItem.failure.class === "usage_limit";

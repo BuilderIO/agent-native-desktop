@@ -1,6 +1,7 @@
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -13,9 +14,9 @@ const defaultInput = {
   platform: "darwin",
   processArch: "arm64",
   appVersion: "0.0.22",
-  appPath: "/Applications/T3 Code.app/Contents/Resources/app.asar",
+  appPath: "/Applications/Agent-Native.app/Contents/Resources/app.asar",
   isPackaged: false,
-  resourcesPath: "/Applications/T3 Code.app/Contents/Resources",
+  resourcesPath: "/Applications/Agent-Native.app/Contents/Resources",
   runningUnderArm64Translation: false,
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
@@ -78,6 +79,23 @@ describe("DesktopEnvironment", () => {
       );
     }),
   );
+
+  it("keeps the branded app name when proof mode is set before module initialization", async () => {
+    vi.stubEnv("AGENT_NATIVE_PROOF_MODE", "1");
+    vi.resetModules();
+    try {
+      const fresh = await import("./DesktopEnvironment.ts");
+      const branding = fresh.resolveDesktopAppBranding({
+        isDevelopment: false,
+        appVersion: "1.2.3",
+      });
+      assert.equal(branding.baseName, "Agent-Native");
+      assert.equal(branding.displayName, "Agent-Native");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
 
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {

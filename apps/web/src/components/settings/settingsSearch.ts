@@ -1019,6 +1019,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "prefer-workspace-mail-and-calendar",
+    title: "Use my workspace Mail and Calendar instead of the model’s own connectors",
+    to: "/settings/providers",
+    searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
+  },
+  {
     id: "scheduled-tasks",
     title: "Scheduled tasks",
     to: "/settings/scheduled-tasks",
@@ -1120,7 +1126,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: "Open pull requests in T3 Code",
+    title: "Open pull requests in Agent-Native",
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,

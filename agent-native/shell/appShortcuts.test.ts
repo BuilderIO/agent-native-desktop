@@ -319,6 +319,22 @@ describe("AppShortcutController", () => {
     expect(registrar.handlers.has("Control+Alt+V")).toBe(true);
   });
 
+  it("dispatches owned native activation without opening, revealing, or hiding the main window", async () => {
+    const port = makePort({ visible: true, frontmost: true, appKey: MAIL_KEY });
+    const native = vi.fn(async () => true);
+    Object.assign(port, { activateNative: native });
+    const { controller } = await makeController({ port });
+    expect(await controller.activate(MAIL_KEY)).toBe("native");
+    expect(native).toHaveBeenCalledWith(MAIL_KEY);
+    expect(port.calls).toEqual([]);
+    native.mockRejectedValueOnce(new Error("recorder unavailable"));
+    expect(await controller.activate(MAIL_KEY)).toBe("unavailable");
+    expect(port.calls).toEqual([]);
+    native.mockResolvedValueOnce(false);
+    expect(await controller.activate(MAIL_KEY)).toBe("hidden");
+    expect(port.calls).toEqual(["hide"]);
+  });
+
   it("activates shown, switched, and hidden based on the snapshot", async () => {
     const { controller, port } = await makeController();
     await controller.setBinding({ appKey: MAIL_KEY, accelerator: "Control+Alt+V" });

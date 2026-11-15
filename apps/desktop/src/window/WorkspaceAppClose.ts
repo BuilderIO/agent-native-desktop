@@ -3,6 +3,15 @@ import type * as NodeEvents from "node:events";
 
 const guests = new Map<WebContents, BrowserWindow>();
 const pending = new WeakMap<WebContents, Promise<boolean>>();
+const closedListeners = new Set<(owner: BrowserWindow, guestId: number) => void>();
+export function observeWorkspaceGuestClosed(
+  listener: (owner: BrowserWindow, guestId: number) => void,
+): () => void {
+  closedListeners.add(listener);
+  return () => {
+    closedListeners.delete(listener);
+  };
+}
 
 /** Called only by the host after it recognizes an app session. */
 export function registerWorkspaceGuest(guest: WebContents, owner: BrowserWindow): void {
@@ -18,7 +27,10 @@ export function registerWorkspaceGuest(guest: WebContents, owner: BrowserWindow)
       if (!proceed) event.preventDefault();
     },
   );
-  guest.once("destroyed", () => guests.delete(guest));
+  guest.once("destroyed", () => {
+    guests.delete(guest);
+    for (const listener of closedListeners) listener(owner, guest.id);
+  });
 }
 
 function ownedGuests(owner?: BrowserWindow): WebContents[] {
@@ -72,6 +84,11 @@ function closeGuest(guest: WebContents): Promise<boolean> {
   pending.set(guest, result);
   void result.then(() => pending.delete(guest));
   return result;
+}
+
+export async function closeWorkspaceGuest(owner: BrowserWindow, guestId: number): Promise<boolean> {
+  const guest = ownedGuests(owner).find((candidate) => candidate.id === guestId);
+  return guest ? closeGuest(guest) : false;
 }
 
 /** Targets come exclusively from host-owned attachments, never renderer IDs. */

@@ -2129,6 +2129,38 @@ it.effect("dispatch records the command outcome and its duration", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect(
+  "keeps the workspace app a thread was started from, and leaves a plain chat without one",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      for (const [threadId, originApp] of [
+        [ThreadId.make("thread:app-origin-mail"), "mail-2"],
+        [ThreadId.make("thread:app-origin-none"), null],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`create-${threadId}`),
+          threadId,
+          projectId: ProjectId.make("project:app-origin"),
+          title: "App thread",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+          ...(originApp === null ? {} : { originApp }),
+        });
+        const shell = yield* projections.getThreadShell(threadId);
+        assert.ok(shell);
+        assert.strictEqual(shell.originApp ?? null, originApp);
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a user message dispatched first stays run 1 when its lineage read is slow", () => {
   const threadId = ThreadId.make("thread:dispatch-order");
   // A file database serves projection reads from a reader worker, so the lineage read a user

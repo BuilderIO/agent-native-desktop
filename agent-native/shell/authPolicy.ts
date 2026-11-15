@@ -9,16 +9,16 @@ const authOrigins = new Set([
 type Scope = {
   readonly parentId: number;
   readonly parentIsValid: () => boolean;
-  readonly onBlockedNavigation?: () => void;
+  readonly onBlockedNavigation?: (host: string) => void;
 };
 const sessions = new WeakMap<object, string>();
 const popups = new WeakMap<object, Map<number, Scope>>();
-const navigationReporters = new WeakMap<object, Map<number, () => void>>();
+const navigationReporters = new WeakMap<object, Map<number, (host: string) => void>>();
 
 export function registerAppNavigationReporter(
   session: object,
   id: number,
-  report: () => void,
+  report: (host: string) => void,
 ): () => void {
   if (!isAuthAppSession(session)) throw new Error("Unknown app session for navigation feedback");
   let reporters = navigationReporters.get(session);
@@ -29,11 +29,15 @@ export function registerAppNavigationReporter(
   };
 }
 
-export function notifyBlockedNavigation(session: object, id: number | undefined): void {
+export function notifyBlockedNavigation(
+  session: object,
+  id: number | undefined,
+  host: string,
+): void {
   if (id === undefined || !isAuthAppSession(session)) return;
   const popup = popups.get(session)?.get(id);
-  if (popup?.parentIsValid()) popup.onBlockedNavigation?.();
-  else navigationReporters.get(session)?.get(id)?.();
+  if (popup?.parentIsValid()) popup.onBlockedNavigation?.(host);
+  else navigationReporters.get(session)?.get(id)?.(host);
 }
 
 export function registerAppSession(session: object, origin: string): void {
@@ -69,6 +73,23 @@ export function registerAuthPopup(session: object, id: number, scope: Scope): bo
 export function unregisterAuthPopup(session: object, id: number): void {
   popups.get(session)?.delete(id);
 }
+// Google's sign-in chain: session relays (accounts.youtube.com, accounts.google.<country>), follow-up prompts
+// (gds.google.com) and, on a computer that isn't signed in yet, identity checks and challenge frames on myaccount,
+// www and ogs.google.com. A missing host only breaks sign-in on a fresh machine. Product hosts like mail stay out.
+const GOOGLE_SIGN_IN_HOSTS = new Set([
+  "accounts.google.com",
+  "accounts.youtube.com",
+  "gds.google.com",
+  "myaccount.google.com",
+  "www.google.com",
+  "ogs.google.com",
+]);
+function isGoogleSignInHost(host: string): boolean {
+  return (
+    GOOGLE_SIGN_IN_HOSTS.has(host) ||
+    /^accounts\.google\.(?:[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host)
+  );
+}
 export function allowGoogleNavigation(
   session: object,
   id: number | undefined,
@@ -86,7 +107,22 @@ export function allowGoogleNavigation(
     const parsed = new URL(url);
     return (
       parsed.protocol === "https:" &&
-      parsed.host === "accounts.google.com" &&
+      isGoogleSignInHost(parsed.host) &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Steve 11/3: app sessions browse like a standard browser. Any http(s) page may load; only non-web schemes and
+ * URLs carrying credentials are refused. */
+export function isWebNavigation(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
       !parsed.username &&
       !parsed.password
     );

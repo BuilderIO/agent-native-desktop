@@ -6,10 +6,11 @@ import {
   providerInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { BUILDER_PROVIDER_DISPLAY_NAME, ProviderDriverKind } from "@t3tools/contracts";
 import {
   AnthropicIcon,
   AntigravityIcon,
+  BuilderIO,
   ClaudeAI,
   Icon,
   OllamaIcon,
@@ -25,6 +26,8 @@ import {
   officialAcpRegistryIconUrlForAgentId,
   resolveOfficialAcpRegistryIconUrl,
 } from "../settings/AcpRegistryIcon";
+
+const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 
 const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
   [ProviderDriverKind.make("codex")]: OpenAI,
@@ -101,6 +104,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
+  // Builder.io runs on a harness users never see, so it must not wear that harness's mark.
+  const isBuilder =
+    props.driverKind === PI_DRIVER_KIND && props.displayName === BUILDER_PROVIDER_DISPLAY_NAME;
   const packageIcon = providerClients.get(props.driverKind)?.icon;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentColor = normalizeProviderAccentColor(props.accentColor);
@@ -136,6 +142,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           fallbackClassName="size-full"
           icon={acpRegistryIconUrl}
         />
+      ) : isBuilder ? (
+        <BuilderIO className={cn("size-5 shrink-0", iconClassName)} aria-hidden />
       ) : isCustomEndpoint ? (
         // The tile is a size container: below ~18px it keeps one letter and drops the mark.
         <span

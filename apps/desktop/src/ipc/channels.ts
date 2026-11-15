@@ -1,7 +1,17 @@
+export const WORKSPACE_APP_CLOSED_CHANNEL = "desktop:workspace-app-closed";
+export const WORKSPACE_APP_CLOSE_CHANNEL = "desktop:workspace-app-close";
+export const WORKSPACE_APP_MEMORY_PRESSURE_CHANNEL = "desktop:workspace-app-memory-pressure";
+export const NATIVE_VOICE_SETUP_CHANNEL = "desktop:native-voice-setup";
+export const NATIVE_VOICE_SETUP_EVENT_CHANNEL = "desktop:native-voice-setup-event";
 export const SCOPED_BROWSER_CONTROL_GET_CHANNEL = "agent-native:scoped-browser-control:get";
 export const SCOPED_BROWSER_CONTROL_SET_CHANNEL = "agent-native:scoped-browser-control:set";
 export const NATIVE_COMPANION_WARNINGS_CHANNEL = "desktop:native-companion-warnings";
+/** One hover report from a floating overlay window; see native/FloatingPointerBridge. */
+export { FLOATING_POINTER_HOVER_CHANNEL } from "../native/FloatingPointerBridge.ts";
 export const NATIVE_VOICE_PREFERENCES_CHANNEL = "desktop:native-voice-preferences";
+export const NATIVE_VOICE_ENABLED_CHANNEL = "desktop:native-voice-enabled";
+export const NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL = "desktop:native-voice-launch-at-login";
+export const NATIVE_VOICE_MICROPHONES_CHANNEL = "desktop:native-voice-microphones";
 export const NATIVE_VOICE_UPDATE_CHANNEL = "desktop:native-voice-update";
 export const BROWSER_CONTROL_GET_CHANNEL = "agent-native:browser-control:get";
 export const BROWSER_CONTROL_SET_CHANNEL = "agent-native:browser-control:set";
@@ -12,6 +22,8 @@ export const NATIVE_APPROVALS_DECIDE_CHANNEL = "agent-native:approvals:decide";
 export const NATIVE_LIST_PERMISSIONS_CHANNEL = "desktop:native-list-permissions";
 export const NATIVE_PERMISSION_HELP_CHANNEL = "desktop:native-permission-help";
 export const NATIVE_OPEN_CLIPS_CHANNEL = "desktop:native-open-clips";
+export const MEETING_PAGE_RECORDING_CHANNEL = "desktop:meeting-page-recording";
+export const NATIVE_NEW_MEETING_NOTE_CHANNEL = "desktop:native-new-meeting-note";
 export const WORKSPACE_APPS_CLOSE_CHANNEL = "desktop:workspace-apps-close";
 export const APP_SHORTCUTS_STATE_CHANNEL = "desktop:app-shortcuts-state";
 export const APP_SHORTCUTS_SET_CHANNEL = "desktop:app-shortcuts-set";

@@ -1,4 +1,7 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { CommandId, MessageId } from "@t3tools/contracts";
+import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
+import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -44,7 +47,6 @@ import {
 } from "../../lib/reserved-regions";
 import type {
   EnvironmentId,
-  MessageId,
   RuntimeRequestId,
   ScopedThreadRef,
   ServerConfig as T3ServerConfig,
@@ -147,6 +149,8 @@ import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
+import { latestAssistantReply } from "../workspace-apps/latestReply";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -177,6 +181,7 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
 } from "../../lib/threadActivity";
+import { PendingAppApprovals } from "./PendingAppApprovals";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
@@ -1273,6 +1278,19 @@ function ThreadDetailBody(
       : [];
   })();
 
+  const handleSendAppMessage = async (text: string, target: ScopedThreadRef) => {
+    const metadata = makeQueuedMessageMetadata();
+    await enqueueThreadOutboxMessage({
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+      messageId: MessageId.make(metadata.messageId),
+      commandId: CommandId.make(metadata.commandId),
+      text,
+      attachments: [],
+      dispatchMode: "queue",
+      createdAt: metadata.createdAt,
+    });
+  };
   const currentPendingApprovals = () =>
     props.selectedThreadDetailRef === null
       ? []
@@ -1558,6 +1576,17 @@ function ThreadDetailBody(
       ) : null}
 
       {showContent ? (
+        <WorkspaceAppCompanion
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+          top={navigationHeaderHeight}
+          bottomReserve={estimatedOverlayHeight}
+          keyboardVisible={isKeyboardVisible}
+          latestReply={latestAssistantReply(props.selectedThreadFeed)}
+        />
+      ) : null}
+
+      {showContent ? (
         <KeyboardStickyView
           enabled={keyboardStickyEnabled}
           pointerEvents="box-none"
@@ -1779,6 +1808,15 @@ function ThreadDetailBody(
                           onEditTask={props.creationState.onEditTask}
                         />
                       </Animated.View>
+                    ) : null}
+                    {props.selectedThreadDetailRef !== null ? (
+                      <PendingAppApprovals
+                        key={`${props.selectedThreadDetailRef.environmentId}:${props.selectedThreadDetailRef.threadId}`}
+                        threadRef={props.selectedThreadDetailRef}
+                        updatedAt={props.selectedThread.updatedAt}
+                        maxHeight={pendingUserInputMaxHeight}
+                        onSendAppMessage={handleSendAppMessage}
+                      />
                     ) : null}
                     {props.activePendingApproval || props.activePendingUserInput ? (
                       <Animated.View

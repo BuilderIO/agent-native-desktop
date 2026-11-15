@@ -20,6 +20,8 @@ export interface McpCredentialRequest {
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
   readonly subagent?: boolean;
+  /** The app this thread belongs to; app tools default to it (see `McpThreadCaller.originApp`). */
+  readonly originApp?: string;
 }
 
 export interface McpIssuedCredential {
@@ -146,6 +148,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerSessionId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
+          ...(request.originApp === undefined ? {} : { originApp: request.originApp }),
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([

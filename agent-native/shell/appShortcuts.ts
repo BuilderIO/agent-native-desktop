@@ -33,6 +33,7 @@ export interface ShortcutPortSnapshot {
 }
 
 export interface ShortcutPort {
+  activateNative?(appKey: string): Promise<boolean>;
   snapshot(): ShortcutPortSnapshot;
   open(appKey: string): Promise<boolean>;
   reveal(): Promise<void>;
@@ -706,6 +707,7 @@ export class AppShortcutController {
     if (this.disposed || this.recording) return "unavailable";
     const app = this.catalog.find((entry) => entry.appKey === appKey);
     if (!app) return "unavailable";
+    if (await this.port.activateNative?.(appKey)) return "native";
     const snapshot = this.port.snapshot();
     if (snapshot.visible && snapshot.frontmost && snapshot.appKey === appKey) {
       this.port.hide();
