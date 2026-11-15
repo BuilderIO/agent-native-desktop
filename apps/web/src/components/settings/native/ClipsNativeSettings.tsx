@@ -1,16 +1,23 @@
 import { Atom } from "effect/reactivity";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "../../../state/query";
 import { Button } from "../../ui/button";
 import { SettingsRow } from "../settingsLayout";
 
+class CompanionWarningsLoadError extends Schema.TaggedError<CompanionWarningsLoadError>()(
+  "CompanionWarningsLoadError",
+  { cause: Schema.Defect() },
+) {}
+
 const companionWarningsQuery = Atom.make(
-  Effect.tryPromise(
-    async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
+  Effect.tryPromise({
+    try: async (): Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]> =>
       window.desktopBridge?.native.companionWarnings() ?? [],
-  ),
+    catch: (cause) => new CompanionWarningsLoadError({ cause }),
+  }),
 ).pipe(Atom.withLabel("agent-native:companion-warnings"));
 
 /**

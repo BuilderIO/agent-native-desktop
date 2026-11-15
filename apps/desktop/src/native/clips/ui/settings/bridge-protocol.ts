@@ -91,6 +91,7 @@ const messages = {
   outcome_uncertain:
     "The change may have been saved. Reload settings to check before trying again.",
 };
+// @effect-diagnostics-next-line extendsNativeError:off - renderer code with no Effect runtime; callers read `code` from a thrown error.
 export class SettingsRequestError extends Error {
   readonly code: string;
   constructor(code: string, message?: string) {

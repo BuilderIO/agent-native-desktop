@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
@@ -36,26 +37,25 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
+  const random = yield* SecureRandom.SecureRandom;
   const save = Effect.fn("PreviewScreenshotStore.save")(function* (
     threadId: string,
     pageUrl: string,
     data: Uint8Array,
   ) {
     const thread = Hex.encode(
-      yield* crypto.digest("SHA-256", new TextEncoder().encode(threadId)).pipe(Effect.orDie),
+      yield* digest.digest(Digest.sha256, new TextEncoder().encode(threadId)).pipe(Effect.orDie),
     );
     const directory = path.join(config.browserArtifactsDir, thread);
     const millis = yield* Clock.currentTimeMillis;
-    const unique = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
-    const site = yield* Effect.try(
-      () =>
-        new URL(pageUrl).hostname
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, "")
-          .slice(0, 40) || "site",
-    ).pipe(Effect.orElseSucceed(() => "site"));
+    const unique = yield* random.uuidV4();
+    const site =
+      URL.parse(pageUrl)
+        ?.hostname.toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40) || "site";
     const screenshotPath = path.join(
       directory,
       `browser-screenshot-${site}-${millis.toString(36)}-${unique}.png`,

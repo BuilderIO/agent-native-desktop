@@ -44,15 +44,14 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version-file: src/package.json
 
       # pnpm comes from the repo's packageManager field; ELECTRON_SKIP_BINARY_DOWNLOAD keeps the install off a 100 MB Electron download that a
       # typecheck cannot use, and --ignore-scripts keeps unrelated native postinstalls out of a check that only needs type information.
       - name: Enable pnpm
         working-directory: src
-        run: |
-          corepack enable
-          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+        # Node 26 ships without corepack, so install the pinned pnpm directly.
+        run: npm install -g "$(node -p "require('./package.json').packageManager")"
       - name: Install
         working-directory: src
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -60,9 +59,9 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - name: Typecheck the server
-        working-directory: src
-        run: pnpm --filter t3 exec tsc --noEmit
+        working-directory: src/apps/server
+        run: ../../node_modules/.bin/effect-tsgo tsrs --noEmit
 
       - name: Typecheck the web UI
-        working-directory: src
-        run: pnpm --filter @t3tools/web exec tsc --noEmit
+        working-directory: src/apps/web
+        run: ../../node_modules/.bin/effect-tsgo tsrs --noEmit

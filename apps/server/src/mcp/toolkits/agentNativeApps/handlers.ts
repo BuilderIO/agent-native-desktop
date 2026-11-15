@@ -474,9 +474,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const handlerStarted = yield* Clock.currentTimeMillis;
       const state = yield* connected(app);
       if (show !== undefined) {
-        const valid = yield* Effect.try(() =>
-          resolveWorkspaceAppPath(state.entry.url, show.replaceAll("{id}", "item")),
-        ).pipe(Effect.option);
+        const valid = Option.liftThrowable(resolveWorkspaceAppPath)(
+          state.entry.url,
+          show.replaceAll("{id}", "item"),
+        );
         if (Option.isNone(valid))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -647,9 +648,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const { app, path, click, type } = input;
       const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
-      const valid = yield* Effect.try(() => resolveWorkspaceAppPath(entry.url, path)).pipe(
-        Effect.option,
-      );
+      const valid = Option.liftThrowable(resolveWorkspaceAppPath)(entry.url, path);
       if (Option.isNone(valid)) {
         return {
           app: entry.app,

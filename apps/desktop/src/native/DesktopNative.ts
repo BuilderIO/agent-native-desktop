@@ -36,6 +36,7 @@ import { createMeetingPageRecording } from "./MeetingPageRecording.ts";
 import { createMeetingPageRecordingOwner } from "./MeetingPageRecordingOwner.ts";
 import type { DesktopIpcInvokeEvent } from "../ipc/DesktopIpc.ts";
 import * as Electron from "electron";
+import * as Config from "effect/Config";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -327,7 +328,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   // samples whether the app base dir already existed, and the durable marker here
   // records the decision. Only a fresh packaged install may enable startup, and the
   // decision is persisted before the OS call so a failed save cannot re-register.
-  const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
+  const baseDirSignal = yield* Config.String("AGENT_NATIVE_BASE_DIR_PREEXISTING").pipe(
+    Config.withDefault(""),
+  );
   const baseDirPreexisting: boolean | "unknown" =
     baseDirSignal === "true" ? true : baseDirSignal === "false" ? false : "unknown";
   const firstLaunchMarkerPath = path.join(environment.stateDir, FIRST_LAUNCH_MARKER_FILE);
@@ -342,7 +345,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   const firstLaunch = resolveFirstLaunchProvenance({
     marker: firstLaunchMarker,
     baseDirPreexisting,
-    isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
+    isolated: (yield* Config.String("AGENT_NATIVE_ISOLATED").pipe(Config.withDefault(""))) === "1",
   });
   const startupLogin = resolveStartupLogin({
     provenance: firstLaunch,
@@ -1964,7 +1967,12 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     selectedNote,
   });
   const meetingRecording = createMeetingPageRecording<DesktopIpcInvokeEvent>({
-    authorize: (event, noteId) => meetingPageRecordingOwner.authorize(event, noteId),
+    authorize: (event, noteId) =>
+      meetingPageRecordingOwner.authorize(
+        // Electron hands IPC handlers a WebFrameMain; DesktopIpc only types it as unknown.
+        { sender: event.sender, senderFrame: event.senderFrame as Electron.WebFrameMain | null },
+        noteId,
+      ),
     start: (id, current) => startMeetingNote(id, undefined, current),
     finish: async () => {
       if (!meeting) throw new Error("Meeting controls unavailable");

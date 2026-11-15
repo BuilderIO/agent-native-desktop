@@ -49,16 +49,20 @@ function withIpc(
   return Effect.scoped(
     Effect.gen(function* () {
       const listeners = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
-      const ipc = DesktopIpc.make({
-        removeHandler: (channel) => {
-          listeners.delete(channel);
+      const ipc = DesktopIpc.make(
+        {
+          removeHandler: (channel) => {
+            listeners.delete(channel);
+          },
+          handle: (channel, listener) => {
+            listeners.set(channel, listener);
+          },
+          removeAllListeners: () => {},
+          on: () => {},
         },
-        handle: (channel, listener) => {
-          listeners.set(channel, listener);
-        },
-        removeAllListeners: () => {},
-        on: () => {},
-      });
+        // The handlers under test check their own sender.
+        () => Effect.succeed(true),
+      );
       yield* installNativeIpc(registry, native).pipe(
         Effect.provideService(DesktopIpc.DesktopIpc, ipc),
         Effect.provideService(HostProcess.Platform, "darwin"),

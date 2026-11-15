@@ -36,6 +36,7 @@ export interface AnthropicErrorPayload {
   readonly code?: string;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - thrown and caught inside the raw Node HTTP proxy; never in an Effect failure channel.
 export class BuilderProxyError extends Error {
   readonly errorType: AnthropicErrorType;
   readonly status: number;

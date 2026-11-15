@@ -81,7 +81,7 @@ const run = <A, E>(
       args: Record<string, unknown>,
     ) => Effect.Effect<
       McpSchema.CallToolResult,
-      McpSchema.InternalError | McpSchema.InvalidParams,
+      McpSchema.McpErrorBase | McpSchema.InternalError | McpSchema.InvalidParams,
       McpServer.McpServer
     >,
     invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
@@ -214,7 +214,7 @@ const run = <A, E>(
     Effect.scoped,
     Effect.provide(
       McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
-        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerApps),
         Layer.provide(layerBroker),
@@ -538,7 +538,8 @@ describe("app tool discovery", () => {
       (call) =>
         Effect.gen(function* () {
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const result = yield* call(name, { app: "calendar", query: "  ARCHIVE   rules " });
+            const scope = name === "agent_native_app_tools" ? { app: "calendar" } : {};
+            const result = yield* call(name, { ...scope, query: "  ARCHIVE   rules " });
             expect(result.isError).toBe(false);
             const payload = result.structuredContent as { tools?: unknown; results?: unknown };
             expect(payload.tools ?? payload.results).toEqual(
@@ -554,7 +555,8 @@ describe("app tool discovery", () => {
             [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
           );
           for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
-            const miss = yield* call(name, { app: "calendar", query: "archive absent" });
+            const scope = name === "agent_native_app_tools" ? { app: "calendar" } : {};
+            const miss = yield* call(name, { ...scope, query: "archive absent" });
             expect(miss.isError).toBe(false);
             const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
             expect(payload.tools ?? payload.results).toEqual([]);
@@ -944,7 +946,7 @@ describe("app tools in a thread that belongs to an app", () => {
     run([], (call, invocations) =>
       Effect.gen(function* () {
         const result = yield* call("agent_native_app_open", {}).pipe(Effect.flip);
-        expect(result._tag).toBe("InvalidParams");
+        expect(result).toBeInstanceOf(McpSchema.InvalidParams);
         expect(invocations).toHaveLength(0);
       }),
     ),

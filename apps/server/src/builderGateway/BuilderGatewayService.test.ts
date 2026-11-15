@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - A loopback request stands in for the browser redirect.
 import * as NodeHttp from "node:http";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -14,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BuilderGatewayService from "./BuilderGatewayService.ts";
 import { startFakeGateway, type FakeGateway } from "./fakeGateway.testkit.ts";
@@ -31,9 +33,12 @@ const layerSecrets = ServerSecretStore.layer.pipe(
 const layerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(layerSecrets),
   Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+  Layer.provideMerge(ManagedPolicy.layerTest()),
 );
 
-const layerTest = layerSettings.pipe(Layer.provideMerge(NodeServices.layer));
+const layerTest = layerSettings.pipe(
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
 
 const withGateway = <A, E, R>(use: (gateway: FakeGateway) => Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(

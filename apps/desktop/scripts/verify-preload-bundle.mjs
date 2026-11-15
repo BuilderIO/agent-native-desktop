@@ -103,13 +103,17 @@ const executeBundle = (source, sandboxModules) => {
     return sandboxModules.get(moduleName);
   };
 
+  // A real preload loads with the page's DOM; no page events fire while the bundle runs here.
+  const document = Object.assign(new EventTarget(), { fullscreenElement: null });
+  const window = Object.assign(new EventTarget(), { document });
+
   NodeVM.runInNewContext(
     source,
     {
+      document,
       process: sandboxProcess,
       require: requireSandboxModule,
-      // A sandboxed preload runs with the page's window; only listener registration happens at load.
-      window: { addEventListener: () => undefined, removeEventListener: () => undefined },
+      window,
     },
     {
       filename: "desktop-preload.cjs",

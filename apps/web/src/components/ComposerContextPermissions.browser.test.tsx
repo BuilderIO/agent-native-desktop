@@ -4,10 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
-import { runtimeModeOptionList } from "./chat/runtimeModeConfig";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
-
-const options = runtimeModeOptionList();
 
 // The draft strip's chip, as ChatView renders it: no composer footer on screen at all.
 function StripPermissions(props: { onRuntimeModeChange?: (mode: RuntimeMode) => void }) {
@@ -15,8 +12,9 @@ function StripPermissions(props: { onRuntimeModeChange?: (mode: RuntimeMode) => 
   return (
     <>
       <ComposerContextPermissions
+        environmentId={null}
         runtimeMode={mode}
-        runtimeModeOptions={options}
+        supportedRuntimeModes={undefined}
         onRuntimeModeChange={(next) => {
           props.onRuntimeModeChange?.(next);
           setMode(next);
