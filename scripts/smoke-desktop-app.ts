@@ -2,6 +2,7 @@
 // Launches a packaged desktop app against a seeded T3 home, opens a thread, and checks its
 // messages render. Release jobs run it so a build whose backend or bundle cannot start fails
 // before it is published.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -70,7 +71,11 @@ try {
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "opening the thread";
     await thread.click();
-    await page.getByText(THREAD_MESSAGE).waitFor({ timeout: STEP_TIMEOUT_MS });
+    const message = page.locator('[data-message-role="assistant"]', { hasText: THREAD_MESSAGE });
+    await message.waitFor({ timeout: STEP_TIMEOUT_MS });
+    await message.scrollIntoViewIfNeeded();
+    NodeFS.mkdirSync(artifactsDir, { recursive: true });
+    await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
   } catch (error) {
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
     await page
@@ -95,12 +100,33 @@ try {
   process.exitCode = 1;
 } finally {
   if (app) {
-    // A hung app never finishes closing; kill it so the job does not wait for its timeout.
-    // Playwright drops the process handle once the app closes, so read it first.
+    // Playwright starts Electron detached as a process-group leader; killing only Electron can
+    // leave Chromium utility processes holding the runner open.
     const child = app.process();
+    const childPid = child.pid;
     const closed = app.close().catch(() => {});
     await Promise.race([closed, NodeTimersPromises.setTimeout(10_000, undefined, { ref: false })]);
-    child.kill("SIGKILL");
+    if (childPid === undefined) {
+      console.error("Desktop launch cleanup failed: Electron launch has no process id.");
+      process.exitCode = 1;
+      child.kill("SIGKILL");
+    } else if (HostProcess.Platform.defaultValue() === "win32") {
+      if (!child.kill("SIGKILL") && child.exitCode === null && child.signalCode === null) {
+        console.error("Desktop launch cleanup failed: Electron process could not be terminated.");
+        process.exitCode = 1;
+      }
+    } else {
+      try {
+        process.kill(-childPid, "SIGKILL");
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code !== "ESRCH") {
+          console.error(
+            `Desktop launch cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          process.exitCode = 1;
+        }
+      }
+    }
   }
   NodeFS.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 }

@@ -196,6 +196,7 @@ NodeTest.test(
     NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
     NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
     NodeAssert.equal(env.T3CODE_HOME, NodePath.join(profile, ".t3-proof"));
+    NodeAssert.equal(env.TMPDIR, "/private/tmp/t3-desktop-launch-test/tmp");
   },
 );
 
@@ -377,6 +378,7 @@ NodeTest.test(
     const profile = "/private/test-user/.agent-native-desktop-proof/qa-overnight-home";
     NodeAssert.equal(env.HOME, "/private/test-user");
     NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    NodeAssert.equal(env.TMPDIR, NodePath.join(profile, "tmp"));
     for (const key of [
       "T3CODE_HOME",
       "XDG_CONFIG_HOME",

@@ -107,7 +107,11 @@ jobs:
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
-        run: vp run knip:check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          vp run knip:check:files
+          vp run knip:check:exports
 
       - name: Check generated GitHub GraphQL operations
         run: vp run --filter @t3tools/source-control-github generate --check
@@ -233,7 +237,7 @@ jobs:
             --artifacts-dir "$RUNNER_TEMP/desktop-launch-check"
 
       - name: Upload desktop launch check
-        if: ${{ failure() && steps.desktop_launch.outcome == 'failure' }}
+        if: ${{ always() && (steps.desktop_launch.outcome == 'success' || steps.desktop_launch.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-launch-check

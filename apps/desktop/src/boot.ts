@@ -7,10 +7,10 @@ const desktopSmokeFlag = "--agent-native-desktop-smoke";
 const desktopSmokeRequested = process.argv.some((argument) =>
   argument.startsWith(desktopSmokeFlag),
 );
-const invalidBootInput = (message: string): never => {
+function invalidBootInput(message: string): never {
   if (desktopSmokeRequested) inspector.close();
   throw new Error(message);
-};
+}
 if (!desktopSmokeRequested) inspector.close();
 const { configureQaCdp } = require("../../../agent-native/proof/qaCdp.ts") as {
   configureQaCdp: (input: {
@@ -261,6 +261,15 @@ if (isolated) {
   if (!/^[a-z0-9-]{1,48}$/.test(profile)) throw new Error("Invalid proof profile");
   const namespace = path.join(proofRoot ?? userHome, ".agent-native-desktop-proof");
   const home = path.join(namespace, profile);
+  let tempDir = path.join(home, "tmp");
+  if (desktopSmoke) {
+    if (proofRoot === undefined)
+      invalidBootInput("Desktop smoke requires its dedicated proof root");
+    tempDir = path.join(proofRoot, "tmp");
+    fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
+    if (fs.realpathSync(tempDir) !== tempDir)
+      invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
+  }
   // Guard the namespace before creating anything, so a planted namespace
   // symlink cannot redirect profile creation into foreign real userdata.
   let namespaceRealpath: string | undefined;
@@ -292,13 +301,13 @@ if (isolated) {
     CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
     CODEX_HOME: path.join(home, ".codex"),
     PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"),
-    TMPDIR: path.join(home, "tmp"),
+    TMPDIR: tempDir,
   });
   // Every directory above is pointed at by an env var the providers read. Creating them here means
   // a brand-new profile never starts with a provider that fails because its home is missing (the
   // Codex app server exits with "CODEX_HOME points to ... but that path does not exist").
   for (const directory of [
-    path.join(home, "tmp"),
+    tempDir,
     process.env.T3CODE_HOME,
     process.env.XDG_CONFIG_HOME,
     process.env.XDG_DATA_HOME,

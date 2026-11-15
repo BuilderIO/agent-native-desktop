@@ -61,8 +61,8 @@ jobs:
 
       - name: Typecheck the server
         working-directory: src
-        run: pnpm --filter t3 exec tsc --noEmit
+        run: pnpm --filter t3 run typecheck
 
       - name: Typecheck the web UI
         working-directory: src
-        run: pnpm --filter @t3tools/web exec tsc --noEmit
+        run: pnpm exec vp run --filter @t3tools/web typecheck
