@@ -143,19 +143,30 @@ describe("check:changed", () => {
     }),
   );
 
-  it("runs the .github/scripts node:test files with node --test, not vitest", () => {
+  it("runs node:test files with node --test, not vitest", () => {
     assert.deepStrictEqual(
       splitTests([
         "apps/server/src/ws.test.ts",
         ".github/scripts/ci-changes.test.cjs",
         ".github\\scripts\\thread-transfer-report.test.cjs",
         "scripts/check-changed.test.ts",
+        "agent-native/proof/boot.test.ts",
+        "agent-native\\proof\\qaCdp.test.ts",
+        "agent-native/proof/qaUpdater.test.ts",
+        "agent-native/proof/proofProject.test.ts",
       ]),
       {
-        vitestTests: ["apps/server/src/ws.test.ts", "scripts/check-changed.test.ts"],
+        vitestTests: [
+          "apps/server/src/ws.test.ts",
+          "scripts/check-changed.test.ts",
+          "agent-native/proof/proofProject.test.ts",
+        ],
         nodeTests: [
           ".github/scripts/ci-changes.test.cjs",
           ".github\\scripts\\thread-transfer-report.test.cjs",
+          "agent-native/proof/boot.test.ts",
+          "agent-native\\proof\\qaCdp.test.ts",
+          "agent-native/proof/qaUpdater.test.ts",
         ],
       },
     );

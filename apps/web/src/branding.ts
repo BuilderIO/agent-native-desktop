@@ -32,4 +32,3 @@ export const APP_DISPLAY_NAME =
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 export const DESKTOP_DOWNLOAD_URL = "https://www.agent-native.com/download/";
 // Opens the download page, which links the phone apps.
-export const MOBILE_APP_URL = "https://www.agent-native.com/download/";

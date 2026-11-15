@@ -15,6 +15,9 @@ async function boot(
     env?: Record<string, string>;
     execPath?: string;
     platform?: string;
+    tmpdir?: () => string;
+    inspectorUrl?: string;
+    onInspectorClose?: () => void;
   },
 ) {
   const source = await NodeFSP.readFile(
@@ -63,6 +66,10 @@ async function boot(
         return {
           close() {
             inspectorCloseCount++;
+            options?.onInspectorClose?.();
+          },
+          url() {
+            return options?.inspectorUrl;
           },
         };
       if (id === "node:path") return NodePath;
@@ -70,18 +77,25 @@ async function boot(
         return {
           userInfo: () => ({ homedir: "/private/test-user" }),
           platform: () => options?.platform ?? "darwin",
+          tmpdir: options?.tmpdir ?? (() => "/private/tmp"),
         };
       if (id === "node:fs")
         return {
           mkdirSync: options?.mkdirSync ?? (() => {}),
           realpathSync: options?.realpathSync ?? ((path: string) => path),
+          existsSync: () => false,
         };
       // boot validates a proof-project flag through this module before the harness loads. The
       // sandbox has no such flag, so the faithful stub is "no project" rather than a missing export.
       if (id.includes("proofProject")) return { proofProjectRoot: () => null };
       // The QA relaunch quarantine reads a marker beside the bundle; the sandbox has none.
       if (id.includes("QaUpdateRelaunch"))
-        return { qaRelaunchMarkerExists: () => false, qaRelaunchQuarantineUserData: () => null };
+        return {
+          isSystemApplicationsBundle: () => false,
+          qaQuarantineRequired: () => false,
+          qaQuarantineStatePath: () => null,
+          qaRelaunchMarkerPath: () => null,
+        };
       if (id.includes("mainHarness"))
         return {
           installMainHarness: () => {
@@ -143,6 +157,91 @@ NodeTest.test("boot closes an inherited Node inspector before installing proof h
   const { inspectorCloseCount, harness } = await boot(["--agent-native-verify"]);
   NodeAssert.equal(inspectorCloseCount, 1);
   NodeAssert.equal(harness, true);
+});
+
+NodeTest.test(
+  "malformed proof arguments close the default Node inspector before failing",
+  async () => {
+    let inspectorCloseCount = 0;
+    await NodeAssert.rejects(
+      boot(["--agent-native-proof-profile"], undefined, {
+        onInspectorClose: () => inspectorCloseCount++,
+      }),
+      /Malformed proof option/,
+    );
+    NodeAssert.equal(inspectorCloseCount, 1);
+  },
+);
+
+NodeTest.test(
+  "desktop smoke retains the inspector only for its validated isolated profile",
+  async () => {
+    const args = [
+      "--agent-native-desktop-smoke",
+      "--agent-native-proof-no-shortcut",
+      "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+      "--agent-native-proof-profile=desktop-smoke",
+      "--remote-debugging-port=0",
+    ];
+    const { env, inspectorCloseCount, switches, harness } = await boot(args, undefined, {
+      tmpdir: () => "/private/tmp",
+      inspectorUrl: "ws://127.0.0.1:41237/abc123",
+    });
+    NodeAssert.equal(inspectorCloseCount, 0);
+    NodeAssert.equal(switches.get("remote-debugging-port"), "0");
+    NodeAssert.equal(switches.get("remote-debugging-address"), "127.0.0.1");
+    NodeAssert.equal(harness, false);
+    NodeAssert.equal(switches.has("use-mock-keychain"), true);
+    const profile = "/private/tmp/t3-desktop-launch-test/.agent-native-desktop-proof/desktop-smoke";
+    NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
+    NodeAssert.equal(env.AGENT_NATIVE_PROFILE_ROOT, profile);
+    NodeAssert.equal(env.T3CODE_HOME, NodePath.join(profile, ".t3-proof"));
+  },
+);
+
+NodeTest.test("desktop smoke refuses missing or mismatched isolation arguments", async () => {
+  await NodeAssert.rejects(
+    boot(["--agent-native-desktop-smoke", "--inspect=0", "--remote-debugging-port=0"]),
+    /dedicated proof root and profile/,
+  );
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke-suffix",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+      ],
+      undefined,
+      { tmpdir: () => "/private/tmp" },
+    ),
+    /Invalid desktop smoke opt-in/,
+  );
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/tmp/t3-desktop-launch-test",
+        "--agent-native-proof-profile=daily-driver",
+        "--remote-debugging-port=0",
+      ],
+      undefined,
+      { tmpdir: () => "/private/tmp" },
+    ),
+    /dedicated proof root and profile/,
+  );
+  await NodeAssert.rejects(
+    boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-root=/private/other/t3-desktop-launch-test",
+        "--agent-native-proof-profile=desktop-smoke",
+        "--remote-debugging-port=0",
+      ],
+      undefined,
+      { tmpdir: () => "/private/tmp" },
+    ),
+    /dedicated temporary directory/,
+  );
 });
 
 NodeTest.test(
@@ -250,7 +349,8 @@ for (const [label, value, expected] of [
 
 NodeTest.test("default isolated proof launch stays forced-disabled", async () => {
   const { env } = await boot(["--agent-native-verify"]);
-  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
   NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, undefined);
 });
 
@@ -534,7 +634,8 @@ NodeTest.test("restricted QA update preserves an explicit operator opt-out", asy
     execPath: qaBinary,
     env: { T3CODE_DISABLE_AUTO_UPDATE: "1" },
   });
-  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, "1");
+  NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+  NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
   NodeAssert.equal(env.AGENT_NATIVE_ISOLATED, "1");
   NodeAssert.equal(env.AGENT_NATIVE_QA_UPDATE_PROFILE, "qa-night");
 });
@@ -645,7 +746,8 @@ for (const value of ["TRUE", "yes", "on", "invalid"] as const) {
         execPath: qaBinary,
         env: { T3CODE_DISABLE_AUTO_UPDATE: value },
       });
-      NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, value);
+      NodeAssert.equal(env.T3CODE_DISABLE_AUTO_UPDATE, undefined);
+      NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, value);
     },
   );
 }

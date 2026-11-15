@@ -334,10 +334,12 @@ it("keeps the loading status through DOM readiness and hides it only after first
   const guest = loadedGuest(screen.container, entry);
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () =>
-      new Promise<boolean>((resolve) => {
-        resolvePaint = resolve;
-      }),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => {
+            resolvePaint = resolve;
+          })
+        : Promise.resolve(true),
   });
   // The native guest keeps its real source; readiness never comes from the attribute alone.
   expect(guest.getAttribute("src")).toBe(entry.url);
@@ -507,7 +509,10 @@ it("replays the loader on a main-frame cross-document navigation and ignores sta
   const paints: Array<(value: boolean) => void> = [];
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => paints.push(resolve))
+        : Promise.resolve(true),
   });
 
   // The app redirects to sign-in: a new main-frame document must replay the
@@ -621,7 +626,10 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   const paints: Array<(value: boolean) => void> = [];
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => paints.push(resolve))
+        : Promise.resolve(true),
   });
 
   await act(async () => {
