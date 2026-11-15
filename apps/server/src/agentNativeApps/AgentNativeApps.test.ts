@@ -60,7 +60,10 @@ describe("injected app schemas", () => {
         );
         expect(missing._tag).toBe("Failure");
         expect(outbound).not.toHaveBeenCalled();
-        yield* apps.rememberPaneContext(entry, { calendarId: "opaque-own-id" });
+        yield* apps.rememberPaneContext(entry, {
+          calendarId: "opaque-own-id",
+          accountEmail: "user@example.com",
+        });
         yield* apps.call(entry, connection, "manage-event", input, caller);
         yield* apps.call(entry, connection, "manage-event", input, {
           ...caller,
@@ -73,12 +76,26 @@ describe("injected app schemas", () => {
           { ...input, calendarId: "explicit" },
           caller,
         );
+        for (const calendarId of ["user@example.com", " USER@EXAMPLE.COM ", undefined]) {
+          yield* apps.call(entry, connection, "manage-event", { ...input, calendarId }, caller);
+        }
+        yield* apps.call(
+          entry,
+          connection,
+          "manage-event",
+          { ...input, calendarId: "other@example.com" },
+          caller,
+        );
         yield* apps.rememberPaneContext(entry, { calendarId: "new-own-id" });
         yield* apps.call(entry, connection, "manage-event", input, caller);
         expect(sent).toEqual([
           { ...input, calendarId: "opaque-own-id" },
           { ...input, calendarId: "opaque-own-id" },
           { ...input, calendarId: "explicit" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "opaque-own-id" },
+          { ...input, calendarId: "other@example.com" },
           { ...input, calendarId: "new-own-id" },
         ]);
         const held = yield* apps.call(
@@ -93,12 +110,12 @@ describe("injected app schemas", () => {
           calendarId: "new-own-id",
           attendees: ["guest@example.com"],
         });
-        expect(outbound).toHaveBeenCalledTimes(4);
+        expect(outbound).toHaveBeenCalledTimes(8);
         yield* apps.rememberPaneContext(entry, undefined);
         expect(
           (yield* Effect.exit(apps.call(entry, connection, "manage-event", input, caller)))._tag,
         ).toBe("Failure");
-        expect(outbound).toHaveBeenCalledTimes(4);
+        expect(outbound).toHaveBeenCalledTimes(8);
       }).pipe(Effect.provide(testLayer)),
   );
 

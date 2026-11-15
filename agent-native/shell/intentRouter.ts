@@ -134,6 +134,7 @@ export function classifyAppIntent(
     const date = calendarDate(text, now);
     if (!date) return null;
     const view = /\bweek\b/.test(text) ? "week" : "day";
+    if (view === "week") date.setDate(date.getDate() - date.getDay());
     const path = [
       date.getFullYear(),
       String(date.getMonth() + 1).padStart(2, "0"),
