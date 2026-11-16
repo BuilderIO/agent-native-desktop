@@ -139,6 +139,11 @@ const StoredConnection = Schema.fromJsonString(
 const decodeStoredConnection = Schema.decodeUnknownOption(StoredConnection);
 const encodeStoredConnection = Schema.encodeSync(StoredConnection);
 
+interface DispatchResolution {
+  readonly connection: Option.Option<AgentNativeAppConnection>;
+  readonly approvalUrl?: string;
+}
+
 interface PendingApproval extends DeviceAuthorization {
   readonly expiresAt: number;
 }
@@ -410,24 +415,61 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan(fields);
     yield* Effect.logInfo("app_routing.tool_call").pipe(Effect.annotateLogs(fields));
   });
+  /**
+   * Dispatch needs its own credential (a Labs app token is bound to its app's MCP URL). Once a Labs
+   * app is connected, a route starts Dispatch's device authorization and returns its approval URL
+   * for the desktop to approve with the person's session. A pending code is polled, never replaced.
+   */
+  const resolveDispatch = Effect.gen(function* () {
+    const none: DispatchResolution = { connection: Option.none() };
+    const existing = yield* stored(dispatchEntry);
+    if (Option.isSome(existing)) return { connection: existing };
+    const labsConnected = yield* Effect.filter(entries, (entry) =>
+      stored(entry).pipe(Effect.map(Option.isSome)),
+    );
+    if (labsConnected.length === 0) return none;
+    const now = yield* Clock.currentTimeMillis;
+    let approval = pending.get(dispatchEntry.app);
+    if (approval !== undefined && approval.expiresAt > now) {
+      const polled = yield* request(() =>
+        pollDeviceAuthorization(dispatchEntry.mcpUrl, approval!.deviceCode),
+      ).pipe(Effect.option);
+      if (Option.isSome(polled) && polled.value.status === "approved") {
+        pending.delete(dispatchEntry.app);
+        yield* store
+          .set(
+            secretName(dispatchEntry.app),
+            encoder.encode(encodeStoredConnection(polled.value.connection)),
+          )
+          .pipe(Effect.ignore);
+        return { connection: Option.some(polled.value.connection) };
+      }
+      if (Option.isNone(polled) || polled.value.status === "pending")
+        return { ...none, approvalUrl: approval.verificationUrl };
+    }
+    const started = yield* request(() => startDeviceAuthorization(dispatchEntry.mcpUrl)).pipe(
+      Effect.option,
+    );
+    if (Option.isNone(started)) {
+      pending.delete(dispatchEntry.app);
+      return none;
+    }
+    approval = { ...started.value, expiresAt: now + started.value.expiresInMs };
+    pending.set(dispatchEntry.app, approval);
+    return { ...none, approvalUrl: approval.verificationUrl };
+  });
   const routeIntent = Effect.fn("AgentNativeApps.routeIntent")(function* (
     input: AppIntentRouteInput,
   ) {
     const started = yield* Clock.currentTimeMillis;
-    const connection = yield* store
-      .get(secretName(dispatchEntry.app))
-      .pipe(
-        Effect.map(
-          Option.flatMap((value) =>
-            decodeStoredConnection(decoder.decode(value)).pipe(
-              Option.filter((stored) => stored.mcpUrl === dispatchEntry.mcpUrl),
-            ),
-          ),
-        ),
-        Effect.orElseSucceed(Option.none),
-      );
+    const dispatch: DispatchResolution = yield* resolveDispatch;
+    const connection = dispatch.connection;
     const result: AppIntentRouteResult = Option.isNone(connection)
-      ? { status: "not_configured", reason: "dispatch_not_connected" }
+      ? {
+          status: "not_configured",
+          reason: "dispatch_not_connected",
+          ...(dispatch.approvalUrl === undefined ? {} : { approvalUrl: dispatch.approvalUrl }),
+        }
       : yield* withConnection(dispatchEntry, (signal) =>
           callAppTool(
             connection.value,

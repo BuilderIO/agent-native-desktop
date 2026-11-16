@@ -8,6 +8,22 @@ export interface AppRouteRequest {
 
 export type AppRouteCall = (request: AppRouteRequest) => Promise<AppIntentRouteResult>;
 
+/**
+ * A route that could not run only because Dispatch is not connected carries its approval page.
+ * Approving it with the person's own session and asking once more routes this same message.
+ */
+export function withDispatchApproval(
+  call: AppRouteCall,
+  approve: (approvalUrl: string) => Promise<boolean>,
+): AppRouteCall {
+  return async (request) => {
+    const result = await call(request);
+    if (result.status !== "not_configured" || result.approvalUrl === undefined) return result;
+    const approved = await approve(result.approvalUrl).catch(() => false);
+    return approved ? call(request) : result;
+  };
+}
+
 export type RouteDisposition =
   | { readonly kind: "opened"; readonly app: string }
   | { readonly kind: "kept"; readonly app: string }

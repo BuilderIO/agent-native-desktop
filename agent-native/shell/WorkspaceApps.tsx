@@ -51,7 +51,12 @@ import type {
 } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { classifyAppIntent } from "./intentRouter";
-import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
+import {
+  runAppIntentRoute,
+  withDispatchApproval,
+  type AppRouteCall,
+  type AppRouteRecord,
+} from "./appIntentRoute";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -1509,7 +1514,10 @@ export async function readWorkspaceAppPane(
         await settle(previous.contentKey);
         current = await snapshot();
         const confirmed = workspaceAppLocationMatches(target, current.url);
-        if (confirmed && (input.show || (!current.busy && current.contentKey !== previous.contentKey)))
+        if (
+          confirmed &&
+          (input.show || (!current.busy && current.contentKey !== previous.contentKey))
+        )
           break;
         if (
           attempt === 1 &&

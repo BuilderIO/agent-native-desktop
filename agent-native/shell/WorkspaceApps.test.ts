@@ -14,7 +14,12 @@ import {
   shellAppKey,
   type ShellAppEntry,
 } from "./appProfile";
-import { judgeWorkspaceAppRead } from "./workspaceAppPaneRead";
+import {
+  judgeWorkspaceAppRead,
+  WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_PARTIAL_NOTE,
+  WORKSPACE_APP_SHOW_SETTLE_MS,
+} from "./workspaceAppPaneRead";
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -1359,6 +1364,17 @@ describe("slow app pages", () => {
     expect(judgeWorkspaceAppRead({ screen, busy }, { ...state, expired })).toBe(verdict);
   });
 
+  it.each([
+    ["busy page with the route up", "Loading", true, ok, false, "ready"],
+    ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
+    ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
+    ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
+  ] as const)("judges a show: %s", (_name, screen, busy, state, expired, verdict) => {
+    expect(judgeWorkspaceAppRead({ screen, busy }, { ...state, expired, show: true })).toBe(
+      verdict,
+    );
+  });
+
   async function slowMail(screenAt: (elapsedMs: number) => { screen: string; busy: boolean }) {
     vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
       ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
@@ -1403,7 +1419,7 @@ describe("slow app pages", () => {
 
   it("waits out a slow page and returns its rows without a banner", async () => {
     const { app, entry } = await slowMail((elapsed) =>
-      elapsed < 5000 ? { screen: "", busy: false } : { screen: rows, busy: false },
+      elapsed < 2000 ? { screen: "", busy: false } : { screen: rows, busy: false },
     );
     const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
     expect(result).toMatchObject({ screen: rows });
@@ -1417,9 +1433,36 @@ describe("slow app pages", () => {
     const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
     expect(result).toMatchObject({
       screen: rows,
-      note: "The page is still loading; this may be partial.",
+      note: WORKSPACE_APP_PARTIAL_NOTE,
     });
     expect(app.useWorkspaceAppError()).toBeNull();
+  });
+
+  it("bounds a read that never finishes to the read budget, and a show to the show budget", async () => {
+    for (const [show, budget] of [
+      [false, WORKSPACE_APP_LOAD_WAIT_MS],
+      [true, WORKSPACE_APP_SHOW_SETTLE_MS],
+    ] as const) {
+      const { app, entry, guest } = await slowMail(() => ({ screen: rows, busy: true }));
+      const settles: number[] = [];
+      const run = guest.executeJavaScript.getMockImplementation()!;
+      guest.executeJavaScript.mockImplementation(async (script: string) => {
+        const timeout = script.match(/, (\d+)\)$/)?.[1];
+        if (script.includes("function waitForWorkspaceAppScreen") && timeout !== undefined)
+          settles.push(Number(timeout));
+        return run(script);
+      });
+      const result = await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        ...(show ? { show: true } : {}),
+      });
+      expect(result).toMatchObject({ screen: rows });
+      expect(settles.length).toBeGreaterThan(0);
+      for (const timeout of settles) expect(timeout).toBeLessThanOrEqual(budget);
+      if (show) expect(result).not.toHaveProperty("note");
+      else expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
+    }
   });
 
   it("fails a page that never renders, points Mail at its read tools, and clears the banner once rows render", async () => {

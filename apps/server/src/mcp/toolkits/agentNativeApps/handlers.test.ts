@@ -261,6 +261,34 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect(
+    "only shows a Calendar view and bounds a read, so the pane never holds the answer",
+    () =>
+      Effect.forEach(
+        [
+          { input: { app: "calendar" }, show: true, timeoutMs: 6_000 },
+          { input: { app: "calendar", path: "/day/2026/11/17" }, show: true, timeoutMs: 6_000 },
+          { input: { app: "mail" }, show: false, timeoutMs: 8_000 },
+          { input: { app: "calendar", click: "Description" }, show: false, timeoutMs: 8_000 },
+        ] as const,
+        ({ input, show, timeoutMs }) =>
+          run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                yield* call("agent_native_app_open", input);
+                expect(invocations).toHaveLength(1);
+                if (show) expect(invocations[0]?.input).toHaveProperty("show", true);
+                else expect(invocations[0]?.input).not.toHaveProperty("show");
+                expect(invocations[0]?.timeoutMs).toBe(timeoutMs);
+              }),
+            [],
+            undefined,
+            { list: () => [calendar, { ...calendar, app: "mail", name: "Mail" }] },
+          ),
+      ),
+  );
+
   it.effect("refuses a caller that did not sign in from a thread", () =>
     run(
       [],

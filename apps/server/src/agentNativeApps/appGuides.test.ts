@@ -31,7 +31,7 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
-    expect(context.text).toContain("Read content with data tools");
+    expect(context.text).toContain("Read via list-*, not the pane (never mention it loading)");
     expect(context.text).toContain("show with app_open {navigate:{…}}");
     expect(context.text).toContain("check with view-screen");
     expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");

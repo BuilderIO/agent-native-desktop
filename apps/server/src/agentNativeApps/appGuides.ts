@@ -39,13 +39,22 @@ export function appGuideToolReadonly(app: string, tool: string): boolean | undef
   return tool === "list-events" || tool === "list-workspace-data" || PANE_TAB_TOOLS.has(tool);
 }
 
+/** Whether the app's content comes from its data tools, so its pane is only a visual. */
+export function appGuideHasDataTools(app: string): boolean {
+  const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
+  return (
+    guide?.tools.some((tool) => !PANE_TAB_TOOLS.has(tool) && appGuideToolReadonly(app, tool)) ??
+    false
+  );
+}
+
 export function buildAppGuideContext(
   apps: ReadonlyArray<{ app: string; name: string; context?: WorkspaceAppPaneContext | undefined }>,
 ) {
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nagent_native_app_call({app,tool,arguments,suggest?}). agent_native_app_tools({app,query}). Read content with data tools (list-*), not the pane; show with app_open {navigate:{…}}; check with view-screen. Writes show their result. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nagent_native_app_call({app,tool,arguments,suggest?}). agent_native_app_tools({app,query}). Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Writes show their result. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push("Others: agent_native_app_open reads; discover writes.");

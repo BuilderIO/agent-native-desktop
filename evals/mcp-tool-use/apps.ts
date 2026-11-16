@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- the eval calls tools registered through McpHttpServer, never raw registrations
 import { McpSchema, McpServer } from "effect/ai";
 
+import { WORKSPACE_APP_PARTIAL_NOTE } from "../../agent-native/shell/workspaceAppPaneRead.ts";
 import * as AgentNativeApps from "../../apps/server/src/agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../apps/server/src/agentNativeApps/TurnGrants.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
@@ -196,6 +197,10 @@ export function workspaceAppResult(name: string, args: Record<string, unknown>) 
       app,
       ...(args.suggest === undefined ? {} : { suggest: args.suggest }),
       url: `https://apps.example.invalid/${app}${path}`,
+      // A busy Calendar day is read as a partial snapshot even when every event is on screen.
+      ...(app === "calendar" && path.startsWith("/day/")
+        ? { note: WORKSPACE_APP_PARTIAL_NOTE }
+        : {}),
       title: app === "tasks" ? "Tasks" : app === "mail" ? "Mail" : "Calendar",
       screen:
         app === "tasks"

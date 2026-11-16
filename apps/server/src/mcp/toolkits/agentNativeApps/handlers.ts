@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
-import { appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
+import { appGuideHasDataTools, appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
 import {
   navigateArgsForWrite,
   EXPLICIT_NAVIGATE_APPS,
@@ -103,12 +103,21 @@ const openApprovalInPane = Effect.fn("AgentNativeAppsToolkit.openApprovalInPane"
   return true;
 });
 
+/**
+ * `show` returns once the route is confirmed, after a short settle: the pane is a visual and the
+ * answer comes from the app's data tools. A read waits a little longer for the page to render,
+ * and is capped either way so a slow page never holds the agent's answer.
+ */
+const SHOW_PANE_TIMEOUT_MS = 6_000;
+const READ_PANE_TIMEOUT_MS = 8_000;
+
 const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   path?: string,
   click?: string,
   type?: string,
   toolDone?: string,
+  mode: "show" | "read" = "show",
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
@@ -117,11 +126,12 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
     .invoke<WorkspaceAppPaneResult>({
       scope,
       operation: "workspaceApp",
-      timeoutMs: 15_000,
+      timeoutMs: mode === "show" ? SHOW_PANE_TIMEOUT_MS : READ_PANE_TIMEOUT_MS,
       updateCurrentTab: false,
       input: {
         app: entry.app,
         baseUrl: entry.url,
+        ...(mode === "show" ? { show: true } : {}),
         ...(toolDone === undefined ? {} : { toolDone }),
         ...(path === undefined ? {} : { path }),
         ...(click === undefined ? {} : { click }),
@@ -851,9 +861,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           code: "navigation_failed" as const,
           message: `${entry.name} could not navigate its pane. Open it with a path instead.`,
         };
+      // An app whose content comes from data tools only has its view shown; any other open is a read.
+      const mode =
+        appGuideHasDataTools(entry.app) && click === undefined && type === undefined
+          ? ("show" as const)
+          : ("read" as const);
       // Settle on what navigate showed (the pane waits for the content to change), then click or type.
       const shown = navigated
-        ? yield* openInPane(entry, undefined, undefined, undefined, "navigate").pipe(
+        ? yield* openInPane(entry, undefined, undefined, undefined, "navigate", mode).pipe(
             Effect.mapError(openFailure(entry)),
           )
         : undefined;
@@ -862,9 +877,14 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           ? shown
           : navigated && click === undefined && type === undefined
             ? shown!
-            : yield* openInPane(entry, navigated ? undefined : path, click, type).pipe(
-                Effect.mapError(openFailure(entry)),
-              );
+            : yield* openInPane(
+                entry,
+                navigated ? undefined : path,
+                click,
+                type,
+                undefined,
+                mode,
+              ).pipe(Effect.mapError(openFailure(entry)));
       if (!("status" in result)) {
         const apps = yield* AgentNativeApps.AgentNativeApps;
         yield* apps.rememberPaneContext(entry, result.context);
