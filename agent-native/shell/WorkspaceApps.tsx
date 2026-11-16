@@ -63,7 +63,11 @@ import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chat
 import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
-import { createChromeClickArm, keepAppKeyboardFocus } from "./workspaceAppFocus.logic";
+import {
+  appFocusBlock,
+  createChromeClickArm,
+  keepAppKeyboardFocus,
+} from "./workspaceAppFocus.logic";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
 import {
   useWorkspaceAppUiCapability,
@@ -744,6 +748,32 @@ function guestFor(entry: ShellAppEntry | null): WorkspaceAppGuest | null {
 }
 
 const selectedGuest = () => guestFor(selected);
+
+/** Each pane's own Retry, so a reload also clears a load error the pane is showing. */
+const guestReloaders = new WeakMap<Element, () => void>();
+
+/**
+ * Reload only the app page that has the keyboard: the focused app webview, else (composer or other shell
+ * chrome focused) the open app. Returns false when no app is open, so nothing else is reloaded.
+ */
+export function reloadWorkspaceApp(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  const focusedGuest =
+    active instanceof HTMLElement &&
+    active.tagName.toLowerCase() === "webview" &&
+    active.closest("[data-workspace-app]:not([inert])") !== null
+      ? (active as WorkspaceAppGuest)
+      : null;
+  const guest = focusedGuest ?? selectedGuest();
+  if (!guest) return false;
+  const reloadPane = guestReloaders.get(guest);
+  if (reloadPane) reloadPane();
+  else (guest as HTMLElement & { reload?: () => void }).reload?.();
+  // A guest chord leaves native focus on the shell; the focus keeper returns it on dom-ready.
+  if (focusedGuest || appFocusBlock(document) === null) guest.focus();
+  return true;
+}
 
 /**
  * The header chat button's choice, for a shortcut: dock that app's chat beside it, or give the app
@@ -2258,6 +2288,14 @@ export function WorkspaceAppSurface({
     readyKeyRef.current = null;
     loadConfig();
   }, [current?.partition, entry.displayName, key, loadConfig]);
+  useEffect(() => {
+    const guest = guestRef.current;
+    if (!guest) return;
+    guestReloaders.set(guest, retry);
+    return () => {
+      guestReloaders.delete(guest);
+    };
+  }, [retry]);
   const errorMessage =
     viewError?.key === key ? viewError.message : current?.error ? current.error : null;
   const errorRetryable = viewError?.key === key ? viewError.canRetry !== false : true;

@@ -8,6 +8,7 @@ import { forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
 it.each([
   "chat.new",
   "workspaceApp.toggleChat",
+  "workspaceApp.reload",
   "sidebar.toggle",
   "commandPalette.toggle",
   "preview.refresh",

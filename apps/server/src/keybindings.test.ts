@@ -293,6 +293,22 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("adds the app reload chord to an existing config", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const refresh = { key: "mod+r", command: "preview.refresh", when: "previewFocus" } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [refresh]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      const modR = persisted.filter((entry) => entry.key === "mod+r");
+      assert.sameDeepMembers(modR, [
+        refresh,
+        { key: "mod+r", command: "workspaceApp.reload", when: "!previewFocus" },
+      ]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
