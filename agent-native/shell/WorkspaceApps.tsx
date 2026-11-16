@@ -49,6 +49,7 @@ import type {
 } from "@t3tools/contracts";
 import { shellAppKey, type ShellAppEntry } from "./appProfile";
 import { classifyAppIntent } from "./intentRouter";
+import { runAppIntentRoute, type AppRouteCall, type AppRouteRecord } from "./appIntentRoute";
 import { adoptGuestSurface, applyGuestSurface, type SurfaceGuest } from "./guestSurface";
 
 import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chatPaneWidth";
@@ -628,12 +629,9 @@ export interface WorkspaceAppSelectionReceipt {
 }
 
 /**
- * Settle the layout for an open. Only a control where the person is choosing a layout (the pane's Open/Hide chat button, the
- * chat toggle shortcut) may persist one; an open that merely carries the layout that is showing, or that a program opens,
- * passes `persist: false`. `persist: false` is for a control that shows an app full width *now* without rewriting the
- * choice the person saved for their next launch (Steve 11/4 12:29: switching apps must keep the chat state they left; the
- * delegate text asked only for the immediate full-width result, and persisting it leaked into the rail and the
- * app shortcuts, measured 11-13 in chat-col-probe-0.2.462.json).
+ * Settle the layout for an open. Only a control where the person chooses a layout (the pane's
+ * Open/Hide chat button, the chat toggle shortcut) may persist one; every other open, and any
+ * program, passes `persist: false` so switching apps keeps the chat state the person left.
  */
 export function applyWorkspaceAppLayout(
   mode: WorkspaceAppMode,
@@ -1009,14 +1007,28 @@ function sameAppView(left: string, right: string): boolean {
   return canonical(left) === canonical(right);
 }
 
+const KEYWORD_PRE_OPEN_KEY = "agentNative.keywordPreOpen";
+
+/** The keyword guess is an instant stand-in while the hosted route is in flight; "off" retires it. */
+export function keywordPreOpenEnabled(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(KEYWORD_PRE_OPEN_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function routingEligible(environmentId: EnvironmentId): boolean {
+  return (
+    desktopNative() !== undefined &&
+    cacheEnvironment === environmentId &&
+    !(selected && effectiveWorkspaceAppMode() === "fullPage")
+  );
+}
+
 /** Opens from a person's foreground send; app messages and unattended turns never call this. */
 export function routeWorkspaceAppIntent(message: string, environmentId: EnvironmentId) {
-  if (
-    !desktopNative() ||
-    cacheEnvironment !== environmentId ||
-    (selected && effectiveWorkspaceAppMode() === "fullPage")
-  )
-    return null;
+  if (!routingEligible(environmentId) || !keywordPreOpenEnabled()) return null;
   const intent = classifyAppIntent(message, new Date(), selected?.appId);
   if (!intent) return null;
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
@@ -1034,6 +1046,60 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
     selection: "",
   };
 }
+
+export interface WorkspaceAppRouting {
+  /** The instant keyword pre-open, when the flag is on and a keyword matched. */
+  readonly view: ReturnType<typeof routeWorkspaceAppIntent>;
+  /** Settles with what the hosted route said and what the pane did; never rejects. */
+  readonly settled: Promise<AppRouteRecord>;
+}
+
+/**
+ * Called from a foreground send. The hosted route starts first and is never awaited by the send:
+ * the keyword pre-open runs in the same tick, and the route's answer opens or switches the pane
+ * when it arrives. Null when no pane can open here.
+ */
+export function beginWorkspaceAppRouting(
+  message: string,
+  environmentId: EnvironmentId,
+  route: { readonly call: AppRouteCall; readonly previousTurn?: string | undefined },
+): WorkspaceAppRouting | null {
+  if (!routingEligible(environmentId)) return null;
+  const openApp = selected?.appId;
+  const request = {
+    message: message.slice(0, 4000),
+    ...(openApp === undefined ? {} : { openApp }),
+    ...(route.previousTurn === undefined ? {} : { previousTurn: route.previousTurn }),
+  };
+  const generation = ++appRouteGeneration;
+  let view: WorkspaceAppRouting["view"] = null;
+  let selectionAtOpen = selectionRequest;
+  // The hosted call starts inside this first statement, before the keyword pre-open below. Both
+  // outcomes are read after the call settles, by which time the pre-open has run.
+  const settled = runAppIntentRoute({
+    request,
+    call: route.call,
+    keywordApp: () => view?.appId ?? null,
+    shownApp: () => selected?.appId ?? null,
+    isInstalled: (app) => workspaceAppEntries().some((entry) => entry.appId === app),
+    isCurrent: () =>
+      generation === appRouteGeneration &&
+      cacheEnvironment === environmentId &&
+      selectionAtOpen === selectionRequest,
+    open: (app) => {
+      const entry = workspaceAppEntries().find((candidate) => candidate.appId === app);
+      if (!entry) return;
+      void showWorkspaceAppBesideChat(entry).catch(() => {
+        reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
+      });
+    },
+    now: () => performance.now(),
+  });
+  view = routeWorkspaceAppIntent(message, environmentId);
+  selectionAtOpen = selectionRequest;
+  return { view, settled };
+}
+let appRouteGeneration = 0;
 
 /** Base-only agent opens preserve the current page; explicit paths may refine it. */
 export async function showWorkspaceAppBesideChat(

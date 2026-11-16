@@ -1189,6 +1189,62 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(unavailable.useWorkspaceApp()).toBeNull();
 });
 
+it("starts the hosted route without waiting, then opens or switches the pane from its answer", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("route-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  let answer!: (result: { status: "ok"; app: string }) => void;
+  const call = vi.fn(
+    () =>
+      new Promise<{ status: "ok"; app: string }>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  // No keyword matches: nothing opens until the route answers, and the send is not held up.
+  const routing = app.beginWorkspaceAppRouting("did Dana get back to me", environmentId, {
+    call,
+  });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(routing?.view).toBeNull();
+  expect(app.useWorkspaceApp()).toBeNull();
+  answer({ status: "ok", app: "mail" });
+  expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "mail" });
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("mail"));
+
+  // The keyword guess opens instantly; a different route answer replaces it.
+  const second = app.beginWorkspaceAppRouting("show my tasks", environmentId, { call });
+  expect(second?.view?.appId).toBe("tasks");
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("tasks"));
+  answer({ status: "ok", app: "calendar" });
+  expect((await second!.settled).disposition).toEqual({
+    kind: "switched",
+    from: "tasks",
+    to: "calendar",
+  });
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("calendar"));
+
+  // not_configured and none leave the pane alone.
+  const third = app.beginWorkspaceAppRouting("tell me a joke", environmentId, { call });
+  answer({ status: "ok", app: "none" } as never);
+  expect((await third!.settled).disposition.kind).toBe("chat_only");
+  expect(app.useWorkspaceApp()?.appId).toBe("calendar");
+});
+
+it("retires the keyword pre-open when its flag is off", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("flag-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  vi.stubGlobal("localStorage", { getItem: () => "off" });
+  expect(app.keywordPreOpenEnabled()).toBe(false);
+  expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  expect(app.keywordPreOpenEnabled()).toBe(true);
+});
+
 it("delivers a view requested while the retained guest is still attaching", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
