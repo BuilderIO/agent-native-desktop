@@ -195,15 +195,19 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       owner ??= { session, identity: id, generation };
       const run = owner;
       try {
+        // Call detection does not need the calendar: a paused or failing provider still leaves calls to detect.
         const result = await (options.readCalendar ?? readMeetingCalendarSnapshot)({
           session: options.session,
           identity: (session) => identity(session, controller.signal),
           origin: options.origin,
           now: options.now ?? Date.now,
           signal: controller.signal,
+        }).catch((error: unknown) => {
+          if (error instanceof MeetingIdentityRevokedError) throw error;
+          return undefined;
         });
         await valid(run);
-        if (controller.signal.aborted) return;
+        if (result && controller.signal.aborted) return;
         snapshot = result;
         let detection: MeetingMenuState["detection"];
         try {
@@ -213,12 +217,16 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
           detection = "unavailable";
         }
         await valid(run);
-        publish({
-          phase: result.providerState.needsConnection ? "disconnected" : "ready",
-          events: result.events,
-          partial: result.providerState.partial,
-          detection,
-        });
+        publish(
+          result
+            ? {
+                phase: result.providerState.needsConnection ? "disconnected" : "ready",
+                events: result.events,
+                partial: result.providerState.partial,
+                detection,
+              }
+            : { phase: "unavailable", events: [], detection },
+        );
       } catch (error) {
         if (disposed || expected !== generation) return;
         snapshot = undefined;

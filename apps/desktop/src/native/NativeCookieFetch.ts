@@ -9,6 +9,10 @@ const READ_CHUNK_BYTES = 64 * 1024;
 const MULTIPART_FIELD_OVERHEAD = 512;
 const INERT_HTML = "<!doctype html><title>Native HTTP transport</title>";
 const INERT_CSP = "default-src 'none'";
+// A POST is sent by fetch() from this inert document at the app origin: a browser-initiated
+// navigation POST carries "Sec-Fetch-Site: none" and "Origin: null", and app origins refuse both.
+const BOOTSTRAP_PATH = "/__agent-native-native-transport";
+const BOOTSTRAP_CSP = "default-src 'none'; connect-src 'self'";
 
 export type NativeCookieWindowOptions = Electron.BrowserWindowConstructorOptions & {
   show: false;
@@ -234,11 +238,9 @@ const serializePostBody = async (
   throw nativeError("Unsupported native HTTP request body");
 };
 
-interface PreparedRequest {
-  method: "GET" | "POST";
-  extraHeaders: string;
-  postData?: Electron.UploadRawData[];
-}
+type PreparedRequest =
+  | { method: "GET"; extraHeaders: string }
+  | { method: "POST"; headers: Array<[string, string]>; body: Buffer };
 
 const prepareRequest = async (
   init: RequestInit | undefined,
@@ -259,11 +261,7 @@ const prepareRequest = async (
   const serialized = await serializePostBody(init?.body ?? null, maxRequestBytes, signal);
   if (serialized.contentType && !entries.some(([name]) => name.toLowerCase() === "content-type"))
     entries.push(["Content-Type", serialized.contentType]);
-  return {
-    method,
-    extraHeaders: serializeHeaders(entries),
-    postData: [{ type: "rawData", bytes: serialized.body }],
-  };
+  return { method, headers: entries, body: serialized.body };
 };
 
 const toResponse = (captured: CapturedResponse): Response =>
@@ -341,6 +339,7 @@ export function createNativeCookieFetch(options: NativeCookieFetchOptions): Nati
     const prepared = await step(prepareRequest(item.init, maxRequestBytes, signal));
     if (dead(item)) throw abortError();
     const target = item.url.href;
+    const bootstrap = new URL(BOOTSTRAP_PATH, base).href;
     let win: BrowserWindow | undefined;
     let detach = () => {};
     const cleanup: Array<() => void> = [];
@@ -408,6 +407,7 @@ export function createNativeCookieFetch(options: NativeCookieFetchOptions): Nati
         item.controller.signal.addEventListener("abort", onTerminate, { once: true });
         cleanup.push(() => item.controller.signal.removeEventListener("abort", onTerminate));
 
+        let bootstrapped = false;
         let networkId: string | undefined;
         let requestId: string | undefined;
         let sawRequest = false;
@@ -432,8 +432,33 @@ export function createNativeCookieFetch(options: NativeCookieFetchOptions): Nati
               failPaused(params.requestId);
               return;
             }
+            if (
+              prepared.method === "POST" &&
+              !bootstrapped &&
+              params.responseStatusCode === undefined &&
+              params.frameId === rootFrameId &&
+              params.resourceType === "Document" &&
+              params.request?.url === bootstrap
+            ) {
+              bootstrapped = true;
+              await step(
+                debuggerInstance.sendCommand("Fetch.fulfillRequest", {
+                  requestId: params.requestId,
+                  responseCode: 200,
+                  responseHeaders: [
+                    { name: "Content-Type", value: "text/html" },
+                    { name: "Content-Security-Policy", value: BOOTSTRAP_CSP },
+                  ],
+                  body: Buffer.from(INERT_HTML).toString("base64"),
+                }),
+              );
+              return;
+            }
             const isTargetFrame =
-              params.frameId === rootFrameId && params.resourceType === "Document";
+              params.frameId === rootFrameId &&
+              (prepared.method === "POST"
+                ? bootstrapped && (params.resourceType === "Fetch" || params.resourceType === "XHR")
+                : params.resourceType === "Document");
             const sameUrl = params.request?.url === target;
             const sameMethod =
               String(params.request?.method ?? "").toUpperCase() === prepared.method;
@@ -461,6 +486,9 @@ export function createNativeCookieFetch(options: NativeCookieFetchOptions): Nati
               await step(
                 debuggerInstance.sendCommand("Fetch.continueRequest", {
                   requestId: params.requestId,
+                  ...(prepared.method === "POST"
+                    ? { postData: prepared.body.toString("base64") }
+                    : {}),
                 }),
               );
               return;
@@ -592,14 +620,32 @@ export function createNativeCookieFetch(options: NativeCookieFetchOptions): Nati
         cleanup.push(() => contents.removeListener("will-redirect", onWillRedirect));
         contents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-        const loadOptions: Electron.LoadURLOptions = {};
-        if (prepared.extraHeaders) loadOptions.extraHeaders = prepared.extraHeaders;
-        if (prepared.postData) loadOptions.postData = prepared.postData;
-        void win!.loadURL(target, loadOptions).catch(() => {
+        const failed = () =>
           settle(() =>
             reject(dead(item) ? abortError() : nativeError("Native HTTP request failed")),
           );
-        });
+        if (prepared.method === "GET") {
+          void win!
+            .loadURL(target, prepared.extraHeaders ? { extraHeaders: prepared.extraHeaders } : {})
+            .catch(failed);
+        } else {
+          const init = {
+            method: "POST",
+            credentials: "include",
+            cache: "no-store",
+            redirect: "manual",
+            headers: prepared.headers,
+          };
+          void win!
+            .loadURL(bootstrap)
+            .then(() => {
+              if (dead(item)) throw abortError();
+              return debuggerInstance.sendCommand("Runtime.evaluate", {
+                expression: `void fetch(${JSON.stringify(target)}, ${JSON.stringify(init)})`,
+              });
+            })
+            .catch(failed);
+        }
       });
       return toResponse(captured);
     } catch (error) {

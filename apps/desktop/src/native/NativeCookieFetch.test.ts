@@ -33,11 +33,24 @@ function createTarget(config: TargetConfig = {}) {
   const commands: Array<{ method: string; params: Record<string, unknown> }> = [];
   const failCalls: Array<Record<string, unknown>> = [];
   const fulfillCalls: Array<Record<string, unknown>> = [];
+  const fetches: Array<{ url: string; init: { headers: Array<[string, string]> } }> = [];
   const events = new NodeEvents.EventEmitter();
   let attached = false;
   let continueHandler: (() => void) | undefined;
   const emit = (params: Paused) => {
     for (const listener of listeners) listener({}, "Fetch.requestPaused", params);
+  };
+  const request = (url: string, method: string, resourceType: string) => {
+    const paused = documentRequest("req-1", "net-1", url, method, "root", resourceType);
+    continueHandler = () =>
+      emit({
+        ...paused,
+        networkId: config.responseNetworkId ?? "net-1",
+        responseStatusCode: config.status ?? 200,
+        responseStatusText: config.statusText ?? "OK",
+        responseHeaders: config.responseHeaders ?? [],
+      });
+    emit(paused);
   };
   const debuggerInstance = {
     attach: vi.fn(() => {
@@ -82,6 +95,12 @@ function createTarget(config: TargetConfig = {}) {
         continueHandler?.();
         return {};
       }
+      if (method === "Runtime.evaluate") {
+        const [, url, init] = /^void fetch\((".*?"), (\{.*\})\)$/s.exec(String(params.expression))!;
+        fetches.push({ url: JSON.parse(url!), init: JSON.parse(init!) });
+        request(JSON.parse(url!), "POST", "Fetch");
+        return {};
+      }
       return {};
     }),
   };
@@ -96,18 +115,12 @@ function createTarget(config: TargetConfig = {}) {
     webContents: contents,
     destroy: vi.fn(() => config.onDestroy?.()),
     isDestroyed: () => false,
-    loadURL: vi.fn(async (url: string, options: Electron.LoadURLOptions) => {
+    loadURL: vi.fn(async (url: string) => {
       if (url === "about:blank") return;
-      const method = options?.postData !== undefined ? "POST" : "GET";
       for (const extra of config.extraRequests ?? []) emit(extra);
-      continueHandler = () =>
-        emit({
-          ...documentRequest("req-1", config.responseNetworkId ?? "net-1", url, method),
-          responseStatusCode: config.status ?? 200,
-          responseStatusText: config.statusText ?? "OK",
-          responseHeaders: config.responseHeaders ?? [],
-        });
-      emit(documentRequest("req-1", "net-1", url, method));
+      if (url.endsWith("/__agent-native-native-transport"))
+        emit(documentRequest("boot-1", "boot-net", url, "GET"));
+      else request(url, "GET", "Document");
     }),
   };
   return {
@@ -118,6 +131,7 @@ function createTarget(config: TargetConfig = {}) {
     commands,
     failCalls,
     fulfillCalls,
+    fetches,
     emit,
   };
 }
@@ -285,10 +299,10 @@ it("forbids credential headers and non-GET/POST methods", async () => {
   broker.dispose();
 });
 
-it("serializes a single POST with its content type and never replays it", async () => {
+it("sends a single POST from a same-origin document with its content type and never replays it", async () => {
   const target = createTarget({
     body: "",
-    onContinue: (emit) => emit(documentRequest("req-2", "net-2", URL, "POST")),
+    onContinue: (emit) => emit(documentRequest("req-2", "net-2", URL, "POST", "root", "Fetch")),
   });
   const broker = brokerFor(target);
   const response = await broker.fetch(URL, {
@@ -296,18 +310,17 @@ it("serializes a single POST with its content type and never replays it", async 
     body: new URLSearchParams({ qa: "1" }),
   });
   expect(response.status).toBe(200);
-  const navigation = vi
-    .mocked(target.win.loadURL)
-    .mock.calls.find((call: unknown[]) => call[0] === URL)!;
-  const options = navigation[1] as Electron.LoadURLOptions;
-  expect(options.postData).toHaveLength(1);
-  const upload = options.postData?.[0] as Electron.UploadRawData | undefined;
-  expect(upload?.type).toBe("rawData");
-  expect(upload?.bytes.toString()).toBe("qa=1");
-  expect(options.extraHeaders).toContain("Content-Type: application/x-www-form-urlencoded");
-  expect(
-    vi.mocked(target.win.loadURL).mock.calls.filter((call: unknown[]) => call[0] === URL),
-  ).toHaveLength(1);
+  expect(target.fulfillCalls.map((call) => call.requestId)).toContain("boot-1");
+  expect(target.fetches).toHaveLength(1);
+  expect(target.fetches[0]!.url).toBe(URL);
+  expect(target.fetches[0]!.init.headers).toContainEqual([
+    "Content-Type",
+    "application/x-www-form-urlencoded;charset=UTF-8",
+  ]);
+  const sent = target.commands.find(
+    (entry) => entry.method === "Fetch.continueRequest" && entry.params.requestId === "req-1",
+  );
+  expect(Buffer.from(String(sent?.params.postData), "base64").toString()).toBe("qa=1");
   expect(target.failCalls.map((call) => call.requestId)).toContain("req-2");
   broker.dispose();
 });
@@ -409,22 +422,14 @@ it("bounds multipart metadata before allocating the serialized body", async () =
   broker.dispose();
 });
 
-it("dispatches an empty POST as a rawData upload", async () => {
+it("dispatches an empty POST with an empty body", async () => {
   const target = createTarget({ body: "" });
   const broker = brokerFor(target);
   const response = await broker.fetch(URL, { method: "POST" });
   expect(response.status).toBe(200);
-  const navigation = vi
-    .mocked(target.win.loadURL)
-    .mock.calls.find((call: unknown[]) => call[0] === URL)!;
-  const options = navigation[1] as Electron.LoadURLOptions;
-  expect(options.postData).toHaveLength(1);
-  const emptyUpload = options.postData?.[0] as Electron.UploadRawData | undefined;
-  expect(emptyUpload?.type).toBe("rawData");
-  expect(emptyUpload?.bytes.length).toBe(0);
-  expect(
-    vi.mocked(target.win.loadURL).mock.calls.filter((call: unknown[]) => call[0] === URL),
-  ).toHaveLength(1);
+  expect(target.fetches).toHaveLength(1);
+  const sent = target.commands.find((entry) => entry.method === "Fetch.continueRequest");
+  expect(sent?.params.postData).toBe("");
   broker.dispose();
 });
 
