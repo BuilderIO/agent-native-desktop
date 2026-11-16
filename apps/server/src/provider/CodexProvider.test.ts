@@ -1,5 +1,4 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_MODEL } from "@t3tools/contracts";
 
 import {
   applyPreferredCodexDefaultModel,
@@ -154,22 +153,17 @@ it("ranks qualified Codex models while preserving their wire ids", () => {
       isDefault: true,
       capabilities: null,
     },
-    {
-      slug: `openai.${DEFAULT_MODEL}`,
-      name: "Preferred",
-      isCustom: false,
-      capabilities: null,
-    },
+    { slug: "openai.gpt-5.6-terra", name: "Terra", isCustom: false, capabilities: null },
   ]);
   assert.deepStrictEqual(
     models.filter((model) => model.isDefault).map((model) => model.slug),
-    [`openai.${DEFAULT_MODEL}`],
+    ["openai.gpt-5.6-terra"],
   );
 });
 
 it("ignores custom models that shadow a preferred slug", () => {
   const models = applyPreferredCodexDefaultModel([
-    { slug: "gpt-5.6-sol", name: "gpt-5.6-sol", isCustom: true, capabilities: null },
+    { slug: "gpt-5.6-terra", name: "gpt-5.6-terra", isCustom: true, capabilities: null },
     { slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, isDefault: true, capabilities: null },
   ]);
 

@@ -2,7 +2,6 @@ import { MessageId, RunAttemptId, RunId, type ScreenReaderAnnouncements } from "
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { APP_BASE_NAME } from "../../branding";
 import type { TimelineAttempt, TimelineEntry, WorkLogEntry } from "../../session-logic";
 import {
   nextTurnDetailAnnouncement,
@@ -280,15 +279,10 @@ describe("nextTurnDetailAnnouncement", () => {
 
   it.each<{ level: ScreenReaderAnnouncements; spoken: ReadonlyArray<string> }>([
     { level: "status", spoken: [] },
-    { level: "messages", spoken: [`${APP_BASE_NAME}: first`, `${APP_BASE_NAME}: second`] },
+    { level: "messages", spoken: ["Agent-Native: first", "Agent-Native: second"] },
     {
       level: "everything",
-      spoken: [
-        "Running git",
-        `${APP_BASE_NAME}: first`,
-        "Reading a.ts",
-        `${APP_BASE_NAME}: second`,
-      ],
+      spoken: ["Running git", "Agent-Native: first", "Reading a.ts", "Agent-Native: second"],
     },
   ])("says each message and step once at the $level level", ({ level, spoken }) => {
     expect(speak(level, turn)).toEqual(spoken);
@@ -301,7 +295,7 @@ describe("nextTurnDetailAnnouncement", () => {
         frame("Running git", [said("first")]),
         frame("Reading a.ts", [said("first"), said("second", true, true)]),
       ]),
-    ).toEqual([`${APP_BASE_NAME}: second`, "Reading a.ts"]);
+    ).toEqual(["Agent-Native: second", "Reading a.ts"]);
   });
 
   it("stays silent about history loaded above the messages it knows", () => {
@@ -324,7 +318,7 @@ describe("nextTurnDetailAnnouncement", () => {
         frame(null),
         frame(null, [first, { ...said("empty", true, true), text: "<!-- note -->" }]),
       ]),
-    ).toEqual([`${APP_BASE_NAME}: Tests pass in web. See the docs`]);
+    ).toEqual(["Agent-Native: Tests pass in web. See the docs"]);
   });
 
   it("cuts a long message without splitting an emoji", () => {

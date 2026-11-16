@@ -3,10 +3,11 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeHttp from "node:http";
 import { LocalNativeHost, localAudioDeclarations } from "./host.ts";
 import { localAudioInput } from "./client.ts";
 import { parseAudioInputState, type AudioInputState } from "../audio/owner.ts";
+import { LocalWorkspace } from "../../workspaces/local.ts";
+import type { Connection, Identity } from "../../workspaces/service.ts";
 
 NodeTest.test("local native manifests cannot request unreviewed or malformed capabilities", () => {
   NodeAssert.deepEqual(
@@ -40,13 +41,44 @@ NodeTest.test("local native manifests cannot request unreviewed or malformed cap
 
 NodeTest.test(
   "private local app grants support agent and UI actions, persist, revoke, and fail closed on declaration changes",
-  async () => {
+  async (context) => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mic-app-"));
     const stateDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mic-state-"));
     await NodeFSP.mkdir(NodePath.join(root, ".agent-native"), { mode: 0o700 });
     let declared = true;
     let enabled = false;
     let approvals = 0;
+    const connection: Connection = {
+      authority: "http://127.0.0.1:1",
+      workspaceId: "fixture-workspace",
+      kind: "local-private",
+    };
+    const identity: Identity = {
+      authority: connection.authority,
+      workspaceId: connection.workspaceId,
+      principalId: "uid:fixture",
+      epoch: "fixture-epoch",
+      revocation: "fixture-epoch",
+    };
+    context.mock.method(LocalWorkspace.prototype, "refresh", async () => ({
+      status: "ok",
+      connection,
+      identity,
+    }));
+    context.mock.method(LocalWorkspace.prototype, "read", async () => ({
+      status: "ok",
+      value: {
+        apps: [
+          {
+            id: "mic",
+            path: "/mic",
+            url: "http://127.0.0.1:1/mic",
+            name: "Personal mic",
+            ...(declared ? { native: { uses: ["audio.input@1"] } } : {}),
+          },
+        ],
+      },
+    }));
     const snapshot = (): AudioInputState => ({
       enabled,
       locked: enabled,
@@ -62,40 +94,6 @@ NodeTest.test(
       },
       async close() {},
     };
-    const server = NodeHttp.createServer((req, res) => {
-      if (req.headers.authorization !== "Bearer fixture-token") {
-        res.writeHead(401).end();
-        return;
-      }
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          apps: [
-            {
-              id: "mic",
-              path: "/mic",
-              url: `http://127.0.0.1:${port}/mic`,
-              name: "Personal mic",
-              ...(declared ? { native: { uses: ["audio.input@1"] } } : {}),
-            },
-          ],
-        }),
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("Missing fixture port");
-    const port = address.port;
-    await NodeFSP.writeFile(
-      NodePath.join(root, ".agent-native/dev-gateway.json"),
-      JSON.stringify({
-        port,
-        pid: process.pid,
-        startedAt: "2026-11-04T12:00:00.000Z",
-        token: "fixture-token",
-      }),
-      { mode: 0o600 },
-    );
     let host = new LocalNativeHost({
       stateDir,
       executable: "/unused",
@@ -159,7 +157,6 @@ NodeTest.test(
       );
     } finally {
       await host.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
       await NodeFSP.rm(root, { recursive: true });
       await NodeFSP.rm(stateDir, { recursive: true });
     }

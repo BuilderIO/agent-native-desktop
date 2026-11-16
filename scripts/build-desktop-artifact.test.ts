@@ -865,7 +865,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("declares Calendar access for hosted commands in macOS builds", () =>
+  it.effect("declares write-only Calendar access for hosted commands in macOS builds", () =>
     Effect.gen(function* () {
       for (const version of ["0.1.0", "0.1.1-nightly.20261019.1"]) {
         for (const signed of [false, true]) {
@@ -879,14 +879,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             undefined,
           );
           const mac = config.mac as { extendInfo: Record<string, unknown> };
-          for (const key of [
-            "NSCalendarsUsageDescription",
-            "NSCalendarsFullAccessUsageDescription",
-            "NSCalendarsWriteOnlyAccessUsageDescription",
-          ]) {
-            assert.isString(mac.extendInfo[key], `${version}, signed=${signed}: ${key}`);
-            assert.isNotEmpty(mac.extendInfo[key]);
-          }
+          const writeOnly = mac.extendInfo.NSCalendarsWriteOnlyAccessUsageDescription;
+          assert.isString(writeOnly, `${version}, signed=${signed}: write-only Calendar access`);
+          assert.isNotEmpty(writeOnly);
+          assert.isUndefined(mac.extendInfo.NSCalendarsUsageDescription);
+          assert.isUndefined(mac.extendInfo.NSCalendarsFullAccessUsageDescription);
         }
       }
     }),

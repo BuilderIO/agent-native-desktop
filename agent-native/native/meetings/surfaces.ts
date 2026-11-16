@@ -550,8 +550,9 @@ export function bootMeetingSurfaces(options: MeetingSurfacesOptions): MeetingSur
       ...meetingPanelOptions(options.platform),
       // The clickable cards take the first press: the compact call offer ("Take notes" / "Not now") is the
       // same kind of card as the notice, and without acceptFirstMouse the press that activates the app is
-      // swallowed.
-      ...((kind === "notice" || kind === "offer") && options.platform === "darwin"
+      // swallowed. The dock shares its window with the offer, and the option is fixed at creation.
+      ...((kind === "notice" || kind === "offer" || kind === "dock") &&
+      options.platform === "darwin"
         ? { acceptFirstMouse: true }
         : {}),
       width,
