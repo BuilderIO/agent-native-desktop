@@ -225,6 +225,19 @@ const claimPaneTab = Effect.fn("AgentNativeAppsToolkit.claimPaneTab")(function* 
  * means nothing moved (no such action, no mounted pane, or the call failed) and the caller falls
  * back to loading a URL.
  */
+// An app that refuses structurally names its errorCode there; the text may not repeat it.
+const refusalText = (result: { readonly text: string; readonly structured?: unknown }) => {
+  const structured = result.structured as
+    | { errorCode?: unknown; error?: { errorCode?: unknown } }
+    | null
+    | undefined;
+  const code = structured?.error?.errorCode ?? structured?.errorCode;
+  const text = result.text.slice(0, 300);
+  return typeof code === "string" && code !== "" && !text.includes(code)
+    ? `${text} (errorCode: ${code})`
+    : text;
+};
+
 const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   connection: AgentNativeAppConnection,
@@ -244,7 +257,7 @@ const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* 
   const result = yield* apps.call(entry, connection, "navigate", args, caller).pipe(Effect.option);
   if (Option.isNone(result)) return notMoved();
   // The app's own refusal (e.g. a missing field) tells the agent how to retry.
-  if (result.value.isError) return notMoved(result.value.text.slice(0, 300));
+  if (result.value.isError) return notMoved(refusalText(result.value));
   return result.value.approval === undefined && result.value.actionApproval === undefined
     ? ({ navigated: true } as const)
     : notMoved();
@@ -344,6 +357,8 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
     },
     Effect.orElseSucceed(() => undefined),
   );
+  // The app's tool metadata says which tools take the grant; a listing not read yet falls back to the legacy list.
+  const listing = (yield* AgentNativeApps.AgentNativeApps).lastTools(entry);
   const turnGrant = yield* grants.prepare(
     invocation,
     entry,
@@ -357,6 +372,7 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
             Schema.toCodecJson(AgentNativeAppsToolkit.tools.agent_native_app_call.parametersSchema),
           ),
         },
+    listing,
   );
   return {
     environmentId: invocation.environmentId,

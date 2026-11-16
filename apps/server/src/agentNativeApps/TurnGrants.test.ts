@@ -8,7 +8,7 @@ import { layer as handlersLayer } from "../mcp/toolkits/agentNativeApps/handlers
 import { AgentNativeAppsToolkit } from "../mcp/toolkits/agentNativeApps/tools.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  TURN_GRANT_ALLOWLIST,
+  isTurnGrantTool,
   EnvironmentId,
   EventId,
   OrchestrationV2Run,
@@ -44,7 +44,7 @@ import * as Store from "../orchestration-v2/ProjectionStore.ts";
 import * as Events from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as TurnGrants from "./TurnGrants.ts";
-import { callAppTool } from "./AgentNativeAppClient.ts";
+import { callAppTool, type AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 
@@ -297,7 +297,12 @@ const fixtureFor = (driver: GrantDriver) =>
         ),
       ),
     );
-    const prepare = (scope = invocation, entry = app, toolCall?: TurnGrants.HostedAppInvocation) =>
+    const prepare = (
+      scope = invocation,
+      entry = app,
+      toolCall?: TurnGrants.HostedAppInvocation,
+      listing?: ReadonlyArray<AgentNativeAppTool>,
+    ) =>
       TurnGrants.TurnGrants.pipe(
         Effect.flatMap((service) =>
           service.prepare(
@@ -305,6 +310,7 @@ const fixtureFor = (driver: GrantDriver) =>
             entry,
             toolCall === undefined ? "list-events" : (toolCall.arguments as { tool?: string }).tool,
             toolCall,
+            listing,
           ),
         ),
         Effect.provide(context),
@@ -363,15 +369,30 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
   const item = itemFor(driver);
   const session = sessionFor(driver);
   const fixture = fixtureFor(driver);
-  it("grants Mail only its listed tools", () => {
-    expect(TURN_GRANT_ALLOWLIST.find(({ app }) => app === "mail")?.tools).toEqual([
-      "manage-gmail-draft",
-      "manage-gmail-thread",
-      "send-gmail-message",
-      "get-mail-split-config",
-      "read-mail-thread",
-      "update-mail-split-config",
-    ]);
+  it("decides tool grants from the app's metadata, with the legacy list only when it has none", () => {
+    const mark = (name: string, kind?: unknown) => ({
+      name,
+      ...(kind === undefined ? {} : { _meta: { "agent-native/userTurn": kind } }),
+    });
+    const listing = [
+      mark("read-mail-thread", "read"),
+      mark("send-gmail-message", "approval"),
+      mark("list-mail-for-chat", "write"),
+      mark("manage-gmail-draft"),
+      mark("new-mail-read", "read"),
+    ];
+    expect(isTurnGrantTool("mail", "read-mail-thread", listing)).toBe(true);
+    expect(isTurnGrantTool("mail", "send-gmail-message", listing)).toBe(true);
+    expect(isTurnGrantTool("mail", "new-mail-read", listing)).toBe(true);
+    // Marked listings decide for every tool: unmarked, unknown-valued and absent tools get nothing.
+    expect(isTurnGrantTool("mail", "manage-gmail-draft", listing)).toBe(false);
+    expect(isTurnGrantTool("mail", "list-mail-for-chat", listing)).toBe(false);
+    expect(isTurnGrantTool("mail", "not-listed", listing)).toBe(false);
+    expect(isTurnGrantTool("slides", "read-mail-thread", listing)).toBe(false);
+    // No listing, or one without any marks, keeps the old behavior for a release.
+    for (const unmarked of [undefined, [mark("manage-gmail-draft")]])
+      expect(isTurnGrantTool("mail", "manage-gmail-draft", unmarked)).toBe(true);
+    expect(isTurnGrantTool("mail", "list-mail-for-chat", undefined)).toBe(false);
   });
   it.effect.each(
     (
@@ -417,6 +438,26 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
       const grant = prepared === undefined ? undefined : yield* prepared;
       expect(grant?.id).toBe(allowed ? "grant-1" : undefined);
       expect(yield* sentHeader(grant, tool)).toBe(allowed ? "grant-1" : null);
+      expect(f.mints).toBe(allowed ? 1 : 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    ["list-events", "read", true],
+    ["manage-event", undefined, false],
+  ] as const)("mints for $0 only when its app metadata marks it", ([tool, kind, allowed]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const proof = call("call-1", { tool, arguments: {} });
+      f.setItems([item("call-1", "turn-1", proof.arguments)]);
+      const listing = [
+        { name: "list-events", _meta: { "agent-native/userTurn": "read" } },
+        { name: "manage-event" },
+      ] satisfies ReadonlyArray<AgentNativeAppTool>;
+      const prepared = yield* f.prepare(unbound, app, proof, listing);
+      expect(prepared === undefined ? undefined : (yield* prepared)?.id).toBe(
+        kind !== undefined && allowed ? "grant-1" : undefined,
+      );
       expect(f.mints).toBe(allowed ? 1 : 0);
     }).pipe(Effect.scoped),
   );
@@ -602,6 +643,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
                     }),
                   markRead: () => true,
                   trackHeld: () => false,
+                  lastTools: () => undefined,
                   describe: () =>
                     Effect.succeed({
                       instructions: "",

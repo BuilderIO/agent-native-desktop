@@ -1510,7 +1510,11 @@ describe("app navigate contract", () => {
         log.push(`${tool}:${JSON.stringify(args)}`);
         return (overrides.navigateFails === true || overrides.navigate === false) &&
           tool === "navigate"
-          ? { isError: true, text: "bad" }
+          ? {
+              isError: true,
+              text: "bad",
+              structured: { error: { errorCode: "invalid_navigation" } },
+            }
           : { isError: false, text: "Team sync (event-9) is ready." };
       }),
   });
@@ -1596,7 +1600,7 @@ describe("app navigate contract", () => {
           );
           expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
           expect(String((result as { message?: string }).message)).toContain(
-            "refused the navigate fields: bad",
+            "refused the navigate fields: bad (errorCode: invalid_navigation)",
           );
         }),
       [],

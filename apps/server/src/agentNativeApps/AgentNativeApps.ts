@@ -8,7 +8,7 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   isTurnGrantApp,
-  TURN_GRANT_ALLOWLIST,
+  isTurnGrantTool,
   AppActionApprovalId,
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
@@ -190,6 +190,10 @@ export class AgentNativeApps extends Context.Service<
       { readonly instructions: string; readonly tools: ReadonlyArray<AgentNativeAppTool> },
       AgentNativeAppError
     >;
+    /** The last tool listing read for the app, if any; never fetches. */
+    readonly lastTools: (
+      entry: AgentNativeAppEntry,
+    ) => ReadonlyArray<AgentNativeAppTool> | undefined;
     readonly call: (
       entry: AgentNativeAppEntry,
       connection: AgentNativeAppConnection,
@@ -640,6 +644,7 @@ const make = Effect.gen(function* () {
       descriptions.set(entry.app, { at: now, value });
       return value;
     }),
+    lastTools: (entry) => descriptions.get(entry.app)?.value.tools,
     listActionApprovals: Effect.fn("AgentNativeApps.listActionApprovals")(
       function* (input, environmentId) {
         prune(yield* Clock.currentTimeMillis);
@@ -777,12 +782,10 @@ const make = Effect.gen(function* () {
         }
         const serialized = canonicalJson(resolvedArgs ?? {});
         const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
+        // Same listing the turn grant was admitted from; a missing one falls back like prepare does.
         const hostedReview =
           isTurnGrantApp(entry.app, entry.url) &&
-          TURN_GRANT_ALLOWLIST.some(
-            (policy) =>
-              policy.app === entry.app && policy.tools.some((allowed) => allowed === tool),
-          );
+          isTurnGrantTool(entry.app, tool, descriptions.get(entry.app)?.value.tools);
         const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
         if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
