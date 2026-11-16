@@ -177,6 +177,16 @@ export const PreviewForwardedShortcut = Schema.Struct({
 });
 export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 
+// An app page keeps its own keys; only these chords act on the shell around it and are taken from the page.
+export const WORKSPACE_APP_SHELL_COMMANDS = [
+  "workspaceApp.toggleChat",
+  "chat.new",
+  "sidebar.toggle",
+  "commandPalette.toggle",
+  "workspace.focusNext",
+  "workspace.focusPrevious",
+] as const satisfies ReadonlyArray<KeybindingCommand>;
+
 const KeybindingWhenNodeRef = Schema.suspend(
   (): Schema.Codec<KeybindingWhenNode> => KeybindingWhenNode,
 );

@@ -55,6 +55,7 @@ import { chatPaneWidth, chatPaneWidthKey, CHAT_PANE_DEFAULT_WIDTH } from "./chat
 import "./workspaceLayout.css";
 
 import { workspaceAppEntries, subscribeWorkspaceApps } from "./useWorkspaceAppEntries";
+import { createChromeClickArm, keepAppKeyboardFocus } from "./workspaceAppFocus.logic";
 import { useWorkspaceAppSurfaceVisibility } from "./workspaceAppSurfaceVisibility";
 import {
   useWorkspaceAppUiCapability,
@@ -1641,6 +1642,49 @@ export function selectedWorkspaceAppKey(): string | null {
   return selected ? shellAppKey(selected) : null;
 }
 
+function afterPaint(run: () => void): () => void {
+  let second = 0;
+  const first = requestAnimationFrame(() => {
+    second = requestAnimationFrame(run);
+  });
+  return () => {
+    cancelAnimationFrame(first);
+    cancelAnimationFrame(second);
+  };
+}
+
+function after(run: () => void, ms: number): () => void {
+  const id = window.setTimeout(run, ms);
+  return () => window.clearTimeout(id);
+}
+
+const chromeClickArm = createChromeClickArm(after);
+
+/** Whether an app pane is on screen, so keyboard focus belongs to its webview rather than the shell. */
+export function workspaceAppHoldsKeyboard(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    document.querySelector("[data-workspace-app]:not([inert]) webview") !== null
+  );
+}
+
+function useWorkspaceAppKeyboardFocus(
+  guestRef: React.RefObject<HTMLElement | null>,
+  partition: string | undefined,
+  shown: boolean,
+) {
+  useEffect(() => {
+    const guest = guestRef.current;
+    if (!guest || !partition || !shown) return;
+    return keepAppKeyboardFocus(guest, {
+      doc: document,
+      win: window,
+      afterPaint,
+      arm: chromeClickArm,
+    });
+  }, [guestRef, partition, shown]);
+}
+
 function useRegisterGuest(
   entry: ShellAppEntry,
   guestRef: React.RefObject<HTMLElement | null>,
@@ -1790,6 +1834,7 @@ export function WorkspaceAppSurface({
   useRegisterGuest(entry, guestRef, current?.partition);
   useWorkspaceAppUiCapability(entry.url, guestRef, current?.partition, active && visible);
   useWorkspaceAppSurfaceVisibility(guestRef, current?.partition, active && visible);
+  useWorkspaceAppKeyboardFocus(guestRef, current?.partition, active && visible);
   useLayoutEffect(() => {
     const guest = guestRef.current as
       | (HTMLElement & {
@@ -2144,6 +2189,7 @@ export function WorkspaceAppSurface({
               <button
                 type="button"
                 aria-label={modeLabel}
+                data-opens-chat={mode === "fullPage" ? "" : undefined}
                 onClick={openThisAppChat}
                 className={headerButton}
               >
