@@ -465,12 +465,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     }
     const changed = (_event: Electron.Event, cookie: Electron.Cookie) => {
       if (!cookie.httpOnly) return;
-      if (origin === meetingOrigin && background.get(origin) === session) {
-        bindingEpoch++;
-        meetingHost?.invalidate();
-        menuSession?.invalidate();
+      // Every app on the shared origin rolls httpOnly cookies; only an identity change may end a recording,
+      // and refresh() revokes exactly then.
+      if (origin === meetingOrigin && background.get(origin) === session)
         void menuSession?.refresh().catch(report);
-      }
       if (origin === voiceOrigin) {
         void closeVoiceSetup().catch(reportVoice);
       }
@@ -1044,6 +1042,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     captureStatuses().microphone === "granted" && captureStatuses()["system-audio"] === "granted";
   meeting = bootMeetingDesktopElectron({
     log: logMeeting,
+    // A call's end does not stop a recording; without these, the microphone records until someone stops it.
+    inactivityTimeouts: () => ({ warningMs: 10 * 60_000, autoStopMs: 15 * 60_000 }),
     // Notice times read the way the rest of the app reads them (app locale, not the process locale).
     locale: () => {
       try {
