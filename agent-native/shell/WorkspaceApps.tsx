@@ -34,6 +34,13 @@ import {
   workspaceAppLocationMatches,
 } from "@t3tools/contracts";
 import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
+import {
+  MAIL_PANE_FALLBACK,
+  WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_PARTIAL_NOTE,
+  judgeWorkspaceAppRead,
+  workspaceAppContentRendered,
+} from "./workspaceAppPaneRead";
 import type {
   WorkspaceAppPaneInput,
   WorkspaceAppPaneResult,
@@ -455,6 +462,46 @@ function setCacheError(message: string | null) {
   if (cacheError === message) return;
   cacheError = message;
   notify();
+}
+// The banner for a pane read that found nothing to show. Unlike other errors it describes a
+// page that may still be loading, so it clears itself once the guest renders content.
+let paneReadError: string | null = null;
+function reportPaneReadError(message: string) {
+  paneReadError = message;
+  setCacheError(message);
+}
+export function clearWorkspaceAppPaneError(): void {
+  const message = paneReadError;
+  paneReadError = null;
+  if (message !== null && cacheError === message) setCacheError(null);
+}
+type PaneErrorGuest = { executeJavaScript?: (code: string) => Promise<unknown> };
+/** Clears the pane-read banner when the guest now shows real content. */
+export async function clearWorkspaceAppPaneErrorIfRendered(
+  guest: PaneErrorGuest,
+  baseUrl: string,
+): Promise<void> {
+  const message = paneReadError;
+  if (message === null || !guest.executeJavaScript) return;
+  try {
+    const current = (await guest.executeJavaScript(
+      `(${workspaceAppScreen.toString()})(${JSON.stringify(baseUrl)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
+    )) as ReturnType<typeof workspaceAppScreen>;
+    if (paneReadError === message && workspaceAppContentRendered(current))
+      clearWorkspaceAppPaneError();
+  } catch {
+    // The guest is gone or not attached yet; the next load event checks again.
+  }
+}
+/** Event-driven: resolves the banner when the page that missed its read finishes rendering. */
+function clearPaneErrorWhenRendered(guest: PaneErrorGuest, baseUrl: string) {
+  if (!guest.executeJavaScript) return;
+  void guest
+    .executeJavaScript(
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(baseUrl)}, ${WORKSPACE_APP_SCREEN_LIMIT}), undefined, 30000)`,
+    )
+    .then(() => clearWorkspaceAppPaneErrorIfRendered(guest, baseUrl))
+    .catch(() => {});
 }
 function setSelected(entry: ShellAppEntry | null, persistSelection = true) {
   const changed = selected !== entry;
@@ -1207,7 +1254,13 @@ export async function readWorkspaceAppPane(
   const fail = (
     code: "pane_not_available" | "navigation_failed" | "sign_in_required" | "invalid_request",
     message: string,
-  ): WorkspaceAppPaneResult => ({ app: input.app, status: "error", code, message });
+  ): WorkspaceAppPaneResult => ({
+    app: input.app,
+    status: "error",
+    code,
+    message:
+      code === "navigation_failed" && input.app === "mail" ? message + MAIL_PANE_FALLBACK : message,
+  });
   if (input.path !== undefined) appNavigationRequest += 1;
   if (!entry || !desktopNative())
     return fail(
@@ -1286,9 +1339,9 @@ export async function readWorkspaceAppPane(
     guest.executeJavaScript!(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
     ) as Promise<ReturnType<typeof workspaceAppScreen>>;
-  const settle = (previousContent?: string) =>
+  const settle = (previousContent?: string, timeoutMs?: number) =>
     guest.executeJavaScript!(
-      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)})`,
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(timeoutMs)})`,
     );
   try {
     await guest.executeJavaScript(
@@ -1374,6 +1427,35 @@ export async function readWorkspaceAppPane(
       await settle();
       current = await snapshot();
     }
+    // A slow or throttled page is still loading, not failed: wait for content within a bounded budget.
+    const loadDeadline = performance.now() + WORKSPACE_APP_LOAD_WAIT_MS;
+    const judge = () =>
+      judgeWorkspaceAppRead(current, {
+        selected: selectedWorkspaceAppKey() === shellAppKey(entry),
+        locationMatches:
+          input.path === undefined || workspaceAppLocationMatches(target, current.url),
+        expired: performance.now() >= loadDeadline,
+      });
+    let verdict = judge();
+    while (
+      verdict === "wait" &&
+      !current.signIn &&
+      !(input.path !== undefined && current.conversationUnavailable)
+    ) {
+      const mismatched =
+        input.path !== undefined && !workspaceAppLocationMatches(target, current.url);
+      await settle(
+        mismatched ? current.contentKey : undefined,
+        Math.max(1, loadDeadline - performance.now()),
+      );
+      current = await snapshot();
+      verdict = judge();
+    }
+    if (current.signIn)
+      return fail(
+        "sign_in_required",
+        "The visible app requires sign-in. No credentials were entered.",
+      );
     if (input.path !== undefined && current.conversationUnavailable) {
       reportWorkspaceAppError(
         "The app could not load the selected conversation. Retry when its provider is available.",
@@ -1383,30 +1465,32 @@ export async function readWorkspaceAppPane(
         "The selected conversation did not load. The visible pane shows the app's provider error; retry when available.",
       );
     }
-    if (
-      current.screen.length < 60 ||
-      selectedWorkspaceAppKey() !== shellAppKey(entry) ||
-      (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) ||
-      current.busy
-    ) {
-      reportWorkspaceAppError("The requested app page did not finish rendering. Retry opening it.");
+    if (verdict !== "ready" && verdict !== "partial") {
+      reportPaneReadError("The requested app page did not finish rendering. Retry opening it.");
+      clearPaneErrorWhenRendered(guest, entry.url);
       return fail(
         "navigation_failed",
         "The requested page did not render in the visible pane. Retry opening it.",
       );
     }
+    clearWorkspaceAppPaneError();
+    const notes = [
+      current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
+      verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
+    ].filter((note) => note !== null);
     return {
       app: input.app,
       url: current.url,
       title: current.title,
       screen: current.screen,
-      ...(current.truncated && input.app === "calendar" ? { note: CALENDAR_TRUNCATED_NOTE } : {}),
+      ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
       context: (await guest.executeJavaScript(
         `(${workspaceAppContext.toString()})()`,
       )) as ReturnType<typeof workspaceAppContext>,
     };
   } catch {
-    reportWorkspaceAppError("The app could not be read. Retry opening it.");
+    reportPaneReadError("The app could not be read. Retry opening it.");
+    clearPaneErrorWhenRendered(guest, entry.url);
     return fail("navigation_failed", "The visible app could not be read. Retry opening it.");
   }
 }
@@ -1821,6 +1905,7 @@ export function WorkspaceAppSurface({
     const ready = () => {
       documentLoaded = true;
       startProbe();
+      void clearWorkspaceAppPaneErrorIfRendered(guest as PaneErrorGuest, entry.url);
     };
     resumePaintProbe.current = () => {
       if (documentLoaded) startProbe();

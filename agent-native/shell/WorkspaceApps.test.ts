@@ -14,6 +14,7 @@ import {
   shellAppKey,
   type ShellAppEntry,
 } from "./appProfile";
+import { judgeWorkspaceAppRead } from "./workspaceAppPaneRead";
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -1284,3 +1285,101 @@ it.each([undefined, "/day/2026/11/16"])(
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   },
 );
+
+describe("slow app pages", () => {
+  const rows = "Inbox | Steve, Weekly sync, 9:00 AM | Billing, Invoice due, 8:15 AM | Docs, Review";
+  const ok = { selected: true, locationMatches: true };
+
+  it.each([
+    ["content, idle", rows, false, ok, false, "ready"],
+    ["empty shell before the budget", "", false, ok, false, "wait"],
+    ["busy with rows before the budget", rows, true, ok, false, "wait"],
+    ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
+    ["busy with rows at the budget", rows, true, ok, true, "partial"],
+    ["nothing rendered at the budget", "Loading", true, ok, true, "failed"],
+    ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
+    ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
+  ] as const)("judges a read: %s", (_name, screen, busy, state, expired, verdict) => {
+    expect(judgeWorkspaceAppRead({ screen, busy }, { ...state, expired })).toBe(verdict);
+  });
+
+  async function slowMail(screenAt: (elapsedMs: number) => { screen: string; busy: boolean }) {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let elapsed = 0;
+    vi.stubGlobal("performance", { now: () => elapsed });
+    const guest = {
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      getURL: () => `${entry.url}/home`,
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("function waitForWorkspaceAppScreen")) {
+          elapsed += 3000;
+          return;
+        }
+        if (script.includes("function workspaceAppScreen"))
+          return {
+            url: `${entry.url}/home`,
+            title: "Mail",
+            ...screenAt(elapsed),
+            contentKey: screenAt(elapsed).screen,
+            pendingRequests: 0,
+            signIn: false,
+            conversationUnavailable: false,
+          };
+        return {};
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    return { app, entry, guest, advance: (ms: number) => (elapsed += ms) };
+  }
+
+  it("waits out a slow page and returns its rows without a banner", async () => {
+    const { app, entry } = await slowMail((elapsed) =>
+      elapsed < 5000 ? { screen: "", busy: false } : { screen: rows, busy: false },
+    );
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ screen: rows });
+    expect(result).not.toHaveProperty("status", "error");
+    expect(result).not.toHaveProperty("note");
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+
+  it("returns visible rows that are still busy as partial, not failed", async () => {
+    const { app, entry } = await slowMail(() => ({ screen: rows, busy: true }));
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({
+      screen: rows,
+      note: "The page is still loading; this may be partial.",
+    });
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+
+  it("fails a page that never renders, points Mail at its read tools, and clears the banner once rows render", async () => {
+    let rendered = false;
+    const { app, entry, guest } = await slowMail(() =>
+      rendered ? { screen: rows, busy: false } : { screen: "", busy: false },
+    );
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+    expect((result as { message: string }).message).toContain("Pane not rendered yet");
+    expect((result as { message: string }).message).toContain("list-mail-for-chat");
+    expect(app.useWorkspaceAppError()).toContain("did not finish rendering");
+    await app.clearWorkspaceAppPaneErrorIfRendered(guest, entry.url);
+    expect(app.useWorkspaceAppError()).not.toBeNull();
+    rendered = true;
+    await app.clearWorkspaceAppPaneErrorIfRendered(guest, entry.url);
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+});
