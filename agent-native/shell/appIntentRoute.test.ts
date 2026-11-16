@@ -209,9 +209,7 @@ describe("withDispatchApproval", () => {
       { status: "failed", reason: "x", approvalUrl: "https://labs.example.test/x" },
     ] as const) {
       const call = vi.fn(async () => result);
-      await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(
-        result,
-      );
+      await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(result);
       expect(call).toHaveBeenCalledTimes(1);
     }
     expect(approve).not.toHaveBeenCalled();
