@@ -1,4 +1,5 @@
-import { LayoutGrid } from "lucide-react";
+import { ChevronDown, LayoutGrid } from "lucide-react";
+import { useId } from "react";
 
 import { AppIcon } from "./AppIcon";
 
@@ -8,21 +9,48 @@ export interface AppCatalogProps {
   readonly entries: ReadonlyArray<ShellAppEntry>;
   readonly onOpen: (entry: ShellAppEntry) => void;
   readonly selectedKey?: string | null;
+  readonly collapsed?: boolean;
+  readonly onCollapsedChange?: (collapsed: boolean) => void;
   readonly className?: string;
 }
 
-export function AppCatalog({ entries, onOpen, selectedKey, className }: AppCatalogProps) {
+export function AppCatalog({
+  entries,
+  onOpen,
+  selectedKey,
+  collapsed = false,
+  onCollapsedChange,
+  className,
+}: AppCatalogProps) {
+  const listId = useId();
   if (entries.length === 0) return null;
   return (
     <div
-      className={["flex flex-col gap-px px-2", className].filter(Boolean).join(" ")}
+      className={["flex min-h-0 flex-col gap-px px-2 pb-1", className].filter(Boolean).join(" ")}
       data-slot="app-catalog"
     >
-      <div className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-2xs font-medium tracking-wide text-sidebar-muted-foreground uppercase">
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-controls={listId}
+        onClick={() => onCollapsedChange?.(!collapsed)}
+        className="flex w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 pt-2 pb-1 text-left text-2xs font-medium tracking-wide text-sidebar-muted-foreground uppercase hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
         <LayoutGrid aria-hidden="true" className="size-3" />
-        <span>Apps</span>
-      </div>
-      <ul className="flex flex-col gap-px" role="list">
+        <span className="flex-1">Apps</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={["size-3 shrink-0", collapsed ? "-rotate-90" : null].filter(Boolean).join(" ")}
+        />
+      </button>
+      <ul
+        id={listId}
+        className={[
+          "max-h-[35vh] min-h-0 flex-col gap-px overflow-y-auto overscroll-contain",
+          collapsed ? "hidden" : "flex",
+        ].join(" ")}
+        role="list"
+      >
         {entries.map((entry) => {
           const isSelected = selectedKey === shellAppKey(entry);
           return (

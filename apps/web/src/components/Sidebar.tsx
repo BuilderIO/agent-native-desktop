@@ -998,6 +998,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
+  const appsSectionCollapsed = useUiStateStore((store) => store.appsSectionCollapsed);
+  const setAppsSectionCollapsed = useUiStateStore((store) => store.setAppsSectionCollapsed);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
@@ -3658,14 +3660,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </TooltipProvider>
           ) : null}
         </SidebarGroup>
-        {/* Full width now, as the sidebar list does, but never rewriting the layout the person saved for
-            their next launch: the chat column they left closed must stay closed, and a click here must not decide it. */}
-        <AppCatalog
-          entries={shellAppEntries}
-          onOpen={(entry) => void openWorkspaceApp(entry, "fullPage", { persist: false })}
-          selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
-        />
       </SidebarContent>
+      {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. Full width,
+          and it never rewrites the layout the person saved for their next launch: the chat column they left
+          closed must stay closed, and a click here must not decide it. */}
+      <AppCatalog
+        className="shrink-0"
+        entries={shellAppEntries}
+        onOpen={(entry) => void openWorkspaceApp(entry, "fullPage", { persist: false })}
+        selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
+        collapsed={appsSectionCollapsed}
+        onCollapsedChange={setAppsSectionCollapsed}
+      />
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );
