@@ -392,7 +392,8 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
     // No listing, or one without any marks, keeps the old behavior for a release.
     for (const unmarked of [undefined, [mark("manage-gmail-draft")]])
       expect(isTurnGrantTool("mail", "manage-gmail-draft", unmarked)).toBe(true);
-    expect(isTurnGrantTool("mail", "list-mail-for-chat", undefined)).toBe(false);
+    expect(isTurnGrantTool("mail", "list-mail-for-chat", undefined)).toBe(true);
+    expect(isTurnGrantTool("mail", "list-inbox-threads", undefined)).toBe(false);
   });
   it.effect.each(
     (

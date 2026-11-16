@@ -18,6 +18,7 @@ const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
     "send-gmail-message",
     "get-mail-split-config",
     "read-mail-thread",
+    "list-mail-for-chat",
     "update-mail-split-config",
   ],
 };
