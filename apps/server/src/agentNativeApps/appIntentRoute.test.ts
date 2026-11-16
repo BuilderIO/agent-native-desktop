@@ -1,7 +1,8 @@
+import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { AgentNativeAppError } from "./AgentNativeAppClient.ts";
-import { routeResultFromCall, routeResultFromError } from "./appIntentRoute.ts";
+import { routeActionArgs, routeResultFromCall, routeResultFromError } from "./appIntentRoute.ts";
 
 describe("routeResultFromCall", () => {
   it.each([
@@ -60,6 +61,21 @@ describe("routeResultFromError", () => {
     expect(routeResultFromError(new AgentNativeAppError({ kind, message }))).toEqual({
       status,
       reason,
+    });
+  });
+});
+
+describe("routeActionArgs", () => {
+  it("sends the request as the hosted action's `text` field", () => {
+    expect(
+      routeActionArgs({
+        threadId: ThreadId.make("thread"),
+        message: "any urgent emails?",
+        openApp: "calendar",
+      }),
+    ).toEqual({
+      text: "any urgent emails?",
+      openApp: "calendar",
     });
   });
 });

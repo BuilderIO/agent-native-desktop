@@ -1,4 +1,4 @@
-import { AppIntentRouteResult } from "@t3tools/contracts";
+import { AppIntentRouteResult, type AppIntentRouteInput } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -8,6 +8,13 @@ import type { AgentNativeAppError, AppToolCallResult } from "./AgentNativeAppCli
 export const ROUTE_ACTION = "route-app-intent";
 /** The route runs beside the agent turn, so a slow answer is dropped rather than waited for. */
 export const ROUTE_TIMEOUT_MS = 4_000;
+
+// The hosted action names the request `text`; any other key fails its input schema.
+export const routeActionArgs = (input: AppIntentRouteInput) => ({
+  text: input.message,
+  ...(input.openApp === undefined ? {} : { openApp: input.openApp }),
+  ...(input.previousTurn === undefined ? {} : { previousTurn: input.previousTurn }),
+});
 
 const decodeResult = Schema.decodeUnknownOption(AppIntentRouteResult);
 

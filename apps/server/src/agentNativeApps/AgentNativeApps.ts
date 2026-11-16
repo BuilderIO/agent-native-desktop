@@ -52,6 +52,7 @@ import {
 import {
   ROUTE_ACTION,
   ROUTE_TIMEOUT_MS,
+  routeActionArgs,
   routeResultFromCall,
   routeResultFromError,
 } from "./appIntentRoute.ts";
@@ -431,11 +432,7 @@ const make = Effect.gen(function* () {
           callAppTool(
             connection.value,
             ROUTE_ACTION,
-            {
-              message: input.message,
-              ...(input.openApp === undefined ? {} : { openApp: input.openApp }),
-              ...(input.previousTurn === undefined ? {} : { previousTurn: input.previousTurn }),
-            },
+            routeActionArgs(input),
             fetch,
             AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
           ),
