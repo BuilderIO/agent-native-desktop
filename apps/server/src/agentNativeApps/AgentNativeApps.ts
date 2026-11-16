@@ -2,6 +2,7 @@ import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  LABS_ORIGIN,
   resolveWorkspaceApps,
 } from "@agent-native/shell/appProfile";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -12,6 +13,8 @@ import {
   AppActionApprovalError,
   type AppActionApprovalDecisionInput,
   type AppActionApprovalListInput,
+  type AppIntentRouteInput,
+  type AppIntentRouteResult,
   type PendingAppActionApproval,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -46,6 +49,12 @@ import {
   type DeviceAuthorization,
 } from "./AgentNativeAppClient.ts";
 
+import {
+  ROUTE_ACTION,
+  ROUTE_TIMEOUT_MS,
+  routeResultFromCall,
+  routeResultFromError,
+} from "./appIntentRoute.ts";
 import type { TurnGrant } from "./TurnGrants.ts";
 
 export interface AgentNativeAppEntry {
@@ -182,6 +191,8 @@ export class AgentNativeApps extends Context.Service<
       args: unknown,
       caller: AppActionCaller,
     ) => Effect.Effect<GatedAppToolCallResult, AgentNativeAppError>;
+    /** Asks hosted Dispatch which app a message means; never starts a sign-in and never throws. */
+    readonly routeIntent: (input: AppIntentRouteInput) => Effect.Effect<AppIntentRouteResult>;
     readonly listActionApprovals: (
       input: AppActionApprovalListInput,
       environmentId: string,
@@ -333,6 +344,130 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // Hidden from `list()`: the agent never sees Dispatch as an app, only the routing call reaches it.
+  const dispatchUrl = overrides.get("dispatch") ?? `${LABS_ORIGIN}/dispatch`;
+  const dispatchEntry: AgentNativeAppEntry = {
+    app: "dispatch",
+    name: "Dispatch",
+    url: dispatchUrl,
+    profileId: "dispatch",
+    mcpUrl: mcpUrlFor(dispatchUrl),
+  };
+  // What this thread's route said and what the agent then did, so one log line can compare them.
+  interface ThreadRoute {
+    routed: string | undefined;
+    outcome: string;
+    latencyMs: number | undefined;
+    calls: number;
+    callMs: number;
+    used: string | undefined;
+  }
+  const threadRoutes = new Map<string, ThreadRoute>();
+  const MAX_TRACKED_THREADS = 200;
+  const threadRoute = (threadId: string): ThreadRoute => {
+    let route = threadRoutes.get(threadId);
+    if (route === undefined) {
+      if (threadRoutes.size >= MAX_TRACKED_THREADS)
+        threadRoutes.delete(threadRoutes.keys().next().value!);
+      route = {
+        routed: undefined,
+        outcome: "unrouted",
+        latencyMs: undefined,
+        calls: 0,
+        callMs: 0,
+        used: undefined,
+      };
+      threadRoutes.set(threadId, route);
+    }
+    return route;
+  };
+  const routeField = (route: ThreadRoute | undefined) => route?.routed ?? "unrouted";
+  const recordCall = Effect.fn("AgentNativeApps.recordCall")(function* (
+    started: number,
+    entry: AgentNativeAppEntry,
+    tool: string,
+    threadId: ThreadId | undefined,
+  ) {
+    const durationMs = (yield* Clock.currentTimeMillis) - started;
+    const route = threadId === undefined ? undefined : threadRoute(threadId);
+    if (route !== undefined) {
+      route.calls += 1;
+      route.callMs += durationMs;
+      route.used ??= entry.app;
+    }
+    const fields = {
+      "app_routing.thread_id": threadId ?? "none",
+      "app_routing.app": entry.app,
+      "app_routing.tool": tool,
+      "app_routing.duration_ms": durationMs,
+      "app_routing.calls": route?.calls ?? 1,
+      "app_routing.total_ms": route?.callMs ?? durationMs,
+      "app_routing.route": routeField(route),
+      "app_routing.route_outcome": route?.outcome ?? "unrouted",
+      "app_routing.used": route?.used ?? entry.app,
+    };
+    yield* Effect.annotateCurrentSpan(fields);
+    yield* Effect.logInfo("app_routing.tool_call").pipe(Effect.annotateLogs(fields));
+  });
+  const routeIntent = Effect.fn("AgentNativeApps.routeIntent")(function* (
+    input: AppIntentRouteInput,
+  ) {
+    const started = yield* Clock.currentTimeMillis;
+    const connection = yield* store
+      .get(secretName(dispatchEntry.app))
+      .pipe(
+        Effect.map(
+          Option.flatMap((value) =>
+            decodeStoredConnection(decoder.decode(value)).pipe(
+              Option.filter((stored) => stored.mcpUrl === dispatchEntry.mcpUrl),
+            ),
+          ),
+        ),
+        Effect.orElseSucceed(Option.none),
+      );
+    const result: AppIntentRouteResult = Option.isNone(connection)
+      ? { status: "not_configured", reason: "dispatch_not_connected" }
+      : yield* withConnection(dispatchEntry, (signal) =>
+          callAppTool(
+            connection.value,
+            ROUTE_ACTION,
+            {
+              message: input.message,
+              ...(input.openApp === undefined ? {} : { openApp: input.openApp }),
+              ...(input.previousTurn === undefined ? {} : { previousTurn: input.previousTurn }),
+            },
+            fetch,
+            AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
+          ),
+        ).pipe(
+          Effect.map(routeResultFromCall),
+          Effect.catch((error) => Effect.succeed(routeResultFromError(error))),
+        );
+    const latencyMs = (yield* Clock.currentTimeMillis) - started;
+    const route = threadRoute(input.threadId);
+    route.routed = result.status === "ok" ? result.app : undefined;
+    route.outcome = result.status;
+    route.latencyMs = latencyMs;
+    route.calls = 0;
+    route.callMs = 0;
+    route.used = undefined;
+    const fields = {
+      "app_routing.thread_id": input.threadId,
+      "app_routing.route": routeField(route),
+      "app_routing.route_outcome": result.status,
+      "app_routing.route_latency_ms": latencyMs,
+      ...(result.status === "ok"
+        ? {
+            "app_routing.route_cached": result.cached ?? false,
+            "app_routing.route_model": result.model ?? "unknown",
+          }
+        : { "app_routing.route_reason": result.reason }),
+    };
+    yield* Effect.annotateCurrentSpan(fields);
+    yield* Effect.logInfo("app_routing.route").pipe(Effect.annotateLogs(fields));
+    return result;
+  });
+
   const awaitApproval = Effect.fn("AgentNativeApps.awaitApproval")(function* (
     entry: AgentNativeAppEntry,
     approval: PendingApproval,
@@ -421,7 +556,15 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         paneContexts.get("calendar")?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
-      return `${date}\n${context.text}`;
+      const guide = `${date}\n${context.text}`;
+      yield* Effect.logInfo("app_routing.context").pipe(
+        Effect.annotateLogs({
+          "app_routing.thread_id": scope,
+          "app_routing.context_kind": "guide",
+          "app_routing.context_bytes": encoder.encode(guide).byteLength,
+        }),
+      );
+      return guide;
     }),
     list: () => entries,
     find: (app) => {
@@ -564,178 +707,186 @@ const make = Effect.gen(function* () {
         yield* refreshApprovalState(input.threadId);
       },
     ),
-    call: Effect.fn("AgentNativeApps.call")(function* (entry, connection, tool, args, caller) {
-      const nextId = yield* random.uuidV4().pipe(Effect.orDie);
-      const now = yield* Clock.currentTimeMillis;
-      prune(now);
-      let resolvedArgs = args;
-      if (entry.app === "calendar" && tool === "manage-event" && Predicate.isObject(args)) {
-        const ownTarget =
-          args.calendarId === WORKSPACE_OWN_CALENDAR ||
-          (args.operation === "create" && args.calendarId === undefined);
-        if (ownTarget || (typeof args.calendarId === "string" && args.calendarId.includes("@")))
-          yield* resolveOwnCalendar(entry, caller);
-        const ownCalendar = paneContexts.get(entry.app);
-        if (
-          ownTarget ||
-          (typeof args.calendarId === "string" &&
-            args.calendarId.trim().toLowerCase() ===
-              ownCalendar?.accountEmail?.trim().toLowerCase())
-        ) {
-          const calendarId = ownCalendar?.calendarId;
-          if (!calendarId)
-            return yield* new AgentNativeAppError({
-              kind: "unavailable",
-              message: "The signed-in Calendar guest could not resolve your own calendar.",
-            });
-          resolvedArgs = { ...args, calendarId };
+    routeIntent,
+    call: Effect.fn("AgentNativeApps.call")(
+      function* (entry, connection, tool, args, caller) {
+        const nextId = yield* random.uuidV4().pipe(Effect.orDie);
+        const now = yield* Clock.currentTimeMillis;
+        prune(now);
+        let resolvedArgs = args;
+        if (entry.app === "calendar" && tool === "manage-event" && Predicate.isObject(args)) {
+          const ownTarget =
+            args.calendarId === WORKSPACE_OWN_CALENDAR ||
+            (args.operation === "create" && args.calendarId === undefined);
+          if (ownTarget || (typeof args.calendarId === "string" && args.calendarId.includes("@")))
+            yield* resolveOwnCalendar(entry, caller);
+          const ownCalendar = paneContexts.get(entry.app);
+          if (
+            ownTarget ||
+            (typeof args.calendarId === "string" &&
+              args.calendarId.trim().toLowerCase() ===
+                ownCalendar?.accountEmail?.trim().toLowerCase())
+          ) {
+            const calendarId = ownCalendar?.calendarId;
+            if (!calendarId)
+              return yield* new AgentNativeAppError({
+                kind: "unavailable",
+                message: "The signed-in Calendar guest could not resolve your own calendar.",
+              });
+            resolvedArgs = { ...args, calendarId };
+          }
         }
-      }
-      const serialized = canonicalJson(resolvedArgs ?? {});
-      const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
-      const hostedReview =
-        isTurnGrantApp(entry.app, entry.url) &&
-        TURN_GRANT_ALLOWLIST.some(
-          (policy) => policy.app === entry.app && policy.tools.some((allowed) => allowed === tool),
-        );
-      const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
-      if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
-        return yield* new AgentNativeAppError({
-          kind: "arguments_too_large",
-          message: "App actions requiring approval must have arguments of 64 KiB or less.",
-        });
-      const key = canonicalJson([
-        caller.environmentId,
-        caller.threadId,
-        caller.requestNamespace,
-        caller.providerInstanceId,
-        entry.app,
-        connection.mcpUrl,
-        tool,
-        snapshot,
-      ]);
-      let approval = actionApprovals.get(key);
-      if (gated) {
-        if (approval?.state === "inFlight")
+        const serialized = canonicalJson(resolvedArgs ?? {});
+        const snapshot = yield* decodeJson(serialized).pipe(Effect.orDie);
+        const hostedReview =
+          isTurnGrantApp(entry.app, entry.url) &&
+          TURN_GRANT_ALLOWLIST.some(
+            (policy) =>
+              policy.app === entry.app && policy.tools.some((allowed) => allowed === tool),
+          );
+        const gated = !hostedReview && appActionAsksThePerson(tool, snapshot);
+        if (gated && encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES)
           return yield* new AgentNativeAppError({
-            kind: "unavailable",
-            message: "This approved call is already running.",
+            kind: "arguments_too_large",
+            message: "App actions requiring approval must have arguments of 64 KiB or less.",
           });
-        if (approval === undefined || approval.state === "used") {
-          if (actionApprovals.size >= MAX_APPROVALS)
-            return yield* new AgentNativeAppError({
-              kind: "unavailable",
-              message: "Too many app approvals. Try again after pending requests expire.",
-            });
-          approval = {
-            environmentId: caller.environmentId,
-            id: AppActionApprovalId.make(nextId),
-            app: entry.app,
-            tool,
-            threadId: caller.threadId,
-            arguments: snapshot,
-            expiresAt: now + ACTION_APPROVAL_TTL_MS,
-            state: "pending",
-          };
-          actionApprovals.set(key, approval);
-          yield* refreshApprovalState(caller.threadId);
-        }
-        if (approval.state === "pending")
-          return {
-            isError: false,
-            text: "Approval needed",
-            actionApproval: {
-              id: approval.id,
-              expiresAt: approval.expiresAt,
-              arguments: approval.arguments,
-            },
-          };
-        approval.state = "inFlight";
-      }
-      const grant = gated ? approval : undefined;
-      const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
-      const context = yield* Effect.context<never>();
-      return yield* withConnection(entry, (signal) =>
-        callAppTool(
-          connection,
+        const key = canonicalJson([
+          caller.environmentId,
+          caller.threadId,
+          caller.requestNamespace,
+          caller.providerInstanceId,
+          entry.app,
+          connection.mcpUrl,
           tool,
           snapshot,
-          fetch,
-          signal,
-          turnGrant?.id,
-          turnGrant === undefined
-            ? undefined
-            : () => Effect.runPromiseWith(context)(turnGrant.isValid),
-        ),
-      ).pipe(
-        Effect.flatMap((result) =>
-          Effect.gen(function* () {
-            if (result.approval !== undefined) {
-              const reviewChanged =
-                grant?.holdUrl !== undefined && grant.holdUrl !== result.approval.url;
-              const receivedAt = yield* Clock.currentTimeMillis;
-              prune(receivedAt);
-              const existing = appReviews.get(key);
-              if (
-                encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES ||
-                (existing === undefined && appReviews.size >= MAX_APPROVALS)
-              ) {
-                if (grant !== undefined) grant.state = "used";
-                return yield* new AgentNativeAppError({
-                  kind: "unavailable",
-                  message: "Too many app approvals or approval arguments exceed 64 KiB.",
-                });
-              }
-              const expiresAt = Math.min(
-                existing?.item.expiresAt ?? Infinity,
-                grant?.holdUrl === undefined ? Infinity : grant.expiresAt,
-                result.approval.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
-              );
-              const clearanceFailed = existing?.item.clearanceFailed === true;
-              const preCleared =
-                !isTurnGrantApp(entry.app, entry.url) &&
-                turnGrant === undefined &&
-                (!gated || grant !== undefined) &&
-                !reviewChanged &&
-                !clearanceFailed;
-              appReviews.set(key, {
-                environmentId: caller.environmentId,
-                threadId: caller.threadId,
-                item: {
-                  id:
-                    existing?.item.url === result.approval.url
-                      ? existing.item.id
-                      : AppActionApprovalId.make(nextId),
-                  kind: "app_review",
-                  app: entry.app,
-                  tool,
-                  arguments: snapshot,
-                  url: result.approval.url,
-                  expiresAt,
-                  preCleared,
-                  ...(clearanceFailed ? { clearanceFailed: true } : {}),
-                },
+        ]);
+        let approval = actionApprovals.get(key);
+        if (gated) {
+          if (approval?.state === "inFlight")
+            return yield* new AgentNativeAppError({
+              kind: "unavailable",
+              message: "This approved call is already running.",
+            });
+          if (approval === undefined || approval.state === "used") {
+            if (actionApprovals.size >= MAX_APPROVALS)
+              return yield* new AgentNativeAppError({
+                kind: "unavailable",
+                message: "Too many app approvals. Try again after pending requests expire.",
               });
-              if (grant !== undefined) {
-                grant.holdUrl = result.approval.url;
-                grant.state = "appHeld";
-                grant.expiresAt = expiresAt;
+            approval = {
+              environmentId: caller.environmentId,
+              id: AppActionApprovalId.make(nextId),
+              app: entry.app,
+              tool,
+              threadId: caller.threadId,
+              arguments: snapshot,
+              expiresAt: now + ACTION_APPROVAL_TTL_MS,
+              state: "pending",
+            };
+            actionApprovals.set(key, approval);
+            yield* refreshApprovalState(caller.threadId);
+          }
+          if (approval.state === "pending")
+            return {
+              isError: false,
+              text: "Approval needed",
+              actionApproval: {
+                id: approval.id,
+                expiresAt: approval.expiresAt,
+                arguments: approval.arguments,
+              },
+            };
+          approval.state = "inFlight";
+        }
+        const grant = gated ? approval : undefined;
+        const turnGrant = caller.turnGrant === undefined ? undefined : yield* caller.turnGrant;
+        const context = yield* Effect.context<never>();
+        return yield* withConnection(entry, (signal) =>
+          callAppTool(
+            connection,
+            tool,
+            snapshot,
+            fetch,
+            signal,
+            turnGrant?.id,
+            turnGrant === undefined
+              ? undefined
+              : () => Effect.runPromiseWith(context)(turnGrant.isValid),
+          ),
+        ).pipe(
+          Effect.flatMap((result) =>
+            Effect.gen(function* () {
+              if (result.approval !== undefined) {
+                const reviewChanged =
+                  grant?.holdUrl !== undefined && grant.holdUrl !== result.approval.url;
+                const receivedAt = yield* Clock.currentTimeMillis;
+                prune(receivedAt);
+                const existing = appReviews.get(key);
+                if (
+                  encoder.encode(serialized).byteLength > MAX_APPROVAL_ARGUMENT_BYTES ||
+                  (existing === undefined && appReviews.size >= MAX_APPROVALS)
+                ) {
+                  if (grant !== undefined) grant.state = "used";
+                  return yield* new AgentNativeAppError({
+                    kind: "unavailable",
+                    message: "Too many app approvals or approval arguments exceed 64 KiB.",
+                  });
+                }
+                const expiresAt = Math.min(
+                  existing?.item.expiresAt ?? Infinity,
+                  grant?.holdUrl === undefined ? Infinity : grant.expiresAt,
+                  result.approval.expiresAt ?? receivedAt + ACTION_APPROVAL_TTL_MS,
+                );
+                const clearanceFailed = existing?.item.clearanceFailed === true;
+                const preCleared =
+                  !isTurnGrantApp(entry.app, entry.url) &&
+                  turnGrant === undefined &&
+                  (!gated || grant !== undefined) &&
+                  !reviewChanged &&
+                  !clearanceFailed;
+                appReviews.set(key, {
+                  environmentId: caller.environmentId,
+                  threadId: caller.threadId,
+                  item: {
+                    id:
+                      existing?.item.url === result.approval.url
+                        ? existing.item.id
+                        : AppActionApprovalId.make(nextId),
+                    kind: "app_review",
+                    app: entry.app,
+                    tool,
+                    arguments: snapshot,
+                    url: result.approval.url,
+                    expiresAt,
+                    preCleared,
+                    ...(clearanceFailed ? { clearanceFailed: true } : {}),
+                  },
+                });
+                if (grant !== undefined) {
+                  grant.holdUrl = result.approval.url;
+                  grant.state = "appHeld";
+                  grant.expiresAt = expiresAt;
+                }
+                return { ...result, preCleared };
               }
-              return { ...result, preCleared };
-            }
-            appReviews.delete(key);
-            if (grant !== undefined) grant.state = "used";
-            return result;
-          }),
+              appReviews.delete(key);
+              if (grant !== undefined) grant.state = "used";
+              return result;
+            }),
+          ),
+          Effect.onExit(() =>
+            Effect.sync(() => {
+              if (grant?.state === "inFlight") grant.state = "used";
+            }),
+          ),
+          Effect.ensuring(refreshApprovalState(caller.threadId)),
+        );
+      },
+      (effect, entry, _connection, tool, _args, caller) =>
+        Effect.flatMap(Clock.currentTimeMillis, (started) =>
+          effect.pipe(Effect.ensuring(recordCall(started, entry, tool, caller.threadId))),
         ),
-        Effect.onExit(() =>
-          Effect.sync(() => {
-            if (grant?.state === "inFlight") grant.state = "used";
-          }),
-        ),
-        Effect.ensuring(refreshApprovalState(caller.threadId)),
-      );
-    }),
+    ),
     markRead: (scope, entry, tool) => {
       const key = JSON.stringify([scope, entry.app, tool]);
       if (read.has(key)) return true;

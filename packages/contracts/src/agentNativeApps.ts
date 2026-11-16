@@ -179,3 +179,29 @@ export const WorkspaceAppPaneResult = Schema.Union([
   }),
 ]);
 export type WorkspaceAppPaneResult = typeof WorkspaceAppPaneResult.Type;
+
+/** Sent while the agent turn starts; the hosted route action reads only these three fields. */
+export const AppIntentRouteInput = Schema.Struct({
+  threadId: ThreadId,
+  message: Schema.String.check(Schema.isMaxLength(4000)),
+  openApp: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  previousTurn: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
+});
+export type AppIntentRouteInput = typeof AppIntentRouteInput.Type;
+
+/** `app` is an installed app id, or "none" when the message needs no app. */
+export const AppIntentRouteResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    app: Schema.String,
+    provider: Schema.optional(Schema.String),
+    model: Schema.optional(Schema.String),
+    cached: Schema.optional(Schema.Boolean),
+    latencyMs: Schema.optional(Schema.Number),
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["not_configured", "failed"]),
+    reason: Schema.String,
+  }),
+]);
+export type AppIntentRouteResult = typeof AppIntentRouteResult.Type;

@@ -221,6 +221,21 @@ const hasToolDetails = (tool: SearchTool): boolean =>
   tool.inputSchema !== null &&
   !Array.isArray(tool.inputSchema);
 
+const textEncoder = new TextEncoder();
+
+/** The tool list and guide are what the model reads before acting: log their size per call. */
+const loggedContextBytes = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tap((result) =>
+      Effect.logInfo("app_routing.context").pipe(
+        Effect.annotateLogs({
+          "app_routing.context_kind": "tool_list",
+          "app_routing.context_bytes": textEncoder.encode(JSON.stringify(result) ?? "").byteLength,
+        }),
+      ),
+    ),
+  );
+
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
@@ -354,66 +369,68 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     }),
   ),
   agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, query, tools }) =>
-    Effect.gen(function* () {
-      const state = yield* connected(app);
-      if (state.approval) return state.approval;
-      if (query !== undefined && query.trim().length > 0) {
-        const scope = yield* callerScope;
-        const { matches, catalogFallback } = yield* searchTools(
-          state.entry,
-          state.connection,
-          query,
-          state.caller,
-        ).pipe(
-          Effect.catchTags({
-            AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
-          }),
-        );
-        if (matches.length > 0 || catalogFallback) {
-          for (const tool of matches)
-            if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
-          return { status: "connected" as const, tools: matches };
+    loggedContextBytes(
+      Effect.gen(function* () {
+        const state = yield* connected(app);
+        if (state.approval) return state.approval;
+        if (query !== undefined && query.trim().length > 0) {
+          const scope = yield* callerScope;
+          const { matches, catalogFallback } = yield* searchTools(
+            state.entry,
+            state.connection,
+            query,
+            state.caller,
+          ).pipe(
+            Effect.catchTags({
+              AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
+            }),
+          );
+          if (matches.length > 0 || catalogFallback) {
+            for (const tool of matches)
+              if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
+            return { status: "connected" as const, tools: matches };
+          }
+          // The app found nothing: say so and hand back its closest candidates, never an empty list.
+          const fallback = yield* state.apps
+            .describe(state.entry, state.connection)
+            .pipe(Effect.mapError(failureFor(state.entry)));
+          return {
+            status: "connected" as const,
+            instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
+            tools: fallback.tools.map((tool) => ({
+              name: tool.name,
+              summary: summarizeDescription(tool.description),
+            })),
+          };
         }
-        // The app found nothing: say so and hand back its closest candidates, never an empty list.
-        const fallback = yield* state.apps
+        const described = yield* state.apps
           .describe(state.entry, state.connection)
           .pipe(Effect.mapError(failureFor(state.entry)));
+        if (tools === undefined || tools.length === 0)
+          return {
+            status: "connected" as const,
+            instructions: described.instructions,
+            tools: described.tools.map((tool) => ({
+              name: tool.name,
+              summary: summarizeDescription(tool.description),
+            })),
+          };
+        const wanted = new Set(tools);
+        const found = described.tools.filter((tool) => wanted.has(tool.name));
+        const scope = yield* callerScope;
+        for (const tool of found) state.apps.markRead(scope, state.entry, tool.name);
+        const unknownTools = tools.filter((name) => !found.some((tool) => tool.name === name));
         return {
           status: "connected" as const,
-          instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
-          tools: fallback.tools.map((tool) => ({
+          tools: found.map((tool) => ({
             name: tool.name,
-            summary: summarizeDescription(tool.description),
+            ...(tool.description === undefined ? {} : { description: tool.description }),
+            ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
           })),
+          ...(unknownTools.length === 0 ? {} : { unknownTools }),
         };
-      }
-      const described = yield* state.apps
-        .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failureFor(state.entry)));
-      if (tools === undefined || tools.length === 0)
-        return {
-          status: "connected" as const,
-          instructions: described.instructions,
-          tools: described.tools.map((tool) => ({
-            name: tool.name,
-            summary: summarizeDescription(tool.description),
-          })),
-        };
-      const wanted = new Set(tools);
-      const found = described.tools.filter((tool) => wanted.has(tool.name));
-      const scope = yield* callerScope;
-      for (const tool of found) state.apps.markRead(scope, state.entry, tool.name);
-      const unknownTools = tools.filter((name) => !found.some((tool) => tool.name === name));
-      return {
-        status: "connected" as const,
-        tools: found.map((tool) => ({
-          name: tool.name,
-          ...(tool.description === undefined ? {} : { description: tool.description }),
-          ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
-        })),
-        ...(unknownTools.length === 0 ? {} : { unknownTools }),
-      };
-    }),
+      }),
+    ),
   ),
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {

@@ -2698,6 +2698,7 @@ export const layerWsRpc = (
               agentNativeApps.listActionApprovals(input, environmentId),
             ),
           ),
+        [WS_METHODS.appIntentRoute]: (input) => agentNativeApps.routeIntent(input),
         [WS_METHODS.appActionApprovalDecide]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) =>
