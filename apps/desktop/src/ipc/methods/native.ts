@@ -204,6 +204,8 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.MEETING_PAGE_RECORDING_CHANNEL,
+      // The meeting note runs in a guest webview; MeetingPageRecordingOwner.authorize checks it.
+      authorizesSender: true,
       payload: Schema.Struct({
         command: Schema.Literals(["start", "stop", "status"]),
         noteId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
