@@ -119,6 +119,10 @@ const run = <A, E>(
     readonly connectionReadError?: (app: string) => boolean;
     readonly onConnect?: () => void;
     readonly onPaneContext?: (context: unknown) => void;
+    /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
+    readonly paneResponse?: (
+      request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
+    ) => unknown;
   } = {},
 ) => {
   const connectionReads = new Map<string, number>();
@@ -192,6 +196,8 @@ const run = <A, E>(
       if (failure === undefined)
         return Effect.sync(() => {
           invocations.push(request);
+          const answer = appsOverrides.paneResponse?.(request);
+          if (answer !== undefined) return answer;
           return {
             app: "calendar",
             url: calendar.url,
@@ -1427,4 +1433,193 @@ describe("a write the app holds for review", () => {
       { call: () => Effect.succeed({ ...held, preCleared: true }) },
     ),
   );
+});
+
+describe("app navigate contract", () => {
+  const navigateTool = {
+    name: "navigate",
+    description: "Navigate the UI",
+    inputSchema: { properties: { view: {}, date: {}, eventId: {}, issueId: {} } },
+  };
+  const claimed = (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
+    (request.input as { operation?: string }).operation === "claimTab"
+      ? { tabId: "pane-tab" }
+      : undefined;
+  const withNavigate = (
+    log: Array<string>,
+    overrides: {
+      readonly claim?: boolean;
+      readonly navigate?: boolean;
+      readonly navigateFails?: boolean;
+    } = {},
+  ) => ({
+    describe: () =>
+      Effect.succeed({
+        instructions: "Calendar",
+        tools: [
+          ...(overrides.navigate === false ? [] : [navigateTool]),
+          { name: "manage-event", description: "Write", inputSchema: { properties: {} } },
+        ],
+      }),
+    paneResponse: (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      const input = request.input as {
+        operation?: string;
+        path?: string;
+        toolDone?: string;
+        refreshPath?: string;
+      };
+      log.push(
+        input.operation === "claimTab"
+          ? "claim"
+          : `pane:${input.path ?? input.refreshPath ?? "current"}${input.toolDone ? `+${input.toolDone}` : ""}`,
+      );
+      return overrides.claim === false && input.operation === "claimTab"
+        ? { code: "pane_not_available" }
+        : claimed(request);
+    },
+    call: (tool: string, args: unknown) =>
+      Effect.sync(() => {
+        log.push(`${tool}:${JSON.stringify(args)}`);
+        return (overrides.navigateFails === true || overrides.navigate === false) &&
+          tool === "navigate"
+          ? { isError: true, text: "bad" }
+          : { isError: false, text: "Team sync (event-9) is ready." };
+      }),
+  });
+
+  it.effect("shows a view by the app's own navigate after claiming this pane's tab", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", {
+            app: "calendar",
+            navigate: { view: "calendar", date: "2026-11-17" },
+            path: "/day/2026/11/17",
+          });
+          expect(result.isError).toBe(false);
+          // The tab is claimed before navigate, the screen is read after it, and no URL is loaded.
+          expect(log).toEqual([
+            "claim",
+            'navigate:{"view":"calendar","date":"2026-11-17"}',
+            "pane:current+navigate",
+          ]);
+        }),
+      [],
+      undefined,
+      withNavigate(log),
+    );
+  });
+
+  it.effect(
+    "falls back to the URL when the app has no navigate, the claim fails or navigate errors",
+    () =>
+      Effect.forEach(
+        [{ navigate: false }, { claim: false }, { navigateFails: true }] as const,
+        (overrides) => {
+          const log: Array<string> = [];
+          return run(
+            [],
+            (call) =>
+              Effect.gen(function* () {
+                const result = yield* call("agent_native_app_open", {
+                  app: "calendar",
+                  navigate: { eventId: "e1" },
+                  path: "/day/2026/11/17",
+                });
+                expect(result.isError).toBe(false);
+                expect(log.at(-1)).toBe("pane:/day/2026/11/17");
+                expect(log).not.toContain("pane:current+navigate");
+              }),
+            [],
+            undefined,
+            withNavigate(log, overrides),
+          );
+        },
+      ),
+  );
+
+  it.effect("says so instead of guessing when navigate fails and there is no path", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_open", { app: "calendar", navigate: { eventId: "e1" } }),
+          );
+          expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+        }),
+      [],
+      undefined,
+      withNavigate(log, { navigate: false }),
+    );
+  });
+
+  it.effect("claims the pane tab before view-screen and navigate called as app tools", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "navigate",
+            arguments: { eventId: "e1" },
+          });
+          yield* call("agent_native_app_call", { app: "calendar", tool: "view-screen" });
+          expect(log).toEqual(["claim", 'navigate:{"eventId":"e1"}', "claim", "view-screen:{}"]);
+        }),
+      [],
+      undefined,
+      withNavigate(log),
+    );
+  });
+
+  it.effect("moves the pane to what a write made, with no URL load", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { operation: "create", startAt: "2026-11-17T09:00:00-08:00" },
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(log).toEqual([
+            'manage-event:{"operation":"create","startAt":"2026-11-17T09:00:00-08:00"}',
+            "claim",
+            'navigate:{"view":"calendar","date":"2026-11-17","eventId":"event-9"}',
+            "pane:current+manage-event",
+          ]);
+        }),
+      [],
+      undefined,
+      withNavigate(log),
+    );
+  });
+
+  it.effect("reloads the day when the app's navigate cannot show a write", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { operation: "create", startAt: "2026-11-17T09:00:00-08:00" },
+          });
+          expect(log.at(-1)).toBe("pane:/day/2026/11/17+manage-event");
+        }),
+      [],
+      undefined,
+      withNavigate(log, { navigate: false }),
+    );
+  });
 });

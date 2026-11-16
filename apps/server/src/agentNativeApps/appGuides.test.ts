@@ -31,18 +31,32 @@ describe("workspace app guides", () => {
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
-    expect(context.text).toContain("show?,suggest?");
-    expect(context.text).toContain("/week/YYYY/MM/DD");
-    expect(context.text).toContain("today/tomorrow/date");
+    expect(context.text).toContain("Read content with data tools");
+    expect(context.text).toContain("show with app_open {navigate:{…}}");
+    expect(context.text).toContain("check with view-screen");
+    expect(context.text).toContain("calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId");
     expect(context.text).toContain("truncated → list-events {from,to}");
-    expect(context.text).toContain("pane /home,/search/<q>,/thread/<id>");
+    expect(context.text).toContain("navigate {view:inbox|sent|drafts,threadId}");
+    expect(context.text).toContain('app_open {navigate:{threadId},click:"Reply",type:body}');
     expect(context.text).toContain("draft in pane, unsent");
     expect(context.text).toContain("never refuse/ask");
     expect(context.text).toContain("chat one line");
     expect(context.deliveredTools).toEqual([
-      { app: "mail", tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"] },
-      { app: "calendar", tools: ["list-events", "manage-event"] },
-      { app: "tasks", tools: ["create-issue", "update-issue", "list-workspace-data"] },
+      {
+        app: "mail",
+        tools: [
+          "manage-gmail-thread",
+          "manage-gmail-draft",
+          "send-gmail-message",
+          "navigate",
+          "view-screen",
+        ],
+      },
+      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
+      {
+        app: "tasks",
+        tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
+      },
     ]);
     const withIdentity = buildAppGuideContext([
       {
@@ -63,8 +77,10 @@ describe("workspace app guides", () => {
     ]);
     expect(oversized.text).not.toContain("cached pane identity");
     expect(oversized.deliveredTools).toEqual([
-      { app: "calendar", tools: ["list-events", "manage-event"] },
+      { app: "calendar", tools: ["list-events", "manage-event", "navigate", "view-screen"] },
     ]);
+    expect(appGuideToolReadonly("calendar", "navigate")).toBe(true);
+    expect(appGuideToolReadonly("mail", "view-screen")).toBe(true);
     expect(appGuideToolReadonly("calendar", "manage-event")).toBe(false);
     expect(appGuideToolReadonly("calendar", "list-events")).toBe(true);
     expect(appGuideToolReadonly("tasks", "create-issue")).toBe(false);

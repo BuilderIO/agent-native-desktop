@@ -1,34 +1,42 @@
 import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
 
+import { PANE_TAB_TOOLS } from "./appNavigate.ts";
+
 export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: pane /home,/search/<q>,/thread/<id>. Banner/cut-off≠outage: use visible text;never refuse/ask.
-Reply: open thread, app_open click:"Reply",type:body;draft in pane, unsent;chat one line.
-manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references};real RFC822 ids.
+    text: `mail: navigate {view:inbox|sent|drafts,threadId}; search /search/<q>. Banner≠outage; never refuse/ask.
+Reply: app_open {navigate:{threadId},click:"Reply",type:body}; draft in pane, unsent; chat one line.
+manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
 send-gmail-message(if asked) {accountEmail,clientMutationId:UUID,message:{to,cc,bcc,subject,bodyText,expectedDraft:{id,messageId}}}.
 manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds}};undo {type:"set-label",threadIds,labelId:"INBOX",change:"add"}.
-get/update-mail-split-config;keep revision;show:"/home".`,
-    tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"],
+get/update-mail-split-config;keep revision.`,
+    tools: [
+      "manage-gmail-thread",
+      "manage-gmail-draft",
+      "send-gmail-message",
+      "navigate",
+      "view-screen",
+    ],
   },
   calendar: {
-    text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD;week:/week/YYYY/MM/DD. Read pane;truncated → list-events {from,to}. Own: omit calendarId or "workspace-own-calendar"(never email) after opening. manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"};ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
+    text: `calendar: navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId}. truncated → list-events {from,to}. Own: omit calendarId or "workspace-own-calendar"(never email). manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"};ISO offsets. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
 update-calendar-view-settings;keep prefs;no saved filters.`,
-    tools: ["list-events", "manage-event"],
+    tools: ["list-events", "manage-event", "navigate", "view-screen"],
   },
   tasks: {
-    text: `tasks: todo/plate:/my-issues;No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}, show:"/issue/{id}". Ids? list-workspace-data {} once;no guesses/other assignees.
-update-issue {issueId,title?|description?|priority?|status?}, show:"/issue/<issueId>". High=2;status in_progress|done. this/it: open id else last created. Manual: app_open once,no path.
-manage-saved-view(filters+sort,show:"/view/{id}"),manage-label,manage-custom-field;own only.`,
-    tools: ["create-issue", "update-issue", "list-workspace-data"],
+    text: `tasks: todo/plate:/my-issues;No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}. Ids? list-workspace-data {} once;no guesses/other assignees.
+update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it: last id. Show: navigate else /issue/<id>.
+manage-saved-view(filters+sort),manage-label,manage-custom-field;own only.`,
+    tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
   },
 } as const;
 
 export function appGuideToolReadonly(app: string, tool: string): boolean | undefined {
   const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
   if (!guide?.tools.some((name) => name === tool)) return undefined;
-  return tool === "list-events" || tool === "list-workspace-data";
+  return tool === "list-events" || tool === "list-workspace-data" || PANE_TAB_TOOLS.has(tool);
 }
 
 export function buildAppGuideContext(
@@ -37,7 +45,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nagent_native_app_call({app,tool,arguments,show?,suggest?}): write+show; {id}=receipt. agent_native_app_tools({app,query}). No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nagent_native_app_call({app,tool,arguments,suggest?}). agent_native_app_tools({app,query}). Read content with data tools (list-*), not the pane; show with app_open {navigate:{…}}; check with view-screen. Writes show their result. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push("Others: agent_native_app_open reads; discover writes.");
