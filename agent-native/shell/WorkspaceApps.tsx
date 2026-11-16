@@ -38,6 +38,7 @@ import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppSc
 import {
   MAIL_PANE_FALLBACK,
   WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_SHOW_SETTLE_MS,
   WORKSPACE_APP_PARTIAL_NOTE,
   judgeWorkspaceAppRead,
   workspaceAppContentRendered,
@@ -824,17 +825,46 @@ export async function authorizeWorkspaceAppDevice(
   entry: ShellAppEntry,
   approvalUrl: string,
 ): Promise<boolean> {
+  return authorizeDeviceFromGuests(approvalUrl, new URL(entry.url).origin, guestFor(entry));
+}
+
+/**
+ * Approves Dispatch's access request. Dispatch is not an app the person opens, so any open page of
+ * an installed app on the same site (the person's own signed-in session) answers it.
+ */
+export async function authorizeDispatchDevice(approvalUrl: string): Promise<boolean> {
+  let origin: string;
+  try {
+    origin = new URL(approvalUrl).origin;
+  } catch {
+    return false;
+  }
+  const installed = workspaceAppEntries().some((entry) => {
+    try {
+      return new URL(entry.url).origin === origin;
+    } catch {
+      return false;
+    }
+  });
+  return installed && authorizeDeviceFromGuests(approvalUrl, origin, null);
+}
+
+async function authorizeDeviceFromGuests(
+  approvalUrl: string,
+  appOrigin: string,
+  first: WorkspaceAppGuest | null,
+): Promise<boolean> {
   let approval: URL;
   try {
     approval = new URL(approvalUrl);
-    if (approval.origin !== new URL(entry.url).origin) return false;
+    if (approval.origin !== appOrigin) return false;
   } catch {
     return false;
   }
   const userCode = approval.searchParams.get("user_code") ?? "";
   if (!DEVICE_USER_CODE.test(userCode) || typeof document === "undefined") return false;
   // The request runs inside a page of the same site, so the app sees the person's own session.
-  const guests = [guestFor(entry), ...document.querySelectorAll<WorkspaceAppGuest>("webview")];
+  const guests = [first, ...document.querySelectorAll<WorkspaceAppGuest>("webview")];
   const script = `fetch(${JSON.stringify(`${approval.pathname.replace(/\/$/, "")}/device/authorize`)}, {
     method: "POST",
     credentials: "same-origin",
@@ -1079,7 +1109,7 @@ export function beginWorkspaceAppRouting(
   // outcomes are read after the call settles, by which time the pre-open has run.
   const settled = runAppIntentRoute({
     request,
-    call: route.call,
+    call: withDispatchApproval(route.call, authorizeDispatchDevice),
     keywordApp: () => view?.appId ?? null,
     shownApp: () => selected?.appId ?? null,
     isInstalled: (app) => workspaceAppEntries().some((entry) => entry.appId === app),
@@ -1386,7 +1416,7 @@ export async function readWorkspaceAppPane(
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
         const previous = snapshot().contentKey;
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, ${reloadCalendar ? "undefined" : "previous"}, 2500);
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, ${reloadCalendar ? "undefined" : "previous"}, ${WORKSPACE_APP_SHOW_SETTLE_MS});
         const current = snapshot();
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen };
       })()`)) as WorkspaceAppPaneResult;
@@ -1423,9 +1453,13 @@ export async function readWorkspaceAppPane(
     guest.executeJavaScript!(
       `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
     ) as Promise<ReturnType<typeof workspaceAppScreen>>;
+  // Every wait below shares one budget, so a slow page never holds the agent's answer past it.
+  const budgetMs = input.show ? WORKSPACE_APP_SHOW_SETTLE_MS : WORKSPACE_APP_LOAD_WAIT_MS;
+  let budgetEnd = performance.now() + budgetMs;
+  const remainingMs = () => Math.max(1, budgetEnd - performance.now());
   const settle = (previousContent?: string, timeoutMs?: number) =>
     guest.executeJavaScript!(
-      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(timeoutMs)})`,
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))})`,
     );
   try {
     await guest.executeJavaScript(
@@ -1439,7 +1473,7 @@ export async function readWorkspaceAppPane(
       );
       if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
         await guest.executeJavaScript(
-          `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, 2500)`,
+          `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(2500, remainingMs()))})`,
         );
         current = await snapshot();
       }
@@ -1474,13 +1508,14 @@ export async function readWorkspaceAppPane(
         }
         await settle(previous.contentKey);
         current = await snapshot();
-        if (
-          workspaceAppLocationMatches(target, current.url) &&
-          !current.busy &&
-          current.contentKey !== previous.contentKey
-        )
+        const confirmed = workspaceAppLocationMatches(target, current.url);
+        if (confirmed && (input.show || (!current.busy && current.contentKey !== previous.contentKey)))
           break;
-        if (attempt === 1 && current.contentKey === previous.contentKey) {
+        if (
+          attempt === 1 &&
+          current.contentKey === previous.contentKey &&
+          !(input.show && confirmed)
+        ) {
           reportWorkspaceAppError("The app kept showing the previous page. Retry opening it.");
           return fail(
             "navigation_failed",
@@ -1496,6 +1531,7 @@ export async function readWorkspaceAppPane(
       )) as Awaited<ReturnType<typeof workspaceAppInteract>>;
       if (!interaction.ok) return fail("invalid_request", interaction.message);
       interactionNote = "note" in interaction ? interaction.note : null;
+      budgetEnd = performance.now() + budgetMs;
       await settle();
       current = await snapshot();
     }
@@ -1514,13 +1550,14 @@ export async function readWorkspaceAppPane(
       current = await snapshot();
     }
     // A slow or throttled page is still loading, not failed: wait for content within a bounded budget.
-    const loadDeadline = performance.now() + WORKSPACE_APP_LOAD_WAIT_MS;
+    const loadDeadline = budgetEnd;
     const judge = () =>
       judgeWorkspaceAppRead(current, {
         selected: selectedWorkspaceAppKey() === shellAppKey(entry),
         locationMatches:
           input.path === undefined || workspaceAppLocationMatches(target, current.url),
         expired: performance.now() >= loadDeadline,
+        ...(input.show ? { show: true } : {}),
       });
     let verdict = judge();
     while (

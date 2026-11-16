@@ -276,6 +276,23 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("adds cmd+backslash beside the existing app chat toggle", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const appChat = { key: "mod+.", command: "workspaceApp.toggleChat" } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [appChat]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const appChatRules = (yield* readKeybindingsConfig(keybindingsConfigPath)).filter(
+        (entry) => entry.command === "workspaceApp.toggleChat",
+      );
+      assert.deepStrictEqual(appChatRules, [
+        { key: "mod+\\", command: "workspaceApp.toggleChat" },
+        appChat,
+      ]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

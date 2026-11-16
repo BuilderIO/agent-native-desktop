@@ -134,6 +134,8 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   path: Schema.optional(Schema.String),
   click: Schema.optional(Schema.String),
   type: Schema.optional(Schema.String),
+  /** The pane is only being shown: return once the route is confirmed, after a short settle. */
+  show: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
 
@@ -211,6 +213,8 @@ export const AppIntentRouteResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literals(["not_configured", "failed"]),
     reason: Schema.String,
+    /** Dispatch's sign-in page, when the desktop can approve it with the person's own session. */
+    approvalUrl: Schema.optional(Schema.String),
   }),
 ]);
 export type AppIntentRouteResult = typeof AppIntentRouteResult.Type;
