@@ -2,6 +2,7 @@ import {
   effectiveWorkspaceAppMode,
   peekWorkspaceAppView,
   readWorkspaceAppView,
+  type ShellAppEntry,
   type WorkspaceAppView,
 } from "@agent-native/shell";
 import type {
@@ -92,4 +93,24 @@ export function appViewContextForSend(
       label: view.displayName,
     }),
   };
+}
+
+/** The app a sent app-view chip names, and the page it showed when it carries one. */
+export function resolveAppViewChipTarget(
+  record: unknown,
+  label: string,
+  entries: readonly ShellAppEntry[],
+): { readonly entry: ShellAppEntry; readonly url: string | undefined } | null {
+  const rawPayload =
+    typeof record === "object" && record !== null && "payload" in record ? record.payload : null;
+  const payload =
+    typeof rawPayload === "object" && rawPayload !== null
+      ? (rawPayload as Record<string, unknown>)
+      : {};
+  const appId = typeof payload.appId === "string" ? payload.appId : undefined;
+  const entry =
+    (appId === undefined ? undefined : entries.find((candidate) => candidate.appId === appId)) ??
+    entries.find((candidate) => candidate.displayName === label);
+  if (!entry) return null;
+  return { entry, url: typeof payload.url === "string" ? payload.url : undefined };
 }
