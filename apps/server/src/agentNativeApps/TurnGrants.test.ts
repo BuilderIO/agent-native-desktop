@@ -369,6 +369,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
       "manage-gmail-thread",
       "send-gmail-message",
       "get-mail-split-config",
+      "read-mail-thread",
       "update-mail-split-config",
     ]);
   });
@@ -395,6 +396,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
         ["mail", "manage-gmail-draft", "/mail-2", true],
         ["mail", "manage-gmail-thread", "/mail-2", true],
         ["mail", "get-mail-split-config", "/mail-2", true],
+        ["mail", "read-mail-thread", "/mail-2", true],
         ["mail", "update-mail-split-config", "/mail-2", true],
         ["mail", "list-gmail-labels", "/mail-2", false],
         ["mail", "manage-gmail-draft", "/mail", false],
