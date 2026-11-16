@@ -1471,11 +1471,13 @@ export async function readWorkspaceAppPane(
         }
       }
     }
+    let interactionNote: string | null = null;
     if (input.click !== undefined || input.type !== undefined) {
       const interaction = (await guest.executeJavaScript(
         `(${workspaceAppInteract.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify(input.click)}, ${JSON.stringify(input.type)})`,
       )) as Awaited<ReturnType<typeof workspaceAppInteract>>;
       if (!interaction.ok) return fail("invalid_request", interaction.message);
+      interactionNote = "note" in interaction ? interaction.note : null;
       await settle();
       current = await snapshot();
     }
@@ -1543,6 +1545,7 @@ export async function readWorkspaceAppPane(
     const notes = [
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
       verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
+      interactionNote,
     ].filter((note) => note !== null);
     return {
       app: input.app,
