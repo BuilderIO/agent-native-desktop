@@ -1585,6 +1585,26 @@ describe("app navigate contract", () => {
     );
   });
 
+  it.effect("passes the app's own navigate refusal back so the agent can fix its fields", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_open", { app: "calendar", navigate: { eventId: "e1" } }),
+          );
+          expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+          expect(String((result as { message?: string }).message)).toContain(
+            "refused the navigate fields: bad",
+          );
+        }),
+      [],
+      undefined,
+      withNavigate(log, { navigateFails: true }),
+    );
+  });
+
   it.effect("claims the pane tab before view-screen and navigate called as app tools", () => {
     const log: Array<string> = [];
     return run(

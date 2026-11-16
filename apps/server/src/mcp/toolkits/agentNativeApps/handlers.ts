@@ -233,20 +233,21 @@ const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* 
   ensurePane: boolean,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
+  const notMoved = (error?: string) => ({ navigated: false, error }) as const;
   // A guide that delivers navigate already vouches for it; no catalog fetch.
   if (appGuideToolReadonly(entry.app, "navigate") === undefined) {
     const described = yield* apps.describe(entry, connection).pipe(Effect.option);
     if (Option.isNone(described) || !described.value.tools.some((tool) => tool.name === "navigate"))
-      return false;
+      return notMoved();
   }
-  if (!(yield* claimPaneTab(entry, ensurePane))) return false;
+  if (!(yield* claimPaneTab(entry, ensurePane))) return notMoved();
   const result = yield* apps.call(entry, connection, "navigate", args, caller).pipe(Effect.option);
-  return (
-    Option.isSome(result) &&
-    !result.value.isError &&
-    result.value.approval === undefined &&
-    result.value.actionApproval === undefined
-  );
+  if (Option.isNone(result)) return notMoved();
+  // The app's own refusal (e.g. a missing field) tells the agent how to retry.
+  if (result.value.isError) return notMoved(result.value.text.slice(0, 300));
+  return result.value.approval === undefined && result.value.actionApproval === undefined
+    ? ({ navigated: true } as const)
+    : notMoved();
 });
 
 const parseJson = (text: string): unknown => {
@@ -771,6 +772,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             if (
               navigateArgs !== undefined &&
               (yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false))
+                .navigated
             )
               return yield* notifyAppToolDone(state.entry, tool, args, true);
           }
@@ -843,23 +845,26 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       }
       // The app's own `navigate` moves its UI client-side; a URL load is only the fallback.
-      const navigated =
+      const navigation: { navigated: boolean; error?: string } =
         navigate === undefined
-          ? false
+          ? { navigated: false }
           : yield* connected(entry.app).pipe(
               Effect.flatMap((state) =>
                 state.approval === undefined
                   ? navigatePane(entry, state.connection, state.caller, navigate, true)
-                  : Effect.succeed(false),
+                  : Effect.succeed({ navigated: false }),
               ),
-              Effect.orElseSucceed(() => false),
+              Effect.orElseSucceed(() => ({ navigated: false })),
             );
+      const navigated = navigation.navigated;
       if (navigate !== undefined && !navigated && path === undefined)
         return {
           app: entry.app,
           status: "error" as const,
           code: "navigation_failed" as const,
-          message: `${entry.name} could not navigate its pane. Open it with a path instead.`,
+          message: navigation.error
+            ? `${entry.name} refused the navigate fields: ${navigation.error}. Fix them and retry, or open it with a path.`
+            : `${entry.name} could not navigate its pane. Open it with a path instead.`,
         };
       // An app whose content comes from data tools only has its view shown; any other open is a read.
       const mode =
