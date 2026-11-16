@@ -27,9 +27,26 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
           element.getAttribute("placeholder"),
         ].some((value) => value !== null && clean(value) === clean(click)),
     );
-    if (candidates.length !== 1)
-      return fail("No unique visible control matched. Use its exact text or accessible label.");
-    const element = candidates[0]!;
+    // A list row (mail thread, event, issue) also matches when its text uniquely contains the request.
+    const rowSelector = '[role="listitem"],[role="row"],[role="option"],li';
+    const rows =
+      candidates.length === 0 && clean(click).length >= 4
+        ? [...document.querySelectorAll<HTMLElement>(rowSelector)].filter(
+            (element) =>
+              visible(element) &&
+              !element.parentElement?.closest(rowSelector) &&
+              clean(element.innerText).toLowerCase().includes(clean(click).toLowerCase()),
+          )
+        : [];
+    const matches = candidates.length > 0 ? candidates : rows;
+    if (matches.length !== 1)
+      return fail(
+        matches.length > 1
+          ? "Several visible rows match. Use more of the row's text."
+          : "No unique visible control matched. Use its exact text, its accessible label, or a unique part of a list row's text.",
+      );
+    const element = matches[0]!;
+    const isRow = element.matches(rowSelector);
     const action =
       element.closest<HTMLElement>(
         'button,a,[role="button"],input[type="submit"],input[type="image"]',
@@ -38,9 +55,10 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       `${action.innerText} ${action.getAttribute("aria-label") ?? ""} ${action.getAttribute("title") ?? ""}`,
     );
     if (
-      /\b(send|submit|invite|delete|share|unshare|post|publish|trash|archive|remove|destroy|purge|revoke|discard|save|confirm|approve|purchase|pay|accept|decline|rsvp|yes|no|maybe|going|unsubscribe|block|spam|forward)\b/i.test(
-        label,
-      ) ||
+      (!isRow &&
+        /\b(send|submit|invite|delete|share|unshare|post|publish|trash|archive|remove|destroy|purge|revoke|discard|save|confirm|approve|purchase|pay|accept|decline|rsvp|yes|no|maybe|going|unsubscribe|block|spam|forward)\b/i.test(
+          label,
+        )) ||
       (action instanceof HTMLButtonElement && action.type === "submit" && action.form !== null) ||
       (action instanceof HTMLInputElement && ["submit", "image"].includes(action.type))
     )
