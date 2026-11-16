@@ -4,9 +4,9 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: pane /home,/search/<q>,/thread/<id>. Banner≠outage: use visible rows. Reply: app_open click:"Reply",type:body; same draft.
-manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}; real RFC822 ids.
-send-gmail-message (if asked) {accountEmail,clientMutationId:UUID,message:{to,cc,bcc,subject,bodyText,expectedDraft:{id,messageId}}}.
+    text: `mail: pane /home,/search/<q>; thread=/thread/<row id>. Banner≠outage; use rows. Reply: open thread, app_open click:"Reply",type:body (in pane).
+manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
+send-gmail-message if asked {accountEmail,clientMutationId:UUID,message:{to,cc,bcc,subject,bodyText,expectedDraft:{id,messageId}}}.
 manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds}}; undo {type:"set-label",threadIds,labelId:"INBOX",change:"add"}.
 get/update-mail-split-config; keep revision; show:"/home".`,
     tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"],
