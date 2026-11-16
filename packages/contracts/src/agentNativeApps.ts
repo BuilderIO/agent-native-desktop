@@ -9,6 +9,7 @@ export const TURN_GRANT_ALLOWLIST = [
     tools: [
       "manage-gmail-draft",
       "manage-gmail-thread",
+      "send-gmail-message",
       "get-mail-split-config",
       "update-mail-split-config",
     ],

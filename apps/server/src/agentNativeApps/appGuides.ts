@@ -4,11 +4,12 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: Read inbox/search from pane: /home; /search/<encoded query>; /thread/<id>. Sync/rate-limit banners ≠ outage: if rows are visible, answer from them; say Mail is unavailable only when no messages are listed. Reply: app_open click:"Reply",type:body;replace SAME draft; never send.
-manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822 only.
-manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo:new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add". Check status.
-get-mail-split-config/update-mail-split-config; keep settings+revision; query splits, show:"/home". No priority sort.`,
-    tools: ["manage-gmail-thread", "manage-gmail-draft"],
+    text: `mail: pane /home,/search/<q>,/thread/<id>. Banner≠outage: use visible rows. Reply: app_open click:"Reply",type:body; same draft.
+manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}; real RFC822 ids.
+send-gmail-message (if asked) {accountEmail,clientMutationId:UUID,message:{to,cc,bcc,subject,bodyText,expectedDraft:{id,messageId}}}.
+manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds}}; undo {type:"set-label",threadIds,labelId:"INBOX",change:"add"}.
+get/update-mail-split-config; keep revision; show:"/home".`,
+    tools: ["manage-gmail-thread", "manage-gmail-draft", "send-gmail-message"],
   },
   calendar: {
     text: `calendar: today/tomorrow/date → /day/YYYY/MM/DD; week → /week/YYYY/MM/DD. Read pane; truncated → list-events {from,to}. Own: omit calendarId or use "workspace-own-calendar" after opening. Never use email IDs. manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"}; ISO offsets;show day. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
