@@ -554,6 +554,11 @@ export interface ProviderAdapterV2TurnInput {
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   readonly workspaceApps?: string | undefined;
   readonly appContext?: ReadonlyArray<{ readonly key: string; readonly text: string }>;
+  /**
+   * Settles once the pre-turn workspace snapshot exists. Only passed to sessions that set
+   * `holdsToolsForWorkspaceBaseline`, which must run no tool before it settles.
+   */
+  readonly workspaceBaseline?: Effect.Effect<void>;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<
@@ -712,6 +717,11 @@ export interface ProviderAdapterV2SessionRuntime {
    * must keep Waiting.
    */
   readonly backgroundTasksEndWithProcess?: true;
+  /**
+   * The session holds every tool call until the turn's `workspaceBaseline` settles, so the run can
+   * prompt the provider while the snapshot is still being taken.
+   */
+  readonly holdsToolsForWorkspaceBaseline?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

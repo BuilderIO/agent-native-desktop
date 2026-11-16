@@ -1588,6 +1588,7 @@ export const layerQueryRunner: Layer.Layer<
                           duration: CLAUDE_BOOT_TIMEOUT,
                           orElse: timedOut("initialize"),
                         }),
+                        Effect.withSpan("ClaudeAgentSdkQueryRunner.initialize"),
                       );
                       // Errors and mcp_status can echo headers; log only server names.
                       const failed = yield* Effect.tryPromise({
@@ -1600,6 +1601,7 @@ export const layerQueryRunner: Layer.Layer<
                           duration: CLAUDE_MCP_REGISTRATION_TIMEOUT,
                           orElse: timedOut("setMcpServers"),
                         }),
+                        Effect.withSpan("ClaudeAgentSdkQueryRunner.setMcpServers"),
                       );
                       if (failed.length > 0) {
                         yield* Effect.logWarning(
@@ -2081,6 +2083,14 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+// Leaves the permission decision to the normal flow; only delays it until the snapshot exists.
+const holdToolsForBaseline =
+  (settled: () => Promise<void>): HookCallback =>
+  async () => {
+    await settled();
+    return {};
+  };
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2110,6 +2120,8 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  /** Resolves once the workspace snapshot for the current turn exists; every tool call waits on it. */
+  readonly holdToolsForWorkspaceBaseline?: () => Promise<void>;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
@@ -2247,8 +2259,21 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions
-      ? { hooks: { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] } }
+    ...(deviceInstructions || input.holdToolsForWorkspaceBaseline !== undefined
+      ? {
+          hooks: {
+            ...(deviceInstructions
+              ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
+              : {}),
+            ...(input.holdToolsForWorkspaceBaseline === undefined
+              ? {}
+              : {
+                  PreToolUse: [
+                    { hooks: [holdToolsForBaseline(input.holdToolsForWorkspaceBaseline)] },
+                  ],
+                }),
+          },
+        }
       : {}),
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
@@ -6066,6 +6091,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const clearedNativeSessions = new Map<string, string>();
         const runtimeContext = yield* Effect.context<never>();
         const runPromise = Effect.runPromiseWith(runtimeContext);
+        // The live process outlives turns, so its tool hook reads whichever snapshot the latest turn awaits.
+        const workspaceBaselineGate = yield* Ref.make<Effect.Effect<void>>(Effect.void);
 
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterV2Event) => {
           if (event.type === "provider_thread.updated") {
@@ -12559,6 +12586,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
+            holdToolsForWorkspaceBaseline: () =>
+              runPromise(Ref.get(workspaceBaselineGate).pipe(Effect.flatten)),
           });
           const resolvedTurnCwd = yield* fileSystem
             .realPath(turnInput.runtimePolicy.cwd ?? ".")
@@ -12729,6 +12758,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const startTurn = Effect.fn("ClaudeAdapterV2.startTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) {
             modelCatalog = yield* loadModelCatalog;
+            yield* Ref.set(workspaceBaselineGate, turnInput.workspaceBaseline ?? Effect.void);
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
             const nativeTurnId = `turn:${turnInput.attemptId}`;
@@ -13571,6 +13601,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           providerSessionId: input.providerSessionId,
           providerSession: session,
           getModelContextWindow: (selection) => claudeContextWindow(selection) ?? undefined,
+          holdsToolsForWorkspaceBaseline: true,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           hasPendingBackgroundWork: Effect.gen(function* () {

@@ -1001,6 +1001,17 @@ export const layer: Layer.Layer<
           failure,
           threadDisposition: "reusable",
         });
+        const compact =
+          input.message.attachments.length === 0 &&
+          input.message.text.trim().toLowerCase() === "/compact";
+        const baseline = input.baseline ?? captureRunBaseline(input);
+        // Only a fresh prompt may go out before the snapshot: the session holds its tools until
+        // it exists. Resume and compaction start work the session cannot gate.
+        const deferBaseline =
+          input.baseline !== undefined &&
+          input.session.holdsToolsForWorkspaceBaseline === true &&
+          input.resume !== true &&
+          !compact;
         const responseStreamingMode = yield* Effect.gen(function* () {
           const responseStreamingMode = yield* serverSettings.getSettings.pipe(
             Effect.map(
@@ -1009,7 +1020,7 @@ export const layer: Layer.Layer<
                   .responseStreamingMode,
             ),
           );
-          yield* input.baseline ?? captureRunBaseline(input);
+          if (!deferBaseline) yield* baseline;
           if (
             input.shouldStartProviderTurn !== undefined &&
             !(yield* input.shouldStartProviderTurn())
@@ -1955,6 +1966,7 @@ export const layer: Layer.Layer<
           runtimePolicy: input.runtimePolicy,
           workspaceApps: appGuide,
           ...(appContext.length === 0 ? {} : { appContext }),
+          ...(deferBaseline ? { workspaceBaseline: baseline } : {}),
         };
         // Check after the context read: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.
@@ -1967,9 +1979,6 @@ export const layer: Layer.Layer<
           return;
         }
 
-        const compact =
-          input.message.attachments.length === 0 &&
-          input.message.text.trim().toLowerCase() === "/compact";
         const { message: _message, ...resumeInput } = turnInput;
         const startTurn =
           input.resume === true
@@ -2002,6 +2011,8 @@ export const layer: Layer.Layer<
                 ))
               : input.session.startTurn(turnInput);
         yield* Effect.andThen(shouldStart, startTurn).pipe(
+          // The snapshot runs in a child of this start, so it must finish before the start returns.
+          Effect.tap(() => (deferBaseline ? baseline : Effect.void)),
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.
           Effect.tap(() =>

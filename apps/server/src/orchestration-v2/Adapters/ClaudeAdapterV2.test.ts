@@ -388,6 +388,41 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it("holds every tool call until the workspace snapshot settles", async () => {
+    let settle = () => {};
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-baseline-hold",
+      resume: false,
+      cwd: "/workspace",
+      holdToolsForWorkspaceBaseline: () => settled,
+    });
+    const [hook] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    assert.isDefined(hook);
+    let released = false;
+    const call = hook!({ hook_event_name: "PreToolUse" } as never, "tool-use-1", {
+      signal: new AbortController().signal,
+    }).then((output) => {
+      released = true;
+      return output;
+    });
+    await Promise.resolve();
+    assert.isFalse(released);
+    settle();
+    assert.deepEqual(await call, {});
+  });
+
+  it("registers no tool hook without a snapshot to wait for", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-no-baseline-hold",
+      resume: false,
+      cwd: "/workspace",
+    });
+    assert.isUndefined(options.hooks);
+  });
+
   it("passes every --add-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
