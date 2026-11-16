@@ -107,12 +107,11 @@ jobs:
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
-        # knip fans its plugins out to workers, and on this runner that worker died with
-        # ERR_WORKER_OUT_OF_MEMORY after ~43 s while the same command finishes here. The heap is
-        # the limit, not the scan, so give it room instead of trimming what gets checked.
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: vp run knip:check
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          vp run knip:check:files
+          vp run knip:check:exports
 
       - name: Check generated GitHub GraphQL operations
         run: vp run --filter @t3tools/source-control-github generate --check
@@ -222,6 +221,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      - name: Verify isolated desktop smoke debugging
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
+        run: node --experimental-strip-types --test agent-native/proof/boot.test.ts agent-native/proof/qaCdp.test.ts
+
       # The release launch check, run unpackaged against the same old-state fixture, for
       # startup and sidebar changes. Packaging and signing stay release-only.
       - name: Open the seeded thread in the built desktop app
@@ -234,7 +237,7 @@ jobs:
             --artifacts-dir "$RUNNER_TEMP/desktop-launch-check"
 
       - name: Upload desktop launch check
-        if: ${{ failure() && steps.desktop_launch.outcome == 'failure' }}
+        if: ${{ always() && (steps.desktop_launch.outcome == 'success' || steps.desktop_launch.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-launch-check
@@ -434,7 +437,29 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          DEBUG: vitest:browser:playwright,vite:deps
+        run: |
+          diagnostics="$RUNNER_TEMP/web-test-resources.log"
+          (
+            while :; do
+              date -u '+%Y-%m-%dT%H:%M:%SZ'
+              for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; do
+                if [ -r "$file" ]; then printf '%s\n' "$file"; cat "$file"; fi
+              done
+              df -h "$RUNNER_TEMP"
+              ps -eo pid,ppid,rss,vsz,comm | awk 'NR == 1 || /chrome|chromium|node|vp/'
+              sleep 10
+            done
+          ) > "$diagnostics" 2>&1 &
+          monitor_pid=$!
+          set +e
+          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          result=$?
+          kill "$monitor_pid" 2>/dev/null
+          wait "$monitor_pid" 2>/dev/null
+          if [ "$result" -ne 0 ]; then cat "$diagnostics"; fi
+          exit "$result"
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of

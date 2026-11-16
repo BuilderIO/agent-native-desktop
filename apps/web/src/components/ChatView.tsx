@@ -1,5 +1,9 @@
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
-import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
+import {
+  useWorkspaceApp,
+  useWorkspaceAppMode,
+  workspaceAppHoldsKeyboard,
+} from "@agent-native/shell";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { APP_BASE_NAME } from "~/branding";
@@ -2219,6 +2223,8 @@ export default function ChatView(props: ChatViewProps) {
         frame = window.requestAnimationFrame(() => {
           frame = null;
           if (document.querySelector("[data-mcp-app-fullscreen]") !== null) return;
+          // An open app owns the keyboard on window return unless the composer already had it.
+          if (workspaceAppHoldsKeyboard()) return;
           if (
             !isInSideChatPane(document.activeElement) &&
             shouldRefocusComposerOnWindowFocus(document.activeElement)

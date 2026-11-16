@@ -676,7 +676,10 @@ it("fences a late probe from a superseded aborted navigation", async () => {
   const paints: Array<(value: boolean) => void> = [];
   Object.defineProperty(guest, "executeJavaScript", {
     configurable: true,
-    value: () => new Promise<boolean>((resolve) => paints.push(resolve)),
+    value: (code: string) =>
+      code.includes("PerformanceObserver")
+        ? new Promise<boolean>((resolve) => paints.push(resolve))
+        : Promise.resolve(true),
   });
 
   await act(async () => {

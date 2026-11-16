@@ -3,6 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  statfs: vi.fn(async () => ({ bavail: 16 * 1024 ** 3, bsize: 1 })),
+}));
 import { createVoiceModelStore } from "./models.ts";
 
 const dirs: string[] = [];
@@ -164,4 +169,13 @@ it("reports byte progress for a streamed model and verifies before ready", async
     { downloadedBytes: artifact.bytes, totalBytes: artifact.bytes },
   ]);
   expect(onProgress.mock.calls.at(-1)?.slice(0, 2)).toEqual(["test", "ready"]);
+});
+
+it("refuses a download below the disk floor before making a request", async () => {
+  vi.mocked(NodeFSP.statfs).mockResolvedValueOnce({ bavail: 0, bsize: 1 } as never);
+  const fetcher = vi.fn(async () => response(content));
+  const { store, directory } = await fixture(fetcher);
+  await expect(store.prepare("test", signal())).rejects.toThrow("Not enough free disk space");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await NodeFSP.readdir(directory)).toEqual([]);
 });
