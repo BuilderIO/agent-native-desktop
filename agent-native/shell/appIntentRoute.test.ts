@@ -6,6 +6,7 @@ import {
   previousTurnText,
   routeResultFromTransportError,
   runAppIntentRoute,
+  withDispatchApproval,
   type AppRouteRun,
 } from "./appIntentRoute";
 
@@ -163,5 +164,56 @@ describe("routeResultFromTransportError", () => {
       status: "failed",
       reason: "boom",
     });
+  });
+});
+
+describe("withDispatchApproval", () => {
+  const needsApproval: AppIntentRouteResult = {
+    status: "not_configured",
+    reason: "dispatch_not_connected",
+    approvalUrl: "https://labs.example.test/dispatch/mcp/connect?user_code=ABCD-1234",
+  };
+  const routed: AppIntentRouteResult = { status: "ok", app: "calendar" };
+
+  it("approves with the person's session and routes the same message again", async () => {
+    const call = vi.fn().mockResolvedValueOnce(needsApproval).mockResolvedValueOnce(routed);
+    const approve = vi.fn(async () => true);
+    const request = { message: "whats on my calendar tomorrow" };
+    await expect(withDispatchApproval(call, approve)(request)).resolves.toEqual(routed);
+    expect(approve).toHaveBeenCalledWith(needsApproval.approvalUrl);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenLastCalledWith(request);
+  });
+
+  it.each([
+    ["no signed-in page can approve", vi.fn(async () => false)],
+    [
+      "the approval throws",
+      vi.fn(async () => {
+        throw new Error("webview gone");
+      }),
+    ],
+  ])("keeps the original answer when %s", async (_name, approve) => {
+    const call = vi.fn(async () => needsApproval);
+    await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(
+      needsApproval,
+    );
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves every other answer alone", async () => {
+    const approve = vi.fn(async () => true);
+    for (const result of [
+      routed,
+      { status: "not_configured", reason: "dispatch_not_connected" },
+      { status: "failed", reason: "x", approvalUrl: "https://labs.example.test/x" },
+    ] as const) {
+      const call = vi.fn(async () => result);
+      await expect(withDispatchApproval(call, approve)({ message: "hi" })).resolves.toEqual(
+        result,
+      );
+      expect(call).toHaveBeenCalledTimes(1);
+    }
+    expect(approve).not.toHaveBeenCalled();
   });
 });
