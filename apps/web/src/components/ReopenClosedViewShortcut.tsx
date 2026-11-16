@@ -5,7 +5,7 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { WORKSPACE_APP_SHELL_COMMANDS, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -213,7 +213,7 @@ export function ReopenClosedViewShortcut() {
     const commands = [
       ...(hasHistory ? (["view.reopenClosed"] as const) : []),
       ...PREVIEW_FORWARDED_COMMANDS,
-      ...(workspaceApp === null ? [] : (["workspaceApp.toggleChat", "chat.new"] as const)),
+      ...(workspaceApp === null ? [] : WORKSPACE_APP_SHELL_COMMANDS),
     ];
     void preview
       .setForwardedShortcuts(

@@ -1,0 +1,182 @@
+// Shell rule: unless the chat composer (or another typing context) holds the keyboard, an open app's
+// webview does, so the app's own keys (Mail's j/k, Calendar's t) work after any click in the shell.
+
+const COMPOSER = '[data-testid="composer-editor"]';
+const EDITABLE =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"]';
+// A popup that is still mounted while it animates out has already closed.
+const NOT_CLOSING = ":not([data-closed]):not([data-ending-style])";
+const OPEN_OVERLAY = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-slot$="-popup"]:not([data-slot="tooltip-popup"])',
+  "[data-mcp-app-fullscreen]",
+]
+  .map((selector) => `${selector}${NOT_CLOSING}`)
+  .join(", ");
+const SHELL_CHROME =
+  '[data-slot="sidebar-container"], [data-slot="sidebar-rail"], [data-slot^="collapsed-app-rail"], [data-workspace-app-header], [role="tablist"], [role="tab"]';
+
+export interface FocusElement {
+  closest(selector: string): unknown;
+  shadowRoot?: { activeElement: FocusElement | null } | null;
+}
+
+export interface FocusDocument {
+  readonly activeElement: FocusElement | null;
+  querySelector(selector: string): unknown;
+}
+
+export type AppFocusBlock = "composer" | "typing" | "overlay";
+
+function deepActiveElement(doc: FocusDocument): FocusElement | null {
+  let element = doc.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+}
+
+/**
+ * What keeps the keyboard in the shell, or null when the app's webview should have it. The composer and
+ * text fields (rename, search) keep it; so does anything open that is driven by the keyboard (menu, dialog,
+ * command palette).
+ */
+export function appFocusBlock(
+  doc: FocusDocument,
+  /** The person clicked shell chrome, so composer focus is the thread opening's autofocus, not typing. */
+  options: { readonly composerYields?: boolean } = {},
+): AppFocusBlock | null {
+  const active = deepActiveElement(doc);
+  if (active?.closest(COMPOSER)) return options.composerYields ? null : "composer";
+  if (active?.closest(EDITABLE)) return "typing";
+  if (doc.querySelector(OPEN_OVERLAY)) return "overlay";
+  return null;
+}
+
+/** Sidebar rows, tabs, the app rail and the app header: clicks there return the keyboard to the app. */
+export function isShellChromeTarget(target: FocusElement | null): boolean {
+  // The header's "Open chat" button is there to start typing in the composer it reveals.
+  if (target?.closest("[data-opens-chat]")) return false;
+  return target?.closest(SHELL_CHROME) != null;
+}
+
+export interface AppFocusGuest {
+  focus(): void;
+  addEventListener(type: "dom-ready", listener: () => void): void;
+  removeEventListener(type: "dom-ready", listener: () => void): void;
+}
+
+export interface AppFocusHost {
+  readonly doc: FocusDocument & {
+    readonly visibilityState: string;
+    addEventListener(
+      type: string,
+      listener: (event: { target: unknown }) => void,
+      capture?: boolean,
+    ): void;
+    removeEventListener(
+      type: string,
+      listener: (event: { target: unknown }) => void,
+      capture?: boolean,
+    ): void;
+  };
+  readonly win: {
+    addEventListener(type: "focus", listener: () => void): void;
+    removeEventListener(type: "focus", listener: () => void): void;
+  };
+  /** Runs after the next paint, so a click's own focus changes (menus, rename fields) have landed. */
+  readonly afterPaint: (run: () => void) => () => void;
+  /** Shared by every pane: a click that switches apps unmounts the pane that saw it. */
+  readonly arm: ChromeClickArm;
+}
+
+// A thread opened from the sidebar focuses its composer a few frames after the click; that autofocus
+// is handed back to the app unless the person has pressed or clicked something since.
+const CHROME_CLICK_ARM_MS = 2000;
+
+export interface ChromeClickArm {
+  readonly armed: () => boolean;
+  readonly arm: () => void;
+  readonly disarm: () => void;
+}
+
+export function createChromeClickArm(
+  after: (run: () => void, ms: number) => () => void,
+): ChromeClickArm {
+  let armed = false;
+  let cancel: (() => void) | null = null;
+  const disarm = () => {
+    armed = false;
+    cancel?.();
+    cancel = null;
+  };
+  return {
+    armed: () => armed,
+    arm: () => {
+      disarm();
+      armed = true;
+      cancel = after(disarm, CHROME_CLICK_ARM_MS);
+    },
+    disarm,
+  };
+}
+
+/**
+ * Keeps keyboard focus in a shown app's webview. Reacts to events only: the pane appearing, the guest
+ * loading, the window or tab regaining focus, and clicks on shell chrome. The guest keeps whatever
+ * element it last focused.
+ */
+export function keepAppKeyboardFocus(guest: AppFocusGuest, host: AppFocusHost): () => void {
+  const { doc, win } = host;
+  let cancel: (() => void) | null = null;
+  // An open overlay defers the handoff to the next focus change, which is where it returns focus when it closes.
+  let deferred = false;
+  const { arm } = host;
+  const hand = () => {
+    cancel = null;
+    const block = appFocusBlock(doc, { composerYields: arm.armed() });
+    deferred = block === "overlay";
+    if (block !== null) return;
+    try {
+      guest.focus();
+    } catch {
+      // Not attached yet; dom-ready asks again.
+    }
+  };
+  const request = () => {
+    cancel?.();
+    cancel = host.afterPaint(hand);
+  };
+  // Captured, so the target is read before the click's own handlers re-render it (a button that flips label).
+  const onClick = (event: { target: unknown }) => {
+    if (!isShellChromeTarget(event.target as FocusElement | null)) return;
+    arm.arm();
+    request();
+  };
+  const onFocusIn = () => {
+    if (deferred) request();
+    else if (arm.armed() && appFocusBlock(doc) === "composer") request();
+  };
+  const onVisible = () => {
+    if (doc.visibilityState === "visible") request();
+  };
+  guest.addEventListener("dom-ready", request);
+  win.addEventListener("focus", request);
+  doc.addEventListener("click", onClick, true);
+  doc.addEventListener("focusin", onFocusIn);
+  doc.addEventListener("visibilitychange", onVisible);
+  doc.addEventListener("pointerdown", arm.disarm, true);
+  doc.addEventListener("keydown", arm.disarm, true);
+  request();
+  return () => {
+    cancel?.();
+    doc.removeEventListener("pointerdown", arm.disarm, true);
+    doc.removeEventListener("keydown", arm.disarm, true);
+    guest.removeEventListener("dom-ready", request);
+    win.removeEventListener("focus", request);
+    doc.removeEventListener("click", onClick, true);
+    doc.removeEventListener("focusin", onFocusIn);
+    doc.removeEventListener("visibilitychange", onVisible);
+  };
+}
