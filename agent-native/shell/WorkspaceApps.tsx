@@ -2,8 +2,9 @@ import { attachWorkspaceAppChatBridge, workspaceAppChatTarget } from "./workspac
 import { trackWorkspaceAppRequests, waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import { workspaceAppInteract } from "./workspaceAppInteraction";
+import { claimWorkspaceAppTab } from "./workspaceAppTabClaim";
 import { TURN_GRANT_MINT, mintWorkspaceAppTurnGrant } from "./workspaceAppTurnGrant";
-import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 // @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
 // @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import {
@@ -1227,6 +1228,23 @@ export async function mintWorkspaceAppPaneTurnGrant(
     return (await guest.executeJavaScript(
       `(${mintWorkspaceAppTurnGrant.toString()})(${JSON.stringify(entry.url)}, ${JSON.stringify({ ...TURN_GRANT_MINT, body: TURN_GRANT_MINT.body() })})`,
     )) as WorkspaceAppTurnGrantResult;
+  } catch {
+    return { code: "pane_not_available" };
+  }
+}
+
+export async function claimWorkspaceAppPaneTab(
+  input: WorkspaceAppPaneInput,
+): Promise<WorkspaceAppTabClaimResult> {
+  const entry = workspaceAppEntries().find((app) => app.url === input.baseUrl);
+  if (!entry || !desktopNative()) return { code: "pane_not_available" };
+  try {
+    // Only a visible, mounted pane can take the claim; opening one here would hide a failed show.
+    const guest = guestFor(entry);
+    if (!guest?.executeJavaScript) return { code: "pane_not_available" };
+    return (await guest.executeJavaScript(
+      `(${claimWorkspaceAppTab.toString()})(${JSON.stringify(entry.url)})`,
+    )) as WorkspaceAppTabClaimResult;
   } catch {
     return { code: "pane_not_available" };
   }

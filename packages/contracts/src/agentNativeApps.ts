@@ -126,7 +126,7 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext"])),
+  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext", "claimTab"])),
   toolDone: Schema.optional(Schema.String),
   refreshPath: Schema.optional(Schema.String),
   app: Schema.String,
@@ -148,6 +148,15 @@ export const WorkspaceAppTurnGrantResult = Schema.Union([
   }),
 ]);
 export type WorkspaceAppTurnGrantResult = typeof WorkspaceAppTurnGrantResult.Type;
+
+/** The pane's own browser tab, made the app's most recently used one so tab-scoped actions reach it. */
+export const WorkspaceAppTabClaimResult = Schema.Union([
+  Schema.Struct({ tabId: Schema.String }),
+  Schema.Struct({
+    code: Schema.Literals(["pane_not_available", "sign_in_required", "claim_refused"]),
+  }),
+]);
+export type WorkspaceAppTabClaimResult = typeof WorkspaceAppTabClaimResult.Type;
 
 export const WorkspaceAppPaneContext = Schema.Struct({
   calendarId: Schema.optionalKey(Schema.String),
