@@ -21,7 +21,7 @@ var bridge=window.agentNativeNative,$=function(id){return document.getElementByI
 var out=function(value){$('result').textContent=JSON.stringify(value,null,2);};
 var call=async function(method,params){var value=await bridge.call(method,params||{});out(value);return value;};
 var run=function(id,fn){$(id).onclick=async function(){try{await fn();}catch(e){out({code:e.code||'ERROR',message:e.message});}};};
-var key=function(){return $('key').value;},big=function(extra){return new Array(1048577-(extra?0:1)).join('x');};
+var key=function(){return $('key').value;},big=function(over){return 'x'.repeat(1048576+(over?1:0));};
 run('capabilities',function(){return bridge.getCapabilities().then(out);});
 run('set',function(){return call('storage.set',{key:key(),value:$('value').value});});
 run('get',function(){return call('storage.get',{key:key()});});
