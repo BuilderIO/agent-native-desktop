@@ -292,7 +292,7 @@ describe("DesktopPreReadyPlatform", () => {
         ) {}
 
         const events: Array<string> = [];
-        registerSchemesMock.mockImplementation(() => {
+        appendSwitchMock.mockImplementation(() => {
           events.push("pre-ready");
         });
 
@@ -328,7 +328,7 @@ describe("DesktopPreReadyPlatform", () => {
           },
         });
         assert.deepEqual(events, ["pre-ready", "clerk"]);
-        assert.equal(registerSchemesMock.mock.calls.length, 1);
+        assert.equal(registerSchemesMock.mock.calls.length, 0);
         assert.deepEqual(appendSwitchMock.mock.calls, [
           ["disable-features", "MacCatapLoopbackAudioForScreenShare"],
         ]);

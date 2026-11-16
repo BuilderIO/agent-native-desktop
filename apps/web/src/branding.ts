@@ -33,3 +33,4 @@ export const APP_VERSION =
   injectedDesktopAppBranding?.version ?? (import.meta.env.APP_VERSION || "0.0.0");
 export const APP_BUILT_AT = injectedDesktopAppBranding?.builtAt;
 export const DESKTOP_DOWNLOAD_URL = "https://www.agent-native.com/download/";
+// Opens the download page, which links the phone apps.

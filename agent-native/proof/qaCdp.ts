@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 export interface QaCdpCommandLine {
   appendSwitch(name: string, value?: string): void;
   hasSwitch(name: string): boolean;
+  getSwitchValue(name: string): string;
   removeSwitch(name: string): void;
 }
 
@@ -13,6 +14,7 @@ export interface QaCdpInput {
   readonly platform: string;
   readonly execPath: string;
   readonly realpathSync: (path: string) => string;
+  readonly desktopSmoke?: boolean;
   readonly commandLine: QaCdpCommandLine;
 }
 
@@ -32,6 +34,39 @@ function isApplicationsInstall(path: string): boolean {
 
 /** Scrubs caller-supplied Chromium debugging flags on every launch before optionally enabling QA CDP. */
 export function configureQaCdp(input: QaCdpInput): { readonly enabled: boolean } {
+  if (input.desktopSmoke) {
+    const portArguments = input.argv.filter((argument) =>
+      argument.startsWith("--remote-debugging-port"),
+    );
+    const unsupportedArguments = input.argv.filter((argument) =>
+      ["--remote-debugging-address", "--remote-debugging-pipe", "--remote-allow-origins"].some(
+        (name) => argument === name || argument.startsWith(`${name}=`),
+      ),
+    );
+    if (
+      !input.isolated ||
+      input.argv.includes(QA_CDP_FLAG) ||
+      input.env[QA_CDP_ENV] === "1" ||
+      unsupportedArguments.length !== 0 ||
+      portArguments.length !== 1 ||
+      portArguments[0] !== "--remote-debugging-port=0" ||
+      input.commandLine.getSwitchValue("remote-debugging-port") !== "0" ||
+      !input.commandLine.hasSwitch("remote-debugging-port")
+    )
+      throw new Error("Invalid isolated desktop smoke debugging options");
+    for (const name of [
+      "remote-debugging-address",
+      "remote-debugging-pipe",
+      "remote-allow-origins",
+    ] as const) {
+      input.commandLine.removeSwitch(name);
+      if (input.commandLine.hasSwitch(name))
+        throw new Error("Could not disable caller-supplied Chromium debugging");
+    }
+    input.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+    return { enabled: true };
+  }
+
   for (const name of DEBUG_SWITCHES) {
     input.commandLine.removeSwitch(name);
     if (input.commandLine.hasSwitch(name))
