@@ -64,6 +64,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
     profileId: "calendar",
   };
   const apps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    lastTools: () => undefined,
     list: () => [entry],
     find: (app) => (app === entry.app ? entry : undefined),
     connect: () =>

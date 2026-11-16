@@ -128,6 +128,7 @@ const run = <A, E>(
   const connectionReads = new Map<string, number>();
   const heldCalls = new Set<string>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    lastTools: () => undefined,
     rememberPaneContext: (_entry, context) =>
       Effect.sync(() => appsOverrides.onPaneContext?.(context)),
     list: appsOverrides.list ?? (() => [calendar]),
