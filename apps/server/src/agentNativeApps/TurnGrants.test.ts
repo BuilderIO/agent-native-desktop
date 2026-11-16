@@ -367,6 +367,7 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
     expect(TURN_GRANT_ALLOWLIST.find(({ app }) => app === "mail")?.tools).toEqual([
       "manage-gmail-draft",
       "manage-gmail-thread",
+      "send-gmail-message",
       "get-mail-split-config",
       "update-mail-split-config",
     ]);

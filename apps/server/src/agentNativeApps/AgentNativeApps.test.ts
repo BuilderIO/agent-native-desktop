@@ -301,7 +301,7 @@ describe("exact app action approvals", () => {
       { app: "calendar", basePath: "/calendar-2", tool: "manage-event", gated: false },
       { app: "calendar", basePath: "/calendar", tool: "manage-event", gated: true },
       { app: "calendar", basePath: "/calendar-2", tool: "delete-event", gated: true },
-      { app: "mail", basePath: "/mail-2", tool: "send-gmail-message", gated: true },
+      { app: "mail", basePath: "/mail-2", tool: "delete-gmail-snippet", gated: true },
     ].map((scenario) => ({
       ...scenario,
       input: { operation: "delete", calendarId: "calendar", eventId: "event" },
