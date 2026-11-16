@@ -120,6 +120,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(toolHandlerServices),
   Layer.provide(
     Layer.mock(AgentNativeApps.AgentNativeApps)({
+      lastTools: () => undefined,
       list: () => [],
       find: () => undefined,
       markRead: () => false,
