@@ -1,28 +1,58 @@
 import * as Schema from "effect/Schema";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-export const TURN_GRANT_ALLOWLIST = [
-  { app: "calendar", basePath: "/calendar-2", tools: ["list-events", "manage-event"] },
-  {
-    app: "mail",
-    basePath: "/mail-2",
-    tools: [
-      "manage-gmail-draft",
-      "manage-gmail-thread",
-      "send-gmail-message",
-      "get-mail-split-config",
-      "read-mail-thread",
-      "update-mail-split-config",
-    ],
-  },
+const TURN_GRANT_APPS = [
+  { app: "calendar", basePath: "/calendar-2" },
+  { app: "mail", basePath: "/mail-2" },
 ] as const;
 
+/** Tool-listing key an app sets on a tool that may use the foreground user-turn grant. */
+const USER_TURN_TOOL_META_KEY = "agent-native/userTurn";
+
+// Only for apps whose tool listing carries no userTurn metadata; remove one release after every app ships it.
+const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
+  calendar: ["list-events", "manage-event"],
+  mail: [
+    "manage-gmail-draft",
+    "manage-gmail-thread",
+    "send-gmail-message",
+    "get-mail-split-config",
+    "read-mail-thread",
+    "update-mail-split-config",
+  ],
+};
+
 export function isTurnGrantApp(app: string, baseUrl?: string): boolean {
-  const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app);
+  const policy = TURN_GRANT_APPS.find((entry) => entry.app === app);
   if (!policy) return false;
   // Review records lack a configured base URL, so clients require a click for every deployment.
   if (baseUrl === undefined) return true;
   return URL.canParse(baseUrl) && new URL(baseUrl).pathname.endsWith(policy.basePath);
+}
+
+const userTurnKind = (tool: { readonly _meta?: unknown }): "read" | "approval" | undefined => {
+  const meta = tool._meta;
+  const kind =
+    typeof meta === "object" && meta !== null
+      ? (meta as Record<string, unknown>)[USER_TURN_TOOL_META_KEY]
+      : undefined;
+  return kind === "read" || kind === "approval" ? kind : undefined;
+};
+
+/**
+ * Whether `tool` may use the foreground user-turn grant, decided by the app's own tool metadata.
+ * A listing that marks any tool decides for all of them, so an unmarked tool gets no grant; only
+ * a missing listing or one with no marks at all falls back to the legacy name list.
+ */
+export function isTurnGrantTool(
+  app: string,
+  tool: string | undefined,
+  listing: ReadonlyArray<{ readonly name: string; readonly _meta?: unknown }> | undefined,
+): boolean {
+  if (tool === undefined || !TURN_GRANT_APPS.some((entry) => entry.app === app)) return false;
+  if (listing?.some((entry) => userTurnKind(entry) !== undefined))
+    return listing.some((entry) => entry.name === tool && userTurnKind(entry) !== undefined);
+  return LEGACY_TURN_GRANT_TOOLS[app]?.includes(tool) ?? false;
 }
 
 export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): boolean {

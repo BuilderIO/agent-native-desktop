@@ -1,6 +1,7 @@
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
+  gatePopupNavigation,
   isWebNavigation,
   registerAppSession,
   notifyBlockedNavigation,
@@ -758,6 +759,27 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
               const leavingApp = navigation && !appNavigationAllowed(request.url, appOrigin);
               const contentsId = request.webContentsId;
+              const gated = navigation
+                ? gatePopupNavigation(
+                    browserSession,
+                    contentsId,
+                    request.url,
+                    request.resourceType === "mainFrame",
+                  )
+                : "default";
+              if (gated === "blank") {
+                callback({ cancel: false });
+                return;
+              }
+              if (gated === "block") {
+                callback({ cancel: true });
+                if (request.resourceType === "mainFrame") {
+                  const host = URL.canParse(request.url) ? new URL(request.url).host : "unparsable";
+                  runFork(Effect.logWarning(`Blocked connect popup navigation to ${host}`));
+                  notifyBlockedNavigation(browserSession, contentsId, host);
+                }
+                return;
+              }
               const ownsGuest = () =>
                 allowGoogleNavigation(
                   browserSession,
