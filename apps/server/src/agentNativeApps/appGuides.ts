@@ -4,7 +4,7 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: Read inbox/search from pane: /home; /search/<encoded query>; /thread/<id>. Reply: app_open click:"Reply",type:body;replace SAME draft; never send.
+    text: `mail: Read inbox/search from pane: /home; /search/<encoded query>; /thread/<id>. Sync/rate-limit banners ≠ outage: if rows are visible, answer from them; say Mail is unavailable only when no messages are listed. Reply: app_open click:"Reply",type:body;replace SAME draft; never send.
 manage-gmail-draft {operation:"create"|"update",id?,accountEmail,to,cc:[],bcc:[],subject,bodyText,threadId,inReplyToRfc822Id,references}; known RFC822 only.
 manage-gmail-thread {accountEmail,clientMutationId:new UUID,operation:{type:"archive",threadIds:[id]}}; undo:new UUID,type:"set-label",threadIds:[id],labelId:"INBOX",change:"add". Check status.
 get-mail-split-config/update-mail-split-config; keep settings+revision; query splits, show:"/home". No priority sort.`,
