@@ -393,6 +393,7 @@ export function commandLabel(command: KeybindingCommand): string {
   if (command === "view.reopenClosed") return "Reopen Closed Tab";
   if (command === "preview.focusUrl") return "Preview: Focus URL";
   if (command === "workspaceApp.toggleChat") return "App: Toggle Chat Beside App";
+  if (command === "workspaceApp.reload") return "App: Reload App";
   if (command === "preview.find") return "Preview: Find on Page";
   const raw = String(command);
   if (raw.startsWith("script.") && raw.endsWith(".run")) {

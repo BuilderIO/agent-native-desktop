@@ -47,7 +47,7 @@ const dispatchMenuAction = Effect.fn("desktop.menu.dispatchMenuAction")(function
 ): Effect.fn.Return<void, DesktopWindow.DesktopWindowError, DesktopWindow.DesktopWindow> {
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
   yield* desktopWindow.dispatchMenuAction(action, {
-    reveal: action !== "paste-as-text",
+    reveal: action !== "paste-as-text" && action !== "workspaceApp.reload",
   });
 });
 
@@ -259,8 +259,12 @@ export const make = Effect.gen(function* () {
       {
         label: "View",
         submenu: [
-          /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
-          { label: "Reload", accelerator: "CmdOrCtrl+R", click: mainContentsClick("reload") },
+          /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app.
+             Cmd+R is the rebindable workspaceApp.reload keybinding, so this item carries no accelerator. */
+          {
+            label: "Reload App",
+            click: () => runMenuEffect("reload-app", dispatchMenuAction("workspaceApp.reload")),
+          },
           {
             label: "Force Reload",
             accelerator: "Shift+CmdOrCtrl+R",

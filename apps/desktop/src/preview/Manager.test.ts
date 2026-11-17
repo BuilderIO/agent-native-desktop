@@ -760,6 +760,42 @@ describe("PreviewManager", () => {
       ),
   );
 
+  effectIt.effect(
+    "keeps the refresh chord on the preview tab when it is also bound to reloading the app pane",
+    () =>
+      withManager(
+        (manager) =>
+          Effect.gen(function* () {
+            const preview = makeFaviconWebContents();
+            const send = vi.fn();
+            Object.assign(preview.webContents, {
+              hostWebContents: { isDestroyed: () => false, send },
+            });
+            fromId.mockReturnValue(preview.webContents);
+            yield* manager.createTab("tab_app_reload");
+            yield* manager.registerWebview("tab_app_reload", 42);
+            yield* manager.setForwardedShortcuts([
+              { command: "workspaceApp.reload", shortcut: parseKeybindingShortcut("mod+r")! },
+            ]);
+            const preventDefault = vi.fn();
+            preview.listeners.get("before-input-event")!(
+              { preventDefault } as never,
+              {
+                type: "keyDown",
+                key: "r",
+                meta: true,
+                control: false,
+                shift: false,
+                alt: false,
+              } as never,
+            );
+            expect(send).not.toHaveBeenCalled();
+            expect(preview.reload).toHaveBeenCalledTimes(1);
+          }),
+        "darwin",
+      ),
+  );
+
   effectIt.effect.each([
     ["darwin", true, false, true],
     ["darwin", false, true, false],

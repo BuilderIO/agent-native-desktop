@@ -1,0 +1,144 @@
+import type { AppIntentRouteResult } from "@t3tools/contracts";
+
+export interface AppRouteRequest {
+  readonly message: string;
+  readonly openApp?: string;
+  readonly previousTurn?: string | undefined;
+}
+
+export type AppRouteCall = (request: AppRouteRequest) => Promise<AppIntentRouteResult>;
+
+/**
+ * A route that could not run only because Dispatch is not connected carries its approval page.
+ * Approving it with the person's own session and asking once more routes this same message.
+ */
+export function withDispatchApproval(
+  call: AppRouteCall,
+  approve: (approvalUrl: string) => Promise<boolean>,
+): AppRouteCall {
+  return async (request) => {
+    const result = await call(request);
+    if (result.status !== "not_configured" || result.approvalUrl === undefined) return result;
+    const approved = await approve(result.approvalUrl).catch(() => false);
+    return approved ? call(request) : result;
+  };
+}
+
+export type RouteDisposition =
+  | { readonly kind: "opened"; readonly app: string }
+  | { readonly kind: "kept"; readonly app: string }
+  | { readonly kind: "switched"; readonly from: string; readonly to: string }
+  | { readonly kind: "chat_only" }
+  | {
+      readonly kind: "skipped";
+      readonly reason: "not_configured" | "failed" | "unknown_app" | "stale";
+    };
+
+/** One line per send, for the trace: what the route said, what the pane did, how long it took. */
+export interface AppRouteRecord {
+  /** The routed app id, `none`, or `unrouted` when the route gave no answer. */
+  readonly route: string;
+  readonly outcome: "ok" | "not_configured" | "failed";
+  readonly keywordApp: string | null;
+  readonly disposition: RouteDisposition;
+  readonly latencyMs: number;
+  readonly cached?: boolean;
+  readonly hostedLatencyMs?: number;
+  readonly model?: string;
+}
+
+export function planRouteResult(
+  result: AppIntentRouteResult,
+  shownApp: string | null,
+  keywordApp: string | null,
+  isInstalled: (app: string) => boolean,
+): { readonly open: string | null; readonly disposition: RouteDisposition } {
+  if (result.status !== "ok")
+    return { open: null, disposition: { kind: "skipped", reason: result.status } };
+  if (result.app === "none") return { open: null, disposition: { kind: "chat_only" } };
+  if (!isInstalled(result.app))
+    return { open: null, disposition: { kind: "skipped", reason: "unknown_app" } };
+  if (result.app === shownApp)
+    return { open: null, disposition: { kind: "kept", app: result.app } };
+  return {
+    open: result.app,
+    disposition:
+      keywordApp === null
+        ? { kind: "opened", app: result.app }
+        : { kind: "switched", from: keywordApp, to: result.app },
+  };
+}
+
+export interface AppRouteRun {
+  readonly request: AppRouteRequest;
+  readonly call: AppRouteCall;
+  readonly keywordApp: () => string | null;
+  readonly shownApp: () => string | null;
+  readonly isInstalled: (app: string) => boolean;
+  /** False once the agent, the person or a newer send has changed the pane. */
+  readonly isCurrent: () => boolean;
+  readonly open: (app: string) => void;
+  readonly now: () => number;
+}
+
+/**
+ * Starts the hosted route in the same tick it is called and settles with a record. The call is
+ * made before any await so the caller can start the agent turn without waiting for this.
+ */
+export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
+  const started = run.now();
+  let pending: Promise<AppIntentRouteResult>;
+  try {
+    pending = run.call(run.request);
+  } catch (cause) {
+    pending = Promise.reject(cause);
+  }
+  return pending
+    .catch((): AppIntentRouteResult => ({ status: "failed", reason: "route_call_rejected" }))
+    .then((result) => {
+      const latencyMs = run.now() - started;
+      const keywordApp = run.keywordApp();
+      const plan = planRouteResult(result, run.shownApp(), keywordApp, run.isInstalled);
+      const stale = plan.open !== null && !run.isCurrent();
+      if (plan.open !== null && !stale) run.open(plan.open);
+      return {
+        route: result.status === "ok" ? result.app : "unrouted",
+        outcome: result.status,
+        keywordApp,
+        disposition: stale ? { kind: "skipped", reason: "stale" } : plan.disposition,
+        latencyMs,
+        ...(result.status === "ok"
+          ? {
+              ...(result.cached === undefined ? {} : { cached: result.cached }),
+              ...(result.latencyMs === undefined ? {} : { hostedLatencyMs: result.latencyMs }),
+              ...(result.model === undefined ? {} : { model: result.model }),
+            }
+          : {}),
+      } satisfies AppRouteRecord;
+    });
+}
+
+const TURN_TEXT_LIMIT = 800;
+
+/** The last exchange before this message, so a follow-up like "and tomorrow" keeps its app. */
+export function previousTurnText(
+  messages: ReadonlyArray<{ readonly role: string; readonly text: string }>,
+): string | undefined {
+  const reply = messages.findLastIndex((message) => message.role === "assistant");
+  if (reply < 0) return undefined;
+  const ask = messages.slice(0, reply).findLast((message) => message.role === "user");
+  const clip = (text: string) => text.trim().slice(0, TURN_TEXT_LIMIT);
+  const parts = [
+    ...(ask === undefined ? [] : [`User: ${clip(ask.text)}`]),
+    `Assistant: ${clip(messages[reply]!.text)}`,
+  ];
+  return parts.join("\n");
+}
+
+/** A server that predates the route answers an unknown request tag; that is "not deployed", not a failure. */
+export function routeResultFromTransportError(error: unknown): AppIntentRouteResult {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /Unknown request tag/i.test(message)
+    ? { status: "not_configured", reason: "server_without_route" }
+    : { status: "failed", reason: message.slice(0, 200) || "route_call_failed" };
+}

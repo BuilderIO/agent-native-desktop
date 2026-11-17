@@ -1,0 +1,94 @@
+/**
+ * Every hosted app is built on the framework contract: `navigate` moves the app's own UI to a
+ * view or object client-side, and `view-screen` reports where it is. Both act on the browser tab
+ * of that app the caller used last, so the server first makes the desktop pane that tab (see
+ * workspaceAppTabClaim in the shell).
+ */
+export const PANE_TAB_TOOLS: ReadonlySet<string> = new Set(["navigate", "view-screen"]);
+
+/** Apps whose write results map to `navigate` arguments without reading the app's schema. */
+export const EXPLICIT_NAVIGATE_APPS: ReadonlySet<string> = new Set(["mail", "calendar"]);
+
+type Args = Readonly<Record<string, unknown>>;
+
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim().length > 0 ? value : undefined;
+
+/** The object a write returned: `structured.id`, else the "Title (id) is ready." receipt. */
+export function writeResultId(structured: unknown, receipt: string): string | undefined {
+  const fromStructured =
+    typeof structured === "object" && structured !== null && "id" in structured
+      ? text(structured.id)
+      : undefined;
+  return fromStructured ?? receipt.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
+}
+
+const tokens = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((token) => (token.length > 3 ? token.replace(/s$/, "") : token));
+
+/** Pass-through verbs: after these the object is gone or the person is mid-review elsewhere. */
+const GONE = /^(delete|remove|archive|trash|destroy|purge|cancel|unshare|revoke)\b/;
+const GONE_OPERATION = new Set(["delete", "archive", "trash", "remove"]);
+
+/**
+ * The `navigate` arguments that show what a write just made, or undefined when nothing is worth
+ * showing. Mail and Calendar are spelled out because their ids need context; any other app is
+ * matched through its own `navigate` schema: the one `<thing>Id` property whose words appear in
+ * the tool's name (`create-issue` → `issueId`, `manage-deck` → `deckId`).
+ */
+export function navigateArgsForWrite(input: {
+  readonly app: string;
+  readonly tool: string;
+  readonly args: Args;
+  readonly id: string | undefined;
+  readonly navigateProperties?: ReadonlyArray<string> | undefined;
+}): Record<string, unknown> | undefined {
+  const { app, tool, args, id } = input;
+  if (GONE.test(tool)) return undefined;
+  const operation = text(args.operation);
+  if (operation !== undefined && GONE_OPERATION.has(operation)) return undefined;
+  if (app === "calendar" && tool === "manage-event") {
+    const eventId = id ?? text(args.eventId);
+    if (eventId === undefined) return undefined;
+    const day = text(args.startAt)?.match(/^(\d{4}-\d{2}-\d{2})T/)?.[1];
+    return { view: "calendar", ...(day === undefined ? {} : { date: day }), eventId };
+  }
+  if (app === "mail") {
+    if (tool === "manage-gmail-draft") {
+      const threadId = text(args.threadId);
+      return threadId === undefined ? { view: "drafts" } : { threadId };
+    }
+    if (tool === "send-gmail-message") return { view: "sent" };
+    return undefined;
+  }
+  const subject = id ?? undefined;
+  if (subject === undefined || input.navigateProperties === undefined) return undefined;
+  const wanted = new Set(tokens(tool));
+  let best: { property: string; score: number } | undefined;
+  let tied = false;
+  for (const property of input.navigateProperties) {
+    if (!/Id$/.test(property)) continue;
+    const words = tokens(property).filter((word) => word !== "id");
+    const score = words.filter((word) => wanted.has(word)).length;
+    if (score === 0) continue;
+    if (best === undefined || score > best.score) {
+      best = { property, score };
+      tied = false;
+    } else if (score === best.score) tied = true;
+  }
+  return best === undefined || tied ? undefined : { [best.property]: subject };
+}
+
+/** Property names of a tool's JSON-schema input, for matching a write's object to a `navigate` field. */
+export function schemaPropertyNames(inputSchema: unknown): ReadonlyArray<string> | undefined {
+  if (typeof inputSchema !== "object" || inputSchema === null) return undefined;
+  const properties = (inputSchema as { properties?: unknown }).properties;
+  return typeof properties === "object" && properties !== null
+    ? Object.keys(properties)
+    : undefined;
+}

@@ -865,6 +865,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(AgentNativeApps.AgentNativeApps)({
+    lastTools: () => undefined,
     list: () => [],
     find: () => undefined,
     markRead: () => false,
