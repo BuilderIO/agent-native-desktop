@@ -469,9 +469,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       // and refresh() revokes exactly then.
       if (origin === meetingOrigin && background.get(origin) === session)
         void menuSession?.refresh().catch(report);
-      if (origin === voiceOrigin) {
-        void closeVoiceSetup().catch(reportVoice);
-      }
       if (origin === calendarOrigin && background.get(origin) === session) {
         calendar?.dispose();
         calendar = undefined;
@@ -639,11 +636,15 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   // Voice errors are tagged so app/meeting/clips navigation failures never
   // surface as a voice error (QA #46).
+  const logVoice = (line: string) => {
+    process.stderr.write(`[voice] ${line}\n`);
+  };
   const reportVoice = (failure: unknown) => {
     error = {
       source: "voice",
       message: failure instanceof Error ? failure.message : "Native operation failed",
     };
+    logVoice(error.message);
     draw();
   };
   let overlayWindow: Electron.BrowserWindow | undefined;
@@ -668,13 +669,13 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         },
         history: () => openApp("voice", new URL("/history", voiceOrigin)),
         onFailure: () => {
-          void statusOverlay.setVoice("error").catch(() => {});
+          void statusOverlay.setVoice("error", "Voice controls unavailable").catch(() => {});
           reportVoice(new Error("Voice controls unavailable"));
         },
       }),
       onError: () => {
         if (disposed || !enabled || !voice) return;
-        void statusOverlay.setVoice("error").catch(() => {});
+        void statusOverlay.setVoice("error", "Voice controls unavailable").catch(() => {});
         reportVoice(new Error("Voice controls unavailable"));
       },
     },
@@ -699,9 +700,10 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     onState(value: import("@agent-native/native/voice").VoiceState, message?: string) {
       state = `Voice ${value}`;
       void statusOverlay
-        .setVoice(value)
+        .setVoice(value, value === "error" ? message : undefined)
         .catch(() => report(new Error("Native status display unavailable")));
       if (message) error = { source: "voice", message };
+      if (value === "error") logVoice(message ?? "Voice dictation failed");
       draw();
     },
     onLockedChange(locked: boolean) {

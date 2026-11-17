@@ -19,6 +19,7 @@ type TestRuntime = {
   dispose: ReturnType<typeof vi.fn>;
   down: ReturnType<typeof vi.fn>;
   up: ReturnType<typeof vi.fn>;
+  cancel: ReturnType<typeof vi.fn>;
 };
 type TestStore = {
   directory: string;
@@ -105,6 +106,7 @@ vi.mock("@agent-native/native/voice", () => ({
       dispose: vi.fn(async () => {}),
       down: vi.fn(async () => {}),
       up: vi.fn(async () => {}),
+      cancel: vi.fn(async () => {}),
     };
     state.runtimes.push(runtime);
     return runtime;
@@ -256,23 +258,17 @@ it("closes with a pending warm without enabling the microphone", async () => {
   expect(host.dispose).toHaveBeenCalledOnce();
 });
 
-it("disposes the runtime when enabling practice fails", async () => {
+it("disposes the runtime when enabling it while preparing practice fails", async () => {
   state.runtime.enable = async () => {
     throw new Error("enable failed");
   };
   const fixture = setup();
   const result = await fixture.owner.open(new AbortController().signal);
   const host = hostOf(result);
-  await host.options.preparePractice("fn", new AbortController().signal, () => {});
-  const runtime = state.runtimes[0]!;
   await expect(
-    host.options.createPractice(
-      "fn",
-      async () => {},
-      new AbortController().signal,
-      () => {},
-    ),
+    host.options.preparePractice("fn", new AbortController().signal, () => {}),
   ).rejects.toThrow("enable failed");
+  const runtime = state.runtimes[0]!;
   expect(runtime.dispose).toHaveBeenCalledOnce();
   await fixture.owner.close();
   expect(runtime.dispose).toHaveBeenCalledOnce();
@@ -299,16 +295,16 @@ it("delivers practice transcripts only through the transcript sink and current c
   expect(fixture.onState).toHaveBeenCalledWith("error", "Cloud fallback is uploading");
   const staleSink = runtime.options.transcriptSink!;
   await practice.dispose();
+  expect(runtime.cancel).toHaveBeenCalledOnce();
   await staleSink("Late transcript", signal);
   expect(deliver).toHaveBeenCalledOnce();
-  expect(runtime.dispose).toHaveBeenCalledOnce();
   const secondDeliver = vi.fn(async () => {});
   await host.options.createPractice("fn", secondDeliver, signal, report);
-  expect(state.runtimes).toHaveLength(2);
-  expect(state.runtimes[1]!.dispose).not.toHaveBeenCalled();
+  expect(state.runtimes).toHaveLength(1);
+  expect(runtime.enable).toHaveBeenCalledOnce();
+  expect(runtime.dispose).not.toHaveBeenCalled();
   await fixture.owner.close();
   expect(runtime.dispose).toHaveBeenCalledOnce();
-  expect(state.runtimes[1]!.dispose).toHaveBeenCalledOnce();
 });
 
 it("keeps completion scoped to the captured account and checks live auth and abort", async () => {
