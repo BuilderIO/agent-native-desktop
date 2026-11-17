@@ -144,7 +144,9 @@ describe("link round trips", () => {
     const canParse = URL.canParse;
     Reflect.deleteProperty(URL, "canParse");
     try {
-      expect(promptLinkAppPath("https://labs.agent-native.com/new?prompt=hi")).toBe("/new?prompt=hi");
+      expect(promptLinkAppPath("https://labs.agent-native.com/new?prompt=hi")).toBe(
+        "/new?prompt=hi",
+      );
       expect(promptLinkAppPath("https://labs.agent-native.com/")).toBeNull();
       expect(promptLinkAppPath("not a url")).toBeNull();
     } finally {
