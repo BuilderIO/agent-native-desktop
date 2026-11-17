@@ -94,11 +94,13 @@ export function createStatusOverlay(options: {
     phase: VoiceStatus;
     locked: boolean;
     level: number;
+    message?: string;
     actionUrls?: Partial<Record<VoiceControlAction, string>>;
   }) => string;
   platform?: NodeJS.Platform;
 }) {
   let voice: VoiceStatus = "disabled";
+  let voiceMessage: string | undefined;
   let meeting: MeetingStatus = "disabled";
   let locked = false;
   let window: StatusWindow | undefined;
@@ -165,7 +167,12 @@ export function createStatusOverlay(options: {
             options.renderVoiceDocument &&
               voice !== "disabled" &&
               !(voice === "ready" && meetingText[meeting])
-              ? options.renderVoiceDocument({ phase: voice, locked, level: 0 })
+              ? options.renderVoiceDocument({
+                  phase: voice,
+                  locked,
+                  level: 0,
+                  ...(voice === "error" && voiceMessage ? { message: voiceMessage } : {}),
+                })
               : documentFor(label, voice === "recording"),
           )}`,
         );
@@ -177,8 +184,9 @@ export function createStatusOverlay(options: {
     return work;
   }
   return {
-    setVoice(state: VoiceStatus) {
+    setVoice(state: VoiceStatus, message?: string) {
       voice = state;
+      voiceMessage = message;
       return update();
     },
     setVoiceLocked(value: boolean) {
@@ -254,7 +262,12 @@ export function createVoiceStatusOverlay(
     },
     ...(options.renderVoiceDocument
       ? {
-          renderVoiceDocument: (state: { phase: VoiceStatus; locked: boolean; level: number }) => {
+          renderVoiceDocument: (state: {
+            phase: VoiceStatus;
+            locked: boolean;
+            level: number;
+            message?: string;
+          }) => {
             const actionUrls = controls?.document(state.phase, state.locked);
             return options.renderVoiceDocument!({
               ...state,
@@ -276,7 +289,8 @@ export function createVoiceStatusOverlay(
     }
   }
   return {
-    setVoice: (state: VoiceStatus) => update(() => overlay.setVoice(state)),
+    setVoice: (state: VoiceStatus, message?: string) =>
+      update(() => overlay.setVoice(state, message)),
     setVoiceLocked: (value: boolean) => update(() => overlay.setVoiceLocked(value)),
     setVoiceLevel: overlay.setVoiceLevel,
     getWindow: overlay.getWindow,

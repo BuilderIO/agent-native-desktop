@@ -49,6 +49,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { readThreadShell } from "../state/entities";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { resolveAppChatTarget } from "../lib/chatThreadActions";
+import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
@@ -276,6 +277,7 @@ function ChatRouteLayout() {
           </div>
         ) : null}
         {modalOpen ? <Outlet /> : null}
+        <GlobalVoiceInputIndicator hidden={modalOpen} />
       </>
     </WorkspaceAppLauncherProvider>
   );

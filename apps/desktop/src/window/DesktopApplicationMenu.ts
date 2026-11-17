@@ -69,6 +69,9 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
 export const formatUpToDateMessage = (displayName: string, currentVersion: string): string =>
   `${displayName} ${currentVersion} is currently the newest version available.`;
 
+const describeUpdate = (displayName: string, version: string | null) =>
+  version === null ? `A new version of ${displayName}` : `${displayName} ${version}`;
+
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -83,6 +86,35 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       message: formatUpToDateMessage(environment.displayName, updateState.currentVersion),
       buttons: ["OK"],
     });
+  } else if (updateState.status === "available") {
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: "Update available",
+      message: `${describeUpdate(environment.displayName, updateState.availableVersion)} is available.`,
+      detail: `You're running ${environment.displayName} ${updateState.currentVersion}.`,
+      buttons: ["Download", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) yield* updates.download;
+  } else if (updateState.status === "downloading") {
+    yield* electronDialog.showMessageBox({
+      type: "info",
+      title: "Update downloading",
+      message: `${describeUpdate(environment.displayName, updateState.availableVersion)} is already downloading.`,
+      buttons: ["OK"],
+    });
+  } else if (updateState.status === "downloaded") {
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: "Update ready",
+      message: `${describeUpdate(environment.displayName, updateState.downloadedVersion ?? updateState.availableVersion)} is ready to install.`,
+      detail: `${environment.displayName} will restart to install it. Any running tasks will be interrupted.`,
+      buttons: ["Restart", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) yield* updates.install;
   } else if (updateState.status === "error") {
     yield* electronDialog.showMessageBox({
       type: "warning",

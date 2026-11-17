@@ -66,6 +66,9 @@ The first start in a worktree seeds its empty database from a read-only copy of
 and dev starts with an empty database. `--no-seed` or `T3CODE_DEV_SEED=0` skips seeding.
 To copy a larger source, run `vp run migrate-dev-db` with dev stopped. It may use
 substantial disk space before pruning.
+The first start in any checkout also builds the native resource monitor with Cargo when
+`native/resource-monitor/target` has no binary. Without Rust, dev starts with a warning
+and no process telemetry; install Rust and run `vp run build:resource-monitor`.
 Never run a development server against the live `~/.t3/userdata`.
 See [test data](../../AGENTS.md#test-data) for copying a consistent database snapshot.
 
@@ -304,6 +307,7 @@ C/C++ build tools, libsecret development headers, pkg-config, and ImageMagick.
 Bytecode preparation also runs packaged Electron and requires GTK, NSS, ALSA, and GBM runtime libraries.
 Install Rust 1.95 or newer through [rustup](https://rust-lang.org/install), using the stable
 toolchain as release CI does.
+The packaged ELF compatibility check uses binutils’ `readelf`, included by the C/C++ toolchain.
 
 Ubuntu 24.04 and Debian 13:
 
@@ -361,11 +365,16 @@ Add `--signed` after configuring the platform credentials in the
 
 ## Upstream sync
 
-`.github/workflows/sync-upstream.yml` runs daily (and on `workflow_dispatch`) to merge
-`pingdotgg/t3code` `main` into this repo with `scripts/sync-upstream.ts`. It always merges, never
-rebases. A clean merge is pushed to `sync/upstream-YYYY-MM-DD` and opens one ready PR, "Sync
-upstream YYYY-MM-DD"; while that PR is open, later runs add to it. Land it with a merge commit, not
-a squash. A conflicting merge is aborted, nothing is pushed, and the one open "Upstream sync
-conflicts" issue lists the files and the upstream range. To resolve it, run
-`git merge --no-ff upstream/main` in a task worktree and land the result with a merge commit. Add
+`.github/workflows/sync-upstream.yml` runs hourly (and on `workflow_dispatch`, and when CI finishes
+green on a `sync/upstream-*` branch) to merge `pingdotgg/t3code` `main` into this repo with
+`scripts/sync-upstream.ts`. It always merges, never rebases. A clean merge is pushed to
+`sync/upstream-YYYY-MM-DD` and opens one ready PR, "Sync upstream YYYY-MM-DD"; while that PR is
+open, later runs add to it. Each run first merges the open sync PR with a merge commit, never a
+squash, when it is mergeable and every check is green, then syncs whatever upstream added since.
+Pending checks wait for the next run; a failing check leaves the PR open. A conflicting merge is
+aborted, nothing is pushed, and the one open "Upstream sync conflicts" issue lists the files and the
+upstream range. If main moves under an open sync PR and no longer merges into it, the PR stays open,
+the same issue lists the files, and the run fails. To resolve either, run `git merge --no-ff
+upstream/main` (or `origin/main` into the sync branch) in a task worktree and land the result with a
+merge commit. Add
 `--dry-run` to see the outcome locally without pushing.

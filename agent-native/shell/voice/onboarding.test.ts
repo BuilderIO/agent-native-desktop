@@ -162,6 +162,31 @@ describe("voice first run", () => {
     await f.controller.finish();
     expect(f.controller.getSnapshot().step).toBe("complete");
   });
+  it("a failed or empty retry keeps the earlier transcript and can still finish", async () => {
+    const f = fixture();
+    await shortcutReady(f);
+    const attemptOnce = async (nth: number) => {
+      f.emit({ type: "key", shortcut: "fn", phase: "down" });
+      await vi.waitFor(() => expect(f.host.beginPractice).toHaveBeenCalledTimes(nth));
+      const attempt = vi.mocked(f.host.beginPractice).mock.calls[nth - 1]![0];
+      f.emit({ type: "key", shortcut: "fn", phase: "up" });
+      await vi.waitFor(() => expect(f.host.endPractice).toHaveBeenCalledTimes(nth));
+      return attempt;
+    };
+    f.emit({ type: "transcript", attempt: await attemptOnce(1), text: "A real result" });
+    f.emit({ type: "transcript", attempt: await attemptOnce(2), text: "" });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      phase: "error",
+      transcript: "A real result",
+    });
+    f.emit({ type: "error", attempt: await attemptOnce(3), message: "No speech detected" });
+    expect(f.controller.getSnapshot()).toMatchObject({
+      phase: "error",
+      transcript: "A real result",
+    });
+    await f.controller.finish();
+    expect(f.controller.getSnapshot().step).toBe("complete");
+  });
   it("allows cold activation to finish after the ordinary command timeout", async () => {
     const f = fixture();
     await shortcutReady(f);
