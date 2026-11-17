@@ -1,0 +1,88 @@
+import * as Schema from "effect/Schema";
+
+export const CustomAppId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  Schema.isMaxLength(80),
+);
+export const CustomAppMode = Schema.Literals(["custom", "prod"]);
+export const CustomAppBuild = Schema.Struct({
+  sha: Schema.String,
+  state: Schema.Literals(["pending", "success", "failure", "none"]),
+  targetUrl: Schema.optionalKey(Schema.String),
+  updatedAt: Schema.String,
+});
+export const CustomAppRecord = Schema.Struct({
+  branch: Schema.String,
+  url: Schema.String,
+  mode: CustomAppMode,
+  build: CustomAppBuild,
+});
+export type CustomAppRecord = typeof CustomAppRecord.Type;
+export const CustomAppInput = Schema.Struct({ appId: CustomAppId });
+export const CustomAppStatusInput = Schema.Struct({ appId: Schema.optionalKey(CustomAppId) });
+export const CustomAppStatusResult = Schema.Struct({
+  apps: Schema.Record(CustomAppId, CustomAppRecord),
+});
+export type CustomAppStatusResult = typeof CustomAppStatusResult.Type;
+export const CustomAppForkResult = Schema.Struct({
+  path: Schema.String,
+  appPath: Schema.String,
+  branch: Schema.String,
+});
+export type CustomAppForkResult = typeof CustomAppForkResult.Type;
+export const CustomAppPublishInput = Schema.Struct({
+  appId: CustomAppId,
+  summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
+});
+export const CustomAppSelectInput = Schema.Struct({ appId: CustomAppId, mode: CustomAppMode });
+export const CustomAppResyncResult = Schema.Struct({
+  conflicts: Schema.Array(Schema.String),
+  record: Schema.optionalKey(CustomAppRecord),
+});
+export type CustomAppResyncResult = typeof CustomAppResyncResult.Type;
+export const CustomAppRevertResult = CustomAppInput;
+
+export class CustomAppError extends Schema.TaggedError<CustomAppError>()("CustomAppError", {
+  operation: Schema.String,
+  reason: Schema.Literals([
+    "io",
+    "command",
+    "invalid_input",
+    "not_forked",
+    "dirty",
+    "conflicts",
+    "build_not_ready",
+    "wrong_branch",
+  ]),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "invalid_input":
+        return "Use a valid app id and a nonempty publish summary of at most 200 characters.";
+      case "not_forked":
+        return "Fork this app before changing or publishing it.";
+      case "dirty":
+        return "Commit or publish local changes before resyncing. Publishing requires a clean worktree after committing.";
+      case "conflicts":
+        return "Resolve and stage all merge conflicts, then publish again.";
+      case "build_not_ready":
+        return "The custom app has no successful build yet. Check custom_app_status after publishing.";
+      case "wrong_branch":
+        return "The app worktree is on a different branch. Check out its custom branch before publishing.";
+      case "command":
+        return `Custom app ${this.operation} failed. Check git/gh authentication, repository access and the worktree; retry without force pushing.`;
+      case "io":
+        return `Could not ${this.operation} custom app state.`;
+    }
+  }
+}
+
+export const CUSTOM_APPS_WS_METHODS = {
+  customAppsList: "customApps.list",
+  customAppsSubscribe: "customApps.subscribe",
+  customAppsSelect: "customApps.select",
+  customAppsResync: "customApps.resync",
+  customAppsRevert: "customApps.revert",
+  customAppsPublish: "customApps.publish",
+} as const;

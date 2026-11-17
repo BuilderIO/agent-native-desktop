@@ -78,3 +78,5 @@ export * from "./clientRpcPermissions.ts";
 export * from "./agentNativeApps.ts";
 
 export * from "./workspaceAppPath.ts";
+
+export * from "./customApps.ts";

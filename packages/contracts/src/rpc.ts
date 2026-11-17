@@ -1,3 +1,5 @@
+import { CUSTOM_APPS_WS_METHODS } from "./customApps.ts";
+import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   AppActionApprovalListInput,
@@ -424,6 +426,7 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  ...CUSTOM_APPS_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2159,6 +2162,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
+  ...customAppsRpcs,
   WsWorkspaceAppHostSubscribeRpc,
   WsWorkspaceAppHostRespondRpc,
   WsGuestShareCreateRpc,

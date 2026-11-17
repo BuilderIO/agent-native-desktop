@@ -1,3 +1,4 @@
+import * as CustomApps from "./customApps/CustomApps.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -864,6 +865,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  Layer.mock(CustomApps.CustomApps)({}),
   Layer.mock(AgentNativeApps.AgentNativeApps)({
     lastTools: () => undefined,
     list: () => [],

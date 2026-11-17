@@ -1,0 +1,467 @@
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
+import * as Path from "effect/Path";
+import {
+  CustomAppError,
+  CustomAppId,
+  CustomAppPublishInput,
+  CustomAppRecord,
+  type CustomAppForkResult,
+  type CustomAppResyncResult,
+  type CustomAppStatusResult,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
+
+const StoredRecord = Schema.Struct({
+  ...CustomAppRecord.fields,
+  autoSelect: Schema.optionalKey(Schema.Boolean),
+});
+const State = Schema.Struct({
+  version: Schema.Literal(1),
+  apps: Schema.Record(CustomAppId, StoredRecord),
+});
+type State = typeof State.Type;
+const StatusPages = Schema.Array(
+  Schema.Struct({
+    sha: Schema.String,
+    statuses: Schema.Array(
+      Schema.Struct({
+        context: Schema.String,
+        state: Schema.Literals(["pending", "success", "failure", "error"]),
+        target_url: Schema.NullOr(Schema.String),
+        updated_at: Schema.String,
+      }),
+    ),
+  }),
+);
+const decodeState = Schema.decodeEffect(Schema.fromJsonString(State));
+const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
+const decodeAppId = Schema.decodeEffect(CustomAppId);
+const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
+const decodeStatuses = Schema.decodeEffect(Schema.fromJsonString(StatusPages));
+const repository = "https://github.com/BuilderIO/agent-native-labs.git";
+const api = "repos/BuilderIO/agent-native-labs";
+
+export class CustomApps extends Context.Service<
+  CustomApps,
+  {
+    readonly status: (appId?: string) => Effect.Effect<CustomAppStatusResult, CustomAppError>;
+    readonly fork: (appId: string) => Effect.Effect<CustomAppForkResult, CustomAppError>;
+    readonly publish: (
+      appId: string,
+      summary: string,
+    ) => Effect.Effect<CustomAppRecord, CustomAppError>;
+    readonly select: (
+      appId: string,
+      mode: "custom" | "prod",
+    ) => Effect.Effect<CustomAppRecord, CustomAppError>;
+    readonly resync: (appId: string) => Effect.Effect<CustomAppResyncResult, CustomAppError>;
+    readonly revert: (appId: string) => Effect.Effect<{ readonly appId: string }, CustomAppError>;
+    readonly changes: Stream.Stream<CustomAppStatusResult, CustomAppError>;
+  }
+>()("t3/customApps/CustomApps") {}
+
+const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const { join } = yield* Path.Path;
+  const digest = yield* Digest.Digest;
+  const fs = yield* FileSystem.FileSystem;
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const scope = yield* Effect.scope;
+  const root = join(config.baseDir, "custom-apps");
+  const clone = join(root, "agent-native-labs");
+  const statePath = join(root, "state.json");
+  const worktree = (appId: string) => join(root, "worktrees", appId);
+  const lock = yield* Semaphore.make(1);
+  const snapshots = yield* SubscriptionRef.make<CustomAppStatusResult>({ apps: {} });
+  let state: State = { version: 1, apps: {} };
+  let loaded = false;
+  let encodedState = "";
+  const recordFor = (appId: string) =>
+    Object.hasOwn(state.apps, appId) ? state.apps[appId] : undefined;
+  const snapshot = (value: State): CustomAppStatusResult => ({
+    apps: Object.fromEntries(
+      Object.entries(value.apps).map(([id, { autoSelect: _, ...record }]) => [id, record]),
+    ),
+  });
+  const io = <A, E>(operation: string, effect: Effect.Effect<A, E>) =>
+    effect.pipe(Effect.mapError((cause) => new CustomAppError({ operation, reason: "io", cause })));
+  const load = Effect.fn("CustomApps.load")(function* () {
+    if (loaded) return;
+    if (yield* io("read", fs.exists(statePath))) {
+      state = yield* io("read", fs.readFileString(statePath).pipe(Effect.flatMap(decodeState)));
+      encodedState = yield* io("encode", encodeState(state));
+      yield* SubscriptionRef.set(snapshots, snapshot(state));
+    }
+    loaded = true;
+  });
+  const save = Effect.fn("CustomApps.save")(function* (apps: State["apps"]) {
+    const next: State = { version: 1, apps };
+    const encoded = yield* io("encode", encodeState(next));
+    if (encoded === encodedState) return;
+    yield* io("write", fs.makeDirectory(root, { recursive: true }));
+    yield* io("write", fs.writeFileString(`${statePath}.tmp`, encoded));
+    yield* io("write", fs.rename(`${statePath}.tmp`, statePath));
+    state = next;
+    encodedState = encoded;
+    yield* SubscriptionRef.set(snapshots, snapshot(state));
+  }, Effect.uninterruptible);
+  const validate = Effect.fn("CustomApps.validate")(function* (appId: string) {
+    yield* decodeAppId(appId).pipe(
+      Effect.mapError(
+        (cause) => new CustomAppError({ operation: "validate", reason: "invalid_input", cause }),
+      ),
+    );
+  });
+  const requireRecord = Effect.fn("CustomApps.requireRecord")(function* (appId: string) {
+    yield* validate(appId);
+    yield* load();
+    const record = recordFor(appId);
+    if (!record) return yield* new CustomAppError({ operation: "lookup", reason: "not_forked" });
+    return record;
+  });
+  const run = Effect.fn("CustomApps.run")(function* (
+    command: "git" | "gh",
+    args: ReadonlyArray<string>,
+    cwd: string,
+    operation: string,
+    allowedCodes: ReadonlyArray<number> = [0],
+  ) {
+    const result = yield* runner
+      .run({
+        command,
+        args,
+        cwd,
+        timeout: "10 minutes",
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: "0",
+          GH_PROMPT_DISABLED: "1",
+          GIT_MERGE_AUTOEDIT: "no",
+        },
+      })
+      .pipe(
+        Effect.mapError((cause) => new CustomAppError({ operation, reason: "command", cause })),
+      );
+    if (result.code === null || !allowedCodes.includes(result.code)) {
+      return yield* new CustomAppError({ operation, reason: "command", cause: result });
+    }
+    return result;
+  });
+  const git = (
+    args: ReadonlyArray<string>,
+    cwd: string,
+    operation: string,
+    allowedCodes?: ReadonlyArray<number>,
+  ) => run("git", args, cwd, operation, allowedCodes);
+  const remoteHead = Effect.fn("CustomApps.remoteHead")(function* (branch: string) {
+    const result = yield* git(
+      ["ls-remote", "--heads", "origin", `refs/heads/${branch}`],
+      clone,
+      "read remote branch",
+    );
+    return result.stdout.trim().split(/\s+/)[0] ?? "";
+  });
+  const timestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+  const refresh = Effect.fn("CustomApps.status")(function* (
+    appId: string | undefined,
+    pendingOnly: boolean,
+  ) {
+    if (appId !== undefined) yield* validate(appId);
+    yield* load();
+    const apps = { ...state.apps };
+    for (const [id, record] of Object.entries(apps)) {
+      if (appId !== undefined && id !== appId) continue;
+      if (pendingOnly && record.build.state !== "pending") continue;
+      // A fresh fork has no remote branch or deployment to query yet.
+      if (!record.build.sha) continue;
+      const response = yield* run(
+        "gh",
+        [
+          "api",
+          `${api}/commits/${encodeURIComponent(record.branch)}/status?per_page=100`,
+          "--paginate",
+          "--slurp",
+        ],
+        root,
+        "read build status",
+      );
+      const pages = yield* decodeStatuses(response.stdout).pipe(
+        Effect.mapError(
+          (cause) =>
+            new CustomAppError({ operation: "decode build status", reason: "command", cause }),
+        ),
+      );
+      const head = pages[0];
+      if (!head)
+        return yield* new CustomAppError({ operation: "read build status", reason: "command" });
+      const build = pages
+        .flatMap((page) => page.statuses)
+        .find((item) => item.context === "agent-native/custom-app");
+      const buildState =
+        build?.state === "error"
+          ? "failure"
+          : (build?.state ??
+            (head.sha === record.build.sha && record.build.state === "pending"
+              ? "pending"
+              : "none"));
+      apps[id] = {
+        ...record,
+        mode: buildState === "success" && record.autoSelect === true ? "custom" : record.mode,
+        build: {
+          sha: head.sha,
+          state: buildState,
+          ...(build?.target_url ? { targetUrl: build.target_url } : {}),
+          updatedAt:
+            build?.updated_at ??
+            (head.sha === record.build.sha ? record.build.updatedAt : yield* timestamp),
+        },
+      };
+    }
+    yield* save(apps);
+    return appId === undefined
+      ? snapshot(state)
+      : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
+  }, lock.withPermit);
+  const fork = Effect.fn("CustomApps.fork")(function* (appId: string) {
+    yield* validate(appId);
+    yield* load();
+    yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
+    if (!(yield* io("read", fs.exists(join(clone, ".git"))))) {
+      yield* git(
+        ["clone", "--filter=blob:none", "--no-checkout", repository, clone],
+        root,
+        "clone repository",
+      );
+    }
+    yield* git(
+      ["fetch", "origin", "+refs/heads/integrate:refs/remotes/origin/integrate"],
+      clone,
+      "fetch prod",
+    );
+    const existing = recordFor(appId);
+    let branch = existing?.branch;
+    if (!branch) {
+      const login = (yield* run(
+        "gh",
+        ["api", "user", "-q", ".login"],
+        root,
+        "read GitHub login",
+      )).stdout.trim();
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(login))
+        return yield* new CustomAppError({ operation: "read GitHub login", reason: "command" });
+      branch = `custom/${login}/${appId}`;
+    }
+    const path = worktree(appId);
+    const sha = yield* remoteHead(branch);
+    if (!(yield* io("read", fs.exists(path)))) {
+      const local = yield* git(
+        ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
+        clone,
+        "find local branch",
+        [0, 1],
+      );
+      if (sha)
+        yield* git(
+          ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+          clone,
+          "fetch custom branch",
+        );
+      yield* git(
+        local.code === 0
+          ? ["worktree", "add", "--no-checkout", path, branch]
+          : [
+              "worktree",
+              "add",
+              "--no-checkout",
+              "-b",
+              branch,
+              path,
+              sha ? `origin/${branch}` : "origin/integrate",
+            ],
+        clone,
+        "create worktree",
+      );
+      // The full tree is ~50k files; the agent only edits this app, so check out just it.
+      yield* git(
+        ["sparse-checkout", "set", "--cone", `templates/${appId}`],
+        path,
+        "limit checkout",
+      );
+      yield* git(["checkout", branch], path, "check out app");
+    }
+    if (!existing) {
+      const hash = (yield* digest.digest(Digest.sha256, new TextEncoder().encode(branch)).pipe(
+        Effect.map(Hex.encode),
+        Effect.mapError(
+          (cause) => new CustomAppError({ operation: "hash branch", reason: "io", cause }),
+        ),
+      )).slice(0, 12);
+      yield* save({
+        ...state.apps,
+        [appId]: {
+          branch,
+          url: `https://c-${hash}--agent-native-labs-workspace.netlify.app/${appId}`,
+          mode: "prod",
+          autoSelect: true,
+          build: { sha, state: sha ? "pending" : "none", updatedAt: yield* timestamp },
+        },
+      });
+    }
+    return { path, appPath: join(path, "templates", appId), branch };
+  }, lock.withPermit);
+  const checkBranch = Effect.fn("CustomApps.checkBranch")(function* (
+    appId: string,
+    branch: string,
+  ) {
+    const result = yield* git(
+      ["branch", "--show-current"],
+      worktree(appId),
+      "read worktree branch",
+    );
+    if (result.stdout.trim() !== branch)
+      return yield* new CustomAppError({ operation: "publish", reason: "wrong_branch" });
+  });
+  const conflicts = Effect.fn("CustomApps.conflicts")(function* (appId: string) {
+    const result = yield* git(
+      ["diff", "--name-only", "--diff-filter=U", "-z"],
+      worktree(appId),
+      "read merge conflicts",
+    );
+    return result.stdout.split("\0").filter(Boolean);
+  });
+  const push = Effect.fn("CustomApps.push")(function* (
+    appId: string,
+    record: typeof StoredRecord.Type,
+  ) {
+    const sha = (yield* git(["rev-parse", "HEAD"], worktree(appId), "read commit")).stdout.trim();
+    yield* git(["push", "origin", record.branch], worktree(appId), "push custom branch");
+    const next = {
+      ...record,
+      autoSelect: true,
+      build: { sha, state: "pending" as const, updatedAt: yield* timestamp },
+    };
+    yield* save({ ...state.apps, [appId]: next });
+    return snapshot(state).apps[appId]!;
+  });
+  const publish = Effect.fn("CustomApps.publish")(function* (appId: string, summary: string) {
+    yield* decodePublish({ appId, summary }).pipe(
+      Effect.mapError(
+        (cause) => new CustomAppError({ operation: "publish", reason: "invalid_input", cause }),
+      ),
+    );
+    const record = yield* requireRecord(appId);
+    yield* checkBranch(appId, record.branch);
+    if ((yield* conflicts(appId)).length)
+      return yield* new CustomAppError({ operation: "publish", reason: "conflicts" });
+    const path = worktree(appId);
+    const dirty = (yield* git(
+      ["status", "--porcelain"],
+      path,
+      "read worktree status",
+    )).stdout.trim();
+    const merging = yield* git(
+      ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
+      path,
+      "read merge state",
+      [0, 1],
+    );
+    if (dirty || merging.code === 0) {
+      yield* git(["add", "--all"], path, "stage changes");
+      yield* git(["commit", "-m", `custom(${appId}): ${summary}`], path, "commit changes");
+    }
+    if ((yield* git(["status", "--porcelain"], path, "verify clean worktree")).stdout.trim())
+      return yield* new CustomAppError({ operation: "publish", reason: "dirty" });
+    return yield* push(appId, record);
+  }, lock.withPermit);
+  const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
+    const record = yield* requireRecord(appId);
+    if (mode === "custom" && record.build.state !== "success")
+      return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
+    yield* save({ ...state.apps, [appId]: { ...record, mode, autoSelect: mode === "custom" } });
+    return snapshot(state).apps[appId]!;
+  }, lock.withPermit);
+  const resync = Effect.fn("CustomApps.resync")(function* (appId: string) {
+    const record = yield* requireRecord(appId);
+    yield* checkBranch(appId, record.branch);
+    const path = worktree(appId);
+    const unresolved = yield* conflicts(appId);
+    if (unresolved.length) return { conflicts: unresolved };
+    if ((yield* git(["status", "--porcelain"], path, "read worktree status")).stdout.trim())
+      return yield* new CustomAppError({ operation: "resync", reason: "dirty" });
+    yield* git(
+      ["fetch", "origin", "+refs/heads/integrate:refs/remotes/origin/integrate"],
+      clone,
+      "fetch prod",
+    );
+    const merged = yield* git(
+      ["merge", "--no-edit", "origin/integrate"],
+      path,
+      "merge prod",
+      [0, 1],
+    );
+    if (merged.code !== 0) {
+      const paths = yield* conflicts(appId);
+      if (paths.length) return { conflicts: paths };
+      return yield* new CustomAppError({
+        operation: "merge prod",
+        reason: "command",
+        cause: merged,
+      });
+    }
+    return { conflicts: [], record: yield* push(appId, record) };
+  }, lock.withPermit);
+  const revert = Effect.fn("CustomApps.revert")(function* (appId: string) {
+    yield* validate(appId);
+    yield* load();
+    const record = recordFor(appId);
+    if (!record) return { appId };
+    yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
+    if (yield* remoteHead(record.branch)) {
+      yield* git(["push", "origin", "--delete", record.branch], clone, "delete custom branch");
+    }
+    if (yield* io("read", fs.exists(worktree(appId)))) {
+      yield* git(["worktree", "remove", "--force", worktree(appId)], clone, "remove worktree");
+    }
+    const local = yield* git(
+      ["show-ref", "--verify", "--quiet", `refs/heads/${record.branch}`],
+      clone,
+      "find local branch",
+      [0, 1],
+    );
+    if (local.code === 0) yield* git(["branch", "-D", record.branch], clone, "delete local branch");
+    const apps = { ...state.apps };
+    delete apps[appId];
+    yield* save(apps);
+    return { appId };
+  }, lock.withPermit);
+  yield* Effect.forever(
+    Effect.sleep("30 seconds").pipe(
+      Effect.andThen(refresh(undefined, true)),
+      Effect.catch((error) => Effect.logWarning(error.message)),
+    ),
+  ).pipe(Effect.forkIn(scope));
+  return CustomApps.of({
+    status: Effect.fn("CustomApps.list")((appId) => refresh(appId, false)),
+    fork,
+    publish,
+    select,
+    resync,
+    revert,
+    changes: Stream.unwrap(
+      load().pipe(lock.withPermit, Effect.as(SubscriptionRef.changes(snapshots))),
+    ),
+  });
+});
+
+export const layer = Layer.effect(CustomApps, make);

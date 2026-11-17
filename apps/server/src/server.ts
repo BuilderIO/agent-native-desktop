@@ -1,3 +1,4 @@
+import * as CustomApps from "./customApps/CustomApps.ts";
 import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -741,6 +742,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // reference, so the runtime layer shares it.
   Layer.provideMerge(ProviderInstallationGate.layer),
   Layer.provideMerge(AgentNativeApps.layer),
+  Layer.provideMerge(CustomApps.layer),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
@@ -882,6 +884,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   Layer.provide(AgentNativeApps.layer),
+  Layer.provide(CustomApps.layer),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   // The same activity instance RunExecutionService reports to, by layer memoization.
