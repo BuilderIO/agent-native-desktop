@@ -7,16 +7,20 @@ import {
   CustomAppPublishInput,
   CustomAppRecord,
   type CustomAppForkResult,
+  type CustomAppGithubAuth,
+  type CustomAppGithubSignIn,
   type CustomAppResyncResult,
   type CustomAppStatusResult,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
@@ -51,12 +55,16 @@ const decodePublish = Schema.decodeEffect(CustomAppPublishInput);
 const decodeStatuses = Schema.decodeEffect(Schema.fromJsonString(StatusPages));
 const repository = "https://github.com/BuilderIO/agent-native-labs.git";
 const api = "repos/BuilderIO/agent-native-labs";
+const deviceCode = /one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})/;
+const tokenVariables = ["GH_TOKEN", "GITHUB_TOKEN"] as const;
 
 export class CustomApps extends Context.Service<
   CustomApps,
   {
     readonly status: (appId?: string) => Effect.Effect<CustomAppStatusResult, CustomAppError>;
     readonly fork: (appId: string) => Effect.Effect<CustomAppForkResult, CustomAppError>;
+    readonly githubAuth: Effect.Effect<CustomAppGithubAuth, CustomAppError>;
+    readonly githubSignIn: Effect.Effect<CustomAppGithubSignIn, CustomAppError>;
     readonly publish: (
       appId: string,
       summary: string,
@@ -130,6 +138,26 @@ const make = Effect.gen(function* () {
     if (!record) return yield* new CustomAppError({ operation: "lookup", reason: "not_forked" });
     return record;
   });
+  const githubHost = () => process.env.GH_HOST?.trim() || "github.com";
+  // GH_TOKEN, GH_HOST and GH_CONFIG_DIR pass through from the server environment so a
+  // proof profile or test account can use its own identity. git has no gh credential
+  // helper unless the user ran `gh auth setup-git`, so wire it in for github.com.
+  const commandEnv = (command: "git" | "gh"): NodeJS.ProcessEnv => {
+    const index = Number(process.env.GIT_CONFIG_COUNT) || 0;
+    return {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: "0",
+      GH_PROMPT_DISABLED: "1",
+      GIT_MERGE_AUTOEDIT: "no",
+      ...(command === "git"
+        ? {
+            GIT_CONFIG_COUNT: String(index + 1),
+            [`GIT_CONFIG_KEY_${index}`]: "credential.https://github.com.helper",
+            [`GIT_CONFIG_VALUE_${index}`]: "!gh auth git-credential",
+          }
+        : {}),
+    };
+  };
   const run = Effect.fn("CustomApps.run")(function* (
     command: "git" | "gh",
     args: ReadonlyArray<string>,
@@ -143,12 +171,7 @@ const make = Effect.gen(function* () {
         args,
         cwd,
         timeout: "10 minutes",
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: "0",
-          GH_PROMPT_DISABLED: "1",
-          GIT_MERGE_AUTOEDIT: "no",
-        },
+        env: commandEnv(command),
       })
       .pipe(
         Effect.mapError((cause) => new CustomAppError({ operation, reason: "command", cause })),
@@ -233,8 +256,77 @@ const make = Effect.gen(function* () {
       ? snapshot(state)
       : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
   }, lock.withPermit);
+  const githubAuth = Effect.fn("CustomApps.githubAuth")(function* () {
+    const host = githubHost();
+    const status = yield* run(
+      "gh",
+      ["auth", "status", "--hostname", host],
+      root,
+      "check GitHub sign-in",
+      [0, 1],
+    );
+    const login = /account (\S+)/.exec(`${status.stdout}\n${status.stderr}`)?.[1];
+    return {
+      signedIn: status.code === 0,
+      host,
+      ...(status.code === 0 && login ? { login } : {}),
+    } satisfies CustomAppGithubAuth;
+  });
+  let pendingSignIn: Deferred.Deferred<CustomAppGithubSignIn, CustomAppError> | undefined;
+  const githubSignIn = Effect.fn("CustomApps.githubSignIn")(function* () {
+    const operation = "sign in to GitHub";
+    if (pendingSignIn) return yield* Deferred.await(pendingSignIn);
+    // A token in the environment overrides any stored login, so signing in could not fix it.
+    if (tokenVariables.some((name) => process.env[name])) {
+      return yield* new CustomAppError({ operation, reason: "command" });
+    }
+    const host = githubHost();
+    const found = Deferred.makeUnsafe<CustomAppGithubSignIn, CustomAppError>();
+    pendingSignIn = found;
+    const decoder = new TextDecoder();
+    let output = "";
+    yield* runner
+      .run({
+        command: "gh",
+        args: ["auth", "login", "--web", "--hostname", host, "--git-protocol", "https"],
+        cwd: root,
+        timeout: "15 minutes",
+        env: commandEnv("gh"),
+        onStderrChunk: (chunk) => {
+          output += decoder.decode(chunk, { stream: true });
+          const code = deviceCode.exec(output)?.[1];
+          if (code) {
+            Deferred.doneUnsafe(
+              found,
+              Effect.succeed({ code, url: `https://${host}/login/device` }),
+            );
+          }
+        },
+      })
+      .pipe(
+        Effect.mapError((cause) => new CustomAppError({ operation, reason: "command", cause })),
+        Effect.flatMap((result) =>
+          result.code === 0
+            ? Effect.void
+            : Effect.fail(new CustomAppError({ operation, reason: "command", cause: result })),
+        ),
+        Effect.catch((error) => Effect.sync(() => Deferred.doneUnsafe(found, Effect.fail(error)))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (pendingSignIn === found) pendingSignIn = undefined;
+          }),
+        ),
+        Effect.forkIn(scope),
+      );
+    const code = yield* Deferred.await(found).pipe(Effect.timeoutOption("30 seconds"));
+    if (Option.isNone(code)) return yield* new CustomAppError({ operation, reason: "command" });
+    return code.value;
+  });
   const fork = Effect.fn("CustomApps.fork")(function* (appId: string) {
     yield* validate(appId);
+    if (!(yield* githubAuth()).signedIn) {
+      return yield* new CustomAppError({ operation: "fork", reason: "github_not_signed_in" });
+    }
     yield* load();
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
     if (!(yield* io("read", fs.exists(join(clone, ".git"))))) {
@@ -454,6 +546,8 @@ const make = Effect.gen(function* () {
   return CustomApps.of({
     status: Effect.fn("CustomApps.list")((appId) => refresh(appId, false)),
     fork,
+    githubAuth: githubAuth(),
+    githubSignIn: githubSignIn(),
     publish,
     select,
     resync,

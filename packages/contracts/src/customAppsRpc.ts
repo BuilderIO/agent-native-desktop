@@ -4,6 +4,8 @@ import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   CUSTOM_APPS_WS_METHODS as methods,
   CustomAppError,
+  CustomAppGithubAuth,
+  CustomAppGithubSignIn,
   CustomAppInput,
   CustomAppPublishInput,
   CustomAppRecord,
@@ -45,6 +47,16 @@ export const customAppsRpcs = [
   Rpc.make(methods.customAppsPublish, {
     payload: CustomAppPublishInput,
     success: CustomAppRecord,
+    error,
+  }),
+  Rpc.make(methods.customAppsGithubAuth, {
+    payload: Schema.Struct({}),
+    success: CustomAppGithubAuth,
+    error,
+  }),
+  Rpc.make(methods.customAppsGithubSignIn, {
+    payload: Schema.Struct({}),
+    success: CustomAppGithubSignIn,
     error,
   }),
 ] as const;
