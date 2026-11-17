@@ -13,8 +13,9 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       !element.closest('[hidden],[aria-hidden="true"],[inert]')
     );
   };
-  if (click !== undefined) {
-    const candidates = [
+  const rowSelector = '[role="listitem"],[role="row"],[role="option"],li';
+  const controls = (request: string) =>
+    [
       ...document.querySelectorAll<HTMLElement>(
         'a[href],button,input,textarea,[contenteditable="true"],[role="textbox"],[role="button"],[role="listitem"],[role="row"],[role="option"]',
       ),
@@ -25,19 +26,61 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
           element.getAttribute("aria-label"),
           element.innerText,
           element.getAttribute("placeholder"),
-        ].some((value) => value !== null && clean(value) === clean(click)),
+        ].some((value) => value !== null && clean(value) === clean(request)),
     );
-    // A list row (mail thread, event, issue) also matches when its text uniquely contains the request.
-    const rowSelector = '[role="listitem"],[role="row"],[role="option"],li';
-    const rows =
-      candidates.length === 0 && clean(click).length >= 4
-        ? [...document.querySelectorAll<HTMLElement>(rowSelector)].filter(
-            (element) =>
-              visible(element) &&
-              !element.parentElement?.closest(rowSelector) &&
-              clean(element.innerText).toLowerCase().includes(clean(click).toLowerCase()),
-          )
-        : [];
+  // A list row (mail thread, event, issue) also matches when its text uniquely contains the request.
+  const rowMatches = (request: string) =>
+    clean(request).length >= 4
+      ? [...document.querySelectorAll<HTMLElement>(rowSelector)].filter(
+          (element) =>
+            visible(element) &&
+            !element.parentElement?.closest(rowSelector) &&
+            clean(element.innerText).toLowerCase().includes(clean(request).toLowerCase()),
+        )
+      : [];
+  if (click !== undefined) {
+    let candidates = controls(click);
+    // A selected list row whose detail isn't open hides controls like Reply; open the row and wait for them.
+    const selectedRows = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[aria-selected="true"],[aria-current="true"],[data-selected="true"],[data-highlighted="true"]',
+      ),
+    ]
+      .map((element) =>
+        element.matches(rowSelector) ? element : element.closest<HTMLElement>(rowSelector),
+      )
+      .filter(
+        (element, index, all): element is HTMLElement =>
+          element !== null && visible(element) && all.indexOf(element) === index,
+      );
+    if (candidates.length === 0 && rowMatches(click).length === 0 && selectedRows.length === 1) {
+      const rect = selectedRows[0]!.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      (hit instanceof HTMLElement && selectedRows[0]!.contains(hit)
+        ? hit
+        : selectedRows[0]!
+      ).click();
+      candidates = await new Promise<HTMLElement[]>((resolve) => {
+        const check = () => {
+          const found = controls(click);
+          if (found.length > 0) finish(found);
+        };
+        const observer = new MutationObserver(check);
+        const finish = (found: HTMLElement[]) => {
+          window.clearTimeout(timer);
+          observer.disconnect();
+          resolve(found);
+        };
+        const timer = window.setTimeout(() => finish(controls(click)), 2500);
+        observer.observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+        });
+        check();
+      });
+    }
+    const rows = candidates.length === 0 ? rowMatches(click) : [];
     // Every expanded message in a thread has its own Reply button; the newest is the last in DOM order.
     const newestReply = candidates.length > 1 && /^reply$/i.test(clean(click));
     const matches = newestReply ? [candidates.at(-1)!] : candidates.length > 0 ? candidates : rows;

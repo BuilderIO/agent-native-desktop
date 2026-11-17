@@ -1361,6 +1361,47 @@ it.each([undefined, "/day/2026/11/16"])(
   },
 );
 
+it("keeps the pane loaded when the app's router rewrites the opened route's query", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((entry) => entry.appId === "mail")!;
+  await app.openWorkspaceApp(entry, "panel");
+  let url = `${entry.url}/home?split=important`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    loadURL: vi.fn(async () => {}),
+    executeJavaScript: vi.fn(async (script: string) => {
+      // Mail keeps its own highlighted row instead of the one the agent named.
+      if (script.includes("history.pushState"))
+        url = `${entry.url}/home?split=important&selected=first`;
+      return {
+        url,
+        title: "Inbox",
+        screen: "Inbox | Kyle Fowler, Re: access key | Ketty, 30 day notice | Matt, Q2 update",
+        contentKey: "inbox",
+        busy: false,
+        pendingRequests: 0,
+      };
+    }),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  expect(
+    await app.readWorkspaceAppPane({
+      app: "mail",
+      baseUrl: entry.url,
+      path: "/home?split=important&selected=kyle",
+    }),
+  ).toMatchObject({ app: "mail", title: "Inbox" });
+  expect(guest.loadURL).not.toHaveBeenCalled();
+});
+
 describe("slow app pages", () => {
   const rows = "Inbox | Steve, Weekly sync, 9:00 AM | Billing, Invoice due, 8:15 AM | Docs, Review";
   const ok = { selected: true, locationMatches: true };
