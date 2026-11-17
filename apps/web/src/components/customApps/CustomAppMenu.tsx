@@ -123,13 +123,6 @@ export function CustomAppMenu({
             onValueChange={(value) => void changeMode(value)}
           >
             <MenuRadioItem
-              value="custom"
-              disabled={unavailable || selectReason !== null}
-              title={selectReason ?? undefined}
-            >
-              Use custom version
-            </MenuRadioItem>
-            <MenuRadioItem
               value="prod"
               disabled={unavailable || !record || !canSelect}
               title={
@@ -140,7 +133,14 @@ export function CustomAppMenu({
                     : undefined
               }
             >
-              Use prod version
+              Production
+            </MenuRadioItem>
+            <MenuRadioItem
+              value="custom"
+              disabled={unavailable || selectReason !== null}
+              title={selectReason ?? undefined}
+            >
+              My version
             </MenuRadioItem>
           </MenuRadioGroup>
         </MenuGroup>
