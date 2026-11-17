@@ -1,0 +1,254 @@
+/** Apps in the order a person is most likely to open them. Mail, Calendar and Tasks lead. */
+export const WARM_ORDER = [
+  "mail",
+  "calendar",
+  "tasks",
+  "meeting-notes",
+  "content",
+  "crm",
+  "analytics",
+  "voice",
+  "clips",
+  "slides",
+] as const;
+
+export const PRIME_REFRESH_MS = 24 * 60 * 60 * 1000;
+
+const GIB = 1024 ** 3;
+
+/** How many live pages may stay mounted at once. Each is a full web content process. */
+export function liveCapForMemory(totalBytes: number | null | undefined): number {
+  if (!totalBytes || totalBytes <= 0) return 1;
+  if (totalBytes >= 6 * GIB) return 3;
+  if (totalBytes >= 4 * GIB) return 2;
+  return 1;
+}
+
+export type WarmDepth = "none" | "top" | "all";
+
+/**
+ * How much to warm now. Everything is loaded once on a cheap connection and refreshed daily;
+ * on a metered one only the apps most likely to open are kept hot.
+ */
+export function warmDepth(input: {
+  readonly connected: boolean;
+  readonly cheap: boolean;
+  readonly primedAt: number | null;
+  readonly now: number;
+}): WarmDepth {
+  if (!input.connected) return "none";
+  const stale = input.primedAt === null || input.now - input.primedAt > PRIME_REFRESH_MS;
+  return input.cheap && stale ? "all" : "top";
+}
+
+/** One live page kept mounted by the app view host. */
+export interface HostedApp {
+  readonly baseUrl: string;
+  /** The address the page was last asked to load. */
+  readonly url: string;
+  /** Bumps whenever the page is asked to load again; the host remounts its web view on it. */
+  readonly loadId: number;
+  readonly loadedId: number;
+  readonly failedId: number;
+  /** Recency, for least-recently-used eviction. */
+  readonly usedAt: number;
+}
+
+export interface PoolState {
+  readonly phase: "idle" | "running" | "released";
+  /** Pages kept mounted, at most the live cap. The shown one is never evicted. */
+  readonly apps: ReadonlyArray<HostedApp>;
+  /** The app on screen right now, if any. */
+  readonly active: string | null;
+  /** The single cache-only page that cycles through the apps that do not fit, once the kept pages settle. */
+  readonly walking: string | null;
+  readonly queue: ReadonlyArray<string>;
+}
+
+const idle: PoolState = { phase: "idle", apps: [], active: null, walking: null, queue: [] };
+
+export const isLoaded = (app: HostedApp) => app.loadedId >= app.loadId;
+const isSettled = (app: HostedApp) => isLoaded(app) || app.failedId >= app.loadId;
+
+export interface OpenRequest {
+  readonly url: string;
+  /** Load the page again even though it is already hosted. */
+  readonly reload: boolean;
+  /** Names the ask, so the same one applied twice (a panel remounting) loads only once. */
+  readonly requestId: number;
+}
+
+/**
+ * Plans which apps stay loaded and mounted. Pure state: the host component turns it into live
+ * web views, so the cap, the eviction and the release rules can be tested without a device.
+ * Opening an app that is already hosted never reloads it, so it keeps its exact state.
+ */
+export function createAppViewPool(options: { readonly liveCap: number }) {
+  let state: PoolState = idle;
+  let loadCounter = 0;
+  let tick = 0;
+  const handled = new Set<number>();
+  const listeners = new Set<() => void>();
+
+  const set = (next: PoolState) => {
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  const find = (baseUrl: string) => state.apps.find((app) => app.baseUrl === baseUrl);
+  const update = (baseUrl: string, change: (app: HostedApp) => HostedApp) =>
+    state.apps.map((app) => (app.baseUrl === baseUrl ? change(app) : app));
+  const evict = (apps: ReadonlyArray<HostedApp>, keep: string | null, active: string | null) => {
+    let kept = apps;
+    while (kept.length > options.liveCap) {
+      const victim = kept
+        .filter((app) => app.baseUrl !== keep && app.baseUrl !== active)
+        .reduce<HostedApp | null>((a, b) => (a === null || b.usedAt < a.usedAt ? b : a), null);
+      if (victim === null) break;
+      kept = kept.filter((app) => app !== victim);
+    }
+    return kept;
+  };
+  // The cache page starts only once the kept pages have settled, so warming never loads more
+  // than liveCap + 1 pages at a time.
+  const advance = (next: PoolState): PoolState => {
+    if (next.phase !== "running" || next.walking !== null) return next;
+    if (next.apps.some((app) => !isSettled(app))) return next;
+    const [head, ...rest] = next.queue;
+    return head === undefined ? next : { ...next, walking: head, queue: rest };
+  };
+  const fresh = (baseUrl: string, url: string): HostedApp => ({
+    baseUrl,
+    url,
+    loadId: ++loadCounter,
+    loadedId: 0,
+    failedId: 0,
+    usedAt: ++tick,
+  });
+
+  return {
+    /** Starts warming `urls` (most likely first) into hosted pages. Ignored while running or until reset after a release. */
+    start(urls: ReadonlyArray<string>, depth: WarmDepth) {
+      if (depth === "none" || state.phase !== "idle" || urls.length === 0) return;
+      const missing = urls.filter((url) => find(url) === undefined);
+      const room = Math.max(0, options.liveCap - state.apps.length);
+      const warm = missing.slice(0, room).map((url) => fresh(url, url));
+      // The most likely apps count as most recently used, so they are the last to be evicted.
+      const apps = warm.map((app, index) => ({ ...app, usedAt: app.usedAt + warm.length - index }));
+      tick += warm.length;
+      const queue = depth === "all" ? missing.slice(room) : [];
+      set(advance({ ...state, phase: "running", apps: [...state.apps, ...apps], queue }));
+    },
+    /**
+     * Makes sure `baseUrl` has a hosted page for this ask and returns the id of the load it
+     * belongs to. A page that is already hosted is reused as it is unless the ask is a reload or
+     * a deeper address.
+     */
+    open(baseUrl: string, request: OpenRequest): number {
+      const existing = find(baseUrl);
+      const first = !handled.has(request.requestId);
+      handled.add(request.requestId);
+      let apps: ReadonlyArray<HostedApp>;
+      if (existing === undefined) apps = [...state.apps, fresh(baseUrl, request.url)];
+      else if (first && (request.reload || request.url !== baseUrl))
+        apps = update(baseUrl, (app) => ({
+          ...app,
+          url: request.url,
+          loadId: ++loadCounter,
+          usedAt: ++tick,
+        }));
+      else apps = update(baseUrl, (app) => ({ ...app, usedAt: ++tick }));
+      set(
+        advance({
+          ...state,
+          apps: evict(apps, baseUrl, state.active),
+          queue: state.queue.filter((url) => url !== baseUrl),
+          walking: state.walking === baseUrl ? null : state.walking,
+        }),
+      );
+      return find(baseUrl)?.loadId ?? 0;
+    },
+    /** The person chose this app: start loading it now, before the screen that shows it exists. */
+    prepare(baseUrl: string) {
+      if (find(baseUrl) !== undefined) {
+        set({ ...state, apps: update(baseUrl, (app) => ({ ...app, usedAt: ++tick })) });
+        return;
+      }
+      set(
+        advance({
+          ...state,
+          apps: evict([...state.apps, fresh(baseUrl, baseUrl)], baseUrl, state.active),
+          queue: state.queue.filter((url) => url !== baseUrl),
+          walking: state.walking === baseUrl ? null : state.walking,
+        }),
+      );
+    },
+    /** Loads the page at a new address (a finished sign-in, a promoted session) without a new ask. */
+    reload(baseUrl: string, url: string) {
+      if (find(baseUrl) === undefined) return;
+      set({
+        ...state,
+        apps: update(baseUrl, (app) => ({ ...app, url, loadId: ++loadCounter })),
+      });
+    },
+    /** The app on screen; its page is protected from eviction and counts as just used. */
+    setActive(baseUrl: string | null) {
+      if (state.active === baseUrl) return;
+      set({
+        ...state,
+        active: baseUrl,
+        apps:
+          baseUrl === null ? state.apps : update(baseUrl, (app) => ({ ...app, usedAt: ++tick })),
+      });
+    },
+    loaded(baseUrl: string, loadId: number) {
+      if (find(baseUrl)?.loadId !== loadId) return;
+      set(
+        advance({
+          ...state,
+          apps: update(baseUrl, (app) => ({ ...app, loadedId: Math.max(app.loadedId, loadId) })),
+        }),
+      );
+    },
+    failed(baseUrl: string, loadId: number) {
+      if (find(baseUrl)?.loadId !== loadId) return;
+      set(
+        advance({
+          ...state,
+          apps: update(baseUrl, (app) => ({ ...app, failedId: Math.max(app.failedId, loadId) })),
+        }),
+      );
+    },
+    /** The cache page finished (or gave up on) the address it was walking. */
+    walked(baseUrl: string) {
+      set(advance({ ...state, walking: state.walking === baseUrl ? null : state.walking }));
+    },
+    /** Memory warning or backgrounding: drop every page that is not on screen. The web cache stays on disk. */
+    release() {
+      if (state.phase === "idle" || state.phase === "released") return;
+      set({
+        ...state,
+        phase: "released",
+        apps: state.apps.filter((app) => app.baseUrl === state.active),
+        walking: null,
+        queue: [],
+      });
+    },
+    /** A different account (or none): no page, shown or not, may keep the old session. */
+    clear() {
+      set({ ...idle, phase: state.phase === "idle" ? "idle" : "released", active: state.active });
+    },
+    /** Lets warming run again after a release. */
+    reset() {
+      if (state.phase === "released") set({ ...state, phase: "idle" });
+    },
+    getState: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export type AppViewPool = ReturnType<typeof createAppViewPool>;

@@ -35,6 +35,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
+  applyShellStreamEvent,
   applyShellStreamEvents,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
@@ -300,6 +301,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // Server items and deferred link fills both read the snapshot and write it back; one at a
   // time, so neither can overwrite what the other wrote in between.
   const snapshotWriteLock = yield* Semaphore.make(1);
+  const appApprovalsByThread = new Map<
+    ThreadId,
+    NonNullable<OrchestrationV2ThreadShell["pendingAppActionApprovals"]>
+  >();
 
   const applyLocked = Effect.fnUntraced(function* (
     items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
@@ -316,7 +321,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     let next = initial;
     let receivedAuthoritativeSnapshot = false;
     let snapshotRequired = false;
-    let deltas: Array<ShellStreamEvent> = [];
+    // Only sequenced events are applied here in order; the unsequenced ones (app approvals) are
+    // applied above, before any pending delta, so the type says so and the loop below can read
+    // `sequence` without a cast.
+    let deltas: Array<Extract<ShellStreamEvent, { readonly sequence: number }>> = [];
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
         let sequence = next.snapshot.value.snapshotSequence;
@@ -347,7 +355,47 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       }
       deltas = [];
     };
-    for (const item of items) {
+    for (const received of items) {
+      let enriched = received;
+      if (enriched.kind === "app-approvals.snapshot") {
+        appApprovalsByThread.clear();
+        for (const row of enriched.threads) appApprovalsByThread.set(row.threadId, row.approvals);
+      } else if (enriched.kind === "thread.app-approvals") {
+        appApprovalsByThread.set(enriched.threadId, enriched.approvals);
+      } else if (
+        enriched.kind === "snapshot" &&
+        enriched.resolvedRepositoryIdentityRoots === undefined
+      ) {
+        appApprovalsByThread.clear();
+        for (const thread of enriched.snapshot.threads) {
+          if (thread.pendingAppActionApprovals !== undefined)
+            appApprovalsByThread.set(thread.id, thread.pendingAppActionApprovals);
+        }
+      } else if (enriched.kind === "thread.updated") {
+        const approvals = appApprovalsByThread.get(enriched.thread.id);
+        if (approvals !== undefined)
+          enriched = {
+            ...enriched,
+            thread: { ...enriched.thread, pendingAppActionApprovals: approvals },
+          };
+      } else if (enriched.kind === "thread.removed") {
+        appApprovalsByThread.delete(enriched.threadId);
+      }
+
+      const item = enriched;
+      if (item.kind === "app-approvals.snapshot" || item.kind === "thread.app-approvals") {
+        // Unsequenced fork events: apply in order, after any pending sequenced deltas.
+        flushDeltas();
+        if (Option.isSome(next.snapshot)) {
+          next = {
+            ...next,
+            snapshot: Option.some(
+              applyShellStreamEvent(next.snapshot.value, item as unknown as ShellStreamEvent),
+            ),
+          };
+        }
+        continue;
+      }
       if (item.kind === "snapshot-required") {
         snapshotRequired = true;
         continue;
@@ -683,6 +731,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
         const current = yield* SubscriptionRef.get(state);
         const omission = {
+          appActionApprovals: true as const,
           ...(omitIdleSubagents ? { omitIdleSubagents: true as const } : {}),
           ...(omitOlderSettled ? { omitOlderSettled: true as const } : {}),
         };

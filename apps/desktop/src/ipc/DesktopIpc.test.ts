@@ -40,6 +40,15 @@ it.effect("answers only the main window's top frame", () =>
         handler: () => Effect.succeed("secret"),
       }),
     );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "self-authorized",
+        authorizesSender: true,
+        payload: Schema.Void,
+        result: Schema.String,
+        handler: () => Effect.succeed("handler decides"),
+      }),
+    );
     yield* ipc.handleSync({ channel: "token-sync", handler: () => Effect.succeed("secret") });
 
     const senders = {
@@ -56,12 +65,17 @@ it.effect("answers only the main window's top frame", () =>
           Promise.resolve(invoke.get("token")!(sender, undefined)).catch(() => "rejected"),
         ),
         event.returnValue,
+        yield* Effect.promise(() =>
+          Promise.resolve(invoke.get("self-authorized")!(sender, undefined)).catch(
+            () => "rejected",
+          ),
+        ),
       ];
     }
     assert.deepEqual(results, {
-      app: ["secret", "secret"],
-      appSubframe: ["rejected", undefined],
-      previewGuest: ["rejected", undefined],
+      app: ["secret", "secret", "handler decides"],
+      appSubframe: ["rejected", undefined, "handler decides"],
+      previewGuest: ["rejected", undefined, "handler decides"],
     });
   }),
 );

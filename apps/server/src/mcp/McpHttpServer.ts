@@ -1,12 +1,9 @@
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -35,8 +32,10 @@ import {
 const Chrome = createChromeRegistration(ChromeDependencies);
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as PreviewCapture from "../preview/PreviewCapture.ts";
+import * as PreviewCaptureBrowser from "../preview/PreviewCaptureBrowser.ts";
+import * as PreviewScreenshotStore from "../preview/PreviewScreenshotStore.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
-import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -61,6 +60,8 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
+import { AgentNativeAppsToolkit } from "./toolkits/agentNativeApps/tools.ts";
+import * as AgentNativeAppsHandlers from "./toolkits/agentNativeApps/handlers.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
@@ -79,6 +80,7 @@ import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
 import {
   PreviewSnapshotTool,
   PreviewSnapshotToolkit,
+  PreviewCaptureToolkit,
   PreviewStandardToolkit,
 } from "./toolkits/preview/tools.ts";
 import * as WorktreeHandlers from "./toolkits/worktree/handlers.ts";
@@ -490,50 +492,6 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   return { value: value(), text, omitted };
 };
 
-export class PreviewScreenshotSaveError extends Schema.TaggedError<PreviewScreenshotSaveError>()(
-  "PreviewScreenshotSaveError",
-  { screenshotPath: Schema.String, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return `Could not save preview screenshot to ${this.screenshotPath}.`;
-  }
-}
-
-const MAX_SCREENSHOT_SITE_SLUG_LENGTH = 40;
-
-const screenshotSiteSlug = (rawUrl: string): string => {
-  try {
-    const slug = new URL(rawUrl).hostname
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, MAX_SCREENSHOT_SITE_SLUG_LENGTH)
-      .replace(/-+$/g, "");
-    return slug || "site";
-  } catch {
-    return "site";
-  }
-};
-
-const saveScreenshot = Effect.fn("McpHttpServer.saveScreenshot")(function* (
-  pageUrl: string,
-  data: Uint8Array,
-) {
-  const config = yield* ServerConfig.ServerConfig;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const millis = yield* Clock.currentTimeMillis;
-  const random = yield* SecureRandom.SecureRandom;
-  const unique = (yield* random.uuidV4()).slice(0, 8);
-  const fileName = `browser-screenshot-${screenshotSiteSlug(pageUrl)}-${millis.toString(36)}-${unique}.png`;
-  const screenshotPath = path.join(config.browserArtifactsDir, fileName);
-  yield* fileSystem.makeDirectory(config.browserArtifactsDir, { recursive: true }).pipe(
-    Effect.andThen(fileSystem.writeFile(screenshotPath, data)),
-    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, cause })),
-  );
-  return screenshotPath;
-});
-
 const MAX_NAMED_ARGUMENTS = 5;
 const MAX_ARGUMENT_NAME_CHARS = 64;
 
@@ -579,7 +537,7 @@ const parameterValidationMessage = (error: unknown) =>
     : undefined;
 
 const isPreviewAutomationError = Schema.is(PreviewAutomationError);
-const isPreviewScreenshotSaveError = Schema.is(PreviewScreenshotSaveError);
+const isPreviewScreenshotSaveError = Schema.is(PreviewScreenshotStore.PreviewScreenshotSaveError);
 
 const previewSnapshotFailure = Effect.fn("previewSnapshotFailure")(function <E>(
   cause: Cause.Cause<E>,
@@ -627,9 +585,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
   const server = yield* McpServer.McpServer;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
-  const saveServices = yield* Effect.context<
-    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
-  >();
+  const screenshots = yield* PreviewScreenshotStore.PreviewScreenshotStore;
   const built = yield* decodeAsAdvertised(PreviewSnapshotToolkit);
   const tool = PreviewSnapshotTool;
   yield* server.addTool({
@@ -661,7 +617,6 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
           Effect.flatMap(Effect.fromOption),
           Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
           Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.flatMap(({ encodedResult }) =>
             Effect.gen(function* () {
               const snapshot = encodedResult as SnapshotMetadata & {
@@ -689,11 +644,16 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                   : undefined;
               const screenshotPath =
                 payload?.save === true && png
-                  ? yield* saveScreenshot(
-                      snapshot.url,
-                      fullScreenshot
-                        ? new Uint8Array(Buffer.from(fullScreenshot.data, "base64"))
-                        : png,
+                  ? yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+                      Effect.flatMap((scope) =>
+                        screenshots.save(
+                          scope.thread.threadId,
+                          snapshot.url,
+                          fullScreenshot
+                            ? new Uint8Array(Buffer.from(fullScreenshot.data, "base64"))
+                            : png,
+                        ),
+                      ),
                     )
                   : undefined;
               // Providers replay images on later requests, and some reject them; include images only when requested.
@@ -747,7 +707,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
               });
             }),
           ),
-          Effect.provide(saveServices),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.matchCauseEffect({
             onFailure: previewSnapshotFailure,
             onSuccess: Effect.succeed,
@@ -1275,7 +1235,10 @@ const layerPreviewSnapshotRegistration = imageToolRegistration(
 export const layerPreviewToolkit = Layer.mergeAll(
   layerPreviewStandardToolkitRegistration,
   layerPreviewSnapshotRegistration,
-);
+  toolkitRegistration(PreviewCaptureToolkit, PreviewHandlers.layerCapture).pipe(
+    Layer.provide(PreviewCapture.layer.pipe(Layer.provide(PreviewCaptureBrowser.layer))),
+  ),
+).pipe(Layer.provide(PreviewScreenshotStore.layer));
 
 export const layerOrchestratorToolkit = toolkitRegistration(
   OrchestratorToolkit,
@@ -1306,6 +1269,11 @@ const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer)
 );
 
 export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
+
+const layerAgentNativeAppsToolkit = toolkitRegistration(
+  AgentNativeAppsToolkit,
+  AgentNativeAppsHandlers.layer,
+);
 
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
@@ -1400,6 +1368,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  layerAgentNativeAppsToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerPreviewControlsRegistration,

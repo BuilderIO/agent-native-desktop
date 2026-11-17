@@ -1,3 +1,4 @@
+import { AppActionApprovalSummary } from "./agentNativeApps.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -105,6 +106,11 @@ export type OrchestrationV2ThreadHistoryOrigin = typeof OrchestrationV2ThreadHis
 const OrchestrationV2CreationFields = {
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
+  /**
+   * The workspace app this thread was started from, when it came from that app's pane or its chat
+   * button. Absent or null is a plain chat; a stored value makes the thread that app's own.
+   */
+  originApp: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
 } as const;
 
 /**
@@ -623,7 +629,7 @@ export function parseGoalCommand(message: {
   }
 }
 
-/** Why T3 Code sent this `/compact` on its own, or undefined for one someone asked for. */
+/** Why Agent-Native sent this `/compact` on its own, or undefined for one someone asked for. */
 export function idleCompactionOf(
   message: CompactionMessageFields,
 ): OrchestrationV2IdleCompaction | undefined {
@@ -1378,7 +1384,7 @@ export const OrchestrationV2Notification = Schema.Struct({
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
-/** Why T3 Code compacted a thread on its own, on the `/compact` it sent. */
+/** Why Agent-Native compacted a thread on its own, on the `/compact` it sent. */
 export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
@@ -2228,6 +2234,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
   lastErrorCode: Schema.optional(Schema.NullOr(Schema.String)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  pendingAppActionApprovals: Schema.optional(Schema.Array(AppActionApprovalSummary)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
@@ -2291,13 +2298,18 @@ const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new S
 export function isLiveSubagentShell(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "activityRunStatus" | "status" | "pendingRuntimeRequest" | "pendingBackgroundTasks"
+    | "activityRunStatus"
+    | "status"
+    | "pendingRuntimeRequest"
+    | "pendingBackgroundTasks"
+    | "pendingAppActionApprovals"
   >,
 ): boolean {
   return (
     (thread.activityRunStatus ?? null) !== null ||
     LIVE_SHELL_STATUSES.has(thread.status) ||
     thread.pendingRuntimeRequest !== null ||
+    (thread.pendingAppActionApprovals?.length ?? 0) > 0 ||
     (thread.pendingBackgroundTasks?.length ?? 0) > 0
   );
 }
@@ -2368,6 +2380,20 @@ export const OrchestrationV2ShellResumable = Schema.Struct({
 export type OrchestrationV2ShellResumable = typeof OrchestrationV2ShellResumable.Type;
 
 export const OrchestrationV2ShellStreamItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("app-approvals.snapshot"),
+    threads: Schema.Array(
+      Schema.Struct({
+        threadId: ThreadId,
+        approvals: Schema.Array(AppActionApprovalSummary),
+      }),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("thread.app-approvals"),
+    threadId: ThreadId,
+    approvals: Schema.Array(AppActionApprovalSummary),
+  }),
   Schema.Struct({
     kind: Schema.Literal("synchronized"),
   }),
@@ -3890,6 +3916,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),
+  /** The workspace app this chat was started beside, carried onto the created thread (per-app chats). */
+  originApp: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   generateTitle: Schema.optional(Schema.Boolean),
@@ -3929,6 +3957,7 @@ export type OrchestrationV2GetThreadProjectionInput =
   typeof OrchestrationV2GetThreadProjectionInput.Type;
 
 export const OrchestrationV2SubscribeShellInput = Schema.Struct({
+  appActionApprovals: Schema.optionalKey(Schema.Boolean),
   afterSequence: Schema.optionalKey(NonNegativeInt),
   /**
    * With `afterSequence`, a gap the server cannot replay answers `snapshot-required` instead of

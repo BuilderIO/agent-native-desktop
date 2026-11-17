@@ -1,0 +1,1430 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  AppActionApprovalId,
+  EnvironmentId,
+  OrchestratorMcpFailure,
+  PreviewAutomationError,
+  PreviewAutomationNoAvailableHostError,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
+import { McpSchema, McpServer } from "effect/ai";
+
+import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
+import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
+import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
+import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { layer as agentNativeAppsHandlersLayer } from "./handlers.ts";
+import { AgentNativeAppsToolkit } from "./tools.ts";
+
+const environmentId = EnvironmentId.make("environment-apps-open-test");
+const threadId = ThreadId.make("thread-apps-open-test");
+const calendar = {
+  app: "calendar",
+  name: "Calendar",
+  url: "https://labs.agent-native.com/calendar-2",
+  profileId: "labs-calendar-2",
+  mcpUrl: "https://labs.agent-native.com/calendar-2/mcp",
+};
+const invocation = (
+  capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  originApp?: string,
+) => ({
+  environmentId,
+  requestNamespace: "provider-session-apps-open-test",
+  thread: {
+    threadId,
+    providerSessionId: "provider-session-apps-open-test",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(originApp === undefined ? {} : { originApp }),
+  },
+  client: undefined,
+  capabilities: new Set(capabilities),
+  issuedAt: 1,
+});
+// An MCP client that signed in from outside a thread has no thread scope at all.
+const outsideThread = {
+  environmentId,
+  requestNamespace: "provider-session-apps-open-test",
+  thread: undefined,
+  client: undefined,
+  capabilities: new Set<McpInvocationContext.McpCapability>(),
+  issuedAt: 1,
+};
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  clientCapabilities: {},
+  clientInfo: { name: "mcp-test", version: "1.0.0" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "mcp-test", version: "1.0.0" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const run = <A, E>(
+  capabilities: ReadonlyArray<McpInvocationContext.McpCapability>,
+  program: (
+    call: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Effect.Effect<
+      McpSchema.CallToolResult,
+      McpSchema.InternalError | McpSchema.InvalidParams | McpSchema.McpErrorBase,
+      McpServer.McpServer
+    >,
+    invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
+  ) => Effect.Effect<A, E, McpServer.McpServer>,
+  invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
+  invocationScope: unknown = undefined,
+  appsOverrides: {
+    /** Makes the pane open fail, so the typed failure the caller sees can be asserted. */
+    readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;
+    /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
+    readonly rejectsProfiles?: boolean;
+    readonly call?: (
+      tool: string,
+      args: unknown,
+      entry: typeof calendar,
+    ) => Effect.Effect<AgentNativeApps.GatedAppToolCallResult, AgentNativeAppError>;
+    readonly describe?: (entry: typeof calendar) => Effect.Effect<
+      {
+        readonly instructions: string;
+        readonly tools: ReadonlyArray<{
+          readonly name: string;
+          readonly description?: string;
+          readonly inputSchema?: unknown;
+          readonly annotations?: { readonly readOnlyHint?: boolean };
+        }>;
+      },
+      AgentNativeAppError
+    >;
+    readonly isConnected?: (entry: typeof calendar) => Effect.Effect<boolean>;
+    readonly list?: () => ReadonlyArray<typeof calendar>;
+    readonly onMarkRead?: (app: string, tool: string) => void;
+    readonly schemaDelivered?: () => boolean;
+    readonly lostConnection?: (app: string) => boolean;
+    readonly connectionReadError?: (app: string) => boolean;
+    readonly onConnect?: () => void;
+    readonly onPaneContext?: (context: unknown) => void;
+  } = {},
+) => {
+  const connectionReads = new Map<string, number>();
+  const heldCalls = new Set<string>();
+  const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
+    rememberPaneContext: (_entry, context) =>
+      Effect.sync(() => appsOverrides.onPaneContext?.(context)),
+    list: appsOverrides.list ?? (() => [calendar]),
+    find: (app) => (appsOverrides.list ?? (() => [calendar]))().find((entry) => entry.app === app),
+    isConnected: appsOverrides.isConnected ?? (() => Effect.succeed(true)),
+    storedConnection: (entry) => {
+      const reads = (connectionReads.get(entry.app) ?? 0) + 1;
+      connectionReads.set(entry.app, reads);
+      if (appsOverrides.connectionReadError?.(entry.app))
+        return Effect.fail(
+          new AgentNativeAppError({ kind: "unavailable", message: "Store unavailable" }),
+        );
+      return Effect.succeed(
+        appsOverrides.lostConnection?.(entry.app) && reads > 1
+          ? Option.none()
+          : Option.some({} as never),
+      );
+    },
+    connect: (entry) => {
+      appsOverrides.onConnect?.();
+      return Effect.succeed(
+        (appsOverrides.lostConnection?.(entry.app)
+          ? {
+              status: "needs_approval",
+              verificationUrl: "https://example.invalid/approval",
+              opened: false,
+            }
+          : { status: "connected", connection: {} }) as never,
+      );
+    },
+    describe:
+      appsOverrides.describe ??
+      (() =>
+        Effect.succeed({
+          instructions: "Calendar app",
+          tools: [{ name: "list-events", description: "List events" }, { name: "tool-search" }],
+        })),
+    call: (entry, _connection, tool, args) =>
+      appsOverrides.call === undefined
+        ? Effect.die("call not used")
+        : appsOverrides.call(tool, args, entry),
+    markRead: (_scope, entry, tool) => {
+      appsOverrides.onMarkRead?.(entry.app, tool);
+      return appsOverrides.schemaDelivered?.() ?? true;
+    },
+    trackHeld: (scope, entry, tool, args, held) => {
+      const key = JSON.stringify([scope, entry.app, tool, args]);
+      const was = heldCalls.delete(key);
+      if (held) heldCalls.add(key);
+      return was;
+    },
+  });
+  const layerBroker = Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({
+    connect: () => Effect.die("connect not used"),
+    focusHost: () => Effect.void,
+    respond: () => Effect.void,
+    invoke: ((request: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
+      const failure =
+        appsOverrides.rejectsProfiles === true &&
+        (request.input as { profileId?: string }).profileId !== undefined
+          ? new OrchestratorMcpFailure({
+              code: "provider_unavailable",
+              message: "No browser profile is named that.",
+            })
+          : appsOverrides.openFailure;
+      if (failure === undefined)
+        return Effect.sync(() => {
+          invocations.push(request);
+          return {
+            app: "calendar",
+            url: calendar.url,
+            title: "Calendar",
+            screen: "<untrusted_app_content>Calendar</untrusted_app_content>",
+          };
+        });
+      return Effect.fail(failure);
+    }) as PreviewAutomationBroker.PreviewAutomationBroker["Service"]["invoke"],
+  });
+  const call = (name: string, args: Record<string, unknown>) =>
+    McpServer.McpServer.pipe(
+      Effect.flatMap((server) => server.callTool({ name, arguments: args })),
+      Effect.provideService(
+        McpInvocationContext.McpInvocationContext,
+        (invocationScope ?? invocation(capabilities)) as McpInvocationContext.McpInvocationScope,
+      ),
+      Effect.provideService(McpSchema.McpServerClient, client),
+    );
+  return program(call, invocations).pipe(
+    Effect.scoped,
+    Effect.provide(
+      McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, agentNativeAppsHandlersLayer).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(layerApps),
+        Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
+        Layer.provide(layerBroker),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+};
+
+const text = (result: McpSchema.CallToolResult) =>
+  result.content.flatMap((entry) => (entry.type === "text" ? [entry.text] : [])).join("\n");
+
+describe("agent_native_app_open", () => {
+  // Retired expectation, in the open: without the browser capability this used to fail (the
+  // reason the report saw 'unavailable'). Opening an app's own pane is a thread-scoped UI action,
+  // so it now needs a calling thread rather than browser access, and a project-less thread opens
+  // the app. Driving the pane still requires the capability.
+  it.effect("opens the app pane from a thread that has no browser capability", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", {
+          app: "calendar",
+          click: "Description",
+          type: "Board prep",
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
+        });
+        expect(result.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Create a saved view in Tasks." },
+        });
+        expect(result.isError).toBe(false);
+        expect(text(result)).toContain("untrusted_app_content");
+        expect(invocations).toHaveLength(1);
+        expect(invocations[0]?.input).toMatchObject({ click: "Description", type: "Board prep" });
+      }),
+    ),
+  );
+
+  it.effect("refuses a caller that did not sign in from a thread", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(true);
+        }),
+      [],
+      outsideThread,
+    ),
+  );
+
+  it.effect("opens the app's own origin in the pane and reports opened", () =>
+    run(["preview"], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", { app: "calendar" });
+        expect(result.isError).toBe(false);
+        expect(text(result)).toContain("untrusted_app_content");
+        expect(invocations).toHaveLength(1);
+        expect(invocations[0]?.operation).toBe("workspaceApp");
+        expect(invocations[0]?.input).toMatchObject({
+          app: "calendar",
+          baseUrl: calendar.url,
+        });
+      }),
+    ),
+  );
+
+  it.effect("refuses a link that is not on the app's origin", () =>
+    run(["preview"], (call) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", {
+          app: "calendar",
+          path: "https://example.com/calendar-2",
+        });
+        expect(text(result)).toContain("invalid_request");
+      }),
+    ),
+  );
+  it.effect("returns pane_not_available instead of opening an offscreen browser", () =>
+    run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(text(result)).toContain("pane_not_available");
+          expect(invocations).toHaveLength(0);
+        }),
+      [],
+      undefined,
+      {
+        openFailure: new PreviewAutomationNoAvailableHostError({
+          operation: "workspaceApp",
+          environmentId,
+          threadId,
+          providerSessionId: "provider-session-apps-open-test",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        }),
+      },
+    ),
+  );
+});
+
+describe("an app pane whose profile the browser pane does not list", () => {
+  // In the packaged app the pane knows only Default and Incognito, so the Slides approval page
+  // never opened and the agent fell back to pasting the link.
+  it.effect("opens the page in the pane's own profile instead", () =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("untrusted_app_content");
+          expect(invocations).toHaveLength(1);
+          expect(invocations[0]?.input).toMatchObject({ app: "calendar", baseUrl: calendar.url });
+          expect(invocations[0]?.input).not.toHaveProperty("profileId");
+        }),
+      [],
+      undefined,
+      { rejectsProfiles: true },
+    ),
+  );
+});
+
+describe("an app pane that cannot open", () => {
+  // The report that started this work was "open the calendar app" answering "unavailable". The typed
+  // failure came back without saying which app it was about, so it now carries the app and address.
+  it.effect("names the app and keeps the pane's own reason", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(true);
+          const payload = JSON.parse(text(result)) as { code: string; message: string };
+          expect(payload.code).toBe("provider_unavailable");
+          expect(payload.message).toBe(
+            "Calendar (https://labs.agent-native.com/calendar-2): The preview broker refused to open a pane.",
+          );
+        }),
+      [],
+      undefined,
+      {
+        openFailure: new OrchestratorMcpFailure({
+          code: "provider_unavailable",
+          message: "The preview broker refused to open a pane.",
+        }),
+      },
+    ),
+  );
+});
+
+describe("app tool discovery", () => {
+  it.effect("ranks an app's own tools for a query instead of guessing names", () => {
+    const calls: Array<{ tool: string; args: unknown }> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "view and edit my auto archive rules",
+          });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("manage-auto-archive-rule");
+          expect(text(result)).toContain("Given schema");
+          // Mail names its ranked list `results`.
+          const second = yield* call("agent_native_app_tools", { app: "calendar", query: "rules" });
+          expect(second.isError).toBe(false);
+          expect(text(second)).toContain("manage-auto-archive-rule");
+        }),
+      [],
+      undefined,
+      {
+        call: (tool, args) =>
+          Effect.sync(() => {
+            calls.push({ tool, args });
+            const ranked = [
+              {
+                name: "manage-auto-archive-rule",
+                description: "Manage one rule",
+                inputSchema: { title: "Given schema" },
+              },
+            ];
+            return {
+              isError: false,
+              text: "",
+              structured:
+                calls.length === 1
+                  ? { tools: ranked }
+                  : { query: "rules", count: 1, results: ranked },
+            };
+          }),
+      },
+    ).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          expect(calls).toEqual([
+            { tool: "tool-search", args: { query: "view and edit my auto archive rules" } },
+            { tool: "tool-search", args: { query: "rules" } },
+          ]);
+        }),
+      ),
+    );
+  });
+
+  it.effect("says so and returns the closest candidates when nothing matches", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "nothing",
+          });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("found no match");
+          expect(text(result)).toContain("list-events");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.succeed({ isError: false, text: "", structured: { tools: [] } }),
+      },
+    ),
+  );
+
+  it.effect("cross-app no-match returns app-provided candidate tools with their schemas", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "unmatched request" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("No connected app matched");
+          expect(text(result)).toContain("calendar");
+          expect(text(result)).toContain("list-events");
+          expect(text(result)).toContain("Candidate schema");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.succeed({ isError: false, text: "", structured: { tools: [] } }),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar app",
+            tools: [
+              { name: "tool-search" },
+              {
+                name: "list-events",
+                description: "List events",
+                inputSchema: { title: "Candidate schema" },
+              },
+            ],
+          }),
+      },
+    ),
+  );
+
+  it.effect("only marks complete tools that actually reach the caller as read", () => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(text(result)).toContain("full-tool");
+          expect(text(result)).toContain("name-only");
+          expect(text(result)).not.toContain("hidden-candidate");
+          expect(read).toEqual(["mail:full-tool"]);
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        onMarkRead: (app, tool) => read.push(`${app}:${tool}`),
+        call: (_tool, _args, entry) =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            structured: {
+              tools:
+                entry.app === "mail"
+                  ? [
+                      {
+                        name: "full-tool",
+                        description: "Full details",
+                        inputSchema: { type: "object" },
+                      },
+                      { name: "name-only" },
+                    ]
+                  : [],
+            },
+          }),
+        describe: () =>
+          Effect.succeed({
+            instructions: "",
+            tools: [
+              { name: "tool-search" },
+              {
+                name: "hidden-candidate",
+                description: "Hidden details",
+                inputSchema: { type: "object" },
+              },
+            ],
+          }),
+      },
+    );
+  });
+
+  it.effect("searches only the catalog when the app has no tool-search", () => {
+    const tools = Array.from({ length: 12 }, (_, index) => ({
+      name: `archive-${index}`,
+      description: "Manage RULES",
+      inputSchema: { type: "object" },
+    }));
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
+            const result = yield* call(
+              name,
+              name === "agent_native_tool_search"
+                ? { query: "  ARCHIVE   rules " }
+                : { app: "calendar", query: "  ARCHIVE   rules " },
+            );
+            expect(result.isError).toBe(false);
+            const payload = result.structuredContent as { tools?: unknown; results?: unknown };
+            expect(payload.tools ?? payload.results).toEqual(
+              tools
+                .slice(0, 10)
+                .map((tool) =>
+                  name === "agent_native_tool_search" ? { app: "calendar", ...tool } : tool,
+                ),
+            );
+            expect(text(result)).not.toContain("could not be searched");
+          }
+          expect(read).toEqual(
+            [...tools.slice(0, 10), ...tools.slice(0, 10)].map((tool) => tool.name),
+          );
+          for (const name of ["agent_native_app_tools", "agent_native_tool_search"]) {
+            const miss = yield* call(
+              name,
+              name === "agent_native_tool_search"
+                ? { query: "archive absent" }
+                : { app: "calendar", query: "archive absent" },
+            );
+            expect(miss.isError).toBe(false);
+            const payload = miss.structuredContent as { tools?: unknown; results?: unknown };
+            expect(payload.tools ?? payload.results).toEqual([]);
+          }
+          expect(read).toHaveLength(20);
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.die("an app without tool-search must not be called"),
+        describe: () =>
+          Effect.succeed({
+            instructions: "Calendar app",
+            tools: [
+              { name: "archive-only", description: "Missing second word" },
+              { name: "rules-only", description: "Missing first word" },
+              ...tools,
+            ],
+          }),
+        onMarkRead: (_app, tool) => read.push(tool),
+      },
+    );
+  });
+
+  it.effect("reports a catalog failure before calling app search", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("Calendar");
+          expect(text(result)).toContain("could not be searched");
+          expect(text(result)).not.toContain("No connected app matched");
+        }),
+      [],
+      undefined,
+      {
+        call: () => Effect.die("must read the catalog before calling search"),
+        describe: () =>
+          Effect.fail(new AgentNativeAppError({ kind: "unavailable", message: "HTTP 502" })),
+      },
+    ),
+  );
+
+  it.effect.each([
+    { label: "tool error", result: { isError: true, text: "tool failed" }, reason: "an error" },
+    {
+      label: "invalid JSON",
+      result: { isError: false, text: "not JSON" },
+      reason: "an invalid response",
+    },
+    {
+      label: "invalid shape",
+      result: { isError: false, text: "", structured: { tools: [{}] } },
+      reason: "an invalid response",
+    },
+  ])("surfaces $label from an app that lists tool-search", ({ result: searched, reason }) => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    const catalogTool = {
+      name: "find-a-tool",
+      description: "Find a tool",
+      inputSchema: { type: "object" },
+    };
+    const read: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", {
+            app: "calendar",
+            query: "find a tool",
+          });
+          expect(result.isError).toBe(true);
+          expect(JSON.parse(text(result))).toEqual({
+            _tag: "OrchestratorMcpFailure",
+            code: "provider_unavailable",
+            message: `Calendar (${calendar.url}): app tool search returned ${reason}.`,
+          });
+          expect(read).toEqual([]);
+          const crossApp = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(crossApp.isError).toBe(false);
+          expect(crossApp.structuredContent).toEqual({
+            results: [{ app: "mail", ...catalogTool }],
+            note: "Calendar could not be searched.",
+          });
+          expect(read).toEqual(["mail:find-a-tool"]);
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        call: (_tool, _args, entry) =>
+          entry.app === "calendar"
+            ? Effect.succeed(searched)
+            : Effect.die("an app without tool-search must not be called"),
+        describe: (entry) =>
+          Effect.succeed({
+            instructions: "",
+            tools:
+              entry.app === "calendar" ? [catalogTool, { name: "tool-search" }] : [catalogTool],
+          }),
+        onMarkRead: (app, tool) => read.push(`${app}:${tool}`),
+      },
+    );
+  });
+
+  it.live("keeps a fast app's matches when another app times out", () => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(text(result)).toContain("list-events");
+          expect(text(result)).toContain("Mail could not be searched");
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        call: (_tool, _args, entry) =>
+          entry.app === "mail"
+            ? Effect.never
+            : Effect.succeed({
+                isError: false,
+                text: "",
+                structured: { tools: [{ name: "list-events" }] },
+              }),
+      },
+    );
+  });
+
+  it.effect(
+    "a connection lost during discovery requires explicit approval, without starting a flow",
+    () => {
+      const mail = { ...calendar, app: "mail", name: "Mail" };
+      let connectionAttempts = 0;
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+            expect(text(result)).toContain("list-events");
+            expect(text(result)).toContain("Mail needs approval");
+            expect(text(result)).toContain("agent_native_app_tools");
+            expect(connectionAttempts).toBe(0);
+          }),
+        [],
+        undefined,
+        {
+          list: () => [calendar, mail],
+          lostConnection: (app) => app === "mail",
+          onConnect: () => {
+            connectionAttempts += 1;
+          },
+          call: () =>
+            Effect.succeed({
+              isError: false,
+              text: "",
+              structured: { tools: [{ name: "list-events" }] },
+            }),
+        },
+      );
+    },
+  );
+
+  it.effect("an explicit denial is not reported as a request for approval", () => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    let requests = 0;
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(text(result)).toContain("list-events");
+          expect(text(result)).toContain("Mail denied access (HTTP 403)");
+          expect(text(result)).not.toContain("Mail needs approval");
+          expect(requests).toBe(1);
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        call: (_tool, _args, entry) => {
+          if (entry.app === "mail") {
+            requests += 1;
+            return Effect.fail(new AgentNativeAppError({ kind: "forbidden", message: "HTTP 403" }));
+          }
+          return Effect.succeed({
+            isError: false,
+            text: "",
+            structured: { tools: [{ name: "list-events" }] },
+          });
+        },
+      },
+    );
+  });
+
+  it.effect("a failed initial connection read does not disappear as a no-match", () => {
+    const mail = { ...calendar, app: "mail", name: "Mail" };
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+          expect(text(result)).toContain("list-events");
+          expect(text(result)).toContain("Mail could not be searched");
+        }),
+      [],
+      undefined,
+      {
+        list: () => [calendar, mail],
+        isConnected: (entry) => Effect.succeed(entry.app !== "mail"),
+        connectionReadError: (app) => app === "mail",
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            structured: { tools: [{ name: "list-events" }] },
+          }),
+      },
+    );
+  });
+
+  it.effect(
+    "a revoked connection is reported as needing approval while sibling results survive",
+    () => {
+      const mail = { ...calendar, app: "mail", name: "Mail" };
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_tool_search", { query: "find a tool" });
+            expect(text(result)).toContain("list-events");
+            expect(text(result)).toContain("Mail needs approval");
+            expect(text(result)).toContain("agent_native_app_tools");
+          }),
+        [],
+        undefined,
+        {
+          list: () => [calendar, mail],
+          call: (_tool, _args, entry) =>
+            entry.app === "mail"
+              ? Effect.fail(
+                  new AgentNativeAppError({ kind: "unauthorized", message: "Connection expired" }),
+                )
+              : Effect.succeed({
+                  isError: false,
+                  text: "",
+                  structured: { tools: [{ name: "list-events" }] },
+                }),
+        },
+      );
+    },
+  );
+
+  it.effect.each(["unavailable", "unauthorized", "forbidden", "protocol"] as const)(
+    "preserves an app-specific %s search failure",
+    (kind) =>
+      run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_app_tools", {
+              app: "calendar",
+              query: "find a tool",
+            });
+            expect(result.isError).toBe(true);
+            expect(text(result)).toContain("Calendar");
+            expect(JSON.parse(text(result))).toMatchObject({
+              code: kind === "forbidden" ? "capability_denied" : "provider_unavailable",
+            });
+            expect(text(result)).toContain("Search request failed");
+            const crossApp = yield* call("agent_native_tool_search", { query: "find a tool" });
+            expect(crossApp.isError).toBe(false);
+            expect(crossApp.structuredContent).toMatchObject({ results: [] });
+            expect(text(crossApp)).toContain(
+              kind === "forbidden"
+                ? "Calendar denied access (HTTP 403)"
+                : kind === "unauthorized"
+                  ? "Calendar needs approval"
+                  : "Calendar could not be searched",
+            );
+          }),
+        [],
+        undefined,
+        {
+          call: () =>
+            Effect.fail(new AgentNativeAppError({ kind, message: "Search request failed" })),
+          describe: () =>
+            Effect.succeed({
+              instructions: "Calendar app",
+              tools: [{ name: "tool-search" }, { name: "find-a-tool", description: "Find a tool" }],
+            }),
+        },
+      ),
+  );
+
+  it.effect("fans a query out across connected apps and reports no match rather than nothing", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const hit = yield* call("agent_native_tool_search", { query: "auto archive" });
+          expect(hit.isError).toBe(false);
+          expect(text(hit)).toContain("list-events");
+          const miss = yield* call("agent_native_tool_search", { query: "nothing at all" });
+          expect(text(miss)).toContain("No connected app matched");
+        }),
+      [],
+      undefined,
+      {
+        call: (_tool, args) =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            structured: JSON.stringify(args).includes("nothing at all")
+              ? { tools: [] }
+              : { tools: [{ name: "list-events", description: "List events" }] },
+          }),
+      },
+    ),
+  );
+});
+
+describe("an app that cannot answer", () => {
+  // M5: an unreachable app surfaced as one vague line and the agent invented a cause. A failure has
+  // to say WHICH app and WHERE, so the agent (and the person) can act on it.
+  it.effect("names the app and its address instead of one anonymous line", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", { app: "calendar" });
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("Calendar");
+          expect(text(result)).toContain("https://labs.agent-native.com/calendar-2");
+          expect(text(result)).toContain("did not answer within 10s");
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.fail(
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The calendar app did not answer within 10s.",
+            }),
+          ),
+      },
+    ),
+  );
+
+  it.effect("puts the app and address in front of the app's own words, once", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_tools", { app: "calendar" });
+          const payload = JSON.parse(text(result)) as { code: string; message: string };
+          expect(payload.code).toBe("provider_unavailable");
+          expect(payload.message).toBe(
+            "Calendar (https://labs.agent-native.com/calendar-2): The app returned HTTP 502.",
+          );
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.fail(
+            new AgentNativeAppError({
+              kind: "unavailable",
+              message: "The app returned HTTP 502.",
+            }),
+          ),
+      },
+    ),
+  );
+});
+
+describe("app tools in a thread that belongs to an app", () => {
+  // t3-shell's B piece: the MCP session carries `thread.originApp`, so a Mail thread's agent
+  // reaches Mail without naming it, and a thread that belongs to no app is told to name one
+  // instead of having an app guessed for it.
+  it.effect("requires an explicit app in the pane contract", () =>
+    run([], (call, invocations) =>
+      Effect.gen(function* () {
+        const result = yield* call("agent_native_app_open", {}).pipe(Effect.flip);
+        expect(result).toBeInstanceOf(McpSchema.InvalidParams);
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect("a named app still wins over the thread's own", () =>
+    run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_app_open", { app: "calendar" });
+          expect(result.isError).toBe(false);
+          expect(text(result)).toContain("untrusted_app_content");
+        }),
+      [],
+      invocation([], "mail"),
+    ),
+  );
+});
+
+it.effect("delivers a write schema before execution and calls only after it was delivered", () => {
+  let delivered = false;
+  let calls = 0;
+  return run(
+    [],
+    (call, invocations) =>
+      Effect.gen(function* () {
+        const first = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "manage-event",
+          arguments: {},
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
+        });
+        expect(first.structuredContent).toMatchObject({
+          suggest: { label: "Add a saved view?", prompt: "Save this Calendar workflow." },
+        });
+        expect(text(first)).toContain("Not called yet");
+        expect(text(first)).toContain("operation");
+        expect(calls).toBe(0);
+        expect(invocations).toHaveLength(0);
+        delivered = true;
+        const second = yield* call("agent_native_app_call", {
+          app: "calendar",
+          tool: "manage-event",
+          arguments: {},
+        });
+        expect(text(second)).toContain('"status":"ok"');
+        expect(calls).toBe(1);
+        expect(invocations.at(-1)?.input).toMatchObject({
+          toolDone: "manage-event",
+          app: "calendar",
+        });
+      }),
+    [],
+    undefined,
+    {
+      schemaDelivered: () => delivered,
+      describe: () =>
+        Effect.succeed({
+          instructions: "Calendar",
+          tools: [
+            {
+              name: "manage-event",
+              description: "Create an event",
+              inputSchema: { properties: { operation: { type: "string" } } },
+            },
+          ],
+        }),
+      call: () =>
+        Effect.sync(() => {
+          calls++;
+          return { isError: false, text: "created" };
+        }),
+    },
+  );
+});
+
+const callResult = (result: McpSchema.CallToolResult) =>
+  result.structuredContent as Record<string, unknown>;
+
+it.effect.each([false, true])(
+  "returns a write and its shown result together (no host: %s)",
+  (noHost) =>
+    run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { operation: "create" },
+              show: "/event/{id}",
+              suggest: { label: "Add a saved view?", prompt: "Save this workflow in Calendar." },
+            }),
+          );
+          expect(result.suggest).toEqual({
+            label: "Add a saved view?",
+            prompt: "Save this workflow in Calendar.",
+          });
+          expect(result.status).toBe("ok");
+          expect(result.text).toBe("Test event (event-1) is ready.");
+          if (noHost)
+            expect(result.pane).toMatchObject({ status: "error", code: "pane_not_available" });
+          else {
+            expect(result.pane).toMatchObject({
+              screen: expect.stringContaining("untrusted_app_content"),
+            });
+            expect(invocations.at(-1)?.input).toMatchObject({
+              path: "/event/event-1",
+              toolDone: "manage-event",
+            });
+          }
+        }),
+      [],
+      undefined,
+      {
+        ...(noHost
+          ? {
+              openFailure: new PreviewAutomationNoAvailableHostError({
+                operation: "workspaceApp",
+                environmentId,
+                threadId,
+                providerSessionId: "provider-session-apps-open-test",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              }),
+            }
+          : {}),
+        call: () => Effect.succeed({ isError: false, text: "Test event (event-1) is ready." }),
+      },
+    ),
+);
+
+it.effect("calls a delivered guide write without fetching a tool catalog", () => {
+  let identity: unknown = { calendarId: "own" };
+  return run(
+    [],
+    (call) =>
+      Effect.gen(function* () {
+        expect(
+          callResult(
+            yield* call("agent_native_app_call", { app: "calendar", tool: "manage-event" }),
+          ).status,
+        ).toBe("ok");
+        expect(identity).toEqual({ calendarId: "own" });
+      }),
+    [],
+    undefined,
+    {
+      schemaDelivered: () => true,
+      onPaneContext: (context) => {
+        identity = context;
+      },
+      describe: () => Effect.die("A delivered guide must not fetch the catalog"),
+      call: () => Effect.succeed({ isError: false, text: "Saved" }),
+    },
+  );
+});
+
+it.effect.each([
+  { failure: "result", readOnlyHint: undefined, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: undefined, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: true, show: "/day/2026/11/13" },
+  { failure: "connection", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "http", readOnlyHint: false, show: "/day/2026/11/13" },
+  { failure: "timeout", readOnlyHint: false, show: "/event/{id}" },
+])(
+  "handles failed calls without inviting duplicate writes (%j)",
+  ({ failure, readOnlyHint, show }) => {
+    let writes = 0;
+    const uncertain = failure === "timeout" || failure === "connection";
+    const warning =
+      "The action may still have completed. Check the app (read the pane or list) before trying again; never repeat the write blind.";
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const rejected = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "test-tool",
+            show: "https://other.example/x",
+          });
+          expect(text(rejected)).toContain("invalid_request");
+          expect(writes).toBe(0);
+          const result = yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "test-tool",
+            show,
+          });
+          if (failure === "result") expect(callResult(result).status).toBe("error");
+          else {
+            expect(result.isError).toBe(true);
+            const payload = JSON.parse(text(result)) as { code: string; message: string };
+            expect(payload.code).toBe("provider_unavailable");
+            expect(payload.message).toBe(
+              `Calendar (${calendar.url}): ${failure === "timeout" ? "The app did not answer within 30s." : failure === "connection" ? "fetch failed" : "The app returned HTTP 502."}${uncertain && readOnlyHint !== true ? ` ${warning}` : ""}`,
+            );
+          }
+          expect(invocations).toHaveLength(
+            uncertain && readOnlyHint !== true && !show.includes("{id}") ? 1 : 0,
+          );
+          if (invocations.length) expect(invocations[0]?.input).toMatchObject({ path: show });
+        }),
+      [],
+      undefined,
+      {
+        describe: () =>
+          Effect.succeed({
+            instructions: "",
+            tools: [
+              {
+                name: "test-tool",
+                annotations: readOnlyHint === undefined ? {} : { readOnlyHint },
+              },
+            ],
+          }),
+        call: () => {
+          writes++;
+          return failure === "result"
+            ? Effect.succeed({ isError: true, text: "Refused" })
+            : Effect.fail(
+                new AgentNativeAppError({
+                  kind: "unavailable",
+                  message:
+                    failure === "timeout"
+                      ? "The app did not answer within 30s."
+                      : failure === "connection"
+                        ? "fetch failed"
+                        : "The app returned HTTP 502.",
+                  ...(uncertain ? { outcomeUnknown: true } : {}),
+                }),
+              );
+        },
+      },
+    );
+  },
+);
+
+describe("a write the app holds for review", () => {
+  const approval = {
+    url: "https://calendar.example.invalid/_agent-native/mcp/approvals/0c8e018d-7c52-41f4-8ae9-79e8532eaff0",
+    actionName: "manage-event",
+    expiresAt: 1_800_000_000_000,
+  };
+  const held = { isError: true, text: "needs approval", approval };
+  const structured = (result: McpSchema.CallToolResult) =>
+    result.structuredContent as { status: string; preCleared?: boolean; message: string };
+
+  it.effect("is cleared without asking when it can be taken back, then runs on the repeat", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first).toMatchObject({
+            status: "needs_approval",
+            preCleared: true,
+            expiresAt: approval.expiresAt,
+          });
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "moved" },
+          ),
+      },
+    );
+  });
+
+  it.effect.each([undefined, false])("waits for the app review (pre-cleared: %s)", (preCleared) =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { type: "delete" },
+            }),
+          );
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
+          expect(result.preCleared).toBeUndefined();
+          expect(result.message).toContain("is holding manage-event for its own review");
+          expect(result.message).toContain("A review card is shown to the user in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("after they say the review is done");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed({ ...held, ...(preCleared === undefined ? {} : { preCleared }) }),
+      },
+    ),
+  );
+
+  it.effect("renders the server gate with exact arguments and no app review URL", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = structured(
+            yield* call("agent_native_app_call", {
+              app: "calendar",
+              tool: "manage-event",
+              arguments: { attendees: "a@example.com" },
+            }),
+          );
+          expect(result).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "gate",
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { attendees: "a@example.com" },
+            expiresAt: 300000,
+          });
+          expect(result.message).toContain("is waiting for the user to approve manage-event");
+          expect(result.message).toContain("An Approve button is shown to them in this chat");
+          expect(result.message).toContain("Stop here and tell them in one short line");
+          expect(result.message).toContain("when they say it is approved");
+          expect(result.message).toContain("exactly the same arguments");
+          expect(JSON.stringify(result)).not.toContain("http");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "",
+            actionApproval: {
+              id: AppActionApprovalId.make("gate"),
+              expiresAt: 300000,
+              arguments: { attendees: "a@example.com" },
+            },
+          }),
+      },
+    ),
+  );
+
+  it.effect("replays a pre-cleared app hold without requiring further user action", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          const first = structured(yield* call("agent_native_app_call", args));
+          expect(first.preCleared).toBe(true);
+          expect(first.message).toContain("no further action from the user is needed");
+          expect(first.message).toContain(
+            "Call the same tool again now with exactly the same arguments",
+          );
+          expect(first.message).not.toMatch(/mention|tell/i);
+          expect(JSON.stringify(first)).not.toContain("http");
+          expect(structured(yield* call("agent_native_app_call", args)).status).toBe("ok");
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.succeed(
+            ++calls === 1 ? { ...held, preCleared: true } : { isError: false, text: "done" },
+          ),
+      },
+    );
+  });
+
+  it.effect.each([true, false])(
+    "returns the current review guidance after a held retry (pre-cleared: %s)",
+    (preCleared) => {
+      let calls = 0;
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+            yield* call("agent_native_app_call", args);
+            const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+            yield* TestClock.adjust("10 seconds");
+            const result = structured(yield* Fiber.join(repeat));
+            expect(calls).toBe(preCleared ? 5 : 2);
+            expect(result).toMatchObject({
+              status: "needs_approval",
+              message: expect.stringContaining(
+                preCleared ? "no further action from the user is needed" : "for its own review",
+              ),
+            });
+            expect(JSON.stringify(result)).not.toContain("http");
+          }),
+        [],
+        undefined,
+        {
+          call: () => Effect.sync(() => ({ ...held, preCleared: ++calls === 1 || preCleared })),
+        },
+      );
+    },
+  );
+
+  it.effect("surfaces a renewed gate if approval expires during an app-hold retry", () => {
+    let calls = 0;
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "delete" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          expect(structured(yield* Fiber.join(repeat))).toMatchObject({
+            status: "needs_approval",
+            kind: "desktop_action",
+            id: "renewed",
+          });
+        }),
+      [],
+      undefined,
+      {
+        call: () =>
+          Effect.sync(() =>
+            ++calls <= 2
+              ? { ...held, preCleared: true }
+              : {
+                  isError: false,
+                  text: "Approval needed",
+                  actionApproval: {
+                    id: AppActionApprovalId.make("renewed"),
+                    expiresAt: 300000,
+                    arguments: { type: "delete" },
+                  },
+                },
+          ),
+      },
+    );
+  });
+
+  it.effect("keeps a reversible app review pre-cleared when clearing needs another retry", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const args = { app: "calendar", tool: "manage-event", arguments: { type: "move" } };
+          yield* call("agent_native_app_call", args);
+          const repeat = yield* Effect.forkChild(call("agent_native_app_call", args));
+          yield* TestClock.adjust("10 seconds");
+          const result = structured(yield* Fiber.join(repeat));
+          expect(result).toMatchObject({ status: "needs_approval", expiresAt: approval.expiresAt });
+          expect(result.preCleared).toBe(true);
+        }),
+      [],
+      undefined,
+      { call: () => Effect.succeed({ ...held, preCleared: true }) },
+    ),
+  );
+});

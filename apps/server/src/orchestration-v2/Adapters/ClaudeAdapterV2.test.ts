@@ -1,3 +1,4 @@
+import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
@@ -87,7 +88,10 @@ import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
+  T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -348,18 +352,24 @@ describe("ClaudeAdapterV2 native resume history", () => {
 
 describe("ClaudeAdapterV2 runtime query policy", () => {
   it.each([
-    "-- --thinking-display omitted",
-    "--thinking-display summarized -- --thinking-display omitted",
-  ])("does not treat operands after -- as SDK flags: %s", (launchArgs) => {
+    ["", undefined],
+    ["-- --thinking-display omitted", undefined],
+    ["--thinking-display summarized -- --thinking-display omitted", "summarized"],
+    ["--thinking-display omitted", "omitted"],
+  ])("keeps partial streaming without forcing thinking display: %s", (launchArgs, display) => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "thinking-thread",
       resume: false,
       cwd: "/workspace",
       settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
+      disallowedTools: ["Bash", "mcp__claude_ai_Gmail__*"],
     });
-    assert.deepEqual(options.thinking, { type: "adaptive", display: "summarized" });
-    assert.equal(options.extraArgs?.["thinking-display"], "summarized");
+    assert.deepEqual(options.disallowedTools, ["Bash", "mcp__claude_ai_Gmail__*"]);
+    assert.isTrue(options.includePartialMessages);
+    assert.isUndefined(options.thinking);
+    assert.equal(options.extraArgs?.["thinking-display"], display);
+    assert.isUndefined(options.settings);
   });
 
   it.each([
@@ -707,7 +717,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.isFalse(overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD));
   });
 
-  it("invalidates live-query reuse when MCP credentials rotate", () => {
+  it("invalidates live-query reuse when MCP credentials or workspace denies change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = mcpSessionFor(threadId);
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
@@ -730,6 +740,12 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
+    const workspaceKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false }),
+      ["mcp__claude_ai_Gmail__*"],
+    );
+    assert.notEqual(workspaceKey, initialKey);
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
@@ -811,7 +827,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.equal(systemPrompt.preset, "claude_code");
     assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
-    assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
+    assert.notInclude(systemPrompt.append ?? "", T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH);
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
@@ -826,13 +842,17 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       sdkSettings: { env: { ANTHROPIC_API_KEY: "secret-settings-key" } },
     });
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
-    assert.deepEqual(logged.settingKeys, ["env", "showThinkingSummaries"]);
+    assert.deepEqual(logged.settingKeys, ["env"]);
     assert.notInclude(JSON.stringify(logged), "secret-settings-key");
   });
 });
 
-describe("ClaudeAdapterV2 device instructions", () => {
-  const options = (input: { readonly mcp: boolean; readonly deviceToolsAvailable: boolean }) =>
+describe("ClaudeAdapterV2 tool instructions", () => {
+  const options = (input: {
+    readonly mcp: boolean;
+    readonly deviceToolsAvailable: boolean;
+    readonly browserToolsAvailable?: boolean;
+  }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: {
         instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -845,10 +865,28 @@ describe("ClaudeAdapterV2 device instructions", () => {
         ? { mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
+      browserToolsAvailable: input.browserToolsAvailable ?? false,
       environment: {},
     });
   const append = (input: { readonly mcp: boolean; readonly deviceToolsAvailable: boolean }) =>
     (options(input).systemPrompt as { readonly append?: string }).append ?? "";
+
+  it("gives browser-capable sessions the shared recovery block exactly once", () => {
+    for (const mcp of [false, true]) {
+      for (const browserToolsAvailable of [false, true]) {
+        const text =
+          (
+            options({ mcp, browserToolsAvailable, deviceToolsAvailable: false }).systemPrompt as {
+              readonly append?: string;
+            }
+          ).append ?? "";
+        assert.equal(
+          text.split(T3_CODE_BROWSER_TOOL_INSTRUCTIONS).length - 1,
+          mcp && browserToolsAvailable ? 1 : 0,
+        );
+      }
+    }
+  });
 
   it("gives a session with device access the device block and the ToolSearch line to load it", () => {
     const text = append({ mcp: true, deviceToolsAvailable: true });
@@ -857,8 +895,14 @@ describe("ClaudeAdapterV2 device instructions", () => {
   });
 
   it("leaves the device block out without device access or without T3 tools", () => {
-    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "## T3 Code devices");
-    assert.notInclude(append({ mcp: false, deviceToolsAvailable: true }), "## T3 Code devices");
+    assert.notInclude(
+      append({ mcp: true, deviceToolsAvailable: false }),
+      T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+    );
+    assert.notInclude(
+      append({ mcp: false, deviceToolsAvailable: true }),
+      T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+    );
   });
 
   it("gives native subagents the device block only in a session with device access", async () => {
@@ -1062,8 +1106,8 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-        settings: DEFAULT_CLAUDE_SETTINGS,
-        environment: {},
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--disallowedTools Bash" },
+        environment: { WORKSPACE_CONNECTOR_TEST: "kept" },
         attachmentsDir,
         fileSystem,
         path: yield* Path.Path,
@@ -1126,6 +1170,13 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
           runtimePolicy,
         }),
       );
+      assert.equal(openedOptions?.env?.WORKSPACE_CONNECTOR_TEST, "kept");
+      assert.isUndefined(openedOptions?.extraArgs?.disallowedTools);
+      assert.deepEqual(openedOptions?.disallowedTools, [
+        "Bash",
+        "mcp__claude_ai_Gmail__*",
+        "mcp__claude_ai_Google_Calendar__*",
+      ]);
       assert.equal(openedOptions?.permissionMode, "acceptEdits");
       const canUseTool = openedOptions?.canUseTool;
       assert.isFunction(canUseTool);
@@ -1173,6 +1224,19 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
           McpProviderSessions.layer,
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.mock(AgentNativeApps.AgentNativeApps)({
+            find: () => undefined,
+            markRead: () => false,
+            trackHeld: () => false,
+            list: () =>
+              ["mail", "calendar"].map((app) => ({
+                app,
+                name: "Renamed",
+                url: "https://example.invalid",
+                profileId: app,
+                mcpUrl: "https://example.invalid/mcp",
+              })),
+          }),
         ),
       ),
     ),
@@ -1303,7 +1367,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
       assert.isTrue(Exit.isSuccess(exit));
       assert.deepInclude(opened[0]!.settings, {
         skillOverrides: { lint: "off" },
-        showThinkingSummaries: true,
+        showThinkingSummaries: false,
       });
       assert.isUndefined(opened[0]!.extraArgs?.["settings"]);
     }).pipe(
@@ -9992,7 +10056,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
-  it.effect("reports the settings directory of a reused Claude query", () =>
+  it.effect("reuses Claude with fresh app context and the original settings directory", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -10017,8 +10081,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         [1, first],
         [2, second],
       ] as const) {
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
+        yield* harness.runtime.startTurn({
+          ...makeClaudeTestTurnInput({
             threadId: harness.threadId,
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
@@ -10031,9 +10095,14 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               cwd,
             }),
           }),
-        );
+          workspaceApps: `Calendar context ${ordinal}`,
+        });
         if (ordinal === 1) firstOptions = harness.getOpenedOptions();
         else assert.strictEqual(harness.getOpenedOptions(), firstOptions);
+        assert.include(
+          JSON.stringify(harness.offeredMessages.at(-1)?.message.content),
+          `Calendar context ${ordinal}`,
+        );
         yield* Queue.offer(
           harness.sdkMessages,
           usageSnapshotFrame(
@@ -11244,7 +11313,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 tools: { type: "preset", preset: "claude_code" },
                 permissionMode: "bypassPermissions",
                 allowDangerouslySkipPermissions: true,
-                settings: { showThinkingSummaries: true },
                 sessionId: WAKE_NATIVE_SESSION,
               },
             },

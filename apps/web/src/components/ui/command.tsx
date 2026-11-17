@@ -161,7 +161,10 @@ function CommandPanel({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "relative min-h-0 overflow-hidden rounded-t-xl not-has-[+[data-slot=command-footer]]:rounded-b-2xl bg-transparent **:data-[slot=scroll-area-scrollbar]:mt-2 [touch-action:pan-y]",
+        // flex-1 is the fix for the palette painting rows outside its box: the popup is a capped (max-h-105) flex column,
+        // and without this the panel is content-sized, so the scroll viewport inside it never becomes scrollable and the
+        // rows simply overflow the dialog (measured on 0.2.331: popup bottom 510, last row bottom 671).
+        "relative min-h-0 flex-1 overflow-hidden rounded-t-xl not-has-[+[data-slot=command-footer]]:rounded-b-2xl bg-transparent **:data-[slot=scroll-area-scrollbar]:mt-2 [touch-action:pan-y]",
         className,
       )}
       {...props}

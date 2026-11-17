@@ -1,0 +1,133 @@
+import { expect, it } from "vite-plus/test";
+import { attachWorkspaceAppChatBridge } from "./workspaceAppChat";
+
+it("relays only the pane's own submitChat to the composer and confirms delivery", async () => {
+  const origin = "https://apps.example.com";
+  const events: Array<{ type: string; detail: unknown }> = [];
+  const handlers = new Map<string, (event: unknown) => void>();
+  const deliveries: Array<{ prompt: string; submit: boolean; reveal: boolean }> = [];
+  let delivered: (() => void) | undefined;
+  let accepted = true;
+  let runningListener: ((running: boolean) => void) | undefined;
+  const guest = new EventTarget();
+  const context = {
+    location: { origin },
+    URL,
+    TextEncoder,
+    console: {
+      info: (message: string) => {
+        guest.dispatchEvent(Object.assign(new Event("console-message"), { message }));
+      },
+    },
+    addEventListener: (type: string, handler: (event: unknown) => void) =>
+      handlers.set(type, handler),
+    removeEventListener: (type: string) => handlers.delete(type),
+    dispatchEvent: (event: { type: string; detail: unknown }) => {
+      events.push(event);
+      if (event.type === "agentNative.chatSubmitResult") delivered?.();
+    },
+  };
+  Object.assign(context, { top: context });
+  const evaluate = (code: string): unknown =>
+    new Function("window", "location", "console", `return ${code}`)(
+      context,
+      context.location,
+      context.console,
+    );
+  const pane = Object.assign(guest, {
+    getURL: () => origin + "/tasks",
+    executeJavaScript: async (code: string) => evaluate(code),
+  });
+  const stop = attachWorkspaceAppChatBridge(pane, {
+    baseUrl: origin + "/tasks",
+    subscribeRunning: (listener) => {
+      runningListener = listener;
+      return () => {
+        runningListener = undefined;
+      };
+    },
+    deliver: async (request) => {
+      deliveries.push(request);
+      return accepted;
+    },
+  });
+  guest.dispatchEvent(new Event("dom-ready"));
+  expect(handlers.has("message")).toBe(true);
+  const post = (data: object, foreign = false) => {
+    const event = {
+      data: { type: "agentNative.submitChat", data },
+      source: foreign ? {} : context,
+      origin: foreign ? "https://other.example.com" : origin,
+    };
+    handlers.get("message")?.(event);
+  };
+  const confirm = async (data: object) => {
+    const done = new Promise<void>((resolve) => {
+      delivered = resolve;
+    });
+    post(data);
+    await done;
+  };
+  try {
+    post({ message: "foreign", submitMessageId: "foreign" }, true);
+    const foreignPayload = { type: "agentNative.submitChat", data: { message: "foreign" } };
+    handlers.get("message")?.({ data: foreignPayload, source: {}, origin });
+    handlers.get("message")?.({
+      data: foreignPayload,
+      source: context,
+      origin: "https://other.example.com",
+    });
+    expect(deliveries).toEqual([]);
+    await confirm({ message: "draft", submit: false, submitMessageId: "draft" });
+    await confirm({
+      message: "send",
+      submit: true,
+      context: "the issue",
+      contextLabel: "Issue",
+      submitMessageId: "send",
+      tabId: "tab",
+      background: true,
+    });
+    expect(deliveries).toEqual([
+      { prompt: "draft", submit: false, reveal: true },
+      {
+        prompt:
+          'send\n\n<context data-agentkit-context-encoding="entities-v1">\nIssue\nthe issue\n</context>',
+        submit: true,
+        reveal: false,
+      },
+    ]);
+    expect(events.map(({ type, detail }) => ({ type, detail }))).toContainEqual({
+      type: "agentNative.chatSubmitResult",
+      detail: { submitMessageId: "send", delivered: true },
+    });
+    expect(events.map(({ type, detail }) => ({ type, detail }))).toContainEqual({
+      type: "agentNative.chatRunning",
+      detail: { isRunning: true, tabId: "tab" },
+    });
+    runningListener?.(false);
+    expect(events.map(({ type, detail }) => ({ type, detail }))).toContainEqual({
+      type: "agentNative.chatRunning",
+      detail: { isRunning: false, tabId: "tab" },
+    });
+    post({ message: "duplicate", submitMessageId: "send" });
+    expect(deliveries).toHaveLength(2);
+    accepted = false;
+    await confirm({ message: "declined", submitMessageId: "declined" });
+    await confirm({ message: "code", chatTarget: "code", submitMessageId: "code" });
+    await confirm({ message: "x".repeat(262_145), submitMessageId: "large" });
+    expect(
+      events
+        .filter(({ type }) => type === "agentNative.chatSubmitResult")
+        .slice(-3)
+        .map(({ detail }) => detail),
+    ).toEqual([
+      { submitMessageId: "declined", delivered: false, reason: "composer-unavailable" },
+      { submitMessageId: "code", delivered: false, reason: "unsupported-target" },
+      { submitMessageId: "large", delivered: false, reason: "payload-too-large" },
+    ]);
+    expect(deliveries).toHaveLength(3);
+  } finally {
+    stop();
+  }
+});

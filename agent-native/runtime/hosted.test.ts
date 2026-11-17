@@ -346,3 +346,25 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test("grants the Clips companion only to a Clips app authority", async () => {
+  const f = fixture();
+  try {
+    const resolved = await f.resolve("a");
+    const context = resolved.context;
+    const read = async (authority: string) => {
+      const value = await f.host.runtime.declarations({
+        ...context,
+        connection: { ...context.connection, authority },
+        identity: { ...context.identity, authority },
+      });
+      NodeAssert.equal(value.status, "ok");
+      return JSON.stringify(value.value);
+    };
+    NodeAssert.match(await read("https://beta.clips.agent-native.com"), /clips\.record@1/);
+    NodeAssert.match(await read("https://labs.agent-native.com"), /clips\.record@1/);
+    NodeAssert.doesNotMatch(await read("https://clips.agent-native.com"), /clips\.record@1/);
+  } finally {
+    f.host.close();
+  }
+});

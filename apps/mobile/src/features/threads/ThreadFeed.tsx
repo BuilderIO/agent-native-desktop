@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { parseAppActionApprovalMessage } from "@t3tools/client-runtime/app-action-approval";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
@@ -87,7 +88,10 @@ import {
   classifyMarkdownImageSource,
   markdownImageSourceFragment,
 } from "@t3tools/client-runtime/markdown-images";
-import { resolveViewedImageAsset } from "@t3tools/client-runtime/work-log/presentation";
+import {
+  resolveViewedImageAsset,
+  workEntryAppTool,
+} from "@t3tools/client-runtime/work-log/presentation";
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
@@ -1909,6 +1913,8 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
+    const approval = isUser ? parseAppActionApprovalMessage(message.text) : null;
+    if (approval) return <AppApprovalStatus approval={approval} />;
     const presentation = resolveUserMessagePresentation(message);
     const renderedText = renderAssistantCitationsAsText(presentation.text);
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
@@ -2404,6 +2410,20 @@ function TurnDiffStat(props: {
       </Text>
       <SymbolView name="chevron.right" size={12} tintColorClassName="accent-foreground-muted" />
     </Pressable>
+  );
+}
+
+function AppApprovalStatus({
+  approval,
+}: {
+  approval: NonNullable<ReturnType<typeof parseAppActionApprovalMessage>>;
+}) {
+  return (
+    <View className="items-center py-1">
+      <Text className="text-center text-xs text-muted-foreground">
+        {approval.decision === "approve" ? "✓ Approved" : "✕ Denied"} · {approval.app}
+      </Text>
+    </View>
   );
 }
 
@@ -3678,6 +3698,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       case "thinking":
         return WORK_GROUP_TOGGLE_HEIGHT;
       case "activity-group":
+        if (entry.activities.some((activity) => workEntryAppTool(activity.workEntry))) {
+          return undefined;
+        }
         if (entry.activities[0]?.projectedItem.item.type === "subagent") {
           return undefined;
         }

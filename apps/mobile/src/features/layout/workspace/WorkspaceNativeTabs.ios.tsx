@@ -5,6 +5,7 @@ import {
 } from "./navigation-tabs";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { View, useWindowDimensions, type NativeSyntheticEvent } from "react-native";
+import Animated from "react-native-reanimated";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -28,6 +29,15 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceSidebarTabs } from "./WorkspaceSidebarTabs";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { AgentNativeBottomRow } from "../../bottom-row/AgentNativeBottomRow";
+import { useTabPageStyle } from "../../workspace-apps/appPager";
+import { companionKey, useCompanion } from "../../workspace-apps/companionStore";
+import {
+  AGENT_NATIVE_ENVIRONMENT_ID,
+  useActiveAgentNativeThread,
+  useChatBackend,
+} from "../../agent-native-chat/chatBackend";
+import { useBottomRowEnabled } from "../../bottom-row/bottomRow";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 
@@ -97,6 +107,21 @@ export function WorkspaceNativeTabs(props: {
   const { width } = useWindowDimensions();
   const { colors } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
+  // The pencil starts a server chat; Agent Native has its own New chat control.
+  const bottomRow = useBottomRowEnabled();
+  const threadId = useActiveAgentNativeThread();
+  const companion = useCompanion(companionKey(AGENT_NATIVE_ENVIRONMENT_ID, threadId));
+  const tabStyle = useTabPageStyle(
+    workspace.settingsOpen ? "settings" : selectedTab,
+    workspace.settingsOpen
+      ? null
+      : selectedTab === "apps"
+        ? "grid"
+        : selectedTab === "threads"
+          ? (companion?.mode ?? "chat")
+          : null,
+    bottomRow,
+  );
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
   const request = {
     selectedScreenKey: selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!,
@@ -104,61 +129,65 @@ export function WorkspaceNativeTabs(props: {
   };
   return (
     <View style={{ flex: 1 }}>
-      <Tabs.Host
-        navStateRequest={request}
-        tabBarHidden={props.hidden || !systemTabBar}
-        ios={{
-          tabBarControllerMode: "tabBar",
-          tabBarMinimizeBehavior: "never",
-          tabBarTintColor: colors["--color-primary"],
-        }}
-        onTabSelectionRejected={({
-          nativeEvent,
-        }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
-          setProvenance(nativeEvent.provenance)
-        }
-        onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
-          setProvenance(nativeEvent.provenance);
-          if (nativeEvent.actionOrigin === "programmatic-js") return;
-          const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
-          if (tab) selectTab(tab);
-        }}
-      >
-        {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
-          const settings = slot === "settings";
-          const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
-          if (!tab) return null;
-          return (
-            <Tabs.Screen
-              // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
-              key={slot}
-              screenKey={slot}
-              title=""
-              tabBarItemAccessibilityLabel={settings ? "Settings" : WORKSPACE_TAB_LABELS[tab]}
-              ios={{
-                icon: settings
-                  ? { type: "sfSymbol", name: "gearshape" }
-                  : tab === "pullRequests"
-                    ? { type: "templateSource", templateSource: PULL_REQUEST_ICON }
-                    : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
-                selectedIcon:
-                  !settings && tab === "threads"
-                    ? { type: "sfSymbol", name: "text.bubble.fill" }
-                    : undefined,
-                overrideScrollViewContentInsetAdjustmentBehavior: false,
-              }}
-            >
-              <RetainedWorkspaceTab
-                tab={tab}
-                active={settings ? selectedSlot === -1 : selectedSlot === index}
+      <Animated.View style={[{ flex: 1 }, tabStyle]}>
+        <Tabs.Host
+          navStateRequest={request}
+          tabBarHidden={props.hidden || !systemTabBar}
+          ios={{
+            tabBarControllerMode: "tabBar",
+            tabBarMinimizeBehavior: "never",
+            tabBarTintColor: colors["--color-primary"],
+          }}
+          onTabSelectionRejected={({
+            nativeEvent,
+          }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
+            setProvenance(nativeEvent.provenance)
+          }
+          onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
+            setProvenance(nativeEvent.provenance);
+            if (nativeEvent.actionOrigin === "programmatic-js") return;
+            const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
+            if (tab) selectTab(tab);
+          }}
+        >
+          {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
+            const settings = slot === "settings";
+            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            if (!tab) return null;
+            return (
+              <Tabs.Screen
+                // Stable slot controllers keep UIKit's stacks attached when a section moves into Settings.
+                key={slot}
+                screenKey={slot}
+                title=""
+                tabBarItemAccessibilityLabel={settings ? "Settings" : WORKSPACE_TAB_LABELS[tab]}
+                ios={{
+                  icon: settings
+                    ? { type: "sfSymbol", name: "gearshape" }
+                    : tab === "pullRequests"
+                      ? { type: "templateSource", templateSource: PULL_REQUEST_ICON }
+                      : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
+                  selectedIcon:
+                    !settings && tab === "threads"
+                      ? { type: "sfSymbol", name: "text.bubble.fill" }
+                      : undefined,
+                  overrideScrollViewContentInsetAdjustmentBehavior: false,
+                }}
               >
-                {props.children}
-              </RetainedWorkspaceTab>
-            </Tabs.Screen>
-          );
-        })}
-      </Tabs.Host>
-      {(deviceType === "pad" ||
+                <RetainedWorkspaceTab
+                  tab={tab}
+                  active={settings ? selectedSlot === -1 : selectedSlot === index}
+                >
+                  {props.children}
+                </RetainedWorkspaceTab>
+              </Tabs.Screen>
+            );
+          })}
+        </Tabs.Host>
+      </Animated.View>
+      {bottomRow && !props.hidden ? <AgentNativeBottomRow /> : null}
+      {!bottomRow &&
+      (deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
@@ -191,12 +220,16 @@ export function WorkspaceSidebarTabsFooter() {
   const workspace = useWorkspaceTabs()!;
   const { startNewTask } = useAdaptiveWorkspaceLayout();
   const compact = useFloatingWorkspaceTabs();
+  const chatBackend = useChatBackend();
   return (
     <WorkspaceSidebarTabs
       compact={compact}
       reserveComposeSpace={compact}
       onNewTask={
-        compact && !workspace.settingsOpen && workspace.state.selectedTab === "threads"
+        compact &&
+        !workspace.settingsOpen &&
+        workspace.state.selectedTab === "threads" &&
+        chatBackend === "servers"
           ? startNewTask
           : undefined
       }

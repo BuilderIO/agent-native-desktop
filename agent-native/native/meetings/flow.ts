@@ -1,11 +1,25 @@
+import { meetingAppEndpoint } from "./app-endpoint.ts";
 import { sessionIdentity, type VoiceSession } from "../dictation/flow.ts";
-import { readMeetingIdentity, MeetingIdentityRevokedError } from "./identity.ts";
+import {
+  readMeetingIdentity,
+  MeetingIdentityRevokedError,
+  MeetingIdentityRefusedError,
+  MeetingIdentityUnavailableError,
+} from "./identity.ts";
 import { CaptureHelperHost } from "./host.ts";
 import { MeetingChunkRecording, type BoundCaptureSession } from "./meeting-chunk-recording.ts";
 import { createMeetingCaptureRouter } from "./router.ts";
+import { createMeetingAudioLevels, type MeetingAudioLevels } from "./audio-levels.ts";
 
 export type MeetingState = "ready" | "starting" | "recording" | "stopping" | "error" | "disabled";
 const MeetingOwnerChangedError = MeetingIdentityRevokedError;
+/**
+ * How often the recording re-checks that the session still belongs to the same person, and how many
+ * consecutive failures it tolerates before pausing. The original keeps a call recording through a
+ * refused or failed status check; only a run of them stops it.
+ */
+const IDENTITY_POLL_MS = 30_000;
+const IDENTITY_FAILURES_BEFORE_PAUSE = 3;
 
 type Owner = {
   session: VoiceSession;
@@ -13,7 +27,11 @@ type Owner = {
   abort: AbortController;
   recording: MeetingChunkRecording;
   host: CaptureHelperHost;
+  audioLevels?: ReturnType<typeof createMeetingAudioLevels>;
   poll?: ReturnType<typeof setInterval>;
+  onStalled?: (() => void) | undefined;
+  stalled?: boolean;
+  identityFailures?: number;
 };
 
 export function createMeetingFlow(options: {
@@ -22,18 +40,31 @@ export function createMeetingFlow(options: {
   origin: string;
   session(): VoiceSession;
   selectedNoteId(): string | null;
+  captureSources?(): { systemAudio: boolean };
   onState(state: MeetingState, message?: string): void;
   onNoteCreated?: (noteId: string) => void;
+  onRecordingNote?: (noteId: string) => void;
+  onRecordingSession?: (session: {
+    documentId: string;
+    clientRecordingId: string;
+    captureStartedAtUnixMs?: number;
+  }) => void;
+  onAudioLevels?: (levels: MeetingAudioLevels) => void;
+  onAudioLevelsCleared?: (recording: { documentId: string; clientRecordingId: string }) => void;
   onRecoveryNeeded?: () => void;
+  /** One line per lifecycle decision, so a vanished widget always says why. */
+  log?(line: string): void;
   /** Test injection: production uses the signed helper. */
   createHost?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
-  const origin = new URL(options.origin).origin;
+  const appBase = new URL(options.origin).href.replace(/\/$/, "");
+  const origin = new URL(appBase).origin;
   const app = { id: "meeting-notes-2" };
   let owner: Owner | undefined;
   let disposed = false;
   let starting = false;
   let epoch = 0;
+  const log = (line: string) => options.log?.(line);
   const report = (error: unknown) =>
     options.onState("error", error instanceof Error ? error.message : "Meeting capture failed");
   const synchronousCheck = (run: Owner) => {
@@ -47,7 +78,14 @@ export function createMeetingFlow(options: {
     synchronousCheck(run);
   };
   const cleanup = async (run: Owner, discard: boolean) => {
+    log(discard ? "cleanup: discarding the recording" : "cleanup: suspending the recording");
     if (run.poll) clearInterval(run.poll);
+    if (run.onStalled) {
+      // A partial host in a caller's fixture may expose only request/stop; never fail a cleanup on it.
+      run.host.removeListener?.("capture.audio.stalled", run.onStalled);
+      run.onStalled = undefined;
+    }
+    run.audioLevels?.stop();
     try {
       if (discard) {
         run.abort.abort();
@@ -63,8 +101,10 @@ export function createMeetingFlow(options: {
     }
   };
   const pause = async (run: Owner) => {
+    log("pause: keeping the widget in its recovery state");
     if (run.poll) clearInterval(run.poll);
     delete run.poll;
+    run.audioLevels?.stop();
     await run.recording.suspend();
     await run.host.stop();
     if (owner === run && !run.abort.signal.aborted) options.onRecoveryNeeded?.();
@@ -82,7 +122,18 @@ export function createMeetingFlow(options: {
     title = "",
     verified = false,
     expectedIdentity?: string,
+    startupCurrent: () => boolean = () => true,
   ) => {
+    const assertStartupCurrent = () => {
+      let current: boolean;
+      try {
+        current = startupCurrent();
+      } catch {
+        current = false;
+      }
+      if (!current) throw new Error("Meeting session changed");
+    };
+    assertStartupCurrent();
     if (disposed || starting || owner) throw new Error("Meeting capture is busy");
     let selected = createNew ? null : verified ? noteId : options.selectedNoteId();
     if (
@@ -96,6 +147,7 @@ export function createMeetingFlow(options: {
     try {
       const session = options.session();
       const identity = await sessionIdentity(session, origin);
+      assertStartupCurrent();
       if (expectedIdentity !== undefined && identity !== expectedIdentity)
         throw new MeetingOwnerChangedError();
       if (
@@ -106,19 +158,23 @@ export function createMeetingFlow(options: {
       )
         throw new Error("Meeting session changed");
       if (verified) {
-        const url = new URL("/_agent-native/actions/get-meeting-note", origin);
+        const url = meetingAppEndpoint(appBase, "/_agent-native/actions/get-meeting-note");
         url.searchParams.set("id", selected!);
         const response = await session.fetch(url.href, {
           credentials: "include",
           redirect: "error",
           cache: "no-store",
         });
+        assertStartupCurrent();
         const data: unknown = response.ok ? await response.json() : null;
+        assertStartupCurrent();
+        const verifiedIdentity = await sessionIdentity(session, origin);
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
           options.session() !== session ||
-          (await sessionIdentity(session, origin)) !== identity ||
+          verifiedIdentity !== identity ||
           disposed ||
           epoch !== startEpoch ||
           options.session() !== session
@@ -129,7 +185,7 @@ export function createMeetingFlow(options: {
       }
       if (createNew) {
         const response = await session.fetch(
-          new URL("/_agent-native/actions/create-meeting-note", origin).href,
+          meetingAppEndpoint(appBase, "/_agent-native/actions/create-meeting-note").href,
           {
             method: "POST",
             credentials: "include",
@@ -138,6 +194,7 @@ export function createMeetingFlow(options: {
             body: JSON.stringify({ title }),
           },
         );
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
@@ -150,6 +207,7 @@ export function createMeetingFlow(options: {
           throw new Error("Meeting session changed");
         if (!response.ok) throw new Error("Could not create meeting note");
         const data: unknown = await response.json();
+        assertStartupCurrent();
         if (
           disposed ||
           epoch !== startEpoch ||
@@ -171,7 +229,7 @@ export function createMeetingFlow(options: {
         options.createHost?.(options.executable, options.stateDir) ??
         new CaptureHelperHost(options.executable, options.stateDir);
       const run = { session, identity, host, abort: new AbortController() } as Owner;
-      const context = { app, scope: identity, baseUrl: origin };
+      const context = { app, scope: identity, baseUrl: appBase };
       const bound: BoundCaptureSession = {
         get valid() {
           return (
@@ -190,31 +248,144 @@ export function createMeetingFlow(options: {
           return response;
         },
       };
+      const sources = options.captureSources?.() ?? { systemAudio: true };
       run.recording = new MeetingChunkRecording(
-        createMeetingCaptureRouter(host, options.stateDir),
+        createMeetingCaptureRouter(host, options.stateDir, sources),
         () => (owner === run && !run.abort.signal.aborted ? context : null),
         bound.fetch,
         options.stateDir,
         report,
         async () => host.terminateSession(),
         async () => bound,
+        sources,
+        log,
       );
       owner = run;
+      if (options.onAudioLevels) {
+        run.audioLevels = createMeetingAudioLevels({
+          host,
+          documentId: selected,
+          isCurrent: (recordingId) => {
+            if (
+              disposed ||
+              run.abort.signal.aborted ||
+              owner !== run ||
+              options.session() !== session
+            )
+              return false;
+            try {
+              return run.recording.currentRecording()?.clientRecordingId === recordingId;
+            } catch {
+              return false;
+            }
+          },
+          onLevels: options.onAudioLevels,
+          onClear: (recordingId) => {
+            if (
+              disposed ||
+              run.abort.signal.aborted ||
+              owner !== run ||
+              options.session() !== session
+            )
+              return;
+            try {
+              if (run.recording.currentRecording()?.clientRecordingId !== recordingId) return;
+            } catch {
+              return;
+            }
+            options.onAudioLevelsCleared?.({
+              documentId: selected!,
+              clientRecordingId: recordingId,
+            });
+          },
+        });
+      }
       try {
         await validate(run);
+        assertStartupCurrent();
         await run.recording.recover();
+        assertStartupCurrent();
         await validate(run);
+        assertStartupCurrent();
         await run.recording.start(selected, identity, run.abort.signal);
+        assertStartupCurrent();
         await validate(run);
-        options.onState("recording");
-        run.poll = setInterval(() => {
-          void validate(run).catch((error) => {
-            if (owner !== run || run.abort.signal.aborted) return;
-            const work =
-              error instanceof MeetingOwnerChangedError ? cleanup(run, true) : pause(run);
-            void work.then(() => report(error), report);
+        assertStartupCurrent();
+        options.onRecordingNote?.(selected);
+        synchronousCheck(run);
+        const currentRecording = run.recording.currentRecording?.() ?? null;
+        synchronousCheck(run);
+        if (currentRecording) {
+          run.audioLevels?.start(currentRecording.clientRecordingId);
+          synchronousCheck(run);
+          options.onRecordingSession?.({
+            documentId: selected,
+            clientRecordingId: currentRecording.clientRecordingId,
+            ...(currentRecording.captureStartedAtUnixMs === undefined
+              ? {}
+              : { captureStartedAtUnixMs: currentRecording.captureStartedAtUnixMs }),
           });
-        }, 1000);
+          synchronousCheck(run);
+        }
+        options.onState("recording");
+        synchronousCheck(run);
+        // A capture stream that stops delivering frames is a dead capture, not a quiet room: macOS
+        // stops SCStream without an error the app can see (system sleep, display or device changes).
+        // The helper reports it once; take the existing recovery path so the dock offers Retry
+        // instead of freezing forever with no reason.
+        const onStalled = () => {
+          if (owner !== run || run.abort.signal.aborted || run.stalled) return;
+          run.stalled = true;
+          log(
+            "capture: the audio stream stopped delivering frames; keeping the recording for recovery",
+          );
+          void pause(run).then(
+            () => report(new Error("Meeting capture stopped delivering audio")),
+            report,
+          );
+        };
+        if (typeof run.host.on === "function") {
+          run.onStalled = onStalled;
+          run.host.on("capture.audio.stalled", onStalled);
+        }
+        run.poll = setInterval(() => {
+          void validate(run).then(
+            () => {
+              if (owner === run && run.identityFailures) {
+                run.identityFailures = 0;
+                log("identity: check recovered");
+              }
+            },
+            (error) => {
+              if (owner !== run || run.abort.signal.aborted) return;
+              // The session answering with someone else, or a sign-out, ends this recording now.
+              // A refused or failed check is retried: a call must not die on one bad request.
+              if (
+                error instanceof MeetingOwnerChangedError &&
+                !(error instanceof MeetingIdentityRefusedError)
+              ) {
+                log("identity: the session changed owner; discarding the recording");
+                void cleanup(run, true).then(() => report(error), report);
+                return;
+              }
+              // A check nobody answered is not a failed call. The capture is local and healthy, so
+              // the recording keeps running and the check is retried on its own interval: a laptop
+              // that sleeps, roams Wi-Fi or loses its VPN must not lose the rest of the meeting.
+              // Only a definite answer from the session (a refusal, or another owner) can end a call.
+              if (error instanceof MeetingIdentityUnavailableError) {
+                log("identity: check unavailable; keeping the recording");
+                return;
+              }
+              run.identityFailures = (run.identityFailures ?? 0) + 1;
+              const failures = run.identityFailures;
+              log(
+                `identity: check failed ${failures}/${IDENTITY_FAILURES_BEFORE_PAUSE}; keeping the recording`,
+              );
+              if (failures < IDENTITY_FAILURES_BEFORE_PAUSE) return;
+              void pause(run).then(() => report(error), report);
+            },
+          );
+        }, IDENTITY_POLL_MS);
       } catch (error) {
         await cleanup(run, error instanceof MeetingOwnerChangedError);
         throw error;
@@ -229,6 +400,7 @@ export function createMeetingFlow(options: {
   const stop = async () => {
     const run = owner;
     if (!run) return;
+    run.audioLevels?.stop();
     options.onState("stopping");
     try {
       await validate(run);
@@ -252,8 +424,8 @@ export function createMeetingFlow(options: {
     start: (noteId?: string) => begin(noteId, false),
     startNew: (title = "", expectedIdentity?: string) =>
       begin(undefined, true, title, false, expectedIdentity),
-    startForNote: (id: string, expectedIdentity?: string) =>
-      begin(id, false, "", true, expectedIdentity),
+    startForNote: (id: string, expectedIdentity?: string, startupCurrent?: () => boolean) =>
+      begin(id, false, "", true, expectedIdentity, startupCurrent),
     stop,
     cancel,
     async dispose() {

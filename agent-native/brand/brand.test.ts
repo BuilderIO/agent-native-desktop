@@ -66,6 +66,113 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("retains the approved team feed and strips every other publish shape", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-"));
+  const approvedStable = {
+    provider: "github",
+    owner: "BuilderIO",
+    repo: "agent-native-desktop-releases",
+    releaseType: "release",
+  };
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { publish: approvedStable } }),
+    );
+    await transformStage(dir);
+    const kept = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+    NodeAssert.deepEqual(kept.build.publish, approvedStable);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("retains an approved nightly feed with its channel", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-nightly-"));
+  const approvedNightly = {
+    provider: "github",
+    owner: "BuilderIO",
+    repo: "agent-native-desktop-releases",
+    releaseType: "prerelease",
+    channel: "nightly",
+  };
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({ build: { publish: approvedNightly } }),
+    );
+    await transformStage(dir);
+    const kept = JSON.parse(await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"));
+    NodeAssert.deepEqual(kept.build.publish, approvedNightly);
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
+NodeTest.test("strips feed shapes that are not the approved team repository", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-feed-deny-"));
+  const denied = [
+    [{ url: "https://www.agent-native.com/api/desktop-updates" }],
+    {
+      provider: "generic",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+    },
+    {
+      provider: "github",
+      owner: "someone",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+    },
+    { provider: "github", owner: "BuilderIO", repo: "other-releases", releaseType: "release" },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "draft",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      channel: "beta",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      token: "secret",
+    },
+    {
+      provider: "github",
+      owner: "BuilderIO",
+      repo: "agent-native-desktop-releases",
+      releaseType: "release",
+      unknown: true,
+    },
+    null,
+    ["anything"],
+  ];
+  try {
+    for (const publish of denied) {
+      await NodeFSP.writeFile(
+        NodePath.join(dir, "package.json"),
+        JSON.stringify({ build: { publish } }),
+      );
+      await transformStage(dir);
+      const stripped = JSON.parse(
+        await NodeFSP.readFile(NodePath.join(dir, "package.json"), "utf8"),
+      );
+      NodeAssert.equal(stripped.build.publish, null);
+    }
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 NodeTest.test("validator flags update URLs and refuses assembled app transforms", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-test-"));
   try {

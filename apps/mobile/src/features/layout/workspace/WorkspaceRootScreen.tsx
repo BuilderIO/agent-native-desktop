@@ -20,7 +20,7 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
-import { HomeRouteScreen } from "../../home/HomeRouteScreen";
+import { ChatsTab } from "../../agent-native-chat/ChatsTab";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
@@ -38,6 +38,7 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -56,7 +57,7 @@ function WorkspaceRootTitle(props: {
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
-        brand={<CompactBrandTitle accessibilityLabel={`T3 Code, ${tabTitle}`} fit />}
+        brand={<CompactBrandTitle accessibilityLabel={`Agent-Native, ${tabTitle}`} fit />}
         maxWidth={maxWidth}
         onPress={props.onOpenEnvironments}
       />
@@ -84,6 +85,8 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
+  const bottomRow = useBottomRowEnabled();
+  const bottomRowHeight = useBottomRowHeight();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const { state } = workspace;
@@ -96,8 +99,10 @@ function WorkspaceRootContent() {
     />
   );
   const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];
-  const bottomClearance =
-    layout.variant === "medium" && state.selectedTab === "usage"
+  const bottomClearance = bottomRow
+    ? // The one-row bar floats over every tab, and over the keyboard while it is focused.
+      bottomRowHeight + 8 + keyboardHeight
+    : layout.variant === "medium" && state.selectedTab === "usage"
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
       : isDuoDevice(deviceType)
         ? // The column's safe area already holds the Duo's search toolbar and keyboard.
@@ -154,7 +159,7 @@ function WorkspaceRootContent() {
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
-            <HomeRouteScreen />
+            <ChatsTab />
           ) : state.selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
           ) : (

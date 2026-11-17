@@ -3,6 +3,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  statfs: vi.fn(async () => ({ bavail: 16 * 1024 ** 3, bsize: 1 })),
+}));
 import {
   buildLocalVoiceHelper,
   LOCAL_VOICE_NOTICES,
@@ -87,5 +92,16 @@ it("removes only its temporary build directory when CMake fails", async () => {
   );
 
   expect(await NodeFSP.readdir(paths.temporaryRoot)).toEqual([]);
+  expect(await NodeFSP.readdir(paths.output)).toEqual([]);
+});
+
+it("refuses to build below the disk floor before invoking CMake", async () => {
+  vi.mocked(NodeFSP.statfs).mockResolvedValueOnce({ bavail: 0, bsize: 1 } as never);
+  const paths = await fixture();
+  const run = vi.fn();
+  await expect(buildLocalVoiceHelper({ ...paths, inspect, run })).rejects.toThrow(
+    "Not enough disk space to build speech helper",
+  );
+  expect(run).not.toHaveBeenCalled();
   expect(await NodeFSP.readdir(paths.output)).toEqual([]);
 });

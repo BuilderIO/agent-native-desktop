@@ -3,6 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  statfs: vi.fn(async () => ({ bavail: 16 * 1024 ** 3, bsize: 1 })),
+}));
 import { createVoiceModelStore } from "./models.ts";
 
 const dirs: string[] = [];
@@ -51,6 +56,25 @@ it.each(["short", "oversize", "corrupt"])(
     expect(await NodeFSP.readdir(directory)).toEqual([]);
   },
 );
+
+it("reports model status by length without re-hashing", async () => {
+  const { store, directory } = await fixture(async () => response(content));
+  expect(await store.status()).toEqual([
+    { id: "test", state: "missing", bytes: artifact.bytes, downloadedBytes: 0, license: "test" },
+  ]);
+  await NodeFSP.writeFile(NodePath.join(directory, `${artifact.sha256}.gguf`), content, {
+    mode: 0o600,
+  });
+  expect(await store.status()).toEqual([
+    {
+      id: "test",
+      state: "ready",
+      bytes: artifact.bytes,
+      downloadedBytes: artifact.bytes,
+      license: "test",
+    },
+  ]);
+});
 
 it("redownloads a corrupted cache", async () => {
   const fetcher = vi.fn(async () => response(content));
@@ -111,4 +135,47 @@ it("coalesces concurrent downloads without letting a second caller abort the own
   expect(await NodeFSP.readFile(await first, "utf8")).toBe(content);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(outcome).toBe("rejected");
+});
+
+it("reports byte progress for a streamed model and verifies before ready", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "voice-model-"));
+  dirs.push(directory);
+  const onProgress = vi.fn();
+  const encoded = new TextEncoder().encode(content);
+  const store = createVoiceModelStore({
+    directory,
+    artifacts: [artifact],
+    onProgress,
+    fetch: async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoded.slice(0, 5));
+            controller.enqueue(encoded.slice(5));
+            controller.close();
+          },
+        }),
+      ),
+  });
+  await store.prepare("test", signal());
+  expect(onProgress.mock.calls).toContainEqual([
+    "test",
+    "downloading",
+    { downloadedBytes: 5, totalBytes: artifact.bytes },
+  ]);
+  expect(onProgress.mock.calls).toContainEqual([
+    "test",
+    "downloading",
+    { downloadedBytes: artifact.bytes, totalBytes: artifact.bytes },
+  ]);
+  expect(onProgress.mock.calls.at(-1)?.slice(0, 2)).toEqual(["test", "ready"]);
+});
+
+it("refuses a download below the disk floor before making a request", async () => {
+  vi.mocked(NodeFSP.statfs).mockResolvedValueOnce({ bavail: 0, bsize: 1 } as never);
+  const fetcher = vi.fn(async () => response(content));
+  const { store, directory } = await fixture(fetcher);
+  await expect(store.prepare("test", signal())).rejects.toThrow("Not enough free disk space");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await NodeFSP.readdir(directory)).toEqual([]);
 });

@@ -18,7 +18,7 @@ const FAILURE_TITLES = {
 } as const;
 
 /** The desktop `t3` command's state, and its actions with a toast on failure. */
-export function useDesktopCliCommand() {
+function useDesktopCliCommand() {
   const bridge = getDesktopCliCommandBridge();
   const query = useEnvironmentQuery(bridge ? desktopCliCommandStateAtom : null);
   const [pending, setPending] = useState(false);
@@ -53,9 +53,9 @@ export function CliCommandSettingsRow() {
   if (!state?.supported) return null;
   const installed = state.installedPath !== null;
   const description = state.shadowedBy
-    ? `Another t3 at ${state.shadowedBy} runs first in a new terminal. Remove it to use T3 Code's.`
+    ? `Another t3 at ${state.shadowedBy} runs first in a new terminal. Remove it to use Agent-Native's.`
     : !installed
-      ? "Run T3 Code's CLI as `t3` from any terminal."
+      ? "Run Agent-Native's CLI as `t3` from any terminal."
       : state.onPath
         ? `Installed at ${state.installedPath}. Open a new terminal to use it.`
         : state.pathSetup?.added

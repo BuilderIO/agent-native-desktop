@@ -25,6 +25,7 @@ export type SettingsPath =
   | "/settings/appearance"
   | "/settings/chat"
   | "/settings/diffs"
+  | "/settings/shortcuts"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -101,6 +102,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/appearance": msg("Appearance"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
+  "/settings/shortcuts": msg("Shortcuts"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
@@ -135,6 +137,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
       "/settings/chat",
       "/settings/diffs",
       "/settings/keybindings",
+      "/settings/shortcuts",
       "/settings/voice",
       "/settings/snap-shot",
       "/settings/native",
@@ -934,6 +937,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/keybindings",
     searchTerms: ["keyboard shortcuts hotkeys commands bindings json"],
   },
+  {
+    id: "app-shortcuts",
+    title: "App shortcuts",
+    to: "/settings/shortcuts",
+    desktopOnly: true,
+    searchTerms: ["global keyboard toggle mail docs calendar"],
+  },
   ...KEYBINDING_SEARCH_ITEMS,
   {
     id: "snap-shot-enabled",
@@ -1007,6 +1017,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: ["refresh availability versions auth state models background probes seconds off"],
     providerSettingsOnly: true,
+  },
+  {
+    id: "prefer-workspace-mail-and-calendar",
+    title: "Use my workspace Mail and Calendar instead of the model’s own connectors",
+    to: "/settings/providers",
+    searchTerms: ["gmail google calendar workspace apps connectors prefer mail"],
   },
   {
     id: "scheduled-tasks",
@@ -1110,7 +1126,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: "Open pull requests in T3 Code",
+    title: "Open pull requests in Agent-Native",
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1387,6 +1403,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
+  "/settings/shortcuts": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,

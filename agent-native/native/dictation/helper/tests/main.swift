@@ -75,6 +75,24 @@ check(registry.begin("second") == nil, "next paste begins after the first finish
 check(!registry.cancel("first"), "a late cancel for the first paste cannot abort the second")
 check(!registry.isCancelled("second"), "second paste stays live after a late cancel")
 
+var fn = HoldShortcutState()
+check(fn.consume(HoldKeyEvent(kind: .flags, key: 63, fn: true)) == true, "Fn press")
+check(fn.consume(HoldKeyEvent(kind: .flags, key: 63, fn: true)) == nil, "duplicate Fn ignored")
+check(fn.consume(HoldKeyEvent(kind: .flags, key: 63)) == false, "Fn release")
+for shortcut in [HoldShortcut.controlSpace, .optionSpace] {
+ var state = HoldShortcutState(shortcut: shortcut)
+ let ctrl = shortcut == .controlSpace
+ check(state.consume(HoldKeyEvent(kind: .down, key: 49)) == nil, "space alone")
+ check(state.consume(HoldKeyEvent(kind: .down, key: 49, control: ctrl, option: !ctrl, command: true)) == nil, "extra modifier ignored")
+ check(state.consume(HoldKeyEvent(kind: .down, key: 49, control: ctrl, option: !ctrl)) == true, "chord press")
+ check(state.consume(HoldKeyEvent(kind: .down, key: 49, control: ctrl, option: !ctrl, repeatKey: true)) == nil, "repeat ignored")
+ check(state.consume(HoldKeyEvent(kind: .flags, key: 59)) == false, "modifier released before space")
+ check(state.consume(HoldKeyEvent(kind: .up, key: 49)) == nil, "late space release")
+ check(state.consume(HoldKeyEvent(kind: .down, key: 49, control: ctrl, option: !ctrl)) == true, "second press")
+ check(state.consume(HoldKeyEvent(kind: .up, key: 49, control: ctrl, option: !ctrl)) == false, "space released before modifier")
+}
+check(HoldShortcut(rawValue: "command+q") == nil, "unsupported chord")
+
 if failures > 0 {
     FileHandle.standardError.write(Data("\(failures) check(s) failed\n".utf8))
     exit(1)

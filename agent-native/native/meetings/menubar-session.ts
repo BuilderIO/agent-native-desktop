@@ -39,8 +39,8 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
   let detectionEnabled = false;
   let permissionAsked = false;
   let opening: Promise<void> | undefined;
-  let creating: Promise<void> | undefined;
-  let retryNote: { run: NonNullable<typeof owner>; id: string } | undefined;
+  let creating: { title: string; work: Promise<void> } | undefined;
+  let retryNote: { run: NonNullable<typeof owner>; id: string; title: string } | undefined;
   let detectionQueue: Promise<void> = Promise.resolve();
   const queueDetection = <T>(action: () => Promise<T>): Promise<T> => {
     const work = detectionQueue.then(action);
@@ -195,15 +195,19 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       owner ??= { session, identity: id, generation };
       const run = owner;
       try {
+        // Call detection does not need the calendar: a paused or failing provider still leaves calls to detect.
         const result = await (options.readCalendar ?? readMeetingCalendarSnapshot)({
           session: options.session,
           identity: (session) => identity(session, controller.signal),
           origin: options.origin,
           now: options.now ?? Date.now,
           signal: controller.signal,
+        }).catch((error: unknown) => {
+          if (error instanceof MeetingIdentityRevokedError) throw error;
+          return undefined;
         });
         await valid(run);
-        if (controller.signal.aborted) return;
+        if (result && controller.signal.aborted) return;
         snapshot = result;
         let detection: MeetingMenuState["detection"];
         try {
@@ -213,12 +217,16 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
           detection = "unavailable";
         }
         await valid(run);
-        publish({
-          phase: result.providerState.needsConnection ? "disconnected" : "ready",
-          events: result.events,
-          partial: result.providerState.partial,
-          detection,
-        });
+        publish(
+          result
+            ? {
+                phase: result.providerState.needsConnection ? "disconnected" : "ready",
+                events: result.events,
+                partial: result.providerState.partial,
+                detection,
+              }
+            : { phase: "unavailable", events: [], detection },
+        );
       } catch (error) {
         if (disposed || expected !== generation) return;
         snapshot = undefined;
@@ -314,11 +322,14 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
       await valid();
       await refresh();
     },
-    newNote(): Promise<void> {
-      if (creating) return creating;
+    newNote(title = options.newNoteTitle ?? ""): Promise<void> {
+      if (creating)
+        return creating.title === title
+          ? creating.work
+          : Promise.reject(new Error("Another note creation is in progress"));
       const work = (async () => {
         const run = await valid();
-        let id = retryNote?.run === run ? retryNote.id : undefined;
+        let id = retryNote?.run === run && retryNote.title === title ? retryNote.id : undefined;
         if (!id) {
           const response = await run.session.fetch(
             new URL("/_agent-native/actions/create-meeting-note", options.origin).href,
@@ -327,7 +338,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
               credentials: "include",
               redirect: "error",
               headers: { "Content-Type": "application/json", "X-Agent-Native-CSRF": "1" },
-              body: JSON.stringify({ title: options.newNoteTitle ?? "" }),
+              body: JSON.stringify({ title }),
             },
           );
           await valid(run);
@@ -338,7 +349,7 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
           if (typeof created !== "string" || !created || created.length > 128)
             throw new Error("New note unavailable");
           id = created;
-          retryNote = { run, id };
+          retryNote = { run, id, title };
         }
         options.openNote(id);
         if (!options.startRecordingNote) throw new Error("Meeting recording unavailable");
@@ -347,9 +358,9 @@ export function createMeetingMenuSession<S extends VoiceSession>(options: {
         await valid(run);
         retryNote = undefined;
       })().finally(() => {
-        if (creating === work) creating = undefined;
+        if (creating?.work === work) creating = undefined;
       });
-      creating = work;
+      creating = { title, work };
       return work;
     },
     async dispose() {

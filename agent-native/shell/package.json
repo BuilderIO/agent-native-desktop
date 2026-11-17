@@ -9,15 +9,19 @@
       "types": "./index.ts",
       "import": "./index.ts"
     },
+    "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
+    "./appShortcuts": "./appShortcuts.ts",
+    "./settings/appShortcuts": "./settings/AppShortcuts.tsx",
     "./authPolicy": "./authPolicy.ts",
     "./settings/browserControl": "./settings/browserControl.tsx",
     "./workspaceBridge": "./workspaceBridge.ts",
     "./workspaceCatalog": "./workspaceCatalog.ts",
-    "./voice": "./voice/index.ts"
+    "./voice": "./voice/index.ts",
+    "./voice/pill": "./voice/VoicePill.tsx"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {

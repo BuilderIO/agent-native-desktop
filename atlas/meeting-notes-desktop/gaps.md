@@ -1,103 +1,230 @@
 # Daily-use gaps
 
-ownerRound: menubar-r4. Work from the top. A built adapter without packaged wiring remains partial.
+ownerRound: widget-unit-r3. Work from the top. An implemented adapter without installed proof remains partial.
 
-| Rank | Module                                              | State             | Required proof                                                                                                   | ownerRound |
-| ---- | --------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1    | Start recording without an open note                | partial           | Create private note via existing action; session-bound capture and finish; revoke during creation                | menubar-r4 |
-| 2    | Calendar and call detection to ask-to-record notice | partial           | Authenticated helper subscriptions, calendar changes, native/browser evidence, permission denied, account switch | menubar-r4 |
-| 3    | Meeting end                                         | partial           | Match active call, prompt to finish; ignore stale/unrelated end, finalize once                                   | desktop-r1 |
-| 4    | Tray, next meeting and New Note                     | partial           | Real packaged tray menu, new-note recording, upcoming navigation, settings and dispose                           | menubar-r4 |
-| 5    | Meeting and reminder notifications                  | partial           | Real local notification; accept/dismiss, no stale owner action                                                   | desktop-r1 |
-| 6    | Active-listening and right-edge dock                | partial           | Packaged inactive windows, recording/finish actions, display bounds                                              | desktop-r1 |
-| 7    | Hot corner New Note                                 | partial           | Corner enter/leave, no repeated create, disabled by default, teardown                                            | desktop-r1 |
-| 8    | Quick Chat                                          | partial           | Own chat surface routed to existing shell, shortcut conflict and disposal                                        | desktop-r1 |
-| 9    | Permission guides, presence and auxiliary windows   | partial           | Denied/granted/unknown plus real window receipts                                                                 | menubar-r4 |
-| 10   | Virtual camera and webcam configuration             | missing; deferred | System-extension approval may require Apple and Steve; no implementation started                                 | desktop-r1 |
+| Rank | Module                                    | State   | Required proof                                                                              | ownerRound     |
+| ---- | ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------- | -------------- |
+| 1    | Start recording without an open note      | partial | Create a private note, record, finish and recover under the current account                 | widget-unit-r3 |
+| 2    | Calendar and call detection               | partial | Provider connection, account changes, denied permissions and real call detection            | widget-unit-r3 |
+| 3    | Meeting end                               | partial | Authoritative last-microphone-app exit and eligible system-transcription timing             | widget-unit-r3 |
+| 4    | Tray and navigation                       | partial | Installed menu, current/upcoming meetings, new note, settings and teardown                  | widget-unit-r3 |
+| 5    | Call and meeting offers                   | partial | Both account assignments, accept/dismiss, cooldown, hover timeout and stale-owner rejection | widget-unit-r3 |
+| 6    | Recording widget and transcript           | partial | Installed window transitions, real levels, transcript updates, hover and display changes    | widget-unit-r3 |
+| 7    | Hot corner                                | partial | Entry, exit, single creation, account lifetime and default setting                          | desktop-r1     |
+| 8    | Quick chat                                | partial | Background input, valid routing, shortcut conflict and disposal                             | desktop-r1     |
+| 9    | Permission, presence and privacy surfaces | partial | Actual device state, provider state, failure recovery and installed comparison              | menubar-r4     |
+| 10   | Virtual camera configuration              | missing | System extension and platform approval; implementation has not started                      | desktop-r1     |
 
-## Measurement
+## Window model
 
-No screen has a style-score yet. The initial slice changes contracts and native surface adapters; a scored desktop reference and packaged matching surface are not available in this worktree. No fidelity claim. Every rendered surface requires a packaged-app receipt and style-score (or an explicit failed/unavailable score reason) before visual acceptance.
+The call offer, dark consent card and recording capsule reuse one inactive native window. The transcript is a separate transient window. Offer-to-capsule resizing retains the top-left position and clamps against full display bounds. First-show placement uses the active display and the state's width. Cursor movement alone does not move the widget to another display. Saved free placement and dragging remain open.
 
-## Desktop-r1 implementation evidence
+The title-bearing offer is 147 by 184 points; the untitled variant is 123 by 152. Acceptance starts once, waits at least five seconds and requires recording acknowledgement before the 42 by 70 capsule replaces consent. Preflight failures restore controls, pending-finish failures expose Retry, and account or call loss revokes old actions. Slow loading cannot overwrite a newer widget role.
 
-Owned modules now provide the detection/notification/new-note capture/end path. The Rust watcher forwards call-end events and preserves calendar deduplication across unchanged refreshes. The host controller reads the existing authenticated calendar action and maps event records separately from note records. The Electron adapter owns a dedicated tray, safe local notice/dock/corner/chat-launcher windows and opt-in corner sampling. These remain partial until the integrator connects the main desktop host.
+### Clicking a widget card activates the app and can raise an already-visible main window (11-10)
 
-Scoped checks include complete synthetic microphone+system chunks/finish, denied permissions, delayed note creation/account replacement, stale callbacks, unrelated end events, scheduled end, calendar paging/snapshots, helper disconnect and cleanup. Private packaged fixture receipts contain real inactive window rasters, navigation actions and a tray menu. They do not establish the main product or live capture.
+M5 item 1 says _"clicking the notification opens the main desktop app window"_, twice now, and the app-side path does
+not do it: the notice's primary runs `acceptRecording` -> `startRecording` -> `newNote` -> `openNote(id,
+{reveal:false})`, and `openApp` skips `showInactive()` whenever `reveal === false` (`DesktopNative.ts:804-826`).
+Nothing else on that path calls `show`/`showInactive`; `openShell` does, but only the tray/settings entries
+reach it.
 
-| Changed screen               | Style-score | Reason                                                                                                 |
-| ---------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
-| Meeting ask-to-record notice | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Meeting end prompt           | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Reminder notice              | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Listening right-edge dock    | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Hot corner                   | unavailable | No matched original desktop capture/DOM reference in the native-window fixture harness                 |
-| Quick Chat launcher          | unavailable | Optional input delegates to the shell; root submission wiring and matched reference remain missing     |
-| Menu bar tray                | unavailable | Native menu has no paired style-score reference/export; real menu behavior covered by packaged fixture |
+What is left is macOS activation: the notice is a **focusable** panel (`meetingSurfaceFocusable`, made focusable
+by `37d890c60` because a window that cannot become key never receives the click at all), and clicking a panel of
+an inactive app activates that app, which orders its normal windows front — so a main window that is visible but
+behind comes forward even though no code asked for it. The reference avoids this by using a genuinely
+non-activating panel (`NSWindowStyleMaskNonactivatingPanel`); Electron exposes `type: "panel"` but not that mask,
+so the fix is a shared-shell seam: a non-activating panel option on the floating surface windows, or a
+`setFocusable(false)` panel with an AppKit click-forward shim so the press still lands.
 
-Unavailable is not a pass. No visual fidelity or complete-desktop claim. Main-host/live wiring for the local guides, presence and privacy surfaces, plus deeper Quick Chat, helper configuration, provider/demo windows and local speech processing remain open obligations. The virtual-camera system extension remains unstarted.
+Recorded, not built here: the window host is the integrator's seam, and the alternative (making the panel
+non-focusable again) is the click-through bug #271 fixed.
 
-## Desktop-r2 local fixture evidence
+## Visibility and account conditions
 
-The image-preview adapter accepts only host-supplied PNG bytes, starts a mouse-transparent window, fits it alongside its anchor and invalidates delayed loads on hide or revocation. The first runtime fixture failed the packaged-app check; the corrected fixture passes with an actual decoded local image, hidden unfocused window and disposal. This is fixture evidence; the main host capture source is not wired.
+No idle floating capsule is shown. Detection may present an offer; recording keeps the capsule visible. Call exit alone neither invents a finish prompt nor establishes that capture should stop. Conditional automatic stop requires authoritative system-transcription timing and the last microphone-app exit signal. The clock transport is integrated; per-platform call-end events are insufficient. Account-assigned decision and browser-extension branches remain separate conditions.
 
-| Changed screen      | Style-score | Reason                                                                                                                                 |
-| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Local image preview | unavailable | No paired desktop image-preview capture and matched source image for the scorer. The own-image packaged fixture proves rendering only. |
+The compact offer requires its account rollout assignment. Without an assignment, the notice fallback remains. The trusted host still needs to bind the account's actual assignment; no identity is hardcoded and no extra settings row is invented. Calendar notices retain their own scheduling. Recording does not automatically open an auxiliary assistant card; that is a separate account-selected feature driven by generated content. Calendar and call offers use the owned custom panel alone; the duplicate system-notification delivery port is removed. Its replacement adapter test dispatches Start twice and verifies one recording action. Call offers share a 120-second cooldown starting after successful current presentation. Compact offers expire after twenty unhovered seconds and retain the remaining budget across hover.
 
-Permission, presence and privacy adapters have local fixture evidence; their real data sources remain unwired. No image or native content-protection flag establishes guaranteed exclusion from operating-system capture.
+## Recording and transcript
 
-Settings spotlight now accepts explicit frontmost-window bounds, clips the cutout to the supplied display and hides when settings are absent or inactive. It never opens Settings or requests access. The existing native settings watcher remains the main host connection. Two lifecycle checks and a real packaged fixture cover the local overlay; no native Settings tracking was run.
+Both capsule rows open the active note. Hover opens the transcript; pointer exit dismisses it. The normal transcript contains speech bubbles, with explicit microphone speech on the right and system speech on the left. It has no invented title header or footer action strip. Near-bottom readers follow appended speech within a 48-pixel threshold; readers scrolling into history keep their position. Recovery retains its actionable failure controls.
 
-| Changed screen       | Style-score | Reason                                                                                                                                 |
-| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Permission spotlight | unavailable | No paired desktop settings/spotlight reference in the isolated fixture. Bounds are synthetic; no live permission interaction occurred. |
+The recording producer supplies independently normalized microphone and system levels under recording and owner guards. The widget consumes those levels without opening another audio stream. Unknown mute state remains unknown; explicitly muted or disabled channels contribute no signal. Null clears restore initial dots. Installed delivery and motion still need verification. Interim text, utterance grouping and finer attribution need authoritative transport metadata. No interim status is inferred from missing fields.
 
-The follow-up adds explicit permission states and a single selected-permission settings action; a compact presence rail with expanded permissions/participant cards; pending, failed and successful notes-request feedback; screen/privacy state; accessibility, active-listening and text/status notices. All text and images are local, callbacks belong to the current account and render, and no permission is requested automatically. The Electron adapter now binds its optional auxiliary API to recording state and revoke/quit teardown.
+## Preserved regression history
 
-Private packaged receipts cover the rail, expand/collapse, three-second pending request, retry/success, hidden-action refusal and current source image decode. A large-image invalid-URL failure was reproduced and fixed with bounded native resizing; a corrupt image is rejected. The source-only and fixture labels do not establish live presence, screen-share observation or the main product.
+Four historical generic-end-prompt contracts from 6571b2f41 remain visibly retired with their assertions intact. Four provisional tests from the unmerged widget candidate that required the superseded header, hint, explicit Collapse or normal panel controls are also visibly retired. Two further provisional tests assumed separate offer and capsule windows. Two superseded system-notification delivery contracts also retain their complete prior fixtures and assertions as visibly retired tests. The earlier automatic capture-banner fixture is also retained as a visibly retired test; recording alone must not manufacture an assistant card. These thirteen retired contracts are not counted as passing tests.
 
-| Changed screen                       | Style-score | Reason                                                                                                        |
-| ------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------- |
-| Permission guide                     | unavailable | No paired desktop guide capture under matched permission state; original account access excluded in this run. |
-| Presence rail and participant card   | unavailable | No matched desktop presence reference or authenticated participant source in this isolated fixture.           |
-| Presence permission card             | unavailable | No paired desktop accessibility-guide reference under the same permission state.                              |
-| Presence pending/retry/requested     | unavailable | Request service and participants are fixtures; matched reference request states are unavailable.              |
-| Screen/privacy indicator             | unavailable | Host sharing/protection inputs are fixtures; no matched desktop capture or live screen-share proof.           |
-| Accessibility notice                 | unavailable | Native focus rectangle is supplied by the fixture; no permitted live Accessibility/reference capture.         |
-| Separate active-listening notice     | unavailable | Recording state is exercised locally; matched desktop listening reference is unavailable.                     |
-| Text preview and local status notice | unavailable | Generic host-fed local text only; no matched provider card or desktop reference.                              |
+Active replacements cover bubble layout, escaping, empty state, hover/leave, stale-note access, tray Stop, scroll preservation, consent timing, delayed acknowledgement, shared-window recovery and slow role transitions. First-show placement assertions retain their values and use a fresh widget; retained-position behavior has its own regression. Existing notice-rail assertions remain active.
 
-## External integration still required
+## Installed acceptance and measurement
 
-1. The shared desktop menu, session resolver and first-demand grant flow are installed. The signed build still receives this branch through the orchestrator; live permissions and service checks remain separate.
-2. Permission snapshots, native Settings-window watcher/drag helper, focused-window bounds, authenticated participant/request services and observed screen-sharing state must come from their existing host/service owners. No synthetic evidence may be presented as live detection.
-3. Provider notification payloads, answer/citation services and remote demo content require their real service/renderer adapters. The generic status/text card is only a local subset. Child-window parenting and quit-confirmation already use shell-owned window/dialog facilities and need the host policy connection.
-4. Live microphone/system audio, real call/calendar detection and matched reference scoring remain unverified until host wiring and the isolated permission/account check.
-5. The webcam system extension remains unstarted and deferred. No signing operation was performed.
+Source and fixture evidence do not establish installed behavior or visual acceptance. Every native surface needs the running-app reference, an installed same-state and same-size capture, side-by-side comparison, independent image review and the canonical gate. The inventory and receipts remain with the QA owner. No changed screen currently has a numeric style score because the paired installed captures and style snapshots are unavailable.
 
-## Latest source and local runtime follow-up
+The main note and provider connection flows still require direct, embedded and installed day walks. Native hardware testing remains with its dedicated QA owner. Signing, notarization and installation remain with the team CI and installation owner.
 
-The presence card now uses the inspected dark palette, larger permission typography and pill action, compact participant rail, a reminder chooser and own monogram artwork. Passive windows now use non-activating native panels on macOS, hide from Mission Control, remain on fullscreen workspaces without changing process activation, and use the appropriate floating/notification/guide level. These rendering/native configuration changes are source-observed and exercised in the isolated packaged fixture.
+Research details and historical evidence are preserved in the private lane notes and in repository history, outside this product gap list.
 
-Disk temporarily blocked the bundle below the 15 GiB floor. After space recovered, the current-source packaged fixture passed 20 local states, real panel/workspace/topmost/nonmovable flags, hidden/unfocused presentation, and document plus internal-card bounds. The stronger internal-scroll check first found an 8-pixel permission-card overflow; moving Collapse/Close to compact header controls fixed it without changing the frame size or weakening the check. All failed attempts remain recorded. These are synthetic local runtime receipts, not a matched desktop reference or live-data acceptance. The presence permission/participant/rail screens, listening/status/privacy windows, local image preview and spotlight remain unscored for the reference reasons above.
+### The notice's "Join <app>" label is a data gap, not a rendering one (11/6 08:15)
 
-## Menu bar follow-up
+Correcting the earlier note in this file that described the join variant as needing "host actions and
+join/recap state". Reading the notice renderer's label derivation exactly
+(`notification--*.js`, the card's pre-render block):
 
-The unified tray owner accepts authenticated meeting snapshots and separate feature feeds. It derives the current/next title, minute-boundary updates, local-day groups, the imminent meeting handoff and highlighted conference action. Provider artwork comes from Tabler Icons. The connected reader uses the same action and provider-state contract as the home panel; incomplete, disconnected, unavailable and signed-out states remain visible. Default detection is independent of opening the panel or toggling a menu. Capture access is separate from passive detection. Calendar-linked capture verifies note access through the app action without consulting an open pane; New Note capture retries retain a successfully created note.
+```js
+A = e.isTriggeredFromMicApps,
+j = e.vcMetadata,
+M = j?.joinURI,
+P = j?.conferenceSolutionName === `Google Meet` ? `Meet` : j?.conferenceSolutionName,
+te = M ? `Join ${P ?? `Meeting`}` : `Take notes`,
+```
 
-The shared desktop now mounts the unified owner, routes both feature adapters into it, and keeps Voice in its submenu. Background app sessions use saved trusted scopes or the local backend’s durable environment identity, never the virtual backend slot. Native panels register as auxiliary windows so automatic detection cannot suppress shell creation. First-demand capture grants and the denial guide share account/session ownership. Live capture, call and matched-reference acceptance remain partial. The private-stage updater is unavailable and says team-managed rather than contacting an update feed. Personal-event preferences, provider metadata tie-break inputs and native provider-app opening need host/service support where the current action does not expose them.
+so the primary's text is `Join <app>` **only when the notification carries `vcMetadata.joinURI`**, with
+`conferenceSolutionName` as the app name and a hard-coded `Google Meet` → `Meet` shortening; otherwise it
+is `Take notes`. The primary's `onClick` is the same `sendNotificationAction(id, "click")` either way, so
+the label is pure presentation over data.
 
-| Changed screen                         | Style-score | Reason                                                                                                                                                                               |
-| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Menu bar title and native meeting menu | unavailable | Native system-menu widgets have no matched renderer reference/export for the scorer; original desktop/account was not launched. Fixture readback does not establish visual fidelity. |
+Our notice payload has no `vcMetadata` at all: detection `platform` + `callTitle` give us the app name for
+the body, and the calendar event gives `joinUrl`, but neither is the VCAM metadata pair. Filling the label
+from the calendar `joinUrl` would be wrong in a visible way (a calendar join link is not the mic-app's
+conference metadata). So this stays unbuilt until the detection helper forwards `vcMetadata`
+(`joinURI`, `conferenceSolutionName`) with the event — a data seam, recorded here rather than approximated.
 
-The title is enabled per the requested behavior; inspected source normally gates it behind a preference/remote flag. No title-default or complete-desktop claim is inferred from that difference.
+## Notice action is a split button in the original (built 11/10; two rows still open)
 
-## Shared host menu round
+Measured 11/6 against the real notice capture (`granola-states/2-call-detected/real-notice-zoom-1104/`):
+the original's action row is a **segmented control** — a primary segment (icon + label + second line)
+and a disclosure segment with a chevron, separated by a hairline, inside one `rounded-xl` group.
+Opening the chevron shows a menu with `Join Meeting` (only when the event has a join link and the
+notice was not triggered by a mic app), `Cancel` (only while auto-start is counting), `Open Granola`,
+`Turn off notifications for <app>`, and `Change Notification Settings`; the source renders the split
+button and its `menuItems` at notification chunk 1154-1265 (group `flex shrink-0 rounded-xl shadow-xs`,
+disclosure `h-12 rounded-l-none border-l-0 p-1.5`, menu items at 1208-1265).
 
-ownerRound: menubar-r4 for recording without a note, calendar/call routing, tray ownership and the filtered permission guide. The normal packaged desktop boot now runs the mounted host with a single owner and non-owning Calendar/Meeting feeds. Local fixture receipts cover seventeen menu/session states, real note opening and calendar settings navigation, denied-grant retry without a duplicate note, direct-note recording and highlighted conference recording, both synthetic audio tracks, detector notice first-use permission demand, scope replacement and cold restart. These are current host receipts, not native-module-only fixtures.
+Ours used to be a single button with no disclosure and no menu. Built 11/10: the card now renders the
+segmented group (primary `rounded-r-none` + disclosure `rounded-l-none` with a chevron), the menu under
+the card, and the window grows to `card + menu + 6 + 24` while it is open, keeping its top edge and its
+404 pt width — the same shape as the original's `notification-dropdown-open` resize, which changes only
+the height (`i.setSize(404, o + 24)`, main index.js 157675-157683).
 
-The cold-start check exposed a virtual-backend-slot mismatch and a native-panel fallback window bug. The default scope now uses the local backend’s persisted environment identity; a saved trusted app scope takes precedence, and a missing or malformed identity remains unavailable. Native panels cannot satisfy shell window creation. Controller authorization pins the identity before any flow note read/write.
+Rows, and how each is backed now: `Join Meeting` (`options.openJoinUrl`, the same seam the primary uses),
+`Open Meeting Notes` (`actions.newNote`, the tray's new-note path), `Turn off notifications for <app>`
+(`notificationApplicationId` from the detector event, written to `silencedAppIds` through the settings
+queue), `Change Notification Settings` (`actions.openSettings`). Renderer receipt:
+`widgets/notice-menu-1110/receipt.json` (31 checks, real Electron, no installed app).
 
-The native menu/title and filtered permission guide still have no style-score: no matched system-menu export or desktop guide reference under the same permissions is available to the scorer. Screenshots are limited to the menu bar strip. No visual fidelity claim. Real microphone/system audio, actual call detection, conference application selection and the live updater remain unverified. No camera helper or system extension was started.
+Still open, recorded rather than approximated:
+
+- `Cancel` exists in the original only while auto-start is counting; we have no auto-start countdown.
+- `Change Notification Settings` opens settings but not the notifications page: the shell's
+  `openShell` takes only a target, so the page hint is the renderer's to add.
+- The original reserves a 400 pt content height while its dropdown is open (window 424). Ours reserves
+  the menu's own measured height, which keeps the click-blocking window area as small as the rows need.
+- The rows are buttons inside GET forms (the only dispatch channel this document has); the original's
+  are Radix `role="menuitem"` items, so the accessible role differs.
+
+### Turning an app's notifications back on has no control (11/10)
+
+`Turn off notifications for <app>` now writes `silencedAppIds`, but nothing reads that list back to a
+person: `readNotificationPreferences`/`updateNotificationPreferences` have no caller outside
+`agent-native/native/meetings`, the meeting settings adapter carries only the legacy `MeetingPreferences`
+(`autoDetect`, audio source), and no settings surface lists silenced applications. So a press on that row
+is one-way in the app — the app it names stops offering notes and only the preferences file can undo it.
+The original's `Change Notification Settings` leads to a page that does list them, which is why its row is
+reversible. Closing this needs the settings consumer (shared shell) to expose the field, or a control of
+our own on a surface this lane owns; recorded rather than approximated.
+
+## Menu-bar menu: what the original carries that ours does not (measured 11/6 10:20)
+
+Read from the original's tray builder (main `T7`, index.js 162862-163005). In order, its menu is: meeting
+rows, separator, `Open Granola` → open app, `New Note` → new document from the tray, `Settings` →
+settings on the calendar page, the version row (disabled), update rows (`Check for updates`,
+`Downloading v… (%)`, `Install Latest Version (v…)`, `Latest version`), a `Troubleshooting` submenu
+(`Record Performance Trace (10s)`), `Quit`, and — when more than one window is open —
+`Don't show events in the menu bar`, `Quit Completely`, `Restart Granola`, `Quit Options`.
+
+Ours carries `Open Agent-Native` (the neutral name for `Open Granola`), `New Note`, `Settings`, the
+version row, `Voice` (the shared shell's section), `Quit`, `Updates managed by your team`, and three
+entries the original does not have: `Stop recording`, `Retry finishing` and
+`Some calendars unavailable — Retry`. The tray `Stop recording` came from an orchestrator request
+(11/4 05:15) whose premise was "where the original's tray/notice has it"; the original's tray has no
+stop entry at all, and stopping lives on the recording pill and the note page. Removing it is a
+product call for the menu-bar owner, not a silent edit here, so it is recorded rather than deleted.
+
+Not built, missing on our side: `Don't show events in the menu bar` (needs a persisted preference and a
+tray rebuild), the `Troubleshooting` trace submenu, and the multi-window quit options submenu. The
+menu bar is shared code that this lane does not own; this is the itemised diff for whoever does.
+
+### What the split button needs, measured from the source (11/6 10:52), so it is implementable in one pass
+
+- the window grows with the menu: `notification-dropdown-open` sets `dropdownOpen` and resizes to
+  `max(400, contentHeight) + 24` wide 404; closing restores `contentHeight + 24` (main index.js
+  157675-157683, `a8 = 80`, `o8 = 400` at 157112-157113). The renderer also reports
+  `notification-content-height` continuously so the window tracks the card (157665-157673).
+- menu chrome: content `max-w-sm min-w-[220px] overflow-y-auto rounded-xl p-1 bg-surface-elevated
+  shadow-lg ring-[0.5px] ring-hairline`; item `gap-2 rounded-lg px-2 py-1.5 text-sm` with a highlighted
+  fill; separator `mx-2 my-1 h-[0.5px] bg-hairline` (Menu chunk 1743-1810).
+- disclosure segment: `h-12 rounded-l-none border-l-0 p-1.5` holding the chevron, inside a
+  `flex shrink-0 rounded-xl shadow-xs` group with the primary segment `rounded-r-none` (notification chunk
+  1154-1210).
+- items, in source order, with their conditions and actions: `Join Meeting` (only when the event has a join
+  URI and the notice was not triggered by a mic app) -> `join_meeting`; `Cancel` (only while auto-start is
+  counting) -> dismiss; `Open Granola` -> `start_note`; separator; `Turn off notifications for <app>`
+  (mic-app triggers only) -> `turn_off_notifications_for_app`; `Change Notification Settings` ->
+  open settings on the notifications page (notification chunk 1208-1265).
+- gaps to close before building: we have no `join_meeting` action (we hold the join URL but never open it),
+  no per-app notification mute preference, and the menu needs the resize IPC above. The primary button's
+  click path is also unproven (poster dead), so a menu behind it cannot be verified natively yet.
+
+### Level display: what a capture that stops reporting must look like (11/10 15:4x)
+
+The M5 saw two different frozen meters and they are two different defects.
+
+1. **A cleared stream** (`onAudioLevelsCleared` -> `setAudioLevels(null)`) painted the resting offsets and armed no
+   watchdog, so the bars never moved again while the recording stayed live. That is what a capture channel going away
+   looks like, with no error at all. The reference animates the meter whenever it has no gain to draw (nub
+   `nub-mzdBUjNK.js:470-495`), so a cleared stream now starts the same self-animation and logs
+   `widget: the level stream cleared; animating the meter on its own`.
+2. **An error state** (transcription failed) is a _different_ face in the reference: `transcriptionState` `starting`
+   or `error` replaces the capture row with a 12 px spinner at 40 % white (`nub-mzdBUjNK.js:6959-6972`, ring recipe
+   `:4116`) next to the `!` badge, and never draws a meter at all. Ours kept drawing `.live-meter` there, which is why
+   the report reads "bars stop, three static green dots, yellow `!`".
+
+Both are fixed in the dock (team-dmg `40d0e84e0d` and its follow-up PR #329). What is **not** fixed is why the capture
+stops: that needs the M5's own log (`meeting failed: …` from `03c50c30`, `widget: hiding the recording dock`,
+`widget: no audio levels arrived`, and now the new cleared-stream line) on a build carrying these commits.
+
+Related helper contract, corrected here: the helper used to emit a level only when _both_ channels had a current
+window (`MeetingLevels::paired()`), so a stalled system tap silenced the microphone level for the rest of the call.
+Each channel now reports on its own and the other side falls back to its last value/silence, matching the app-side
+meter's single gain `max(microphone, system)`.
+
+### A recording no longer ends because a status check went unanswered (11-13)
+
+The 30 s identity poll tolerates three consecutive failures, and the third one paused the recording: `pause()` stopped
+the level stream, suspended the recording and stopped the helper, then the failure reached the widget's terminal error
+state - the meter clearing first, then the `!` badge (`flow.ts:341-352`, `pause` at `flow.ts:96-104`). The counted
+failures included `MeetingIdentityUnavailableError`, which is the "nobody answered" case: a timeout, a 5xx, an
+unreadable body, a laptop that slept or roamed Wi-Fi mid-call. That is not the session saying the person went away, and
+the capture is local, so the call was ending for a reason unrelated to the meeting.
+
+Now only a definite answer from the session counts toward the pause: a refusal (401/403, which also fails the uploads)
+still retries and still pauses after three, a changed owner or a sign-out still revokes at once, and an unanswered check
+only logs `identity: check unavailable; keeping the recording` and retries on its next interval. Same shape as the upload
+retry rule: no answer is not a dead call, and the widget is told only when something is actually refused.
+
+### A capture stream that stops delivering frames is reported instead of recording silence (11-14)
+
+`SCStream` can stop delivering audio without an error the app can observe — system sleep, a display or audio-device
+change, permission churn. The helper kept running with a dead stream: the recording looked alive, wrote silence, and the
+dock's meter simply stopped, which is the other face of the report "the bars stop, become three static dots, then a
+yellow `!`". Nothing in the helper or the app noticed.
+
+Now the helper watches the frames its own handlers receive (`helper/src/audio.rs`, `spawn_stall_watch`): a live capture
+produces frames continuously, silence included, so a gap of 12 s means the stream itself stopped. It logs
+`capture stalled: no audio frames for Ns` on stderr and emits one `capture.audio.stalled` notification, re-arming per
+threshold. The app takes its existing recovery path (`flow.ts`): the recording is suspended with its journal kept, the
+failure is published, and the dock offers Retry — instead of a frozen meter and a silent loss of the rest of the call.
+A capture the user stopped underneath us is ignored (the cancelled flag wins), and a second report from the same dead
+stream changes nothing.

@@ -216,7 +216,10 @@ export const make = Effect.gen(function* () {
       arch: platformArch(hostArchitecture),
       ...(machine === null ? {} : { machine }),
     },
-    serverVersion: packageJson.version,
+    serverVersion: serverConfig.desktopAppVersion ?? packageJson.version,
+    ...(serverConfig.desktopAppBuiltAt === undefined
+      ? {}
+      : { serverBuildTime: serverConfig.desktopAppBuiltAt }),
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {

@@ -24,6 +24,7 @@ export interface MakeDesktopEnvironmentInput {
   readonly platform: NodeJS.Platform;
   readonly processArch: string;
   readonly appVersion: string;
+  readonly appBuiltAt?: string;
   readonly appPath: string;
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
@@ -40,6 +41,7 @@ export class DesktopEnvironment extends Context.Service<
     readonly isPackaged: boolean;
     readonly isDevelopment: boolean;
     readonly appVersion: string;
+    readonly appBuiltAt?: string;
     readonly appPath: string;
     readonly resourcesPath: string;
     readonly homeDirectory: string;
@@ -85,8 +87,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME =
-  process.env.AGENT_NATIVE_PROOF_MODE === "1" ? "Agent-Native Proof" : "Agent-Native";
+const APP_BASE_NAME = "Agent-Native";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
@@ -194,6 +195,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     isPackaged: input.isPackaged,
     isDevelopment,
     appVersion: input.appVersion,
+    ...(input.appBuiltAt === undefined ? {} : { appBuiltAt: input.appBuiltAt }),
     appPath: input.appPath,
     resourcesPath,
     homeDirectory,

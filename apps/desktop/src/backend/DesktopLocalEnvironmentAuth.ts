@@ -9,7 +9,6 @@ import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -60,6 +59,9 @@ export type DesktopLocalEnvironmentAuthError = typeof DesktopLocalEnvironmentAut
 export class DesktopLocalEnvironmentAuth extends Context.Service<
   DesktopLocalEnvironmentAuth,
   {
+    readonly getBearerTokenFor: (
+      instance: DesktopBackendPool.DesktopBackendInstance,
+    ) => Effect.Effect<string, DesktopLocalEnvironmentAuthError>;
     readonly getBearerToken: Effect.Effect<string, DesktopLocalEnvironmentAuthError>;
   }
 >()("@t3tools/desktop/backend/DesktopLocalEnvironmentAuth") {}
@@ -69,66 +71,77 @@ export const make = Effect.gen(function* () {
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const httpClient = yield* HttpClient.HttpClient;
   const mac = yield* Mac.Mac;
-  const tokenRef = yield* Ref.make(Option.none<string>());
+  const tokens = new WeakMap<
+    DesktopBackendPool.DesktopBackendInstance,
+    { config: object; token: string }
+  >();
   const mutex = yield* Semaphore.make(1);
 
-  const getBearerToken = mutex
-    .withPermits(1)(
-      Effect.gen(function* () {
-        const cached = yield* Ref.get(tokenRef);
-        if (Option.isSome(cached)) {
-          return cached.value;
-        }
+  const getBearerTokenFor = (primary: DesktopBackendPool.DesktopBackendInstance) =>
+    mutex
+      .withPermits(1)(
+        Effect.gen(function* () {
+          if (!(yield* primary.waitForReady(Duration.infinity)))
+            return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
+          const configOption = yield* primary.currentConfig;
+          const cached = tokens.get(primary);
+          if (
+            cached !== undefined &&
+            Option.isSome(configOption) &&
+            cached.config === configOption.value
+          )
+            return cached.token;
+          if (Option.isNone(configOption)) {
+            return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
+          }
+          const config = configOption.value;
+          // Secret-authenticated backends accept the current window token; the launch token may be stale.
+          const secret = config.bootstrap.desktopBootstrapSecret;
+          const credential =
+            secret === undefined
+              ? config.bootstrap.desktopBootstrapToken
+              : yield* currentDesktopBootstrapToken(secret, yield* Clock.currentTimeMillis).pipe(
+                  Effect.provideService(Mac.Mac, mac),
+                );
+          if (!credential) {
+            return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
+          }
+          const session = yield* bootstrapRemoteBearerSession({
+            httpBaseUrl: config.httpBaseUrl.href,
+            credential,
+            clientMetadata: {
+              label: "Agent-Native Desktop",
+              deviceType: "desktop",
+            },
+          }).pipe(
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.retry({
+              while: isTransientBearerBootstrapError,
+              schedule: Schedule.spaced(BOOTSTRAP_TRANSIENT_RETRY_INTERVAL),
+            }),
+            Effect.timeout(BOOTSTRAP_TRANSIENT_RETRY_TIMEOUT),
+            Effect.mapError(
+              (cause) =>
+                new DesktopLocalEnvironmentAuthSessionBootstrapError({
+                  cause,
+                }),
+            ),
+          );
+          tokens.set(primary, { config: configOption.value, token: session.access_token });
+          return session.access_token;
+        }),
+      )
+      .pipe(Effect.withSpan("desktop.localEnvironmentAuth.getBearerToken"));
 
-        const instances = yield* pool.list;
-        const primary = instances.find((instance) => instance.id === PRIMARY_LOCAL_ENVIRONMENT_ID);
-        if (primary === undefined || !(yield* primary.waitForReady(Duration.infinity))) {
-          return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
-        }
-        const configOption = yield* primary.currentConfig;
-        if (Option.isNone(configOption)) {
-          return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
-        }
-        const config = configOption.value;
-        // Secret-authenticated backends accept the current window token; the launch token may be stale.
-        const secret = config.bootstrap.desktopBootstrapSecret;
-        const credential =
-          secret === undefined
-            ? config.bootstrap.desktopBootstrapToken
-            : yield* currentDesktopBootstrapToken(secret, yield* Clock.currentTimeMillis).pipe(
-                Effect.provideService(Mac.Mac, mac),
-              );
-        if (!credential) {
-          return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
-        }
-        const session = yield* bootstrapRemoteBearerSession({
-          httpBaseUrl: config.httpBaseUrl.href,
-          credential,
-          clientMetadata: {
-            label: "T3 Code Desktop",
-            deviceType: "desktop",
-          },
-        }).pipe(
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.retry({
-            while: isTransientBearerBootstrapError,
-            schedule: Schedule.spaced(BOOTSTRAP_TRANSIENT_RETRY_INTERVAL),
-          }),
-          Effect.timeout(BOOTSTRAP_TRANSIENT_RETRY_TIMEOUT),
-          Effect.mapError(
-            (cause) =>
-              new DesktopLocalEnvironmentAuthSessionBootstrapError({
-                cause,
-              }),
-          ),
-        );
-        yield* Ref.set(tokenRef, Option.some(session.access_token));
-        return session.access_token;
-      }),
-    )
-    .pipe(Effect.withSpan("desktop.localEnvironmentAuth.getBearerToken"));
-
-  return DesktopLocalEnvironmentAuth.of({ getBearerToken });
+  const getBearerToken = pool.list.pipe(
+    Effect.flatMap((instances) => {
+      const primary = instances.find((instance) => instance.id === PRIMARY_LOCAL_ENVIRONMENT_ID);
+      return primary === undefined
+        ? Effect.fail(new DesktopLocalEnvironmentAuthBackendNotConfiguredError())
+        : getBearerTokenFor(primary);
+    }),
+  );
+  return DesktopLocalEnvironmentAuth.of({ getBearerToken, getBearerTokenFor });
 });
 
 export const layer = Layer.effect(DesktopLocalEnvironmentAuth, make);

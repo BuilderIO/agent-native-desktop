@@ -1,0 +1,273 @@
+// @effect-diagnostics globalConsole:off cryptoRandomUUID:off - The isolated guest uses a browser console wake-up with a per-document nonce.
+import type { EnvironmentId } from "@t3tools/contracts";
+
+export interface WorkspaceAppChatRequest {
+  readonly prompt: string;
+  readonly submit: boolean;
+  readonly reveal: boolean;
+}
+
+interface ChatTarget {
+  readonly environmentId: EnvironmentId;
+  readonly deliver: (request: WorkspaceAppChatRequest) => Promise<boolean>;
+  readonly subscribeRunning: (listener: (running: boolean) => void) => () => void;
+}
+
+let chatTarget: ChatTarget | null = null;
+
+export function registerWorkspaceAppChatTarget(target: ChatTarget): () => void {
+  chatTarget = target;
+  return () => {
+    if (chatTarget === target) chatTarget = null;
+  };
+}
+
+export function workspaceAppChatTarget(environmentId: EnvironmentId | null) {
+  return chatTarget?.environmentId === environmentId ? chatTarget : null;
+}
+
+interface ChatGuest extends EventTarget {
+  getURL(): string;
+  executeJavaScript(code: string): Promise<unknown>;
+}
+
+const SLOT = "__t3WorkspaceAppChat";
+const MAX_BYTES = 256 * 1024;
+
+// Serialized into the top-level guest. Console carries only a wake-up, never message contents.
+function installGuestChatBridge(origin: string, token: string, slot: string, maxBytes: number) {
+  if (window !== window.top || location.origin !== origin) return;
+  const host = window as unknown as Record<
+    string,
+    | {
+        token: string;
+        dispose: () => void;
+        take: () => string[];
+        reply: (result: object, running: object | null) => void;
+      }
+    | undefined
+  >;
+  if (host[slot]?.token === token) return;
+  host[slot]?.dispose();
+  const queue: string[] = [];
+  const seen = new Set<string>();
+  const reply = (result: object, running: object | null) => {
+    if (running)
+      window.dispatchEvent(new CustomEvent("agentNative.chatRunning", { detail: running }));
+    if ("submitMessageId" in result)
+      window.dispatchEvent(new CustomEvent("agentNative.chatSubmitResult", { detail: result }));
+  };
+  const receive = (event: MessageEvent) => {
+    if (event.source !== window || event.origin !== origin || location.origin !== origin) return;
+    if (event.data?.type !== "agentNative.submitChat") return;
+    const data = event.data.data;
+    const id =
+      typeof data?.submitMessageId === "string" && data.submitMessageId.length <= 256
+        ? data.submitMessageId
+        : undefined;
+    if (id && seen.has(id)) return;
+    const fail = (reason: string) =>
+      reply(id ? { submitMessageId: id, delivered: false, reason } : {}, {
+        isRunning: false,
+        ...(typeof data?.tabId === "string" ? { tabId: data.tabId } : {}),
+      });
+    let json: string;
+    try {
+      json = JSON.stringify(data);
+    } catch {
+      fail("invalid-payload");
+      return;
+    }
+    if (typeof json !== "string") {
+      fail("invalid-payload");
+      return;
+    }
+    if (json.length > maxBytes || new TextEncoder().encode(json).length > maxBytes) {
+      fail("payload-too-large");
+      return;
+    }
+    if (queue.length >= 16) {
+      fail("bridge-busy");
+      return;
+    }
+    if (id) {
+      seen.add(id);
+      if (seen.size > 100) seen.delete(seen.values().next().value!);
+    }
+    queue.push(json);
+    console.info(token);
+  };
+  host[slot] = {
+    token,
+    take: () => queue.splice(0),
+    reply,
+    dispose: () => {
+      window.removeEventListener("message", receive);
+      delete host[slot];
+    },
+  };
+  window.addEventListener("message", receive);
+}
+
+function readRequest(raw: Record<string, unknown>): WorkspaceAppChatRequest {
+  if (
+    raw.chatTarget === "code" ||
+    raw.chatTarget === "builder" ||
+    raw.type === "code" ||
+    raw.requiresCode === true
+  ) {
+    throw new Error("unsupported-target");
+  }
+  if (
+    typeof raw.message !== "string" ||
+    !raw.message.trim() ||
+    (raw.context !== undefined && typeof raw.context !== "string") ||
+    (raw.contextLabel !== undefined && typeof raw.contextLabel !== "string")
+  ) {
+    throw new Error("invalid-payload");
+  }
+  const context = typeof raw.context === "string" ? raw.context.trim() : "";
+  const label = typeof raw.contextLabel === "string" ? raw.contextLabel.trim() : "";
+  // Desktop has typed context chips, but no arbitrary app-context chip; use the web panel's encoding.
+  const escape = (text: string) =>
+    text.replaceAll("&", "&amp;").replace(/<(?=\/?context\b)/gi, "&lt;");
+  const prompt = context
+    ? `${escape(raw.message)}\n\n<context data-agentkit-context-encoding="entities-v1">\n${escape(label ? `${label}\n${context}` : context)}\n</context>`
+    : raw.message;
+  // Desktop routes to the adjacent thread: newTab/tabId/targetTabId do not change selection.
+  return {
+    prompt,
+    submit: raw.submit !== false,
+    reveal: raw.openSidebar !== false && raw.background !== true,
+  };
+}
+
+export function attachWorkspaceAppChatBridge(
+  guest: ChatGuest,
+  options: {
+    readonly baseUrl: string;
+    readonly deliver: (request: WorkspaceAppChatRequest) => Promise<boolean>;
+    readonly subscribeRunning?: (listener: (running: boolean) => void) => () => void;
+  },
+): () => void {
+  const origin = new URL(options.baseUrl).origin;
+  let token = "";
+  let disposed = false;
+  let pending = Promise.resolve();
+  const runningSubscriptions = new Map<string, () => void>();
+  const stopRunning = () => {
+    for (const stop of runningSubscriptions.values()) stop();
+    runningSubscriptions.clear();
+  };
+  const current = (expected: string) => {
+    if (disposed || token !== expected) return false;
+    try {
+      return new URL(guest.getURL()).origin === origin;
+    } catch {
+      return false;
+    }
+  };
+  const execute = (expected: string, expression: string) => {
+    if (!current(expected)) return Promise.resolve(undefined);
+    return guest.executeJavaScript(`(() => {
+      if (location.origin !== ${JSON.stringify(origin)}) return;
+      const bridge = window[${JSON.stringify(SLOT)}];
+      if (bridge?.token !== ${JSON.stringify(expected)}) return;
+      return ${expression};
+    })()`);
+  };
+  const reply = (expected: string, result: object, running: object | null) =>
+    execute(expected, `bridge.reply(${JSON.stringify(result)}, ${JSON.stringify(running)})`);
+  const ready = () => {
+    stopRunning();
+    token = `agentNative.chatBridge:${crypto.randomUUID()}`;
+    if (!current(token)) return;
+    void guest
+      .executeJavaScript(
+        `(${installGuestChatBridge.toString()})(${JSON.stringify(origin)}, ${JSON.stringify(token)}, ${JSON.stringify(SLOT)}, ${MAX_BYTES})`,
+      )
+      .catch(() => {});
+  };
+  const receive = (event: Event) => {
+    const expected = token;
+    if (
+      !expected ||
+      (event as Event & { message?: string }).message !== expected ||
+      !current(expected)
+    )
+      return;
+    // Pull only from this guest's top frame; a subframe's console cannot supply a payload.
+    pending = pending
+      .then(async () => {
+        const batch = await execute(expected, "bridge.take()");
+        if (!Array.isArray(batch)) return;
+        for (const json of batch) {
+          if (
+            !current(expected) ||
+            typeof json !== "string" ||
+            new TextEncoder().encode(json).length > MAX_BYTES
+          )
+            continue;
+          const raw: unknown = JSON.parse(json);
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const data = raw as Record<string, unknown>;
+          const id = typeof data.submitMessageId === "string" ? data.submitMessageId : undefined;
+          const tabId = typeof data.tabId === "string" ? data.tabId : undefined;
+          const running = (isRunning: boolean) => ({ isRunning, ...(tabId ? { tabId } : {}) });
+          try {
+            const request = readRequest(data);
+            if (!(await options.deliver(request))) throw new Error("composer-unavailable");
+            if (!current(expected)) return;
+            await reply(
+              expected,
+              id ? { submitMessageId: id, delivered: true } : {},
+              running(request.submit),
+            );
+            if (request.submit) {
+              const key = tabId ?? "";
+              runningSubscriptions.get(key)?.();
+              const stop = options.subscribeRunning?.((value) => {
+                void reply(expected, {}, running(value)).catch(() => {});
+                if (!value) {
+                  runningSubscriptions.get(key)?.();
+                  runningSubscriptions.delete(key);
+                }
+              });
+              if (stop) runningSubscriptions.set(key, stop);
+            }
+          } catch (error) {
+            await reply(
+              expected,
+              id
+                ? {
+                    submitMessageId: id,
+                    delivered: false,
+                    reason: error instanceof Error ? error.message : "send-failed",
+                  }
+                : {},
+              running(false),
+            );
+          }
+        }
+      })
+      .catch(() => {});
+  };
+  const navigate = (event: Event) => {
+    const details = event as Event & { isMainFrame?: boolean; isInPlace?: boolean };
+    if (!details.isMainFrame || details.isInPlace) return;
+    token = "";
+    stopRunning();
+  };
+  guest.addEventListener("dom-ready", ready);
+  guest.addEventListener("console-message", receive);
+  guest.addEventListener("did-start-navigation", navigate);
+  ready();
+  return () => {
+    void execute(token, "bridge.dispose()").catch(() => {});
+    disposed = true;
+    stopRunning();
+    guest.removeEventListener("dom-ready", ready);
+    guest.removeEventListener("console-message", receive);
+    guest.removeEventListener("did-start-navigation", navigate);
+  };
+}

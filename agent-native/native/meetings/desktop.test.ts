@@ -1,33 +1,154 @@
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeEvents from "node:events";
-import { createMeetingDesktop } from "./desktop.ts";
+import { createMeetingDesktop, meetingSettingsAdapter } from "./desktop.ts";
+import type { createMeetingFlow } from "./flow.ts";
+import { defaultMeetingPreferences } from "./preferences.ts";
+import type { MeetingAudioLevels } from "./audio-levels.ts";
 
 const tick = async () => {
   for (let i = 0; i < 32; i++) await Promise.resolve();
 };
-function fixture(options: { newNoteTitle?: string } = {}) {
+
+NodeTest.test(
+  "audio levels belong only to the active note and recording and clear on stop",
+  async () => {
+    let recordingId = "recording-one";
+    const observed: (MeetingAudioLevels | null)[] = [];
+    const f = fixture({
+      testRecordingId: () => recordingId,
+      onAudioLevels: (level) => observed.push(level),
+    });
+    const levels: MeetingAudioLevels = {
+      documentId: "qa-recording",
+      clientRecordingId: recordingId,
+      microphone: 0.5,
+      system: 0.25,
+      systemEnabled: true,
+      microphoneMuted: null,
+      systemMuted: null,
+    };
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels({ ...levels, documentId: "other-note" });
+    f.emitAudioLevels({ ...levels, clientRecordingId: "other-recording" });
+    NodeAssert.equal(observed.length, 0);
+    f.surfaceLevels.length = 0;
+    f.emitAudioLevels(levels);
+    NodeAssert.deepEqual(observed, [levels]);
+    NodeAssert.deepEqual(f.surfaceLevels, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "other-recording" });
+    NodeAssert.deepEqual(observed, [levels]);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: recordingId });
+    NodeAssert.equal(observed.at(-1), null);
+    f.emitAudioLevels(levels);
+    f.flowState("stopping");
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppingCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppingCount);
+    await f.desktop.finish();
+    NodeAssert.equal(observed.at(-1), null);
+    const stoppedCount = observed.length;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, stoppedCount);
+    recordingId = "recording-two";
+    await f.desktop.startRecording();
+    observed.length = 0;
+    f.emitAudioLevels(levels);
+    NodeAssert.equal(observed.length, 0);
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, 1);
+    f.emitAudioLevelsCleared({ documentId: "qa-recording", clientRecordingId: "recording-one" });
+    NodeAssert.equal(observed.length, 1);
+    await f.desktop.revoke();
+    NodeAssert.equal(observed.at(-1), null);
+    const revokedCount = observed.length;
+    f.emitAudioLevels({ ...levels, clientRecordingId: recordingId });
+    NodeAssert.equal(observed.length, revokedCount);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a level observer failure cannot prevent recording or its cleanup", async () => {
+  const f = fixture({
+    testRecordingId: () => "recording-one",
+    onAudioLevels: () => {
+      throw new Error("Observer unavailable");
+    },
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.emitAudioLevels({
+    documentId: "qa-recording",
+    clientRecordingId: "recording-one",
+    microphone: 0,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  });
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((call) => call === "start").length, 1);
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
+  await f.desktop.revoke();
+  await f.desktop.dispose();
+});
+function fixture(
+  input: Partial<import("./desktop.ts").DesktopMeetingOptions> & {
+    testRecordingId?: () => string;
+    testOrigin?: string;
+  } = {},
+  productionNoticeTiming = false,
+) {
+  const { testRecordingId, testOrigin, ...options } = input;
   let account = "one",
     permitted = true;
+  let audioLevels: ((levels: MeetingAudioLevels) => void) | undefined;
+  let audioLevelsCleared:
+    | ((session: { documentId: string; clientRecordingId: string }) => void)
+    | undefined;
   const helper = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter & {
     request: () => Promise<unknown>;
     stop: () => Promise<void>;
   };
   let calendarOwner = "";
+  let hiddenNotices = 0;
+  let calendarHook: (() => Promise<void>) | undefined;
   const snapshots: unknown[] = [];
-  const views: unknown[] = [];
+  let viewHook: (() => void) | undefined;
+  let openHook: (() => void) | undefined;
+  const views: Parameters<import("./surfaces.ts").MeetingSurfaces["update"]>[0][] = [];
+  let inactivityTimeouts: { warningMs?: number; autoStopMs?: number } | undefined;
   helper.request = async (method?: string, params?: Record<string, unknown>) => {
     if (method === "meetings.detect.updateCalendar") {
       calendarOwner = String(params?.owner);
       snapshots.push(params?.meetings);
+      await calendarHook?.();
     }
     return { started: true };
   };
   helper.stop = async () => {};
+  const surfaceLevels: (MeetingAudioLevels | null)[] = [];
+  let surfaceLevelHook: (() => void) | undefined;
+  const openReveals: boolean[] = [];
   const calls: string[] = [],
-    notices: string[] = [];
-  let fetchHook: ((url: string, init?: RequestInit) => Promise<Response> | undefined) | undefined;
+    notices: string[] = [],
+    noticeBodies: (string | undefined)[] = [],
+    noticeCalendars: (boolean | undefined)[] = [],
+    noticeCallTitles: (string | undefined)[] = [],
+    noticeJoinApps: (string | undefined)[] = [],
+    noticeJoinUrls: (string | undefined)[] = [],
+    noticeDetectedApps: (string | undefined)[] = [],
+    startedTitles: string[] = [];
+  let fetchHook:
+    | ((url: string, init?: RequestInit) => Response | Promise<Response> | undefined)
+    | undefined;
   let permissionHook: (() => Promise<boolean>) | undefined;
+  let noticeHook: (() => Promise<void>) | undefined;
   const session = {
     fetch: async (url: string, init?: RequestInit) => {
       const response = fetchHook?.(url, init);
@@ -40,29 +161,55 @@ function fixture(options: { newNoteTitle?: string } = {}) {
   let surfaceActions:
     | Parameters<Parameters<typeof createMeetingDesktop>[0]["createSurfaces"]>[0]["actions"]
     | undefined;
+  let flowOptions: Parameters<typeof createMeetingFlow>[0] | undefined;
   let flowState: ((state: "ready" | "recording") => void) | undefined;
+  let captureSources: (() => { systemAudio: boolean }) | undefined;
   let cancelHook: (() => Promise<void>) | undefined;
-  let startHook: (() => Promise<void>) | undefined;
+  let startHook: ((startupCurrent?: () => boolean) => Promise<void>) | undefined;
   let stopHook: (() => Promise<void>) | undefined;
   let chatHook: ((prompt: string) => Promise<void>) | undefined;
   const prompts: string[] = [];
+  const noticePhases: (string | undefined)[] = [];
   const desktop = createMeetingDesktop({
+    // Auth and recording lifecycle fixtures isolate timing; dedicated cases below use production defaults.
+    ...(productionNoticeTiming ? {} : { callNoticeDelayMs: 0, callNoticeCooldownMs: 0 }),
+    inactivityTimeouts: () => inactivityTimeouts,
     ...options,
     executable: "fixture",
     calendarPolling: false,
     stateDir: "",
-    origin: "http://fixture.invalid",
+    origin: testOrigin ?? "http://fixture.invalid",
     session: () => session,
     selectedNoteId: () => null,
     permissionGranted: async () => (permissionHook ? permissionHook() : permitted),
     createDetectionHelper: () => helper,
     createFlow: (options) => {
+      flowOptions = options;
+      audioLevels = options.onAudioLevels;
+      audioLevelsCleared = options.onAudioLevelsCleared;
+      captureSources = options.captureSources;
       flowState = options.onState;
       return {
         start: async () => {},
-        startNew: async () => {
+        startForNote: async (id, _expectedIdentity, startupCurrent = () => true) => {
+          calls.push("start-note");
+          await startHook?.(startupCurrent);
+          if (!startupCurrent()) throw new Error("Meeting session changed");
+          options.onRecordingNote?.(id);
+          if (testRecordingId)
+            options.onRecordingSession?.({ documentId: id, clientRecordingId: testRecordingId() });
+          options.onState("recording");
+        },
+        startNew: async (title) => {
+          startedTitles.push(title);
           calls.push("start");
           await startHook?.();
+          options.onRecordingNote?.("qa-recording");
+          if (testRecordingId)
+            options.onRecordingSession?.({
+              documentId: "qa-recording",
+              clientRecordingId: testRecordingId(),
+            });
           options.onState("recording");
         },
         stop: async () => {
@@ -81,11 +228,34 @@ function fixture(options: { newNoteTitle?: string } = {}) {
       ownerCheck = options.isOwnerCurrent;
       surfaceActions = options.actions;
       return {
+        setAudioLevels: (levels) => {
+          surfaceLevelHook?.();
+          surfaceLevels.push(levels);
+        },
         update: async (view) => {
           views.push(view);
+          viewHook?.();
         },
-        showAskToRecord: async (title: string) => {
+        showAskToRecord: async (
+          title: string,
+          phase?: "upcoming" | "started",
+          _startsAt?: number,
+          body?: string,
+          calendar?: boolean,
+          callTitle?: string,
+          joinApp?: string,
+          joinUrl?: string,
+          detectedApp?: string,
+        ) => {
+          await noticeHook?.();
           notices.push(title);
+          noticePhases.push(phase);
+          noticeBodies.push(body);
+          noticeCalendars.push(calendar);
+          noticeCallTitles.push(callTitle);
+          noticeJoinApps.push(joinApp);
+          noticeJoinUrls.push(joinUrl);
+          noticeDetectedApps.push(detectedApp);
         },
         showEndPrompt: async () => {
           notices.push("end");
@@ -93,7 +263,12 @@ function fixture(options: { newNoteTitle?: string } = {}) {
         showReminder: async () => {},
         showQuickChat: async () => {},
         showHotCorner: async () => {},
-        hideNotice() {},
+        hideNotice() {
+          hiddenNotices++;
+        },
+        recordingStartFailed: async () => {
+          calls.push("offer-retry");
+        },
         revoke() {
           calls.push("revoke");
         },
@@ -102,8 +277,10 @@ function fixture(options: { newNoteTitle?: string } = {}) {
         sampleCorner: async () => {},
       };
     },
-    openNote: (id) => {
+    openNote: (id, choice) => {
       calls.push(`open:${id}`);
+      openReveals.push(choice?.reveal !== false);
+      openHook?.();
     },
     openNotes: () => {},
     openSettings: () => {},
@@ -116,15 +293,38 @@ function fixture(options: { newNoteTitle?: string } = {}) {
   });
   return {
     desktop,
+    emitAudioLevels: (levels: MeetingAudioLevels) => audioLevels?.(levels),
+    emitAudioLevelsCleared: (session: { documentId: string; clientRecordingId: string }) =>
+      audioLevelsCleared?.(session),
+    captureSources: () => captureSources?.(),
     helper,
+    setInactivityTimeouts: (value: typeof inactivityTimeouts) => {
+      inactivityTimeouts = value;
+    },
     setFetchHook: (hook: typeof fetchHook) => {
       fetchHook = hook;
+    },
+    setNoticeHook: (hook: typeof noticeHook) => {
+      noticeHook = hook;
     },
     setPermissionHook: (hook: typeof permissionHook) => {
       permissionHook = hook;
     },
     calls,
+    surfaceLevels,
+    setSurfaceLevelHook: (hook: (() => void) | undefined) => {
+      surfaceLevelHook = hook;
+    },
     notices,
+    noticePhases,
+    noticeBodies,
+    noticeCalendars,
+    noticeCallTitles,
+    noticeJoinApps,
+    noticeJoinUrls,
+    noticeDetectedApps,
+    openReveals,
+    startedTitles,
     prompts,
     setStopHook: (hook: typeof stopHook) => {
       stopHook = hook;
@@ -134,10 +334,21 @@ function fixture(options: { newNoteTitle?: string } = {}) {
     },
     snapshots,
     views,
+    setViewHook: (hook: () => void) => {
+      viewHook = hook;
+    },
+    setOpenHook: (hook: () => void) => {
+      openHook = hook;
+    },
     ownerCheck: () => ownerCheck(),
     calendarOwner: () => calendarOwner,
+    hiddenNotices: () => hiddenNotices,
+    setCalendarHook: (hook: typeof calendarHook) => {
+      calendarHook = hook;
+    },
     actions: () => surfaceActions!,
-    flowState: (state: "ready" | "recording") => flowState!(state),
+    flow: () => flowOptions!,
+    flowState: (state: import("./flow.ts").MeetingState) => flowState!(state),
     setStartHook: (hook: typeof startHook) => {
       startHook = hook;
     },
@@ -152,7 +363,9 @@ function fixture(options: { newNoteTitle?: string } = {}) {
     },
   };
 }
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call detection asks first and matching end prompts once after explicit start",
   async () => {
     const f = fixture();
@@ -315,7 +528,9 @@ NodeTest.test("ended notice cannot start after its authorization was delayed", a
   await f.desktop.dispose();
 });
 
-NodeTest.test("scheduled calendar end prompts for its active recording", async (t) => {
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip("scheduled calendar end prompts for its active recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture();
   await f.desktop.enable();
@@ -338,6 +553,39 @@ NodeTest.test("scheduled calendar end prompts for its active recording", async (
   NodeAssert.equal(f.notices.filter((notice) => notice === "end").length, 1);
   await f.desktop.dispose();
 });
+NodeTest.test("a calendar ask notice carries the meeting's time range body", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "range",
+    title: "QA test range",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.match(f.noticeBodies[0] ?? "", /\d{1,2}:\d{2}.* - .*\d{1,2}:\d{2}/);
+  NodeAssert.equal(f.noticeCalendars[0], true);
+  await f.desktop.dispose();
+});
+NodeTest.test("a detected call notice carries no calendar rail", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.notices[0], "Meeting detected");
+  NodeAssert.equal(f.noticeBodies[0], "Zoom");
+  NodeAssert.equal(f.noticeCalendars[0], false);
+  await f.desktop.dispose();
+});
 
 // oracle-change: detector unavailability is not account revocation; healthy audio must survive.
 NodeTest.test("disconnect preserves recording and permits detection retry", async () => {
@@ -355,7 +603,19 @@ NodeTest.test("disconnect preserves recording and permits detection retry", asyn
   await f.desktop.dispose();
 });
 
-NodeTest.test("browser and native signals on same platform do not end each other", async () => {
+// oracle-change 11/4 05:30: quit previously revoked the flow, which discards the
+// recording spool; a spool whose chunks never uploaded must survive for recovery.
+NodeTest.test("dispose keeps the recording spool instead of discarding it", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await f.desktop.dispose();
+  NodeAssert.equal(f.calls.includes("cancel"), false);
+});
+
+// Retired contract from 6571b2f41: matching call exit alone is not a finish decision.
+// Assertions retained; the current case below keeps cross-source safety.
+NodeTest.skip("browser and native signals on same platform do not end each other", async () => {
   const f = fixture();
   await f.desktop.enable();
   f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
@@ -404,6 +664,7 @@ NodeTest.test("stored old surface action cannot create under replacement owner",
 });
 
 const calendarRow = {
+  notificationEligible: true,
   id: "event",
   title: "Upcoming",
   startTime: "2099-01-01T00:00:00.000Z",
@@ -449,6 +710,7 @@ NodeTest.test(
     await f.desktop.enable();
     await f.desktop.updateCalendar([
       {
+        notificationEligible: true,
         id: "new",
         title: "New",
         scheduledStart: "2099-01-01T00:00:00.000Z",
@@ -484,7 +746,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test(
+// Retired contract from 6571b2f41: end alone cannot establish transcription completion.
+// Assertions retained; source-aligned regressions below replace this behavior.
+NodeTest.skip(
   "call ending during recording startup still prompts after capture starts",
   async () => {
     const f = fixture();
@@ -546,6 +810,9 @@ NodeTest.test("failed finish exposes retry and keeps the same capture owner", as
   await NodeAssert.rejects(f.desktop.finish(), /finish unavailable/);
   NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, true);
   await NodeAssert.rejects(f.desktop.startRecording(), /Retry finishing/);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "other" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
   f.setStopHook(undefined);
   await f.desktop.finish();
   NodeAssert.equal((f.views.at(-1) as { pendingFinish: boolean }).pendingFinish, false);
@@ -565,6 +832,62 @@ NodeTest.test("failed recording start restores an unexpired ask notice", async (
   f.setStartHook(undefined);
   await f.desktop.startRecording();
   await f.desktop.finish();
+  await f.desktop.dispose();
+});
+NodeTest.test("note-page permission invalidation prevents native start", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const permission = Promise.withResolvers<boolean>();
+  const entered = Promise.withResolvers<void>();
+  f.setPermissionHook(() => {
+    entered.resolve();
+    return permission.promise;
+  });
+  let current = true;
+  const starting = f.desktop.startRecordingNote("qa-note", undefined, () => current);
+  await entered.promise;
+  current = false;
+  permission.resolve(true);
+  await NodeAssert.rejects(starting, /session changed/);
+  NodeAssert.equal(f.calls.includes("start-note"), false);
+  await f.desktop.dispose();
+});
+NodeTest.test(
+  "note-page invalidation during helper startup cleans up without publishing",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const entered = Promise.withResolvers<() => boolean>();
+    const release = Promise.withResolvers<void>();
+    let published = false;
+    f.setStartHook(async (startupCurrent) => {
+      if (!startupCurrent) throw new Error("Missing startup guard");
+      entered.resolve(startupCurrent);
+      await release.promise;
+      if (!startupCurrent()) throw new Error("Meeting session changed");
+      published = true;
+    });
+    let current = true;
+    const starting = f.desktop.startRecordingNote("qa-note", undefined, () => current);
+    const startupCurrent = await entered.promise;
+    NodeAssert.equal(startupCurrent(), true);
+    current = false;
+    release.resolve();
+    await NodeAssert.rejects(starting, /session changed/);
+    NodeAssert.equal(published, false);
+    NodeAssert.equal(f.calls.filter((call) => call === "start-note").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("navigation after a completed note-page start does not stop recording", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  let current = true;
+  await f.desktop.startRecordingNote("qa-note", undefined, () => current);
+  current = false;
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 0);
+  await f.desktop.finish();
+  NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1);
   await f.desktop.dispose();
 });
 NodeTest.test("new-note creation never swallows a requested stop", async () => {
@@ -642,3 +965,1409 @@ NodeTest.test("QA calendar actions preserve the configured test title", async ()
   NodeAssert.equal(title, "QA test meeting desktop-r1");
   await f.desktop.dispose();
 });
+
+NodeTest.test(
+  "live recording reads its own note, retries a failed transcript and clears stale content on revoke",
+  async () => {
+    const f = fixture();
+    let unavailable = true;
+    f.setFetchHook((url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("get-meeting-note")) {
+        NodeAssert.equal(u.searchParams.get("id"), "qa-recording");
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      }
+      if (u.pathname.endsWith("list-transcript-segments"))
+        return unavailable
+          ? new Response(null, { status: 503 })
+          : Response.json({
+              segments: [
+                { documentId: "qa-recording", speaker: "Me", content: "QA test transcript" },
+              ],
+              hasMore: false,
+              nextOffset: null,
+            });
+      return undefined;
+    });
+    let shown!: () => void;
+    const unavailableShown = new Promise<void>((resolve) => {
+      shown = resolve;
+    });
+    f.setViewHook(() => {
+      if (f.views.at(-1)?.liveNote?.phase === "unavailable") shown();
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await unavailableShown;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.ok(f.views.some((v) => v.liveNote?.phase === "unavailable"));
+    unavailable = false;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "QA test transcript");
+    const opened = new Promise<void>((resolve) => f.setOpenHook(resolve));
+    f.actions().openNotes();
+    await opened;
+    NodeAssert.ok(f.calls.includes("open:qa-recording"));
+    await f.desktop.revoke();
+    const count = f.views.length;
+    await f.desktop.refreshLiveNote();
+    NodeAssert.equal(f.views.length, count);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "live timing 403 is latched only for its recording and polling still reads the note",
+  async () => {
+    let recordingId = "recording-one";
+    const f = fixture({ testRecordingId: () => recordingId });
+    const timingIds: string[] = [];
+    let timingCalled!: () => void;
+    const firstTiming = new Promise<void>((resolve) => (timingCalled = resolve));
+    f.setFetchHook((url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false, nextOffset: null });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        timingIds.push(parsed.searchParams.get("clientRecordingId") ?? "");
+        timingCalled();
+        return new Response(null, { status: 403 });
+      }
+      return undefined;
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await firstTiming;
+    await tick();
+    await f.desktop.refreshLiveNote();
+    NodeAssert.deepEqual(timingIds, ["recording-one"]);
+    NodeAssert.equal(f.views.at(-1)?.liveNote?.phase, "ready");
+
+    await f.desktop.finish();
+    recordingId = "recording-two";
+    await f.desktop.startRecording();
+    await tick();
+    NodeAssert.deepEqual(timingIds, ["recording-one", "recording-two"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("transient and malformed timing failures preserve transcript and retry", async () => {
+  const f = fixture({ testRecordingId: () => "recording-retry" });
+  let timingCalls = 0;
+  f.setFetchHook((url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("get-meeting-note"))
+      return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+    if (parsed.pathname.endsWith("list-transcript-segments"))
+      return Response.json({
+        segments: [{ documentId: "qa-recording", speaker: "Me", content: "Fresh transcript" }],
+        hasMore: false,
+        nextOffset: null,
+      });
+    if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+      timingCalls++;
+      if (timingCalls === 1) return new Response(null, { status: 503 });
+      if (timingCalls === 2)
+        return Response.json({
+          clientRecordingId: "recording-retry",
+          captureStartedAtUnixMs: 1_700_000_000_000,
+          firstSystemStartMs: 250,
+          firstSystemTranscriptAtUnixMs: 1_700_000_000_251,
+          basis: "native-capture-start-acknowledged",
+        });
+      return Response.json({
+        clientRecordingId: "recording-retry",
+        captureStartedAtUnixMs: 1_700_000_000_000,
+        firstSystemStartMs: null,
+        firstSystemTranscriptAtUnixMs: null,
+        basis: "native-capture-start-acknowledged",
+      });
+    }
+    return undefined;
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await tick();
+  NodeAssert.equal(timingCalls, 1);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.phase, "ready");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.basis, "unknown");
+  await f.desktop.refreshLiveNote();
+  NodeAssert.equal(timingCalls, 2);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.segments[0]?.content, "Fresh transcript");
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.basis, "unknown");
+  await f.desktop.refreshLiveNote();
+  NodeAssert.equal(timingCalls, 3);
+  NodeAssert.equal(f.views.at(-1)?.liveNote?.recordingTiming?.clientRecordingId, "recording-retry");
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "timing failure after transcript read cannot publish across owner replacement",
+  async () => {
+    const f = fixture({ testRecordingId: () => "recording-stale" });
+    let release!: () => void;
+    let timingEntered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const entered = new Promise<void>((resolve) => (timingEntered = resolve));
+    f.setFetchHook(async (url) => {
+      const parsed = new URL(url);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({
+          segments: [{ documentId: "qa-recording", speaker: null, content: "Stale transcript" }],
+          hasMore: false,
+          nextOffset: null,
+        });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        timingEntered();
+        await gate;
+        return new Response(null, { status: 503 });
+      }
+      return auth();
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await entered;
+    await f.desktop.revoke();
+    f.switchAccount();
+    await f.desktop.enable();
+    release();
+    await tick();
+    NodeAssert.equal(
+      f.views.some((view) =>
+        view.liveNote?.segments.some((segment) => segment.content === "Stale transcript"),
+      ),
+      false,
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "desktop timing reads preserve the configured app base and recording scope",
+  async () => {
+    const f = fixture({
+      testOrigin: "https://fixture.invalid/notes",
+      testRecordingId: () => "recording-scoped",
+    });
+    const paths: string[] = [];
+    let timingRead!: () => void;
+    const timingCalled = new Promise<void>((resolve) => (timingRead = resolve));
+    f.setFetchHook((url) => {
+      const parsed = new URL(url);
+      paths.push(parsed.pathname);
+      if (parsed.pathname.endsWith("get-meeting-note"))
+        return Response.json({ note: { id: "qa-recording", title: "QA test live" } });
+      if (parsed.pathname.endsWith("list-transcript-segments"))
+        return Response.json({ segments: [], hasMore: false, nextOffset: null });
+      if (parsed.pathname.endsWith("get-recording-transcript-timing")) {
+        NodeAssert.equal(
+          parsed.pathname,
+          "/notes/_agent-native/actions/get-recording-transcript-timing",
+        );
+        NodeAssert.equal(parsed.searchParams.get("documentId"), "qa-recording");
+        NodeAssert.equal(parsed.searchParams.get("clientRecordingId"), "recording-scoped");
+        timingRead();
+        return Response.json({
+          clientRecordingId: "recording-scoped",
+          captureStartedAtUnixMs: 1_700_000_000_000,
+          firstSystemStartMs: null,
+          firstSystemTranscriptAtUnixMs: null,
+          basis: "native-capture-start-acknowledged",
+        });
+      }
+      return undefined;
+    });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await timingCalled;
+    await tick();
+    NodeAssert.ok(paths.includes("/_agent-native/actions/get-meeting-note"));
+    NodeAssert.ok(paths.includes("/_agent-native/actions/list-transcript-segments"));
+    NodeAssert.equal(
+      f.views.at(-1)?.liveNote?.recordingTiming?.clientRecordingId,
+      "recording-scoped",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a delayed live transcript cannot redraw after recording ends", async () => {
+  const f = fixture();
+  let release!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((r) => (release = r)),
+    entered = new Promise<void>((r) => (reached = r));
+  f.setFetchHook(async (url) => {
+    if (url.includes("get-meeting-note"))
+      return Response.json({ note: { id: "qa-recording", title: "QA test" } });
+    if (url.includes("list-transcript-segments")) {
+      reached();
+      await gate;
+      return Response.json({
+        segments: [{ documentId: "qa-recording", speaker: null, content: "stale" }],
+        hasMore: false,
+        nextOffset: null,
+      });
+    }
+    return Response.json({ email: "qa@example.invalid", userId: "one", orgId: "org" });
+  });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  await entered;
+  await f.desktop.finish();
+  release();
+  await tick();
+  NodeAssert.equal(f.views.at(-1)?.recording, false);
+  NodeAssert.equal(f.views.at(-1)?.liveNote, undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "disabling automatic detection preserves an active recording and persists for the next runtime",
+  async () => {
+    let stored = {
+      version: 1 as const,
+      autoDetect: true,
+      notificationLeadSeconds: 60,
+      systemAudio: true,
+      calendarIds: null as string[] | null,
+    };
+    const storage = {
+      load: async () => structuredClone(stored),
+      save: async (input: unknown, valid: () => Promise<void>) => {
+        await valid();
+        stored = structuredClone(input as typeof stored);
+      },
+    };
+    const f = fixture({ preferencesStore: () => storage });
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    await f.desktop.updatePreferences({
+      ...stored,
+      autoDetect: false,
+      systemAudio: false,
+      notificationLeadSeconds: 300,
+    });
+    NodeAssert.equal(f.calls.filter((call) => call === "cancel").length, 0);
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    NodeAssert.equal((await f.desktop.preferences()).autoDetect, false);
+    NodeAssert.equal(f.captureSources()?.systemAudio, false);
+    await f.desktop.finish();
+    await f.desktop.dispose();
+    const second = fixture({ preferencesStore: () => storage });
+    await second.desktop.enable();
+    NodeAssert.equal(second.desktop.isDetecting(), false);
+    await second.desktop.updatePreferences({ ...stored, autoDetect: true });
+    NodeAssert.equal(second.desktop.isDetecting(), true);
+    await second.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "explicit calendar selection never forwards events without an allowed calendar id",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        notificationEligible: true,
+        id: "one",
+        title: "QA test allowed",
+        calendarId: "a",
+        scheduledStart: "2026-11-03T12:00:00Z",
+      },
+      {
+        notificationEligible: true,
+        id: "two",
+        title: "QA test other",
+        calendarId: "b",
+        scheduledStart: "2026-11-03T12:00:00Z",
+      },
+      { id: "three", title: "QA test missing id", scheduledStart: "2026-11-03T12:00:00Z" },
+    ]);
+    await f.desktop.updatePreferences({
+      ...(await f.desktop.preferences()),
+      calendarIds: ["a"],
+      notificationLeadSeconds: 300,
+    });
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((event) => event.id),
+      ["one"],
+    );
+    await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), calendarIds: [] });
+    NodeAssert.deepEqual(f.snapshots.at(-1), []);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a settings save cannot change a replacement account's runtime", async () => {
+  let release!: () => void;
+  let started!: () => void;
+  const saving = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const f = fixture({
+    preferencesStore: () => ({
+      load: async () => ({
+        version: 1,
+        autoDetect: true,
+        systemAudio: true,
+        notificationLeadSeconds: 60,
+        calendarIds: null,
+      }),
+      save: async (_input, valid = async () => {}) => {
+        started();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await valid();
+      },
+    }),
+  });
+  await f.desktop.enable();
+  const pending = f.desktop.updatePreferences({
+    ...(await f.desktop.preferences()),
+    systemAudio: false,
+  });
+  const rejected = NodeAssert.rejects(pending);
+  await saving;
+  f.switchAccount();
+  release();
+  await rejected;
+  NodeAssert.equal(f.desktop.isEnabled(), false);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("failed upcoming recording start retains its scheduled notice phase", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const scheduledStart = "2027-01-05T18:00:00Z";
+  const meeting = {
+    notificationEligible: true,
+    id: "qa-phase",
+    title: "QA test planning",
+    scheduledStart,
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.deepEqual(f.noticePhases, ["upcoming"]);
+  f.setStartHook(async () => {
+    throw new Error("start unavailable");
+  });
+  await NodeAssert.rejects(f.desktop.startRecording(), /start unavailable/);
+  NodeAssert.deepEqual(f.noticePhases, ["upcoming", "upcoming"]);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "settings adapter reads, guards an update before and after the await, and routes calendars only while current",
+  async () => {
+    const calls: string[] = [];
+    const adapter = meetingSettingsAdapter({
+      read: async () => {
+        calls.push("read");
+        return defaultMeetingPreferences();
+      },
+      update: async (input) => {
+        calls.push(`update:${(input as { systemAudio?: boolean }).systemAudio}`);
+        return input as import("./preferences.ts").MeetingPreferences;
+      },
+      openCalendars: () => {
+        calls.push("calendars");
+      },
+    });
+    NodeAssert.deepEqual(await adapter.read(), defaultMeetingPreferences());
+    // A stale owner must not run the write at all.
+    await NodeAssert.rejects(
+      adapter.update(defaultMeetingPreferences(), () => false),
+      /Meeting session changed/,
+    );
+    const saved = await adapter.update(
+      { ...defaultMeetingPreferences(), systemAudio: false },
+      () => true,
+    );
+    NodeAssert.equal(saved.systemAudio, false);
+    // Ownership lost during the write must reject the result as well.
+    let checks = 0;
+    await NodeAssert.rejects(
+      adapter.update(defaultMeetingPreferences(), () => ++checks === 1),
+      /Meeting session changed/,
+    );
+    adapter.openCalendars(() => false);
+    adapter.openCalendars(() => true);
+    NodeAssert.deepEqual(calls, ["read", "update:false", "update:true", "calendars"]);
+  },
+);
+
+NodeTest.test(
+  "a detected call ending alone does not invent a finish confirmation or stop",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "other" });
+    await tick();
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test(
+  "calendar time alone cannot create a finish prompt while the recording continues",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      id: "calendar-end",
+      title: "Meeting",
+      scheduled_start: "1999-12-31T23:00:00.000Z",
+      scheduled_end: "2000-01-01T00:00:00.000Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    await f.desktop.startRecording();
+    t.mock.timers.tick(1);
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("call exit during startup does not enqueue an unsupported prompt", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "call" });
+  await tick();
+  const b = barrier<void>();
+  f.setStartHook(() => b.wait());
+  const starting = f.desktop.startRecording();
+  await b.entered;
+  f.helper.emit("meetings.detect.ended", { source: "native", platform: "call" });
+  await tick();
+  b.resolve();
+  await starting;
+  await tick();
+  NodeAssert.equal(f.notices.includes("end"), false);
+  NodeAssert.equal(f.desktop.recordingState().recording, true);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "browser and native exits preserve recording without an authoritative end decision",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    await f.desktop.startRecording();
+    f.helper.emit("meetings.detect.ended", { source: "browser", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.calls.includes("stop"), false);
+    f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.includes("end"), false);
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    await f.desktop.finish();
+    NodeAssert.equal(f.calls.filter((value) => value === "stop").length, 1);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the production call notice waits two seconds before presenting", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture({}, true);
+  await f.desktop.enable();
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1999);
+  await tick();
+  NodeAssert.equal(f.notices.length, 0);
+  t.mock.timers.tick(1);
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.calls.includes("start"), false);
+  await f.desktop.dispose();
+});
+NodeTest.test("a short call or revoked owner cannot present a delayed call notice", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const reason of ["ended", "revoked"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    t.mock.timers.tick(500);
+    if (reason === "ended") {
+      f.helper.emit("meetings.detect.ended", { source: "native", platform: "zoom" });
+      await tick();
+    } else await f.desktop.revoke();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test(
+  "delayed notice authorization cannot show after an account replacement",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    const b = barrier<Response>();
+    f.setFetchHook((url) => (url.includes("auth/session") ? b.wait() : undefined));
+    t.mock.timers.tick(2000);
+    await b.entered;
+    await f.desktop.revoke();
+    f.setFetchHook(undefined);
+    f.switchAccount();
+    await f.desktop.enable();
+    b.resolve(auth());
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    NodeAssert.equal(f.ownerCheck(), true);
+    NodeAssert.equal(f.calls.includes("start"), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offers use the last nearby calendar event and carry its title into the new note",
+  async (t) => {
+    const now = Date.UTC(2026, 10, 4, 17);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.updateCalendar([
+      {
+        notificationEligible: true,
+        id: "old",
+        title: "Too old",
+        scheduledStart: new Date(now - 16 * 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "active",
+        title: "Active event",
+        scheduledStart: new Date(now - 60_000).toISOString(),
+        scheduledEnd: new Date(now + 60_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "near",
+        title: "Upcoming event",
+        scheduledStart: new Date(now + 90_000).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+      {
+        notificationEligible: true,
+        id: "far",
+        title: "Too far",
+        scheduledStart: new Date(now + 90_001).toISOString(),
+        scheduledEnd: new Date(now + 300_000).toISOString(),
+      },
+    ]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "Upcoming event");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.startRecording();
+    NodeAssert.deepEqual(f.startedTitles, ["Upcoming event"]);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "mic offer without a nearby event carries an empty title for the Start variant",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+    NodeAssert.deepEqual(f.startedTitles, []);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "offer start preflight failure restores the offer without starting a capture",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    f.setPermissionHook(async () => false);
+    f.actions().startRecording();
+    await tick();
+    NodeAssert.equal(f.calls.includes("start"), false);
+    NodeAssert.equal(f.calls.filter((call) => call === "offer-retry").length, 1);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "production call offers enforce the global cooldown after presentation",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const browser = { source: "browser", platform: "zoom" };
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", native);
+    await tick();
+    f.helper.emit("meetings.detect.detected", browser);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    f.helper.emit("meetings.detect.ended", browser);
+    await tick();
+    t.mock.timers.tick(118_000);
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, 2);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("failed or stale offer presentation does not consume cooldown", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  for (const mode of ["failed", "stale"] as const) {
+    const f = fixture({}, true);
+    await f.desktop.enable();
+    const native = { source: "native", platform: "zoom" };
+    const b = barrier<void>();
+    f.setNoticeHook(
+      mode === "failed"
+        ? async () => {
+            throw new Error("failed");
+          }
+        : () => b.wait(),
+    );
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    if (mode === "stale") {
+      await b.entered;
+      await f.desktop.revoke();
+      b.resolve();
+      await tick();
+      f.switchAccount();
+      await f.desktop.enable();
+    } else {
+      await tick();
+      f.helper.emit("meetings.detect.ended", native);
+      await tick();
+    }
+    f.setNoticeHook(undefined);
+    const before = f.notices.length;
+    f.helper.emit("meetings.detect.detected", native);
+    await tick();
+    t.mock.timers.tick(2000);
+    await tick();
+    NodeAssert.equal(f.notices.length, before + 1, mode);
+    await f.desktop.dispose();
+  }
+});
+
+NodeTest.test("surface level failure does not suppress external observer", async () => {
+  const observed: (MeetingAudioLevels | null)[] = [];
+  const f = fixture({ testRecordingId: () => "r", onAudioLevels: (level) => observed.push(level) });
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  f.setSurfaceLevelHook(() => {
+    throw new Error("surface unavailable");
+  });
+  const levels: MeetingAudioLevels = {
+    documentId: "qa-recording",
+    clientRecordingId: "r",
+    microphone: 0.5,
+    system: 0,
+    systemEnabled: false,
+    microphoneMuted: null,
+    systemMuted: null,
+  };
+  f.emitAudioLevels(levels);
+  NodeAssert.deepEqual(observed.at(-1), levels);
+  f.setSurfaceLevelHook(undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "calendar notifications reject shared and unclassified events without hiding menu entries",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const event = {
+      scheduledStart: "2099-01-01T00:00:00.000Z",
+      scheduledEnd: "2099-01-01T01:00:00.000Z",
+    };
+    await f.desktop.updateCalendar([
+      { ...event, id: "own", title: "Own", notificationEligible: true },
+      { ...event, id: "shared", title: "Shared", notificationEligible: false },
+      { ...event, id: "unknown", title: "Unknown" },
+      { ...event, id: "malformed", title: "Malformed", notificationEligible: "true" },
+    ]);
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+      ["own"],
+    );
+    NodeAssert.deepEqual(
+      (f.views.at(-1) as { upcoming: { id: string }[] }).upcoming.map((e) => e.id),
+      ["own", "shared", "unknown", "malformed"],
+    );
+    await f.desktop.updateCalendar([
+      { ...event, id: "own", title: "Own", notificationEligible: false },
+    ]);
+    NodeAssert.deepEqual(f.snapshots.at(-1), []);
+    await f.desktop.dispose();
+  },
+);
+NodeTest.test("a detected call cannot borrow a shared calendar event title", async (t) => {
+  const now = Date.UTC(2026, 10, 4, 17);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.updateCalendar([
+    {
+      id: "shared",
+      title: "Shared calendar event",
+      notificationEligible: false,
+      scheduledStart: new Date(now - 60_000).toISOString(),
+      scheduledEnd: new Date(now + 60_000).toISOString(),
+    },
+  ]);
+  f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+  await tick();
+  NodeAssert.equal(f.noticeCallTitles.at(-1), "");
+  await f.desktop.dispose();
+});
+
+NodeTest.test("a calendar notification disappears when its event loses eligibility", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    id: "reclassified",
+    title: "Own event",
+    notificationEligible: true,
+    scheduledStart: "2099-01-01T00:00:00Z",
+    scheduledEnd: "2099-01-01T01:00:00Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  const hides = f.hiddenNotices();
+  await f.desktop.updateCalendar([{ ...meeting, notificationEligible: false }]);
+  NodeAssert.ok(f.hiddenNotices() > hides);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.deepEqual(f.startedTitles, []);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "an older same-account calendar update cannot hide or replace a newer eligible notice",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const b = barrier<void>();
+    f.setCalendarHook(() => b.wait());
+    const old = f.desktop.updateCalendar([]);
+    await b.entered;
+    f.setCalendarHook(undefined);
+    const meeting = {
+      id: "newer",
+      title: "Newer event",
+      notificationEligible: true,
+      scheduledStart: "2099-01-01T00:00:00Z",
+      scheduledEnd: "2099-01-01T01:00:00Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    const hides = f.hiddenNotices();
+    b.resolve();
+    await old;
+    NodeAssert.equal(f.hiddenNotices(), hides);
+    NodeAssert.deepEqual(
+      (f.views.at(-1) as { upcoming: { id: string }[] }).upcoming.map((e) => e.id),
+      ["newer"],
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "a calendar ask notice names the meeting app when the event has a join link",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const meeting = {
+      notificationEligible: true,
+      id: "join",
+      title: "QA test join link",
+      scheduled_start: "2027-01-05T17:30:00.000Z",
+      scheduled_end: "2027-01-05T18:00:00.000Z",
+      joinUrl: "https://us02web.zoom.us/j/1234567890",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    // Resolve the conferencing application from the calendar link host.
+    NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("a notice without a usable join link names no meeting app", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "nojoin",
+    title: "QA test no join link",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+    joinUrl: "http://insecure.example.test/j/1",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  NodeAssert.equal(f.noticeJoinApps[0], undefined);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("taking notes does not reveal the main window", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  await f.desktop.startRecording();
+  // The flow reporting a created note - the moment "Take notes" starts a note - must navigate the
+  // hidden window without revealing it. Throwing the full app over the call is the reported bug.
+  f.flow().onNoteCreated?.("qa-note");
+  NodeAssert.deepEqual(f.openReveals, [false]);
+  f.openReveals.length = 0;
+  // A press on "Open note" is the person asking for the app, so it still reveals.
+  f.actions().openNotes();
+  await tick();
+  await tick();
+  NodeAssert.deepEqual(f.openReveals, [true]);
+  await f.desktop.dispose();
+});
+
+NodeTest.test("a joinnable notice hands the surface the meeting link itself", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "joinlink",
+    title: "QA test join link",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+    scheduled_end: "2027-01-05T18:00:00.000Z",
+    joinUrl: "https://us02web.zoom.us/j/1234567890",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  // The label says "Join Zoom", so the action has to be able to join: the surface gets the link, and
+  // a link that is not https is refused rather than opened.
+  NodeAssert.equal(f.noticeJoinApps[0], "Zoom");
+  NodeAssert.equal(f.noticeJoinUrls[0], "https://us02web.zoom.us/j/1234567890");
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "a detected notice names the app that triggered it and can turn its notifications off",
+  async () => {
+    // The original's notice menu row is `Turn off notifications for <app>`, and it appends the trigger to
+    // `silencedAppIdsForImpromptuNotifications` (main index.js 157641-157647). Our surface needs the
+    // canonical application id for that, not the raw detector platform.
+    const f = fixture();
+    await f.desktop.enable();
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    NodeAssert.equal(f.noticeDetectedApps[0], "us.zoom.xos");
+    NodeAssert.ok(
+      typeof f.actions().silenceDetectedApp === "function",
+      "the notice can silence the app it names",
+    );
+    f.actions().silenceDetectedApp!("us.zoom.xos");
+    await tick();
+    const read = await f.desktop.readNotificationPreferences();
+    if (read.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.deepEqual(read.snapshot.silencedAppIds, ["us.zoom.xos"]);
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1, "a silenced app does not offer another note");
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "notification toggles remain independent and CAS fences legacy audio changes",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const first = await f.desktop.readNotificationPreferences();
+    NodeAssert.equal(first.status, "ok");
+    if (first.status !== "ok") throw new Error("Missing snapshot");
+    const disabled = await f.desktop.updateNotificationPreferences(
+      {
+        expectedRevision: first.snapshot.revision,
+        detectedNotifications: false,
+      },
+      () => true,
+    );
+    NodeAssert.equal(disabled.status, "ok");
+    if (disabled.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(disabled.snapshot.scheduledNotifications, true);
+    NodeAssert.equal(f.desktop.isDetecting(), true);
+    await f.desktop.updateCalendar([
+      { id: "allowed", notificationEligible: true, scheduledStart: "2026-11-07T12:00:00Z" },
+    ]);
+    NodeAssert.deepEqual(
+      (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+      ["allowed"],
+    );
+    await f.desktop.updatePreferences({ ...(await f.desktop.preferences()), systemAudio: false });
+    const stale = await f.desktop.updateNotificationPreferences(
+      { expectedRevision: disabled.snapshot.revision, scheduledNotifications: false },
+      () => true,
+    );
+    NodeAssert.equal(stale.status, "stale_revision");
+    const after = await f.desktop.readNotificationPreferences();
+    NodeAssert.equal(after.status, "ok");
+    if (after.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(after.snapshot.detectedNotifications, false);
+    NodeAssert.equal(after.snapshot.scheduledNotifications, true);
+    NodeAssert.equal(f.desktop.captureSources().systemAudio, false);
+    const off = await f.desktop.updateNotificationPreferences(
+      { expectedRevision: after.snapshot.revision, scheduledNotifications: false },
+      () => true,
+    );
+    NodeAssert.equal(off.status, "ok");
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "notification producer matrix gates each source without losing eligible-calendar checks",
+  async () => {
+    for (const scheduled of [false, true])
+      for (const detected of [false, true]) {
+        const f = fixture();
+        await f.desktop.enable();
+        const patch = async (value: Record<string, unknown>) => {
+          const read = await f.desktop.readNotificationPreferences();
+          if (read.status !== "ok") throw new Error("Missing snapshot");
+          NodeAssert.equal(
+            (
+              await f.desktop.updateNotificationPreferences(
+                { expectedRevision: read.snapshot.revision, ...value },
+                () => true,
+              )
+            ).status,
+            "ok",
+          );
+        };
+        await patch({ scheduledNotifications: scheduled });
+        await patch({ detectedNotifications: detected });
+        const meeting = {
+          notificationEligible: true,
+          id: "qa-matrix",
+          title: "QA test",
+          scheduled_start: "2027-01-05T17:30:00.000Z",
+        };
+        await f.desktop.updateCalendar([
+          meeting,
+          { ...meeting, id: "ineligible", notificationEligible: false },
+        ]);
+        if (scheduled || detected)
+          NodeAssert.deepEqual(
+            (f.snapshots.at(-1) as { id: string }[]).map((e) => e.id),
+            scheduled ? ["qa-matrix"] : [],
+          );
+        f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+        await tick();
+        NodeAssert.equal(f.notices.length, detected ? 1 : 0);
+        f.helper.emit("meetings.detect.detected", {
+          source: "calendar",
+          owner: f.calendarOwner(),
+          meeting,
+        });
+        await tick();
+        NodeAssert.equal(f.notices.length, (detected ? 1 : 0) + (scheduled ? 1 : 0));
+        await f.desktop.dispose();
+      }
+  },
+);
+
+NodeTest.test("a failed meeting operation leaves its reason in the log", async () => {
+  // Item 9 of the M5 report: the page only says "Could not record or transcribe audio", so without a reason
+  // line the log cannot name the step that failed. Every report() now writes one.
+  const lines: string[] = [];
+  const f = fixture({ log: (line: string) => lines.push(line) });
+  await f.desktop.enable();
+  f.deny();
+  f.actions().startRecording();
+  await tick();
+  NodeAssert.ok(
+    lines.some((line) => line.startsWith("meeting failed: ")),
+    `expected a reason line, got: ${lines.join(" | ")}`,
+  );
+  NodeAssert.ok(
+    lines.some((line) => line.includes("Meeting capture permission required")),
+    lines.join(" | "),
+  );
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "muting a detected app suppresses its offer while recording and calendar remain independent",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    const read = await f.desktop.readNotificationPreferences();
+    if (read.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(
+      (
+        await f.desktop.updateNotificationPreferences(
+          { expectedRevision: read.snapshot.revision, silencedAppIds: ["us.zoom.xos"] },
+          () => true,
+        )
+      ).status,
+      "ok",
+    );
+    f.helper.emit("meetings.detect.detected", { source: "native", platform: "zoom" });
+    await tick();
+    NodeAssert.equal(f.notices.length, 0);
+    const meeting = {
+      notificationEligible: true,
+      id: "qa-muted-calendar",
+      title: "QA test",
+      scheduled_start: "2027-01-05T17:30:00.000Z",
+    };
+    await f.desktop.updateCalendar([meeting]);
+    f.helper.emit("meetings.detect.detected", {
+      source: "calendar",
+      owner: f.calendarOwner(),
+      meeting,
+    });
+    await tick();
+    NodeAssert.equal(f.notices.length, 1);
+    await f.desktop.startRecording();
+    const active = await f.desktop.readNotificationPreferences();
+    if (active.status !== "ok") throw new Error("Missing snapshot");
+    NodeAssert.equal(
+      (
+        await f.desktop.updateNotificationPreferences(
+          { expectedRevision: active.snapshot.revision, detectedNotifications: false },
+          () => true,
+        )
+      ).status,
+      "ok",
+    );
+    NodeAssert.equal(f.desktop.recordingState().recording, true);
+    NodeAssert.equal(f.calls.includes("cancel"), false);
+    await f.desktop.finish();
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("an unrelated detected preference does not dismiss a scheduled notice", async () => {
+  const f = fixture();
+  await f.desktop.enable();
+  const meeting = {
+    notificationEligible: true,
+    id: "qa-pending",
+    title: "QA test",
+    scheduled_start: "2027-01-05T17:30:00.000Z",
+  };
+  await f.desktop.updateCalendar([meeting]);
+  f.helper.emit("meetings.detect.detected", {
+    source: "calendar",
+    owner: f.calendarOwner(),
+    meeting,
+  });
+  await tick();
+  NodeAssert.equal(f.notices.length, 1);
+  const hidden = f.hiddenNotices();
+  const read = await f.desktop.readNotificationPreferences();
+  if (read.status !== "ok") throw new Error("Missing snapshot");
+  NodeAssert.equal(
+    (
+      await f.desktop.updateNotificationPreferences(
+        { expectedRevision: read.snapshot.revision, detectedNotifications: false },
+        () => true,
+      )
+    ).status,
+    "ok",
+  );
+  NodeAssert.equal(f.hiddenNotices(), hidden);
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "notification fresh controller reads lists and updates without activation",
+  async () => {
+    const f = fixture();
+    f.deny();
+    try {
+      const [read, apps] = await Promise.all([
+        f.desktop.readNotificationPreferences(),
+        f.desktop.listNotificationApplications(),
+      ]);
+      NodeAssert.equal(read.status, "ok");
+      NodeAssert.equal(apps.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: read.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      const saved = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(saved.status, "ok");
+      if (saved.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(saved.snapshot.detectedNotifications, false);
+      NodeAssert.equal(saved.snapshot.scheduledNotifications, true);
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      NodeAssert.equal(f.views.length, 0);
+      NodeAssert.equal(f.snapshots.length, 0);
+      NodeAssert.deepEqual(f.calls, []);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "notification initialization fences owner switch during guarded store load",
+  async () => {
+    let enter!: () => void, release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let commits = 0;
+    const f = fixture({
+      preferencesStore: () => ({
+        load: async () => defaultMeetingPreferences(),
+        save: async () => {},
+        loadV2: async (validate) => {
+          enter();
+          await released;
+          await validate();
+          commits++;
+          return {
+            ...defaultMeetingPreferences(),
+            version: 2,
+            scheduledNotifications: true,
+            detectedNotifications: true,
+            silencedAppIds: [],
+          };
+        },
+      }),
+    });
+    const reading = f.desktop.readNotificationPreferences();
+    await entered;
+    f.switchAccount();
+    release();
+    NodeAssert.equal((await reading).status, "revoked");
+    NodeAssert.equal(commits, 0);
+    NodeAssert.equal(f.desktop.isEnabled(), false);
+    NodeAssert.equal(f.desktop.isDetecting(), false);
+    NodeAssert.equal(f.views.length, 0);
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test(
+  "explicit enable after preference initialization uses the saved notification state",
+  async () => {
+    const f = fixture();
+    try {
+      const read = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(read.status, "ok");
+      if (read.status !== "ok") throw new Error("Missing snapshot");
+      const one = await f.desktop.updateNotificationPreferences(
+        {
+          expectedRevision: read.snapshot.revision,
+          scheduledNotifications: false,
+        },
+        () => true,
+      );
+      if (one.status !== "ok") throw new Error("Missing update");
+      NodeAssert.equal(
+        (
+          await f.desktop.updateNotificationPreferences(
+            {
+              expectedRevision: one.snapshot.revision,
+              detectedNotifications: false,
+            },
+            () => true,
+          )
+        ).status,
+        "ok",
+      );
+      NodeAssert.equal(f.desktop.isEnabled(), false);
+      await f.desktop.enable();
+      NodeAssert.equal(f.desktop.isEnabled(), true);
+      NodeAssert.equal(f.desktop.isDetecting(), false);
+      const after = await f.desktop.readNotificationPreferences();
+      NodeAssert.equal(after.status, "ok");
+      if (after.status !== "ok") throw new Error("Missing snapshot");
+      NodeAssert.equal(after.snapshot.scheduledNotifications, false);
+      NodeAssert.equal(after.snapshot.detectedNotifications, false);
+    } finally {
+      await f.desktop.dispose();
+    }
+  },
+);
+
+NodeTest.test(
+  "a quiet call warns, then stops itself, when the timeouts are configured",
+  async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+    const f = fixture();
+    await f.desktop.enable();
+    // The timeouts have to be configured before the recording starts: starting is the activity that
+    // arms them, which is what the original's s3() does after each transcription event.
+    f.setInactivityTimeouts({ warningMs: 60_000, autoStopMs: 120_000 });
+    await f.desktop.startRecording();
+    t.mock.timers.tick(59_000);
+    await tick();
+    NodeAssert.equal(
+      f.views.some((view) => view.inactivityWarning),
+      false,
+      "no warning before the configured quiet period",
+    );
+    t.mock.timers.tick(2_000);
+    await tick();
+    const warning = f.views.findLast((view) => view.inactivityWarning)?.inactivityWarning;
+    NodeAssert.deepEqual(
+      warning,
+      { autoStopAt: 1_000_000 + 120_000 },
+      "the warning carries the epoch it will stop at, so the card can name the countdown",
+    );
+    t.mock.timers.tick(120_000);
+    await tick();
+    NodeAssert.equal(f.calls.filter((call) => call === "stop").length, 1, "it stopped on its own");
+    NodeAssert.deepEqual(
+      f.views.at(-1)?.inactivityStop,
+      { minutes: 2 },
+      "and the toast says how long",
+    );
+    await f.desktop.dispose();
+  },
+);
+
+NodeTest.test("the feature stays off when the account configures no timeouts", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 3_000_000 });
+  const f = fixture({ testRecordingId: () => "recording-one" });
+  await f.desktop.enable();
+  f.setInactivityTimeouts(undefined);
+  await f.desktop.startRecording();
+  t.mock.timers.tick(30 * 60_000);
+  await tick();
+  NodeAssert.equal(
+    f.views.some((view) => view.inactivityWarning || view.inactivityStop),
+    false,
+    "unconfigured leaves nothing showing, like the original",
+  );
+  await f.desktop.dispose();
+});
+
+NodeTest.test(
+  "a flow error during a recording reaches the widget as a warning, not a hide",
+  async () => {
+    const f = fixture();
+    await f.desktop.enable();
+    await f.desktop.startRecording();
+    f.flowState("error");
+    await tick();
+    const view = f.views.findLast((entry) => entry.transcriptionWarning);
+    NodeAssert.equal(view?.transcriptionWarning, true, "the warning reaches the surfaces");
+    NodeAssert.equal(view?.recording, false, "and the state itself says the recording stopped");
+    await f.desktop.dispose();
+  },
+);

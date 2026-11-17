@@ -76,6 +76,20 @@ export const make = Effect.gen(function* () {
     const linux =
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
 
+    if (platform === "darwin") {
+      // The pinned Electron 44 defaults to CoreAudio Tap, whose separate audio
+      // grant does not match our Screen & System Audio permission panel. Use
+      // ScreenCaptureKit for loopback too; preserve all operator feature flags.
+      // https://github.com/electron/electron/blob/v44.10.0/docs/api/desktop-capturer.md
+      const disabled = new Set(
+        (readCommandLineSwitchValue(Electron.app.commandLine, "disable-features") ?? "")
+          .split(",")
+          .filter(Boolean),
+      );
+      disabled.add("MacCatapLoopbackAudioForScreenShare");
+      Electron.app.commandLine.appendSwitch("disable-features", [...disabled].join(","));
+    }
+
     if (linux !== null) {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
@@ -187,8 +201,4 @@ export const make = Effect.gen(function* () {
   });
 }).pipe(Effect.withSpan("desktop.electron.configureBeforeReady"));
 
-// Complete scheme privileges and switches before later layers can observe app readiness.
-export const layer = Layer.mergeAll(
-  ElectronProtocol.layerSchemePrivileges,
-  Layer.effect(DesktopPreReadyElectronOptions, make),
-);
+export const layer = Layer.effect(DesktopPreReadyElectronOptions, make);

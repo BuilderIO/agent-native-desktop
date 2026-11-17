@@ -3773,6 +3773,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
+      // Per-app chats: the app this thread was started from, when it came from that app's pane or
+      // chat button. Absent stays absent, so a plain chat is never claimed by an app.
+      ...(command.originApp === undefined || command.originApp === null
+        ? {}
+        : { originApp: command.originApp }),
       id: command.threadId,
       projectId: command.projectId,
       title: command.title,

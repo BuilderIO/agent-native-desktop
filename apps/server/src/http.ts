@@ -1,3 +1,5 @@
+import { DESKTOP_UPDATE_IDLE_PATH } from "@t3tools/contracts";
+import * as DesktopUpdateSafety from "./desktopUpdate/DesktopUpdateSafety.ts";
 import * as Mime from "effect/http/Mime";
 import {
   AuthOrchestrationOperateScope,
@@ -51,7 +53,7 @@ import { WEBHOOK_ROUTE_PREFIX } from "./scheduledTasks/ScheduledTaskService.ts";
 import {
   browserApiCorsAllowedHeaders,
   browserApiCorsAllowedMethods,
-  DESKTOP_RENDERER_ORIGINS,
+  resolveBrowserApiCorsOptions,
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -257,14 +259,12 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
-    // Credentialed dev requests need explicit Vite/Electron origins; packaged desktop uses the default wildcard.
+    // The desktop renderer is always a cross-origin client (it runs on an app scheme) and its session
+    // is cookie-based, so it needs an explicit origin allowlist with credentials in packaged builds
+    // too. A wildcard allowlist makes the browser reject the credentialed response, which left the
+    // packaged app permanently "Environment disconnected".
     return HttpRouter.cors({
-      ...(devOrigin
-        ? {
-            allowedOrigins: [devOrigin, ...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
-            credentials: true,
-          }
-        : {}),
+      ...resolveBrowserApiCorsOptions({ devOrigin, devAllowedOrigins: config.devAllowedOrigins }),
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
@@ -324,6 +324,40 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
       }, traceRelayRequest),
     );
   }),
+);
+
+const desktopUpdateIdleRoute = (method: "POST" | "DELETE") =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const safety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+      return HttpRouter.add(
+        method,
+        DESKTOP_UPDATE_IDLE_PATH,
+        Effect.gen(function* () {
+          yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+          const config = yield* ServerConfig.ServerConfig;
+          if (config.mode !== "desktop") return HttpServerResponse.empty({ status: 404 });
+
+          if (method === "DELETE") {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            yield* safety.cancel(request.headers["x-t3-update-token"] ?? "");
+            return HttpServerResponse.empty({ status: 204 });
+          }
+          return HttpServerResponse.jsonUnsafe({ token: yield* safety.prepare });
+        }).pipe(
+          Effect.catchTags({
+            EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+            EnvironmentInternalError: HttpServerRespondable.toResponse,
+            EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+          }),
+        ),
+      );
+    }),
+  );
+
+export const layerDesktopUpdateIdleRoute = Layer.merge(
+  desktopUpdateIdleRoute("POST"),
+  desktopUpdateIdleRoute("DELETE"),
 );
 
 class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceRecordsError>()(

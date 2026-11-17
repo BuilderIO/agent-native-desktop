@@ -10,9 +10,5 @@
   <string>Capture your microphone when you start a recording.</string>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Capture system audio when you start a meeting recording.</string>
-  <key>NSCalendarsUsageDescription</key>
-  <string>Agent-Native reads your calendar to show upcoming meetings.</string>
-  <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>Agent-Native reads your calendar to show upcoming meetings.</string>
 </dict>
 </plist>

@@ -29,10 +29,9 @@ function project(id: string): Project {
 
 describe("new thread commands", () => {
   it.each([
-    { mode: "normal", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 1, command: "chat.new", picker: false },
+    { mode: "normal", count: 2, command: "chat.newLocal", picker: false },
     { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
+    { mode: "boring", count: 1, command: "chat.newLocal", picker: false },
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -51,14 +50,14 @@ describe("new thread commands", () => {
     const router = { state: { matches: [] } } as unknown as AnyRouter;
     using stack = new DisposableStack();
     stack.defer(installChatRouteCommands(router));
-    const commands = register.mock.calls[0]![0];
+    const commands = Object.assign({}, ...register.mock.calls.map((call) => call[0]));
     const event = {
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
     } as unknown as KeyboardEvent;
 
     storedProject.mockReturnValue("local:idle");
-    commands[scenario.command]!(event);
+    commands[scenario.command](event);
 
     if (scenario.picker) {
       expect(openPicker).toHaveBeenCalledWith({ open: "new-thread-in" });
@@ -71,5 +70,37 @@ describe("new thread commands", () => {
         projectId: scenario.count === 1 ? "active" : "idle",
       });
     }
+  });
+});
+
+describe("chat.new", () => {
+  // The fork binds chat.new to a plain chat (not the upstream new-thread project picker).
+  it("starts a new chat without opening the project picker", () => {
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
+    using _projects = vi
+      .spyOn(entities, "readProjects")
+      .mockReturnValue([project("active"), project("idle")]);
+    using _ready = vi
+      .spyOn(projectsState, "defaultProjectFallbackReadyAtom")
+      .mockReturnValue(Atom.make(true));
+    using _stored = vi.spyOn(storage, "getLocalStorageItem").mockReturnValue("local:active");
+    using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    using startChat = vi.spyOn(threadActions, "startNewChatFromContext").mockResolvedValue();
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = { state: { matches: [] } } as unknown as AnyRouter;
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    const commands = Object.assign({}, ...register.mock.calls.map((call) => call[0]));
+    const event = {
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as KeyboardEvent;
+
+    commands["chat.new"](event);
+
+    expect(startChat).toHaveBeenCalledOnce();
+    expect(openPicker).not.toHaveBeenCalled();
   });
 });

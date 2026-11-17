@@ -1,0 +1,151 @@
+import { appAuthOrigin } from "@agent-native/shell/authPolicy";
+import type { Session } from "electron";
+import type { ShellAppEntry } from "@agent-native/shell/appProfile";
+import type { NativeCookieFetch } from "./NativeCookieFetch.ts";
+
+export type NativeCookieFetchFactory = (session: Session, origin: string) => NativeCookieFetch;
+
+export interface NativeAppRouteOptions {
+  createCookieFetch?: NativeCookieFetchFactory;
+}
+
+export function createNativeAppRoutes(
+  entries: readonly ShellAppEntry[],
+  options: NativeAppRouteOptions = {},
+) {
+  const adapters = new WeakMap<Session, Map<string, Session>>();
+  const brokers = new Map<Session, Map<string, NativeCookieFetch>>();
+  let disposed = false;
+  const brokerFor = (raw: Session, origin: string): NativeCookieFetch | undefined => {
+    if (!options.createCookieFetch) return undefined;
+    let known = brokers.get(raw);
+    if (!known) brokers.set(raw, (known = new Map()));
+    const existing = known.get(origin);
+    if (existing) return existing;
+    const created = options.createCookieFetch(raw, origin);
+    known.set(origin, created);
+    return created;
+  };
+  const legacyOrigin = (entry: ShellAppEntry) => `https://beta.${entry.catalogId}.agent-native.com`;
+  const normalized = (url: string) => url.replace(/\/$/, "");
+  const appUrl = (appId: string): string => {
+    const entry = entries.find((candidate) => candidate.appId === appId);
+    if (!entry) throw new Error("Unknown native app");
+    return entry.url;
+  };
+  const entryFor = (address: string) =>
+    entries.find(
+      (entry) => normalized(entry.url) === normalized(address) || legacyOrigin(entry) === address,
+    );
+  const under = (url: URL, entry: ShellAppEntry) => {
+    const base = new URL(entry.url);
+    const prefix = base.pathname.replace(/\/$/, "");
+    return (
+      url.origin === base.origin &&
+      (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
+    );
+  };
+  const routeTo = (url: URL, entry: ShellAppEntry): URL => {
+    if (url.username || url.password) throw new Error("Invalid native app URL");
+    const base = new URL(entry.url);
+    if (url.origin !== base.origin && url.origin !== legacyOrigin(entry))
+      throw new Error("Native app request crossed its origin");
+    if (under(url, entry)) return new URL(url.href);
+    if (entries.some((candidate) => candidate !== entry && under(url, candidate)))
+      throw new Error("Native app request crossed its app path");
+    const result = new URL(url.href);
+    result.protocol = base.protocol;
+    result.host = base.host;
+    result.pathname = `${base.pathname.replace(/\/$/, "")}${url.pathname}`;
+    return result;
+  };
+  const route = (url: URL, appId?: string): URL => {
+    const entry = appId
+      ? entries.find((candidate) => candidate.appId === appId)
+      : (entries.find((candidate) => under(url, candidate)) ?? entryFor(url.origin));
+    if (!entry) throw new Error("Unknown native app origin");
+    return routeTo(url, entry);
+  };
+  const matches = (url: string, origin: string): boolean => {
+    const entry = entryFor(origin);
+    if (!entry) return false;
+    try {
+      const target = new URL(url);
+      const base = new URL(entry.url);
+      const prefix = base.pathname.replace(/\/$/, "");
+      return (
+        target.origin === base.origin &&
+        !target.username &&
+        !target.password &&
+        (target.pathname === prefix || target.pathname.startsWith(`${prefix}/`))
+      );
+    } catch {
+      return false;
+    }
+  };
+  const dispose = () => {
+    disposed = true;
+    for (const known of brokers.values()) for (const broker of known.values()) broker.dispose();
+    brokers.clear();
+  };
+  return {
+    dispose,
+    entryFor,
+    appUrl,
+    activationOnly: (appId: string, target: URL) =>
+      normalized(target.href) === normalized(appUrl(appId)),
+    route,
+    matches,
+    ownsGuest(url: string, origin: string, session: object): boolean {
+      const entry = entryFor(origin);
+      return (
+        !!entry && appAuthOrigin(session) === new URL(entry.url).origin && matches(url, origin)
+      );
+    },
+    originForProfile: (profile: string) => {
+      const entry = entries.find((candidate) => candidate.profileId === profile);
+      return entry?.url;
+    },
+    session(raw: Session, origin: string): Session {
+      let known = adapters.get(raw);
+      if (!known) adapters.set(raw, (known = new Map()));
+      const existing = known.get(origin);
+      if (existing) return existing;
+      const scopedUrl = (url: string) => {
+        const parsed = new URL(url);
+        const entry = entryFor(origin);
+        if (!entry) throw new Error("Unknown native app origin");
+        return routeTo(parsed, entry).href;
+      };
+      const cookies = new Proxy(raw.cookies, {
+        get(target, key) {
+          if (key === "set" || key === "remove")
+            return () => {
+              throw new Error("Native app cookie writes are unsupported");
+            };
+          if (key === "get")
+            return (filter: Electron.CookiesGetFilter) =>
+              target.get(filter.url ? { ...filter, url: scopedUrl(filter.url) } : filter);
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const adapter = new Proxy(raw, {
+        get(target, key) {
+          if (key === "fetch")
+            return (url: string, init?: RequestInit) => {
+              const scoped = scopedUrl(url);
+              if (disposed) return Promise.reject(new Error("Native app routes are closed"));
+              const broker = brokerFor(raw, origin);
+              return broker ? broker.fetch(scoped, init) : target.fetch(scoped, init);
+            };
+          if (key === "cookies") return cookies;
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      known.set(origin, adapter);
+      return adapter;
+    },
+  };
+}

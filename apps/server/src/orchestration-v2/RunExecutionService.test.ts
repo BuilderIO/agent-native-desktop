@@ -1,3 +1,4 @@
+import * as AgentNativeApps from "../agentNativeApps/AgentNativeApps.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -963,6 +964,7 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
     });
 
     const input = yield* Deferred.await(started);
+    assert.equal(input.workspaceApps, "connected app guide");
     assert.deepEqual(input.appContext, [
       { key: "mcp_app_turn-item_provider_codex_native-item_call-1", text: "2 overdue" },
     ]);
@@ -972,6 +974,18 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
         Layer.provide(
           Layer.mergeAll(
             PreviewAgentActivity.layer,
+            Layer.mock(AgentNativeApps.AgentNativeApps)({
+              list: () => [],
+              find: () => undefined,
+              markRead: () => false,
+              trackHeld: () => false,
+              runtimeContext: (scope) =>
+                Effect.succeed(
+                  scope === "thread:run-execution-app-context"
+                    ? "connected app guide"
+                    : "wrong thread",
+                ),
+            }),
             Layer.mock(McpAppModelContext.McpAppModelContext)({
               forThread: () =>
                 Effect.succeed([

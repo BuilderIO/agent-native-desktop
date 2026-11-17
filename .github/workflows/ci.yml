@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+      # Team PRs target team-dmg, not main, and for a pull_request GitHub runs the workflow from the BASE branch. This file asks for Blacksmith runners
+      # (blacksmith-2/4/8vcpu-ubuntu-2404, blacksmith-6vcpu-macos-26) that this repository does not have: with it enabled, all ten of its jobs sat queued
+      # for over an hour on 11-12 PR #363. The repository's required PR check is therefore .github/workflows/pr-required.yml (typecheck on
+      # ubuntu-latest), and this workflow stays disabled until a runner provider is actually configured. The push filter is kept accurate for that day.
+      - team-dmg
 
 permissions:
   contents: read
@@ -102,7 +107,11 @@ jobs:
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
-        run: vp run knip:check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          vp run knip:check:files
+          vp run knip:check:exports
 
       - name: Check generated GitHub GraphQL operations
         run: vp run --filter @t3tools/source-control-github generate --check
@@ -110,8 +119,20 @@ jobs:
       - name: Check generated Expo GraphQL operations
         run: vp run --filter t3 generate --check
 
+      # The bundle guard only ever sees the asar, and the deploy configs are not in it: they are Vercel project
+      # configs whose host routes and redirects decide what a deploy would publish. Both named another project's
+      # production hosts until 11/6, so they are scanned here as source, with the same guard and the same rules.
+      - name: Check deploy configs for another project's hosts
+        run: node scripts/brand-url-guard.mjs apps/web/vercel.ts apps/marketing/vercel.ts
+
       - name: Check
         run: vp check
+
+      # agent-native/native's tests were run by nothing: the package script listed 2 of its 65 test files
+      # (local/*.test.ts, audio/*.test.ts) and no CI job ran either kind, so voice setup, meetings surfaces, the calendar
+      # tray, clips, permissions and the computer bridge tests could all break without anything going red.
+      - name: Test agent-native native package
+        run: vp run --filter @agent-native/native test
 
   build:
     permissions:
@@ -200,6 +221,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      - name: Verify isolated desktop smoke debugging
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
+        run: node --experimental-strip-types --test agent-native/proof/boot.test.ts agent-native/proof/qaCdp.test.ts
+
       # The release launch check, run unpackaged against the same old-state fixture, for
       # startup and sidebar changes. Packaging and signing stay release-only.
       - name: Open the seeded thread in the built desktop app
@@ -212,7 +237,7 @@ jobs:
             --artifacts-dir "$RUNNER_TEMP/desktop-launch-check"
 
       - name: Upload desktop launch check
-        if: ${{ failure() && steps.desktop_launch.outcome == 'failure' }}
+        if: ${{ always() && (steps.desktop_launch.outcome == 'success' || steps.desktop_launch.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-launch-check
@@ -412,7 +437,29 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          DEBUG: vitest:browser:playwright,vite:deps
+        run: |
+          diagnostics="$RUNNER_TEMP/web-test-resources.log"
+          (
+            while :; do
+              date -u '+%Y-%m-%dT%H:%M:%SZ'
+              for file in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; do
+                if [ -r "$file" ]; then printf '%s\n' "$file"; cat "$file"; fi
+              done
+              df -h "$RUNNER_TEMP"
+              ps -eo pid,ppid,rss,vsz,comm | awk 'NR == 1 || /chrome|chromium|node|vp/'
+              sleep 10
+            done
+          ) > "$diagnostics" 2>&1 &
+          monitor_pid=$!
+          set +e
+          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          result=$?
+          kill "$monitor_pid" 2>/dev/null
+          wait "$monitor_pid" 2>/dev/null
+          if [ "$result" -ne 0 ]; then cat "$diagnostics"; fi
+          exit "$result"
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of

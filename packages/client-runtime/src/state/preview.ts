@@ -21,6 +21,16 @@ export function createPreviewEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.threadId]),
   };
   return {
+    workspaceAppRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:preview:workspace-app-requests",
+      tag: WS_METHODS.workspaceAppHostSubscribe,
+      idleTtlMs: 0,
+      transform: (stream) => stream.pipe(Stream.rechunk(1)),
+    }),
+    workspaceAppRespond: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:workspace-app-respond",
+      tag: WS_METHODS.workspaceAppHostRespond,
+    }),
     list: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:preview:list",
       tag: WS_METHODS.previewList,

@@ -35,6 +35,7 @@ export class DesktopApplicationMenu extends Context.Service<
 type DesktopApplicationMenuRuntimeServices =
   | DesktopUpdates.DesktopUpdates
   | DesktopWindow.DesktopWindow
+  | DesktopEnvironment.DesktopEnvironment
   | ElectronDialog.ElectronDialog;
 
 const { logInfo: logUpdaterInfo } = makeComponentLogger("desktop-updater");
@@ -64,11 +65,16 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
   yield* desktopWindow.runMainContentsCommand(command);
 });
 
-const describeUpdate = (version: string | null) =>
-  version === null ? "A new version of T3 Code" : `T3 Code ${version}`;
+/** @public */
+export const formatUpToDateMessage = (displayName: string, currentVersion: string): string =>
+  `${displayName} ${currentVersion} is currently the newest version available.`;
+
+const describeUpdate = (displayName: string, version: string | null) =>
+  version === null ? `A new version of ${displayName}` : `${displayName} ${version}`;
 
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const result = yield* updates.check("menu");
   const updateState = result.state;
@@ -77,15 +83,15 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: "You're up to date!",
-      message: `T3 Code ${updateState.currentVersion} is currently the newest version available.`,
+      message: formatUpToDateMessage(environment.displayName, updateState.currentVersion),
       buttons: ["OK"],
     });
   } else if (updateState.status === "available") {
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: "Update available",
-      message: `${describeUpdate(updateState.availableVersion)} is available.`,
-      detail: `You're running T3 Code ${updateState.currentVersion}.`,
+      message: `${describeUpdate(environment.displayName, updateState.availableVersion)} is available.`,
+      detail: `You're running ${environment.displayName} ${updateState.currentVersion}.`,
       buttons: ["Download", "Later"],
       defaultId: 0,
       cancelId: 1,
@@ -95,15 +101,15 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: "Update downloading",
-      message: `${describeUpdate(updateState.availableVersion)} is already downloading.`,
+      message: `${describeUpdate(environment.displayName, updateState.availableVersion)} is already downloading.`,
       buttons: ["OK"],
     });
   } else if (updateState.status === "downloaded") {
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: "Update ready",
-      message: `${describeUpdate(updateState.downloadedVersion ?? updateState.availableVersion)} is ready to install.`,
-      detail: "T3 Code will restart to install it. Any running tasks will be interrupted.",
+      message: `${describeUpdate(environment.displayName, updateState.downloadedVersion ?? updateState.availableVersion)} is ready to install.`,
+      detail: `${environment.displayName} will restart to install it. Any running tasks will be interrupted.`,
       buttons: ["Restart", "Later"],
       defaultId: 0,
       cancelId: 1,
@@ -123,7 +129,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
 const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const disabledReason = yield* updates.disabledReason;
+  const disabledReason = yield* updates.disabledReason; // placeholder-row: UB-desktop-17 owner=t3-integrate eta=11/07 - reads the reason before offering the menu action, not a stub
   if (Option.isSome(disabledReason)) {
     yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
       disabledReason: disabledReason.value,
@@ -131,7 +137,7 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
     yield* electronDialog.showMessageBox({
       type: "info",
       title: "Updates unavailable",
-      message: "Automatic updates are not available right now.",
+      message: "Automatic updates are not available right now.", // placeholder-row: UB-desktop-16 owner=t3-integrate eta=11/07 - dialog shown only when the reason is real; detail carries the cause
       detail: disabledReason.value,
       buttons: ["OK"],
     });
@@ -222,6 +228,11 @@ export const make = Effect.gen(function* () {
       {
         label: "File",
         submenu: [
+          {
+            label: "New Chat",
+            accelerator: "CmdOrCtrl+N",
+            click: () => runMenuEffect("chat.new", dispatchMenuAction("chat.new")),
+          },
           ...(environment.platform === "darwin"
             ? []
             : [

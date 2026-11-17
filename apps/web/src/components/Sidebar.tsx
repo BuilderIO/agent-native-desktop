@@ -1,4 +1,10 @@
-import { AppCatalog, useWorkspaceAppEntries, openWorkspaceApp } from "@agent-native/shell";
+import {
+  AppCatalog,
+  shellAppKey,
+  useWorkspaceApp,
+  useWorkspaceAppEntries,
+  openWorkspaceApp,
+} from "@agent-native/shell";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -62,14 +68,7 @@ import {
 } from "@t3tools/contracts";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  FolderIcon,
-  ListFilterIcon,
-  PlusIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -261,6 +260,7 @@ import {
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { revealWorkspaceAppChat } from "@agent-native/shell";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
@@ -1064,6 +1064,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
   const workspaceAppEntries = useWorkspaceAppEntries();
+  const selectedWorkspaceApp = useWorkspaceApp();
+  // The app whose pane is open, used to tie a new thread to it (per-app chats).
+  const openWorkspaceAppKey = selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null;
   const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -1448,6 +1451,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       clearSelection();
     }
     setSelectionAnchor(scopedThreadKey(threadRef));
+    // Opening a chat has to show it: with an app full-page and the chat closed, selecting a thread
+    // used to change only the route, so the app kept the width and the chat was never visible - the
+    // "cannot navigate to my project while on other apps" report (QA-zero row 53). Mobile has its
+    // own drawer, so it is left alone.
+    if (!isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1481,6 +1489,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
+    if (!isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -2943,6 +2952,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeDraftThread: newThreadContext.activeDraftThread,
         activeThread: newThreadContext.activeThread ?? undefined,
         defaultProjectRef: newThreadContext.defaultProjectRef,
+        // Per-app chats: a thread started beside an app belongs to that app (Steve 11/4).
+        originApp: openWorkspaceAppKey,
         handleNewThread,
       }).then((started) => {
         if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -3287,18 +3298,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             0 &&
           (settledCount === 0 || scopedProjectGroups.length > 0) ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
-                <>
-                  <span>No projects yet</span>
-                  <button
-                    type="button"
-                    onClick={openAddProjectCommandPalette}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <PlusIcon className="-mx-0.5 size-3" />
-                    Add project
-                  </button>
-                </>
+              {projects.every((project) =>
+                isScratchProject(
+                  project,
+                  serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot,
+                ),
+              ) ? (
+                "No chats"
               ) : scopedProjectGroups.length > 0 ? (
                 <>
                   <span>
@@ -3363,15 +3369,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
-                        const isCard =
-                          section === "active" || section === "pinned" || section === "working";
                         const rowVariant = folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                          : "slim";
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3659,7 +3661,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </TooltipProvider>
           ) : null}
         </SidebarGroup>
-        <AppCatalog entries={shellAppEntries} onOpen={openWorkspaceApp} />
+        {/* Full width now, as the sidebar list does, but never rewriting the layout the person saved for
+            their next launch: the chat column they left closed must stay closed, and a click here must not decide it. */}
+        <AppCatalog
+          entries={shellAppEntries}
+          onOpen={(entry) => void openWorkspaceApp(entry, "fullPage", { persist: false })}
+          selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
+        />
       </SidebarContent>
       <SidebarChromeFooter />
     </SidebarFolderDrop>

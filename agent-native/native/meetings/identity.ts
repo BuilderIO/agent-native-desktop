@@ -6,6 +6,18 @@ export class MeetingIdentityRevokedError extends Error {
     this.name = "MeetingIdentityRevokedError";
   }
 }
+/**
+ * A refused request (401/403) is not proof the account went away: the session can be rate-limited or
+ * an edge can refuse one request while the person is still there. It stays a revocation in type, so
+ * callers that treat every revocation alike keep working, but a recording retries it instead of
+ * throwing the call away (see flow.ts).
+ */
+export class MeetingIdentityRefusedError extends MeetingIdentityRevokedError {
+  constructor() {
+    super();
+    this.name = "MeetingIdentityRefusedError";
+  }
+}
 export class MeetingIdentityUnavailableError extends Error {
   constructor() {
     super("Meeting identity unavailable");
@@ -26,7 +38,7 @@ export async function readMeetingIdentity(
       ...(signal ? { signal } : {}),
     });
     if (signal?.aborted) throw new MeetingIdentityRevokedError();
-    if (response.status === 401 || response.status === 403) throw new MeetingIdentityRevokedError();
+    if (response.status === 401 || response.status === 403) throw new MeetingIdentityRefusedError();
     if (!response.ok) throw new MeetingIdentityUnavailableError();
     const raw: unknown = await response.json();
     if (signal?.aborted) throw new MeetingIdentityRevokedError();
@@ -38,6 +50,9 @@ export async function readMeetingIdentity(
     if (typeof value.email !== "string") throw new MeetingIdentityUnavailableError();
     return JSON.stringify([value.userId ?? value.authUserId ?? value.email, value.orgId ?? null]);
   } catch (error) {
+    // Keep a refusal distinguishable: a recording retries it, while a changed owner or a sign-out
+    // still ends the recording at once.
+    if (error instanceof MeetingIdentityRefusedError) throw error;
     if (signal?.aborted || error instanceof MeetingIdentityRevokedError)
       throw new MeetingIdentityRevokedError();
     throw new MeetingIdentityUnavailableError();

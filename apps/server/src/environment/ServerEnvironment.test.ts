@@ -147,12 +147,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
                   mode: "desktop",
                   desktopTelemetryControlFd: 5,
                   desktopAppUpdate,
+                  desktopAppVersion: "0.2.531",
+                  desktopAppBuiltAt: "2026-11-15T16:12:00.000Z",
                 }),
               ),
             ),
           ),
           Effect.provideService(HostProcess.Environment, {}),
         );
+        expect(descriptor.serverVersion).toBe("0.2.531");
+        expect(descriptor.serverBuildTime).toBe("2026-11-15T16:12:00.000Z");
         const capabilities = descriptor.capabilities;
         expect({
           serverSelfUpdate: capabilities.serverSelfUpdate,

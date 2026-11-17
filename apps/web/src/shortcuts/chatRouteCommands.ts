@@ -4,22 +4,20 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { dispatchCommandPalette } from "../commandPaletteStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
-import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
 import {
   createNewThreadHandler,
   readLastUsedProjectKey,
   resolveDefaultProjectRef,
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
-import { getClientSettings } from "../hooks/useSettings";
-import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
+import { startNewChatFromContext, startNewThreadFromContext } from "../lib/chatThreadActions";
+import { revealPlainChat, toggleChatBesideApp } from "../lib/revealChatPane";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
@@ -29,7 +27,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
-import { type CommandHandler, registerCommands } from "./dispatcher";
+import { type CommandHandler, registerCommands, registerMenuAction } from "./dispatcher";
 
 const CHAT_ROUTE_ID = "/_chat";
 
@@ -85,15 +83,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       handleNewThread,
     };
   };
-  // Grouped like the sidebar, so the shortcut and the New thread button agree.
-  const readProjectGroups = () =>
-    buildSidebarProjectSnapshots({
-      projects: readProjects(),
-      groupScratchProjects: true,
-      settings: selectProjectGroupingSettings(getClientSettings()),
-      primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
-      resolveEnvironmentLabel: () => null,
-    });
   const canOperatePreview = (environmentId: EnvironmentId) =>
     readEnvironmentScope(environmentId, AuthPreviewOperateScope);
 
@@ -110,6 +99,15 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
+  const startNewChat = () => {
+    dispatchCommandPalette({ _tag: "SetOpen", open: false });
+    void startNewChatFromContext(readThreadContext(), async () => {
+      revealPlainChat();
+      const environmentId = scratch.scratchEnvironmentId(null);
+      if (environmentId !== null) await scratch.startScratchThread(environmentId, { fresh: true });
+    });
+  };
+
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
@@ -118,8 +116,35 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       if (threadRef && canOperatePreview(threadRef.environmentId)) dispatchPreviewAction(action);
     };
 
-  return registerCommands(
+  const chatRouteShowing = () =>
+    router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
+    !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
+    !isCommandPaletteOpen();
+  // A key pressed inside an app page never reaches this window; desktop forwards it as a menu action.
+  const unregisterAppChatMenuAction = registerMenuAction("workspaceApp.toggleChat", () => {
+    if (chatRouteShowing()) toggleChatBesideApp();
+  });
+
+  const unregisterNewChatMenuAction = registerMenuAction("chat.new", startNewChat);
+  const unregisterNewChat = registerCommands(
     {
+      "chat.new": (event) => {
+        claim(event);
+        if (!event.repeat) startNewChat();
+      },
+    },
+    {
+      capture: true,
+      when: () => router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID),
+    },
+  );
+
+  const unregisterCommands = registerCommands(
+    {
+      "workspaceApp.toggleChat": (event) => {
+        if (!toggleChatBesideApp()) return false;
+        claim(event);
+      },
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
@@ -129,21 +154,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         if (environmentId === null) return;
         claim(event);
         void scratch.startScratchThread(environmentId);
-      },
-      "chat.new": (event) => {
-        const groups = readProjectGroups();
-        if (
-          !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
-            groups.length,
-          )
-        ) {
-          claim(event);
-          openCommandPalette({ open: "new-thread-in" });
-          return;
-        }
-        startNewLocal(event);
       },
       "preview.toggle": (event) => {
         claim(event);
@@ -156,7 +166,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
             stackedThreadToast({
               type: "info",
               title: "Preview is desktop-only",
-              description: "Open T3 Code in the desktop app to use the in-app preview.",
+              description: "Open Agent-Native in the desktop app to use the in-app preview.",
             }),
           );
           return;
@@ -171,10 +181,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.find": previewCommand("find"),
     },
     {
-      when: () =>
-        router.state.matches.some((match) => match.routeId === CHAT_ROUTE_ID) &&
-        !router.state.matches.some((match) => isAppModalPage(match.pathname)) &&
-        !isCommandPaletteOpen(),
+      when: chatRouteShowing,
       context: () => {
         const threadRef = readRouteThreadRef();
         return {
@@ -196,4 +203,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       },
     },
   );
+  return () => {
+    unregisterCommands();
+    unregisterNewChat();
+    unregisterNewChatMenuAction();
+    unregisterAppChatMenuAction();
+  };
 }

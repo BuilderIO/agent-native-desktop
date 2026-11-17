@@ -1,3 +1,4 @@
+import { routeWorkspaceAppIntent } from "@agent-native/shell";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -86,6 +87,7 @@ import {
   ensureInlineContextReferences,
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
+import { appViewContextForSend } from "../../lib/appViewContext";
 import {
   buildMessageContext,
   previewAnnotationContextReference,
@@ -383,6 +385,7 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
+    source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -528,7 +531,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setComposerDraftPrompt(composerDraftTarget, "");
         composerRef.current?.resetCursorState();
       }
-      return;
+      return started;
     }
     if (answeringQuestion) {
       if (directAnnotation) {
@@ -765,8 +768,13 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
+    const routedView =
+      source === "composer" && submissionIntent === "foreground" && !directAnnotation
+        ? routeWorkspaceAppIntent(promptForSend, environmentId)
+        : null;
+    const appView = appViewContextForSend(promptForSend, routedView);
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -821,6 +829,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        appViews: appView ? [appView.record] : [],
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
@@ -1038,7 +1047,7 @@ export function useComposerSend(input: ComposerSendInput) {
           clearComposerDraftContent(composerDraftTarget);
           composerRef.current?.resetCursorState();
         }
-        return;
+        return sent;
       }
       const declined =
         !changedBeforeDecline &&
@@ -1257,6 +1266,10 @@ export function useComposerSend(input: ComposerSendInput) {
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
+                      // Per-app chats: the draft recorded the app it was started beside.
+                      ...(draftThread?.originApp == null
+                        ? {}
+                        : { originApp: draftThread.originApp }),
                     },
                   }
                 : {}),
@@ -1484,6 +1497,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       if (!sendQueuesBehindSetup) resetLocalDispatch();
     }
+    return turnStartSucceeded;
   };
 
   const onSendLatest = useStableCallback(onSend);

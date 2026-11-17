@@ -5,6 +5,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./audio": "./audio/owner.ts",
+    "./local": "./local/client.ts",
+    "./local-host": "./local/host.ts",
     "./server": "./server.ts",
     "./voice": "./dictation/index.ts",
     "./calendar": "./calendar/session.ts",
@@ -16,12 +19,23 @@
     "./overlay": "./overlay/status.ts",
     "./meeting-desktop": "./meetings/desktop.ts",
     "./meeting-surfaces": "./meetings/surfaces.ts",
-    "./meeting-desktop-electron": "./meetings/electron.ts"
+    "./meeting-desktop-electron": "./meetings/electron.ts",
+    "./widgets": "./widgets/enabled.ts",
+    "./meeting-surface-styles": "./meetings/surface-styles.ts"
   },
   "scripts": {
-    "build:voice": "node dictation/local-helper/build.ts"
+    "build:voice": "node dictation/local-helper/build.ts",
+    "test": "node scripts/run-node-tests.mjs"
+  },
+  "dependencies": {
+    "@agent-native/workspaces": "workspace:*",
+    "@tabler/icons-react": "3.50.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:"
   }
 }

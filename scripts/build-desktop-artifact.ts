@@ -2,6 +2,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Node's typed junction API avoids Windows symlink privileges while keeping the probe isolated.
 
 import { syncDesktopWebClient } from "./lib/desktop-web-client.ts";
+import * as DateTime from "effect/DateTime";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
@@ -45,6 +46,11 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
+import {
+  BUILDER_RUNTIME_EXTRA_RESOURCE,
+  BUILDER_RUNTIME_PROD_RESOURCE_PATH,
+  stageBuilderRuntime,
+} from "./lib/builder-runtime.ts";
 import { configureAdHocSigningEnvironment } from "./lib/local-mac-signing.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
@@ -981,6 +987,7 @@ interface StagePackageJson {
   readonly version: string;
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
+  readonly t3codeBuiltAt: string;
   readonly t3codeWebAuthn?: MacWebAuthnEntitlements;
   readonly private: true;
   readonly packageManager: string;
@@ -1015,6 +1022,9 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
+  // The bundled agent runtime ships as its own external resource; it never belongs in app.asar.
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}`,
+  `!${BUILDER_RUNTIME_PROD_RESOURCE_PATH}/**/*`,
   "!apps/desktop/gnome-extension",
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
@@ -1800,25 +1810,51 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   } satisfies ResolvedBuildOptions;
 });
 
-const runCommand = Effect.fn("runCommand")(function* (
+export const runCommand = Effect.fn("runCommand")(function* (
   command: ChildProcess.Command,
   options: {
     readonly label: string;
     readonly verbose: boolean;
+    readonly retryNetworkFailures?: boolean;
   },
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* commandSpawner.spawn(command);
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      collectCommandStream(child.stdout, process.stdout, options.verbose),
-      collectCommandStream(child.stderr, process.stderr, options.verbose),
-      child.exitCode.pipe(Effect.map(Number)),
-    ],
-    { concurrency: "unbounded" },
-  );
-
-  if (exitCode !== 0) {
+  const maxAttempts = options.retryNetworkFailures ? 3 : 1;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // Release each finished child before starting the next attempt.
+    const [stdout, stderr, exitCode] = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* commandSpawner.spawn(command);
+        return yield* Effect.all(
+          [
+            collectCommandStream(child.stdout, process.stdout, options.verbose),
+            collectCommandStream(child.stderr, process.stderr, options.verbose),
+            child.exitCode.pipe(Effect.map(Number)),
+          ],
+          { concurrency: "unbounded" },
+        );
+      }),
+    );
+    if (exitCode === 0) return;
+    const output = `${stdout}\n${stderr}`;
+    // Denials and certificate failures are never transient, even if an earlier
+    // download in the same command logged a retryable transport error.
+    const permanent =
+      /(?:Response code\s+|HTTP(?:Error)?[: /]*|status(?: code)?[=: ]+)(?:401|403|409)\b|approval required|needs[_ -]approval|permission denied|access denied|action refused|certificate|CERT_|ERR_TLS_CERT/i.test(
+        output,
+      );
+    const transient =
+      /Response code (?:502|503|504)\b|(?:read|write|connect) E(?:CONNRESET|TIMEDOUT)\b|socket hang up|Client network socket disconnected before secure TLS connection was established/i.test(
+        output,
+      );
+    if (attempt < maxAttempts && !permanent && transient) {
+      const delayMs = 2_000 * attempt;
+      yield* Effect.logWarning(
+        `[desktop-artifact] Packaging network fetch failed (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+      );
+      yield* Effect.sleep(delayMs);
+      continue;
+    }
     return yield* new BuildCommandFailedError({
       command: options.label,
       exitCode,
@@ -2801,6 +2837,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: backgroundProof ? "com.agentnative.nativeproof" : "com.agentnative.app",
+    copyright: "Builder.io",
     productName: "Agent-Native",
     extraMetadata: { productName: "Agent-Native" },
     artifactName: "Agent-Native-${version}-${arch}.${ext}",
@@ -2829,6 +2866,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? [
             { from: "apps/desktop/prod-resources/native", to: "native" },
             { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
+            BUILDER_RUNTIME_EXTRA_RESOURCE,
           ]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
@@ -2840,7 +2878,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && !signed) buildConfig.forceCodeSigning = false;
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
-  buildConfig.publish = null;
+  // Only an explicit T3CODE_DESKTOP_UPDATE_REPOSITORY gets a feed: it writes app-update.yml and latest-mac.yml, so the app
+  // can update itself. The GITHUB_REPOSITORY fallback would point installs at a repository users may not be able to read.
+  const explicitUpdateRepository = yield* Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(
+    Config.option,
+  );
+  buildConfig.publish = Option.isSome(explicitUpdateRepository)
+    ? ((yield* resolveGitHubPublishConfig(updateChannel)) ?? null)
+    : null;
 
   if (platform === "mac") {
     const path = yield* Path.Path;
@@ -2863,14 +2908,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "Commands you run in Agent-Native may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
           "Agent-Native captures the active window when you use the window capture shortcut.",
+        NSAudioCaptureUsageDescription:
+          "Agent-Native records system audio when you enable Record system audio for a screen recording.",
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
           "Agent-Native records your microphone when you start dictation or a meeting recording.",
-        NSCalendarsUsageDescription:
-          "Agent-Native reads your calendar when you enable upcoming meeting features.",
-        NSCalendarsFullAccessUsageDescription:
-          "Agent-Native reads your calendar when you enable upcoming meeting features.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -3886,6 +3929,22 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       { label: "build native helpers", verbose: options.verbose },
     );
   }
+  if (options.platform === "mac") {
+    yield* Effect.tryPromise({
+      try: () =>
+        stageBuilderRuntime({
+          destination: path.join(stageResourcesDir, BUILDER_RUNTIME_EXTRA_RESOURCE.to),
+          verbose: options.verbose,
+        }),
+      catch: (cause) =>
+        new BuildCommandFailedError({
+          command: "stage the bundled Builder.io runtime",
+          exitCode: 1,
+          stdoutTail: "",
+          stderrTail: cause instanceof Error ? cause.message : String(cause),
+        }),
+    });
+  }
   if (options.companionBundle)
     yield* Effect.tryPromise({
       try: () =>
@@ -3969,15 +4028,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
+    t3codeBuiltAt: DateTime.formatIso(yield* DateTime.now),
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "Agent-Native is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    homepage: "https://www.builder.io/",
+    author: "Builder.io",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
@@ -4148,6 +4208,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     {
       label: `vp exec --filter @t3tools/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
       verbose: options.verbose,
+      retryNetworkFailures: true,
     },
   );
 

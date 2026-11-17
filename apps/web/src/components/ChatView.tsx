@@ -1,4 +1,8 @@
+import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
+import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
+import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { APP_BASE_NAME } from "~/branding";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -38,7 +42,11 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { usageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
-import { isThreadEnvironmentLocked, resolveDraftHeroState } from "./ChatView.logic";
+import {
+  isThreadEnvironmentLocked,
+  resolveDraftHeroState,
+  resolveRightPanelOpen,
+} from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -423,6 +431,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
@@ -434,6 +444,8 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      /** The window is shared with a docked app panel: dock the composer instead of the hero. */
+      compactComposer?: boolean;
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -451,6 +463,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    compactComposer = false,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
@@ -1102,7 +1115,10 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelKind === "preview" && browserAvailable;
-  const rightPanelOpen = rightPanelState.isOpen;
+  const rightPanelOpen = resolveRightPanelOpen({
+    chatBesideApp: compactComposer,
+    requestedOpen: rightPanelState.isOpen,
+  });
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const rightPanelPresenceValue = {
@@ -1648,6 +1664,7 @@ export default function ChatView(props: ChatViewProps) {
     draftHeroDockRequested,
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
+    appPanelCompact: compactComposer,
   });
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
@@ -1909,14 +1926,14 @@ export default function ChatView(props: ChatViewProps) {
     scheduleComposerFocusStable();
   };
   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
-  const sendAppMessage = async (text: string) => {
+  const sendAppMessage = async (text: string, target?: ScopedThreadRef) => {
     if (!isServerThread || activeThreadId === null) {
-      throw new Error("Messages from apps need a started thread.");
+      if (target === undefined) throw new Error("Messages from apps need a started thread.");
     }
     const result = await startThreadTurn({
-      environmentId,
+      environmentId: target?.environmentId ?? environmentId,
       input: {
-        threadId: activeThreadId,
+        threadId: target?.threadId ?? activeThreadId!,
         message: { messageId: newMessageId(), role: "user", text, attachments: [] },
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
@@ -2173,10 +2190,12 @@ export default function ChatView(props: ChatViewProps) {
     setTimelineAnchor,
   });
 
+  const workspaceApp = useWorkspaceApp();
+  const workspaceAppMode = useWorkspaceAppMode();
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !embedded && !(workspaceApp && workspaceAppMode === "fullPage"),
     terminalUiState.terminalOpen,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
   );
@@ -2434,6 +2453,7 @@ export default function ChatView(props: ChatViewProps) {
     diffOpen,
     previewPanelOpen,
     rightPanelOpen,
+    chatBesideApp: compactComposer,
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
@@ -2854,7 +2874,7 @@ export default function ChatView(props: ChatViewProps) {
         : serverConfig === null
           ? "Side chats are not ready yet. Try again in a moment."
           : serverConfig.environment.capabilities.sideChats !== true
-            ? "Update this environment's T3 Code server to use side chats."
+            ? `Update this environment's ${APP_BASE_NAME} server to use side chats.`
             : sideChatsOffered && !isServerThread
               ? "Side chats start after the first message."
               : sideChat.available &&
@@ -2897,6 +2917,7 @@ export default function ChatView(props: ChatViewProps) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    connectAiStable,
     openProviderSetupStable,
   } = useComposerSelection({
     environmentId,
@@ -3024,6 +3045,59 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  const appChatRunningListeners = useRef(new Set<(running: boolean) => void>());
+  const deliverAppChat = useStableCallback(async (request: WorkspaceAppChatRequest) => {
+    if (
+      !canOperateThread ||
+      !composerRef.current ||
+      queuedRunEdit.isEditing ||
+      activePendingApproval ||
+      activePendingUserInput
+    )
+      return false;
+    if (request.submit && composerRef.current.getSendContext().multipleModelSelections !== null)
+      return false;
+    if (!composerRef.current.validateProviderInput(request.prompt)) return false;
+    promptRef.current = request.prompt;
+    setComposerDraftPrompt(composerDraftTarget, request.prompt);
+    composerRef.current.resetCursorState({ prompt: request.prompt, cursor: request.prompt.length });
+    if (request.reveal) composerRef.current.focusAtEnd();
+    if (!request.submit) return true;
+    return (await onSend(undefined, "auto", "foreground", undefined, "app")) === true;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes only the main adjacent composer to workspace guests, scoped to its environment
+  useLayoutEffect(() => {
+    if (embedded) return;
+    const listeners = appChatRunningListeners.current;
+    const unregister = registerWorkspaceAppChatTarget({
+      environmentId,
+      deliver: (request) =>
+        currentRouteThreadKeyRef.current === routeThreadKey
+          ? deliverAppChat(request)
+          : Promise.resolve(false),
+      subscribeRunning: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    });
+    return () => {
+      unregister();
+      for (const listener of listeners) listener(false);
+      listeners.clear();
+    };
+  }, [embedded, environmentId, routeThreadKey, deliverAppChat]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the adjacent thread's running transitions to the guest that submitted it
+  useLayoutEffect(() => {
+    for (const listener of appChatRunningListeners.current) listener(isWorking);
+  }, [isWorking]);
+  const sendAppUpdate = async (prompt: string) => {
+    promptRef.current = prompt;
+    setComposerDraftPrompt(composerDraftTarget, prompt);
+    await onSend(undefined, "auto", "foreground", undefined, "app");
+  };
+  const sendAppUpdateStable = useStableCallback(sendAppUpdate);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -3312,6 +3386,9 @@ export default function ChatView(props: ChatViewProps) {
     <PanelLayoutControls
       {...panelToggleControlProps}
       showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      // Beside an open app the chat pane is a narrow side column; a right-panel button there would
+      // open the panel over the app, so this layout owns no right-panel control at all.
+      showRightPanelControl={!compactComposer}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -3443,6 +3520,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  onSendAppUpdate={sendAppUpdateStable}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -3535,7 +3613,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading || compactComposer}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -3604,6 +3682,19 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <PendingAppApprovals
+                      updatedAt={activeThreadShell?.updatedAt ?? activeThread.updatedAt}
+                      threadRef={
+                        activeThreadId === null
+                          ? undefined
+                          : { environmentId, threadId: activeThreadId }
+                      }
+                      entries={timelineEntries}
+                      environmentId={
+                        displayedThreadRef?.environmentId ?? activeThread.environmentId
+                      }
+                      onSendAppMessage={sendAppMessageStable}
+                    />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -3781,6 +3872,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 onProviderModelSelect={onProviderModelSelectStable}
                                 onOpenProviderSetup={openProviderSetupStable}
+                                onConnectAi={connectAiStable}
                                 getModelDisabledReason={getModelDisabledReason}
                                 handleRuntimeModeChange={handleRuntimeModeChangeStable}
                                 focusComposer={focusComposerStable}

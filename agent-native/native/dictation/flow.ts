@@ -47,6 +47,8 @@ export function createVoiceFlow(options: {
   origin: string;
   onState(state: VoiceState, message?: string): void;
   onLockedChange?(locked: boolean): void;
+  onLevel?(level: number): void;
+  onDictation?(text: string, signal: AbortSignal): Promise<void>;
   preferences?(): Preferences;
   canStart?(): boolean;
   preRoll?: boolean;
@@ -56,9 +58,21 @@ export function createVoiceFlow(options: {
   };
   cleanupTranscript?: (text: string, signal: AbortSignal) => Promise<string>;
   focusedAppId?(): string | undefined;
+  holdShortcut?:
+    | "fn"
+    | "control+space"
+    | "option+space"
+    | (() => "fn" | "control+space" | "option+space");
+  bindGlobalShortcut?: boolean;
+  transcriptSink?: (text: string, signal: AbortSignal) => Promise<void>;
   createCapture?: (executable: string, stateDir: string) => CaptureHelperHost;
 }) {
   const helper = new NativeExtensionHelper(options.shortcutHelper);
+  const configuredShortcut = () =>
+    typeof options.holdShortcut === "function"
+      ? options.holdShortcut()
+      : (options.holdShortcut ?? "fn");
+  let registeredShortcut = configuredShortcut();
   let enabled = false;
   let enabling: Promise<void> | undefined;
   let closing = false;
@@ -94,6 +108,7 @@ export function createVoiceFlow(options: {
           executable: options.captureHelper,
           stateDir: options.stateDir,
           currentSession: options.session,
+          microphoneId: () => options.preferences?.().microphoneId,
           ...(options.createCapture ? { createCapture: options.createCapture } : {}),
           async identity() {
             const session = options.session();
@@ -101,6 +116,7 @@ export function createVoiceFlow(options: {
             if (session !== options.session()) throw new Error("Voice session changed");
             return { session, key };
           },
+          ...(options.onLevel ? { onLevel: options.onLevel } : {}),
           onError(error) {
             last = undefined;
             report(error);
@@ -245,16 +261,22 @@ export function createVoiceFlow(options: {
       ).trim();
       if (!text) throw new Error("No speech detected");
       await valid(owner);
-      options.onState("inserting");
-      owner.inserting = true;
-      await pasteTranscript(helper, {
-        target: owner.target,
-        text,
-        pasteId: owner.id,
-      });
-      owner.inserting = false;
-      await valid(owner);
-      last = { text, identity: owner.identity, session: owner.session };
+      if (options.transcriptSink) {
+        await options.transcriptSink(text, owner.abort.signal);
+        await valid(owner);
+      } else {
+        options.onState("inserting");
+        owner.inserting = true;
+        await pasteTranscript(helper, {
+          target: owner.target,
+          text,
+          pasteId: owner.id,
+        });
+        owner.inserting = false;
+        await valid(owner);
+        last = { text, identity: owner.identity, session: owner.session };
+        await options.onDictation?.(text, owner.abort.signal);
+      }
     } finally {
       await cleanup(owner);
       if (enabled && !closing) options.onState("ready");
@@ -269,7 +291,7 @@ export function createVoiceFlow(options: {
     const session = options.session();
     const identity = await sessionIdentity(session, options.origin);
     if (epoch !== expectedEpoch || closing) return;
-    const target = await capturePasteTarget(helper);
+    const target = options.transcriptSink ? "" : await capturePasteTarget(helper);
     const capturedApp = /^[1-9][0-9]*\|[0-9]+\|([^|]+)$/.exec(target)?.[1];
     const focusedAppId = capturedApp ?? options.focusedAppId?.();
     if (epoch !== expectedEpoch || closing) return;
@@ -357,7 +379,7 @@ export function createVoiceFlow(options: {
       last = undefined;
       throw new Error("Voice session changed");
     }
-    const target = await capturePasteTarget(helper);
+    const target = options.transcriptSink ? "" : await capturePasteTarget(helper);
     const identity = await sessionIdentity(session, options.origin);
     if (
       closing ||
@@ -407,31 +429,36 @@ export function createVoiceFlow(options: {
             helper.on("state", changed);
           });
         if (closing) throw new Error("Voice flow closed");
-        const remove = await bindShortcut(
-          helper,
-          {
-            down: () => {
-              releasePending = false;
-              return locked ? enqueue(stop) : enqueueStart();
-            },
-            handsFree: () => {
-              locked = true;
-              options.onLockedChange?.(true);
-              return enqueueStart();
-            },
-            cancel: () => {
-              locked = false;
-              options.onLockedChange?.(false);
-              return cancel();
-            },
-            pasteLast: () => enqueueReplay(),
-            up: () => {
-              releasePending = true;
-              return locked ? queue : enqueue(stop);
-            },
-          },
-          report,
-        );
+        registeredShortcut = configuredShortcut();
+        const remove =
+          options.bindGlobalShortcut === false
+            ? async () => {}
+            : await bindShortcut(
+                helper,
+                {
+                  down: () => {
+                    releasePending = false;
+                    return locked ? enqueue(stop) : enqueueStart();
+                  },
+                  handsFree: () => {
+                    locked = true;
+                    options.onLockedChange?.(true);
+                    return enqueueStart();
+                  },
+                  cancel: () => {
+                    locked = false;
+                    options.onLockedChange?.(false);
+                    return cancel();
+                  },
+                  pasteLast: () => enqueueReplay(),
+                  up: () => {
+                    releasePending = true;
+                    return locked ? queue : enqueue(stop);
+                  },
+                },
+                report,
+                () => registeredShortcut,
+              );
         if (closing) {
           await remove();
           helper.stop();
@@ -475,8 +502,37 @@ export function createVoiceFlow(options: {
       options.onLockedChange?.(true);
       return enqueueStart();
     },
+    finish() {
+      releasePending = true;
+      return enqueue(async () => {
+        if (!run && locked) {
+          locked = false;
+          options.onLockedChange?.(false);
+        }
+        await stop();
+      });
+    },
     pasteLast() {
-      return enqueueReplay();
+      return options.transcriptSink ? Promise.resolve() : enqueueReplay();
+    },
+    async refreshPreferences() {
+      if (!enabled || closing) return;
+      try {
+        await cancel();
+        const shortcut = configuredShortcut();
+        if (
+          options.bindGlobalShortcut !== false &&
+          (await helper.request("setHotkeys", { hotkeys: [shortcut] })) !== true
+        )
+          throw new Error(
+            "Shortcut registration failed. Check Input Monitoring permission and save again.",
+          );
+        registeredShortcut = shortcut;
+        await warm?.enable();
+      } catch (error) {
+        report(error);
+        throw error;
+      }
     },
     async cancel() {
       await cancel();

@@ -3,6 +3,7 @@ use crate::capture_audio_bus::{
 };
 use crate::chunk_audio::{pcm_spec, ChunkSink, PcmConverter};
 use crate::echo_guard::EchoGuard;
+use crate::meeting_levels::{MeetingAudioLevels, MeetingLevels};
 use crate::system_audio::macos::{self, RawSckAudioCapture};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
@@ -10,6 +11,7 @@ use std::io::BufWriter;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type Event = Arc<dyn Fn(Value) + Send + Sync>;
@@ -20,6 +22,20 @@ fn level_source(source: &str) -> &str {
     } else {
         source
     }
+}
+
+fn levels_event(levels: MeetingAudioLevels) -> Value {
+    json!({
+        "jsonrpc":"2.0",
+        "method":"capture.audio.levels",
+        "params":{
+            "microphone":levels.microphone_rms,
+            "system":levels.system_rms,
+            "systemEnabled":levels.system_enabled,
+            "microphoneMuted":levels.microphone_muted,
+            "systemMuted":levels.system_muted
+        }
+    })
 }
 
 struct Sink {
@@ -128,6 +144,53 @@ impl Drop for CreatedFiles {
     }
 }
 
+/// How long a live capture may deliver no frames before it is reported as stalled, and how often
+/// the watchdog looks. A ScreenCaptureKit stream produces frames continuously while it is healthy
+/// (silence included), so a gap this long means the stream itself stopped, not that the room was quiet.
+const STALL_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+const STALL_THRESHOLD: Duration = Duration::from_secs(12);
+
+/// Report a capture whose stream stopped delivering frames instead of recording silence forever.
+///
+/// macOS stops an `SCStream` without an error the app can observe (system sleep, display or audio
+/// device changes, permission churn). Nothing else in the helper notices: the recording looks alive,
+/// the dock's meter stops, and the meeting is lost with no reason anywhere. This turns that silence
+/// into one honest `capture.audio.stalled` notification, which the app shows as a recoverable
+/// failure. It re-arms after each report, so a long stall is reported once per threshold, not once
+/// per check.
+fn spawn_stall_watch(mut stalls: macos::CaptureStalls, event: Event) {
+    thread::spawn(move || {
+        let mut last = stalls.total();
+        let mut quiet_since = Instant::now();
+        loop {
+            thread::sleep(STALL_CHECK_INTERVAL);
+            let current = stalls.total();
+            if current.1 {
+                return;
+            }
+            if current.0 != last.0 {
+                last = current;
+                quiet_since = Instant::now();
+                continue;
+            }
+            let quiet = quiet_since.elapsed();
+            if quiet < STALL_THRESHOLD {
+                continue;
+            }
+            eprintln!(
+                "[meeting-audio] capture stalled: no audio frames for {}s; reporting capture.audio.stalled",
+                quiet.as_secs()
+            );
+            event(json!({
+                "jsonrpc":"2.0",
+                "method":"capture.audio.stalled",
+                "params":{"silentSeconds": quiet.as_secs()},
+            }));
+            quiet_since = Instant::now();
+        }
+    });
+}
+
 fn create_file(path: &Path) -> Result<File, String> {
     OpenOptions::new()
         .write(true)
@@ -187,13 +250,23 @@ pub(crate) fn start(
             None
         };
         let guard = Arc::new(EchoGuard::new());
+        let levels = Arc::new(Mutex::new(MeetingLevels::new(capture_system)));
         let mic_sink = microphone.clone();
         let mic_guard = guard.clone();
         let mic_event = event.clone();
+        let mic_levels = levels.clone();
+        let mic_levels_event = event.clone();
         let mut_mic_window = Arc::new(Mutex::new(Vec::<f32>::new()));
         let microphone_callback: AudioCallback = Arc::new(move |samples, rate| {
             if let Ok(mut sink) = mic_sink.lock() {
                 sink.push(samples);
+            }
+            let windows = mic_levels
+                .lock()
+                .map(|mut state| state.push_microphone(samples, rate))
+                .unwrap_or_default();
+            for levels in windows {
+                mic_levels_event(levels_event(levels));
             }
             if (rate - 48_000.0).abs() < 1.0 {
                 if let Ok(mut window) = mut_mic_window.lock() {
@@ -214,11 +287,20 @@ pub(crate) fn start(
         });
         let system_sink = system.clone();
         let system_guard = guard.clone();
+        let system_levels = levels.clone();
+        let system_levels_event = event.clone();
         let system_callback: Option<AudioCallback> = system_sink.map(|sink| {
             Arc::new(move |samples: &[f32], rate: f64| {
                 system_guard.note_playback(samples, rate);
                 if let Ok(mut sink) = sink.lock() {
                     sink.push(samples);
+                }
+                let windows = system_levels
+                    .lock()
+                    .map(|mut state| state.push_system(samples, rate))
+                    .unwrap_or_default();
+                for levels in windows {
+                    system_levels_event(levels_event(levels));
                 }
             }) as AudioCallback
         });
@@ -235,6 +317,7 @@ pub(crate) fn start(
         };
         let mic_producer = producer.clone();
         let sys_producer = producer.clone();
+        let stall_event = event.clone();
         let on_level = Arc::new(move |level: f32, source: &'static str| {
             event(
                 json!({"jsonrpc":"2.0","method":"capture.audio.level","params":{"source":level_source(source),"level":level}}),
@@ -256,6 +339,7 @@ pub(crate) fn start(
             })),
             on_level,
         )?;
+        spawn_stall_watch(stream.stalls(), stall_event);
         Ok(Capture::Real(RealCapture {
             stream,
             producer,
@@ -424,6 +508,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn paired_level_event_uses_the_bounded_native_protocol_shape() {
+        let event = levels_event(MeetingAudioLevels {
+            microphone_rms: 0.25,
+            system_rms: 0.5,
+            system_enabled: true,
+            microphone_muted: None,
+            system_muted: None,
+        });
+        assert_eq!(event["method"], "capture.audio.levels");
+        assert_eq!(event["params"]["microphone"], 0.25);
+        assert_eq!(event["params"]["system"], 0.5);
+        assert_eq!(event["params"]["systemEnabled"], true);
+        assert_eq!(event["params"]["microphoneMuted"], Value::Null);
+        assert_eq!(event["params"]["systemMuted"], Value::Null);
+        assert!(event["params"].get("recordingId").is_none());
+    }
+
     #[test]
     fn pcm_is_finalized_to_a_private_wav_file() {
         let path = std::env::temp_dir().join(format!("capture-sink-{}.wav", std::process::id()));

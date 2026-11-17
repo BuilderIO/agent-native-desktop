@@ -29,11 +29,35 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
   errorOnExist: true,
   force: false,
 });
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/audio/Input.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-audio-input-helper"),
+    "-framework",
+    "AppKit",
+    "-framework",
+    "CoreAudio",
+  ],
+  { stdio: "inherit" },
+);
+const sdk = NodePath.join(output, "sdk");
+await NodeFSP.mkdir(NodePath.join(sdk, "local"), { recursive: true });
+await NodeFSP.mkdir(NodePath.join(sdk, "audio"), { recursive: true });
+await NodeFSP.writeFile(NodePath.join(sdk, "package.json"), JSON.stringify({ type: "module" }));
+for (const file of ["local/client.ts", "audio/owner.ts"])
+  await NodeFSP.copyFile(
+    NodePath.join(root, "agent-native/native", file),
+    NodePath.join(sdk, file),
+  );
 const swift = NodePath.join(root, "agent-native/native/dictation/helper");
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
     NodePath.join(swift, "PastePlan.swift"),
+    NodePath.join(swift, "HotkeyPlan.swift"),
     NodePath.join(swift, "main.swift"),
     "-O",
     "-o",
@@ -104,7 +128,14 @@ await NodeFSP.copyFile(
   NodePath.join(NodePath.dirname(manifest), "target/release/agent-native-capture-helper"),
   NodePath.join(output, "agent-native-capture-helper"),
 );
-for (const file of ["trayTemplate.png", "trayTemplate@2x.png"])
+for (const file of [
+  "trayTemplate.png",
+  "trayTemplate@2x.png",
+  ...["meetings", "calendar", "clips", "voice"].flatMap((name) => [
+    `${name}Template.png`,
+    `${name}Template@2x.png`,
+  ]),
+])
   await NodeFSP.copyFile(
     NodePath.join(root, "agent-native/brand/assets", file),
     NodePath.join(output, file),

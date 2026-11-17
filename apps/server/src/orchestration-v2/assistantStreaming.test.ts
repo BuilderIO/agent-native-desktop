@@ -130,12 +130,12 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
     ],
   },
   {
-    name: "several fast paragraphs inside the throttle",
+    name: "each completed paragraph during fast generation",
     steps: [
       { at: 0, text: "A\n\nB", shows: "A\n\n" },
-      { at: 100, text: "A\n\nB\n\nC", shows: null },
-      { at: 200, text: "A\n\nB\n\nC\n\nD", shows: null },
-      { at: 300, text: "A\n\nB\n\nC\n\nD\n\nE", shows: null },
+      { at: 100, text: "A\n\nB\n\nC", shows: "A\n\nB\n\n" },
+      { at: 200, text: "A\n\nB\n\nC\n\nD", shows: "A\n\nB\n\nC\n\n" },
+      { at: 300, text: "A\n\nB\n\nC\n\nD\n\nE", shows: "A\n\nB\n\nC\n\nD\n\n" },
       { idle: 1_099, shows: [] },
       { idle: 1_100, shows: ["A\n\nB\n\nC\n\nD\n\nE"] },
     ],

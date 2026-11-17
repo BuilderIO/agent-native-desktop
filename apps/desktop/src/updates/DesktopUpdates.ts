@@ -1,3 +1,6 @@
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
+import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
+import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -62,7 +65,8 @@ import {
 const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "4 hours";
+// Team builds publish many times a day; a long poll left installs hours behind the feed.
+const AUTO_UPDATE_POLL_INTERVAL = "15 minutes";
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
 
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
@@ -91,6 +95,19 @@ const DesktopUpdateInstallRecord = Schema.fromJsonString(
 );
 const decodeInstallRecord = Schema.decodeUnknownEffect(DesktopUpdateInstallRecord);
 const encodeInstallRecord = Schema.encodeEffect(DesktopUpdateInstallRecord);
+const encodeUpdateStatus = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      installedVersion: Schema.String,
+      buildTime: Schema.NullOr(Schema.String),
+      downloadedVersion: Schema.NullOr(Schema.String),
+      pendingSince: Schema.NullOr(Schema.String),
+      pendingMs: Schema.Number,
+      checkedAt: Schema.NullOr(Schema.String),
+      reportedAt: Schema.String,
+    }),
+  ),
+);
 
 const decodeAppUpdateYmlConfig = Schema.decodeUnknownEffect(AppUpdateYmlConfig);
 const decodeUpdateInfo = Schema.decodeUnknownEffect(UpdateInfo);
@@ -204,7 +221,7 @@ export class DesktopUpdates extends Context.Service<
       Scope.Scope
     >;
     readonly emitState: Effect.Effect<void>;
-    readonly disabledReason: Effect.Effect<Option.Option<string>>;
+    readonly disabledReason: Effect.Effect<Option.Option<string>>; // placeholder-row: UB-desktop-14 owner=t3-integrate eta=11/07 - the updater's own disabled-reason plumbing, not a disabled control
     readonly configure: Effect.Effect<void, never, Scope.Scope>;
     /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
     readonly setChannel: (
@@ -354,13 +371,13 @@ function getAutoUpdateDisabledReason(args: {
     return args.policy.message ?? "Updates are turned off on this machine.";
   }
   if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
+    return "Automatic updates are not available because no update feed is configured."; // placeholder-row: UB-desktop-13 owner=t3-integrate eta=11/07 - a build without a feed cannot update; state is real and reported
   }
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return "Automatic updates are disabled by the AGENT_NATIVE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
     return "Automatic updates on Linux require the AppImage or the .deb package.";
@@ -379,6 +396,8 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
+  const updateSafety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -421,6 +440,40 @@ export const make = Effect.gen(function* () {
   const stateChanges = yield* PubSub.sliding<DesktopUpdateState>(16);
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
   const stateMutex = yield* Semaphore.make(1);
+  const pendingDownloadRef = yield* Ref.make<{
+    readonly version: string;
+    readonly at: number;
+  } | null>(null);
+  const statusPath = environment.path.join(environment.stateDir, "updates-status.json");
+  const writeUpdateStatus = Effect.gen(function* () {
+    const state = yield* Ref.get(updateStateRef);
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const previous = yield* Ref.get(pendingDownloadRef);
+    const pending =
+      state.downloadedVersion === null
+        ? null
+        : previous?.version === state.downloadedVersion
+          ? previous
+          : { version: state.downloadedVersion, at: nowMs };
+    yield* Ref.set(pendingDownloadRef, pending);
+    const contents = yield* encodeUpdateStatus({
+      installedVersion: environment.appVersion,
+      buildTime: environment.appBuiltAt ?? null,
+      downloadedVersion: state.downloadedVersion,
+      pendingSince: pending === null ? null : DateTime.formatIso(DateTime.makeUnsafe(pending.at)),
+      pendingMs: pending === null ? 0 : Math.max(0, nowMs - pending.at),
+      checkedAt: state.checkedAt,
+      reportedAt: DateTime.formatIso(now),
+    });
+    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+    yield* fileSystem.writeFileString(`${statusPath}.tmp`, contents);
+    yield* fileSystem.rename(`${statusPath}.tmp`, statusPath);
+  }).pipe(
+    Effect.catch((error) =>
+      logUpdaterWarning("Could not write desktop update status.", { errorTag: error._tag }),
+    ),
+  );
 
   const emitState = Ref.get(updateStateRef).pipe(
     Effect.flatMap((state) => electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, state)),
@@ -429,7 +482,10 @@ export const make = Effect.gen(function* () {
   const setState = (state: DesktopUpdateState): Effect.Effect<void> =>
     stateMutex
       .withPermits(1)(
-        Ref.set(updateStateRef, state).pipe(Effect.andThen(PubSub.publish(stateChanges, state))),
+        Ref.set(updateStateRef, state).pipe(
+          Effect.andThen(PubSub.publish(stateChanges, state)),
+          Effect.andThen(writeUpdateStatus),
+        ),
       )
       .pipe(Effect.andThen(emitState));
 
@@ -833,7 +889,7 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const installDownloadedUpdate = (expectedVersion?: string) =>
+  const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
         const admission = yield* admitAfterCheck(
@@ -896,6 +952,10 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
+          if (automatic)
+            yield* logUpdaterInfo("auto-applying downloaded update", {
+              version: downloadedVersion,
+            });
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,
@@ -939,6 +999,7 @@ export const make = Effect.gen(function* () {
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
+    automatic = false,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -948,7 +1009,7 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }
-    const result = yield* installDownloadedUpdate(expectedVersion);
+    const result = yield* installDownloadedUpdate(expectedVersion, automatic);
     return {
       accepted: result.accepted,
       completed: result.completed,
@@ -957,7 +1018,46 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const autoApply = Effect.scoped(
+    Effect.gen(function* () {
+      const state = yield* Ref.get(updateStateRef);
+      if (state.downloadedVersion !== null) yield* stateMutex.withPermits(1)(writeUpdateStatus);
+      if (
+        state.status !== "downloaded" ||
+        state.downloadedVersion === null ||
+        Option.isSome(yield* activeUpdateAction)
+      )
+        return;
+      if (
+        !shouldAutoApplyUpdate({
+          enabled: Option.isNone(yield* resolveStateDisabledReason(state.channel)),
+          busy: false,
+          idleSeconds: yield* powerMonitor.getSystemIdleTime,
+          allWindowsHidden: yield* electronWindow.allHiddenOrMinimized,
+        })
+      )
+        return;
+      if (!(yield* updateSafety.pauseBackends)) return;
+      yield* installWithExpectedVersion(state.downloadedVersion, true);
+    }),
+  ).pipe(
+    Effect.timeoutOption("20 seconds"),
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.void
+        : logUpdaterWarning("Could not check whether an update can be auto-applied.", {
+            cause: describeUpdateErrorCause(cause),
+          }),
+    ),
+  );
+
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+    yield* Effect.sleep("1 minute").pipe(
+      Effect.andThen(autoApply),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
       Effect.andThen(checkForUpdates("startup")),
       Effect.catchCause((cause) => {
@@ -1234,8 +1334,9 @@ export const make = Effect.gen(function* () {
       }
       yield* Ref.set(updaterConfiguredRef, true);
 
-      yield* electronUpdater.setAutoDownload(false);
-      yield* electronUpdater.setAutoInstallOnAppQuit(false);
+      yield* electronUpdater.setAutoDownload(true);
+      // Normal quit reaches the updater's quit hook after DesktopLifecycle waits for backend shutdown.
+      yield* electronUpdater.setAutoInstallOnAppQuit(true);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
@@ -1280,7 +1381,7 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage: policy.message ?? "Your administrator manages Agent-Native updates.",
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.

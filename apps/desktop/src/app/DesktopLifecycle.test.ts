@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeEvents from "node:events";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -18,6 +20,7 @@ import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { registerWorkspaceGuest } from "../window/WorkspaceAppClose.ts";
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -38,7 +41,7 @@ function layerElectronApp(
 
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("T3 Code"),
+    name: Effect.succeed("Agent-Native"),
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady: Effect.void,
@@ -71,6 +74,7 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
 function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
   return Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected window creation"),
+    allHiddenOrMinimized: Effect.succeed(false),
     main: Effect.die("unexpected main window read"),
     currentMainOrFirst: Effect.die("unexpected current window read"),
     focusedMainOrFirst: Effect.die("unexpected focused window read"),
@@ -110,6 +114,74 @@ function layerDesktopWindow(
 }
 
 describe("DesktopLifecycle", () => {
+  it.effect("keeps the backend and editor alive when an app vetoes normal quit", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      let notifyBlocked!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        notifyBlocked = resolve;
+      });
+      const state = {
+        quitting: yield* Ref.make(false),
+        backendReady: yield* Ref.make(false),
+        canInstallUpdates: yield* Ref.make(false),
+        primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
+          _tag: "Starting",
+        }),
+      };
+      const events: string[] = [];
+      const owner = {
+        isDestroyed: () => false,
+        webContents: {
+          executeJavaScript: async () => notifyBlocked(),
+        },
+      };
+      const guest = Object.assign(new NodeEvents.EventEmitter(), {
+        id: 72,
+        hostWebContents: owner.webContents,
+        isDestroyed: () => false,
+        close: () =>
+          guest.emit("will-prevent-unload", { preventDefault: () => events.push("bypass") }),
+      });
+      registerWorkspaceGuest(
+        guest as unknown as Electron.WebContents,
+        owner as unknown as Electron.BrowserWindow,
+      );
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            listeners,
+            Effect.sync(() => events.push("quit")),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow(Effect.sync(() => events.push("destroy")))),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform: "darwin",
+            isDevelopment: false,
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(Layer.succeed(DesktopState.DesktopState, state)),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              guest.emit("destroyed");
+            }),
+          );
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
+          yield* Effect.promise(() => blocked);
+          assert.deepEqual(events, ["prevent"]);
+          assert.isFalse(yield* Ref.get(state.quitting));
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
   it.effect.each(["darwin", "win32", "linux"] satisfies ReadonlyArray<NodeJS.Platform>)(
     "lets the updater's quit event proceed on %s",
     (platform) => {

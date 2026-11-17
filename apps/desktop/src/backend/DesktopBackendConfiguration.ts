@@ -339,7 +339,7 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   if (!wslAvailable) {
     return {
       _tag: "Failed",
-      reason: "WSL is not available on this system",
+      reason: "WSL is not available on this system", // placeholder-row: UB-desktop-2 owner=t3-integrate eta=11/07 - WSL backend path only runs on Windows; honest environment message
       fatal: false,
     } as const;
   }
@@ -533,6 +533,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
 
     const bootstrap = {
       mode: "desktop" as const,
+      desktopAppVersion: environment.appVersion,
+      ...(environment.appBuiltAt === undefined
+        ? {}
+        : { desktopAppBuiltAt: environment.appBuiltAt }),
       noBrowser: true,
       port: backendExposure.port,
       t3Home: environment.baseDir,
@@ -605,6 +609,8 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
 
   const bootstrap = {
     mode: "desktop" as const,
+    desktopAppVersion: environment.appVersion,
+    ...(environment.appBuiltAt === undefined ? {} : { desktopAppBuiltAt: environment.appBuiltAt }),
     noBrowser: true,
     port: input.port,
     // Omit t3Home to keep the Linux backend from sharing the primary's Windows SQLite file.

@@ -107,11 +107,11 @@ const FLASH_FRAME_INTERVAL_MS = 16;
 const FLASH_PEAK_OPACITY = 0.08;
 const MAC_SCREEN_CAPTURE_SETTINGS_URL = MAC_PERMISSION_SETTINGS_URLS["screen-recording"];
 const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE =
-  "Allow Screen Recording in System Settings, then restart T3 Code.";
+  "Allow Screen Recording in System Settings, then restart Agent-Native.";
 const MAC_ACCESSIBILITY_PERMISSION_MESSAGE =
-  "Allow Accessibility in System Settings, then restart T3 Code.";
+  "Allow Accessibility in System Settings, then restart Agent-Native.";
 const MAC_BOTH_PERMISSIONS_MESSAGE =
-  "Allow Accessibility and Screen Recording in System Settings, then restart T3 Code.";
+  "Allow Accessibility and Screen Recording in System Settings, then restart Agent-Native.";
 const MAC_PERMISSION_MESSAGES = new Set([
   MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE,
   MAC_ACCESSIBILITY_PERMISSION_MESSAGE,
@@ -152,13 +152,13 @@ export class DesktopSnapShotError extends Schema.TaggedError<DesktopSnapShotErro
       case "acknowledge":
         return "Could not remove the snapshot.";
       case "unsupported":
-        return "SnapShots are not supported here.";
+        return "SnapShots are not supported here."; // placeholder-row: UB-desktop-5 owner=t3-integrate eta=11/07 - SnapShots is shipped and works on macOS; this is the unsupported-mode reason
       case "disabled":
         return "Enable SnapShots in Settings first.";
       case "no-window-selected":
         return "No window was selected.";
       case "window-unavailable":
-        return "The active window is not available for capture.";
+        return "The active window is not available for capture."; // placeholder-row: UB-desktop-6 owner=t3-integrate eta=11/07 - honest failure of a shipped capture, reported to the person
       case "setup-required":
         return "Finish SnapShot setup in Settings → SnapShots.";
       case "capture":
@@ -191,7 +191,9 @@ export class DesktopSnapShot extends Context.Service<
   {
     readonly initialize: Effect.Effect<void>;
     readonly configure: (settings: ClientSettings) => Effect.Effect<void>;
-    readonly requestPermissions: (includeAccessibility: boolean) => Effect.Effect<void>;
+    readonly requestPermissions: (
+      includeAccessibility: boolean,
+    ) => Effect.Effect<void, MacPermissions.MacPermissionHelperError>;
     readonly state: Effect.Effect<DesktopSnapShotState>;
     readonly setup: (
       action: DesktopSnapShotSetupAction,
@@ -949,7 +951,7 @@ export const make = Effect.gen(function* () {
       const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
       if (snapshot.linuxActivationFailure) {
         yield* Effect.logWarning(
-          "The compositor could not activate T3 Code after the snapshot",
+          "The compositor could not activate Agent-Native after the snapshot",
           snapshot.linuxActivationFailure.cause,
         );
       }
@@ -1062,12 +1064,12 @@ export const make = Effect.gen(function* () {
   ) {
     const mode = captureMode(environment.platform);
     if (mode === "unavailable") {
-      return { available: false, message: "SnapShots are not supported on this platform." };
+      return { available: false, message: "SnapShots are not supported on this platform." }; // placeholder-row: UB-desktop-7 owner=t3-integrate eta=11/07 - platform availability probe for the shipped feature
     }
     if (mode === "portal" && niriSocketPath()) {
       return {
         available: false,
-        message: "Configure the capture shortcut in your Niri config, not in T3 Code.",
+        message: "Configure the capture shortcut in your Niri config, not in Agent-Native.",
       };
     }
     if (mode === "portal" && isHyprlandCaptureSession()) {
@@ -1193,8 +1195,8 @@ export const make = Effect.gen(function* () {
         message:
           mode === "unavailable"
             ? environment.platform === "linux"
-              ? "SnapShots require a Wayland session. X11 capture is not supported."
-              : "SnapShots are not supported on this platform."
+              ? "SnapShots require a Wayland session. X11 capture is not supported." // placeholder-row: UB-desktop-8 owner=t3-integrate eta=11/07 - Linux/Wayland limit; macOS path is the shipped one
+              : "SnapShots are not supported on this platform." // placeholder-row: UB-desktop-9 owner=t3-integrate eta=11/07 - same platform availability probe, non-Linux branch
             : null,
       });
       return;
@@ -1221,7 +1223,7 @@ export const make = Effect.gen(function* () {
           const { startNiriCaptureShortcut } = await import("./NiriCaptureShortcut.ts");
           return startNiriCaptureShortcut(linuxAppId, onCurrentShortcut, () => {
             void runPromise(
-              setShortcutFailure("The Niri capture endpoint disconnected. Restart T3 Code."),
+              setShortcutFailure("The Niri capture endpoint disconnected. Restart Agent-Native."),
             ).catch(() => undefined);
           });
         },
@@ -1245,7 +1247,7 @@ export const make = Effect.gen(function* () {
         shortcutActionRegistered: registered,
         shortcutMessage: registered
           ? "Set up the shortcut to add it to your Niri config."
-          : "Could not start the Niri capture endpoint. Another T3 Code instance may be using it.",
+          : "Could not start the Niri capture endpoint. Another Agent-Native instance may be using it.",
         message: null,
       });
       return;
@@ -1487,10 +1489,11 @@ export const make = Effect.gen(function* () {
           );
         }
       } else yield* Effect.promise(requestMacScreenCapturePermission);
-      yield* permissions.showHelper(
-        action === "allow-accessibility" ? "accessibility" : "screen-recording",
-        owner,
-      );
+      yield* permissions
+        .showHelper(action === "allow-accessibility" ? "accessibility" : "screen-recording", owner)
+        .pipe(
+          Effect.mapError(() => new DesktopSnapShotSetupError({ action, reason: "setup-failed" })),
+        );
     } else if (action !== "retry-shortcut") {
       if (!hasGnomeSetup())
         return yield* new DesktopSnapShotSetupError({

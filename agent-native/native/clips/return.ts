@@ -2,7 +2,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import type * as NodeStream from "node:stream";
 import { createRpcEndpoint } from "../../runtime/duplex.ts";
-import type { CallerContext } from "../../runtime/core.ts";
+import { clipsAppBase, type CallerContext } from "../../runtime/core.ts";
 
 export type ReturnedClip = Readonly<{ id: string; url: string; title: string }>;
 export type CompanionChild = Readonly<{ channel: NodeStream.Duplex; stop(): void }>;
@@ -28,7 +28,7 @@ function contextKey(c: CallerContext): string {
     c.generation,
   ]);
 }
-function clipValue(v: unknown, authority: string): ReturnedClip | undefined {
+function clipValue(v: unknown, base: string): ReturnedClip | undefined {
   if (
     !record(v) ||
     !exact(v, ["id", "url", "title"]) ||
@@ -42,18 +42,18 @@ function clipValue(v: unknown, authority: string): ReturnedClip | undefined {
   )
     return;
   try {
-    const base = new URL(authority);
+    const parsed = new URL(base);
     const url = new URL(v.url);
+    const prefix = parsed.pathname.replace(/\/$/, "");
     if (
-      base.protocol !== "https:" ||
-      base.origin !== authority ||
-      url.origin !== base.origin ||
+      parsed.protocol !== "https:" ||
+      url.origin !== parsed.origin ||
       url.protocol !== "https:" ||
       url.username ||
       url.password ||
       url.search ||
       url.hash ||
-      url.pathname !== `/r/${encodeURIComponent(v.id)}`
+      url.pathname !== `${prefix}/r/${encodeURIComponent(v.id)}`
     )
       return;
     return Object.freeze({ id: v.id, url: url.href, title: v.title });
@@ -83,8 +83,8 @@ export function createCompanionReturn(options: {
       connection: Object.freeze({ ...input.connection }),
       identity: Object.freeze({ ...input.identity }),
     });
-    if (context.connection.authority !== "https://beta.clips.agent-native.com")
-      throw new Error("Companion unavailable");
+    const base = clipsAppBase(context.connection.authority);
+    if (!base) throw new Error("Companion unavailable");
     const key = contextKey(context);
     const nonce = NodeCrypto.randomBytes(32).toString("base64url");
     const expiresAt = now() + ttl;
@@ -142,7 +142,7 @@ export function createCompanionReturn(options: {
       } catch {
         throw new Error("Invalid companion return");
       }
-      const clip = clipValue(response.clip, context.connection.authority);
+      const clip = clipValue(response.clip, base);
       if (returnedKey !== key || !clip) throw new Error("Invalid companion return");
       stop();
       if (!(await current())) throw new Error("Companion unavailable");

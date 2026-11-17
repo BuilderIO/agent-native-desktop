@@ -6,6 +6,7 @@ import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChi
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
+  getThemeDefinition,
   applyThemePalette,
   canonicalThemePreference,
   contextChipVariables,
@@ -792,4 +793,10 @@ describe("stored theme preferences", () => {
     vi.unstubAllGlobals();
     invalidateCustomThemes();
   });
+});
+
+// The framework palette is a web/desktop option; the mobile native palette registry stays unchanged.
+it("resolves the framework palette as a built-in web theme", () => {
+  expect(getThemeDefinition("agent-native")?.label).toBe("Agent-Native");
+  expect(getThemeDefinition("agent-native")?.variants?.dark?.canvas).toBe("hsl(0 0% 13%)");
 });

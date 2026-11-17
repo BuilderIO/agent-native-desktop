@@ -118,7 +118,11 @@ const CLIENT_THREAD_SUBSCRIPTION = {
   acceptCompactIds: true,
   acceptDedupedBodies: true,
 } satisfies Required<Omit<OrchestrationV2SubscribeThreadInput, "threadId" | "afterSequence">>;
-type ShellResumeField = "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities";
+type ShellResumeField =
+  | "afterSequence"
+  | "appActionApprovals"
+  | "httpSnapshotFallback"
+  | "knownProjectIdentities";
 const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
   omitIdleSubagents: true,
@@ -394,10 +398,13 @@ it.live("reports V2 thread HTTP and WebSocket transfer budgets", () =>
             "sequence" in item && item.sequence >= last.sequence;
           // Shell items carry the shell read when their batch is projected, and unchanged
           // shells are skipped, so a turn split across batches may never yield an item at
-          // the last sequence. Wait for the final shell instead.
+          // the last sequence. Compare wire data: decoded optional undefined fields are omitted by JSON.
           const finalShell = yield* projection.getThreadShell(THREAD_ID);
+          const wireShell = (shell: unknown) => JSON.parse(JSON.stringify(shell));
+          const expectedShell = wireShell(finalShell);
           const shellTerminal = (item: StreamItem) =>
-            item.kind === "thread.updated" && NodeUtil.isDeepStrictEqual(item.thread, finalShell);
+            item.kind === "thread.updated" &&
+            NodeUtil.isDeepStrictEqual(wireShell(item.thread), expectedShell);
           const liveTurn = yield* collectUntil(tq, threadTerminal);
           yield* collectUntil(ttq, threadTerminal);
           // A direct check, so live dedupe stays guarded however small the turn gets.

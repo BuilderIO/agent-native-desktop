@@ -53,7 +53,7 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   sandboxPolicy: Schema.optional(Schema.Unknown),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
-   * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.
+   * it; adapters use it to refuse native mode choices a user makes beside Agent-Native's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
 });
@@ -552,6 +552,7 @@ export interface ProviderAdapterV2TurnInput {
   readonly inlineContextLength?: number;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly workspaceApps?: string | undefined;
   readonly appContext?: ReadonlyArray<{ readonly key: string; readonly text: string }>;
 }
 
