@@ -1593,7 +1593,13 @@ subscribeWorkspaceApps(() => {
   // A preserved key for an app the catalog later revokes is intentionally left
   // in storage: lookup() rejects entries outside the live catalog on restore, so
   // deleting it here would add a dynamic restoration path for no security gain.
-  if (selected && !lookup(shellAppKey(selected))) setSelected(null);
+  if (selected) setSelected(lookup(shellAppKey(selected)));
+  cachedApps = cachedApps.map((app) => {
+    if (app.environmentId !== undefined && app.environmentId !== cacheEnvironment) return app;
+    const entry = lookup(shellAppKey(app.entry));
+    return entry && entry.url !== app.entry.url ? { ...app, entry } : app;
+  });
+  notify();
   const restored = lookup(pendingRestoredSelectionKey);
   if (restored) {
     pendingRestoredSelectionKey = null;
@@ -1721,6 +1727,7 @@ export function WorkspaceAppSurface({
   active = true,
   visible = true,
   appSettings,
+  appHeaderAction,
 }: {
   entry: ShellAppEntry;
   mode?: WorkspaceAppMode;
@@ -1731,6 +1738,9 @@ export function WorkspaceAppSurface({
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   /** The app's own native settings, rendered inside its pane. Null when the app has none. */
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
+  appHeaderAction?:
+    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
+    | undefined;
 }) {
   const tooltip = useContext(WorkspaceAppTooltipContext);
   const appSettingsContent = appSettings?.(entry) ?? null;
@@ -1769,6 +1779,7 @@ export function WorkspaceAppSurface({
   }, [settingsRequest, active, visible, entry.appId, appSettingsContent]);
   const settingsMounted = active && visible && settingsOpen && appSettingsContent !== null;
   const guestRef = useRef<HTMLElement | null>(null);
+  const loadedEntryUrl = useRef(entry.url);
   const shownRef = useRef(active && visible);
   const resumePaintProbe = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
@@ -2059,7 +2070,9 @@ export function WorkspaceAppSurface({
     // dom-ready cannot land before the readiness handler is registered.
     const initialUrl = initialAppUrls.get(appKey) ?? entry.url;
     initialAppUrls.delete(appKey);
-    if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
+    const deploymentChanged = loadedEntryUrl.current !== entry.url;
+    loadedEntryUrl.current = entry.url;
+    if (!guest.getAttribute("src") || deploymentChanged) guest.setAttribute("src", initialUrl);
     return () => {
       resumePaintProbe.current = null;
       disposed = true;
@@ -2154,6 +2167,7 @@ export function WorkspaceAppSurface({
         >
           <span className="min-w-0 truncate font-medium">{entry.displayName}</span>
           <div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+            {appHeaderAction?.(entry, environmentId)}
             {foreignSignIn?.key === key
               ? tooltip(
                   `Back to ${entry.displayName}`,
@@ -2306,12 +2320,16 @@ export function WorkspaceAppHost({
   mode = "fullPage",
   visible = true,
   appSettings,
+  appHeaderAction,
 }: {
   environmentId: EnvironmentId | null;
   getConfig: (environmentId: EnvironmentId, profileId: string) => Promise<{ partition: string }>;
   mode?: WorkspaceAppMode;
   visible?: boolean;
   appSettings?: ((entry: ShellAppEntry) => ReactNode) | undefined;
+  appHeaderAction?:
+    | ((entry: ShellAppEntry, environmentId: EnvironmentId | null) => ReactNode)
+    | undefined;
 }) {
   const apps = useWorkspaceAppCache();
   const activeEntry = useWorkspaceApp();
@@ -2347,6 +2365,7 @@ export function WorkspaceAppHost({
         mode={mode}
         visible={visible}
         appSettings={appSettings}
+        appHeaderAction={appHeaderAction}
       />
     ) : null;
   if (!apps.length) return null;
@@ -2400,6 +2419,7 @@ export function WorkspaceAppHost({
               active={isActive}
               visible={visible}
               appSettings={appSettings}
+              appHeaderAction={appHeaderAction}
             />
           </div>
         );

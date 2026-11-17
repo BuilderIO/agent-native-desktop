@@ -337,6 +337,19 @@ describe("workspace app per-guest cache", () => {
     await app.openWorkspaceApp(app.entries[0]!);
     await app.openWorkspaceApp(app.entries[1]!);
     await app.openWorkspaceApp(app.entries[0]!);
+    const { setWorkspaceAppUrlOverrides } = await import("./useWorkspaceAppEntries");
+    const mail = app.entries[0]!;
+    app.registerWorkspaceAppGuest(mail, 42);
+    const customUrl = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2";
+    setWorkspaceAppUrlOverrides(new Map([[mail.profileId, customUrl]]));
+    expect(app.useWorkspaceApp()?.url).toBe(customUrl);
+    expect(app.useWorkspaceAppCache().at(-1)).toMatchObject({
+      guestId: 42,
+      entry: { profileId: mail.profileId, url: customUrl },
+    });
+    setWorkspaceAppUrlOverrides(new Map());
+    expect(app.useWorkspaceApp()?.url).toBe(mail.url);
+    expect(app.useWorkspaceAppCache().at(-1)?.guestId).toBe(42);
     expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
     expect(closeAll).not.toHaveBeenCalled();
     expect(closeGuest).not.toHaveBeenCalled();

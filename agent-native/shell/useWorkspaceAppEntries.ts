@@ -8,7 +8,18 @@ import {
 } from "./appProfile";
 
 const defaults = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+let baseEntries: readonly ShellAppEntry[] = defaults;
 let entries: readonly ShellAppEntry[] = defaults;
+let urlOverrides: ReadonlyMap<string, string> = new Map();
+
+export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {
+  urlOverrides = overrides;
+  entries = baseEntries.map((entry) => {
+    const url = urlOverrides.get(entry.profileId);
+    return url && url !== entry.url ? { ...entry, url } : entry;
+  });
+  for (const notify of listeners) notify();
+}
 const listeners = new Set<() => void>();
 let stop: (() => void) | undefined;
 export function workspaceAppEntries(): readonly ShellAppEntry[] {
@@ -44,8 +55,8 @@ export function subscribeWorkspaceApps(listener: () => void): () => void {
             });
           }
         }
-      entries = [...defaults, ...local];
-      for (const notify of listeners) notify();
+      baseEntries = [...defaults, ...local];
+      setWorkspaceAppUrlOverrides(urlOverrides);
     });
   return () => {
     listeners.delete(listener);
