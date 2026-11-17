@@ -8,6 +8,7 @@ import {
   IconCalendar,
   IconFile,
   IconApps,
+  IconPalette,
   IconPresentation,
   IconVideo,
 } from "@tabler/icons-react";
@@ -21,6 +22,7 @@ const icons = {
   mail: IconMail,
   calendar: IconCalendar,
   file: IconFile,
+  palette: IconPalette,
   presentation: IconPresentation,
   video: IconVideo,
 };
