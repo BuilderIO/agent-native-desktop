@@ -38,6 +38,7 @@ function fixture() {
     hostWebContents: web,
     getURL: () => "https://beta.clips.agent-native.com/",
     loadURL: vi.fn().mockResolvedValue(undefined),
+    executeJavaScript: vi.fn().mockResolvedValue(undefined),
   }) as unknown as Electron.WebContents;
   return {
     main,
@@ -62,7 +63,10 @@ describe("companion return navigation", () => {
     });
     await insertCompanionReturn(f.options, context, clip, new AbortController().signal);
     expect(f.web.send).toHaveBeenCalledExactlyOnceWith("desktop:native-open-app", "clips");
-    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith(clip.url);
+    expect(f.guest.executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`history.pushState(null, "", ${JSON.stringify(clip.url)})`),
+    );
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
   it("rechecks scope after navigation before inserting the private link", async () => {
     const f = fixture();
@@ -75,6 +79,7 @@ describe("companion return navigation", () => {
       insertCompanionReturn(f.options, context, clip, new AbortController().signal),
     ).rejects.toThrow("scope revoked");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+    expect(f.guest.executeJavaScript).not.toHaveBeenCalled();
   });
   it("cancels its guest wait without loading a private URL", async () => {
     const f = fixture();
@@ -84,6 +89,7 @@ describe("companion return navigation", () => {
       "scope revoked",
     );
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+    expect(f.guest.executeJavaScript).not.toHaveBeenCalled();
   });
   it("waits for navigation when the newly attached guest is blank", async () => {
     const f = fixture();
@@ -98,7 +104,10 @@ describe("companion return navigation", () => {
       });
     });
     await insertCompanionReturn(f.options, context, clip, new AbortController().signal);
-    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith(clip.url);
+    expect(f.guest.executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`history.pushState(null, "", ${JSON.stringify(clip.url)})`),
+    );
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
   it("rejects ambiguous owned guests", async () => {
     const f = fixture();
@@ -110,6 +119,7 @@ describe("companion return navigation", () => {
       insertCompanionReturn(f.options, context, clip, new AbortController().signal),
     ).rejects.toThrow("Ambiguous");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+    expect(f.guest.executeJavaScript).not.toHaveBeenCalled();
   });
   it("rechecks guest ownership after asynchronous account validation", async () => {
     const f = fixture();
@@ -124,6 +134,7 @@ describe("companion return navigation", () => {
       insertCompanionReturn(f.options, context, clip, new AbortController().signal),
     ).rejects.toThrow("scope revoked");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+    expect(f.guest.executeJavaScript).not.toHaveBeenCalled();
   });
   it("follows the Clips app path on the shared Labs origin", async () => {
     const f = fixture();
@@ -143,7 +154,10 @@ describe("companion return navigation", () => {
       f.web.emit("did-attach-webview", {}, f.guest);
     });
     await insertCompanionReturn(f.options, labsContext, labsClip, new AbortController().signal);
-    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith(labsClip.url);
+    expect(f.guest.executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`history.pushState(null, "", ${JSON.stringify(labsClip.url)})`),
+    );
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
   it("rejects the companion for an authority that is not a Clips app", async () => {
     const f = fixture();

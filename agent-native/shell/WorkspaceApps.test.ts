@@ -1269,7 +1269,7 @@ it.each([false, true])(
 );
 
 it.each([undefined, "/day/2026/11/16"])(
-  "reloads the Calendar after a write even in full-page mode (day: %s)",
+  "refreshes the Calendar in place after a write even in full-page mode (day: %s)",
   async (refreshPath) => {
     const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
     const entry = app.entries.find((entry) => entry.appId === "calendar")!;
@@ -1278,7 +1278,10 @@ it.each([undefined, "/day/2026/11/16"])(
     const guest = {
       getURL: () => current,
       loadURL: vi.fn(async () => {}),
-      executeJavaScript: vi.fn(async () => ({ app: "calendar", screen: "Fresh Calendar" })),
+      executeJavaScript: vi.fn(async (_script: string) => ({
+        app: "calendar",
+        screen: "Fresh Calendar",
+      })),
     };
     vi.stubGlobal("document", {
       querySelectorAll: () => [
@@ -1293,12 +1296,68 @@ it.each([undefined, "/day/2026/11/16"])(
         refreshPath,
       }),
     ).toMatchObject({ screen: "Fresh Calendar" });
-    expect(guest.loadURL).toHaveBeenCalledExactlyOnceWith(
-      refreshPath ? `${entry.url}${refreshPath}?account=user%40example.com` : current,
-    );
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    const script = guest.executeJavaScript.mock.calls.at(-1)?.[0] ?? "";
+    expect(script).toContain('"agent-native:tool-done"');
+    expect(script.includes("history.pushState")).toBe(refreshPath !== undefined);
+    if (refreshPath)
+      expect(script).toContain(
+        JSON.stringify(`${entry.url}${refreshPath}?account=user%40example.com`),
+      );
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   },
 );
+
+it.each([
+  [
+    "rewrites the opened route's query",
+    "/home?split=important&selected=kyle",
+    "/home?split=important&selected=first",
+  ],
+  ["redirects a route it does not have", "/inbox", "/home?split=important"],
+  ["would redirect its bare root", "/", "/home?split=important&selected=old"],
+])("keeps the pane loaded when the app's router %s", async (_name, path, routed) => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((entry) => entry.appId === "mail")!;
+  await app.openWorkspaceApp(entry, "panel");
+  let url = `${entry.url}/home?split=important&selected=old`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    loadURL: vi.fn(async () => {}),
+    executeJavaScript: vi.fn(async (script: string) => {
+      // Mail keeps its own highlighted row instead of the one the agent named.
+      if (script.includes("history.pushState")) url = `${entry.url}${routed}`;
+      return {
+        url,
+        title: "Inbox",
+        screen: "Inbox | Kyle Fowler, Re: access key | Ketty, 30 day notice | Matt, Q2 update",
+        contentKey: "inbox",
+        busy: false,
+        pendingRequests: 0,
+      };
+    }),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  expect(
+    await app.readWorkspaceAppPane({
+      app: "mail",
+      baseUrl: entry.url,
+      path,
+    }),
+  ).toMatchObject({ app: "mail", title: "Inbox", url: `${entry.url}${routed}` });
+  expect(guest.loadURL).not.toHaveBeenCalled();
+  expect(guest.executeJavaScript.mock.calls.some(([script]) => script.includes("pushState"))).toBe(
+    path !== "/",
+  );
+});
 
 describe("foreign sign-in navigation", () => {
   it("does not render a sign-in banner above the guest page", async () => {
