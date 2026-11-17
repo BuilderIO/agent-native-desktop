@@ -195,7 +195,7 @@ export function RightPanelSurfaceContent(props: {
         return (
           <PullRequestsUnavailableState
             title="Issues unavailable"
-            error="Update this environment's T3 Code server to browse issues."
+            error="Update this environment's Agent-Native server to browse issues."
           />
         );
       }
