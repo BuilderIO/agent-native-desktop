@@ -24,6 +24,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadChangedFilesExpandedById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    appsSectionCollapsed: false,
     ...overrides,
   };
 }
@@ -127,6 +128,7 @@ describe("parsePersistedState", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       pullRequestMergeMethod: "merge",
+      appsSectionCollapsed: false,
       threadChangedFilesExpandedById: {
         "environment:thread-1": {
           "turn-1": false,
@@ -134,6 +136,13 @@ describe("parsePersistedState", () => {
         },
       },
     });
+  });
+
+  it("keeps a collapsed apps section across a reload", () => {
+    expect(parsePersistedState({ appsSectionCollapsed: true }).appsSectionCollapsed).toBe(true);
+    expect(parsePersistedState({ appsSectionCollapsed: "yes" as never }).appsSectionCollapsed).toBe(
+      false,
+    );
   });
 
   it("keeps a persisted fast-forward merge method", () => {
@@ -220,6 +229,7 @@ describe("uiStateStore persistence", () => {
         },
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      appsSectionCollapsed: true,
     });
 
     persistState(state);
@@ -246,6 +256,7 @@ describe("uiStateStore persistence", () => {
         },
       },
       pullRequestMergeMethod: "merge",
+      appsSectionCollapsed: true,
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

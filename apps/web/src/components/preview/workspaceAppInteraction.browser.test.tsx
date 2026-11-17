@@ -77,10 +77,12 @@ it("replaces the focused rich-text body with input events without submitting", a
   );
   expect(
     await workspaceAppInteract(location.origin, "Reply body", "Thanks, I'll look tomorrow."),
-  ).toEqual({ ok: true });
+  ).toMatchObject({ ok: true });
   expect(screen.getByRole("textbox").element().textContent).toBe("Thanks, I'll look tomorrow.");
   expect(onInput).toHaveBeenCalled();
-  expect(await workspaceAppInteract(location.origin, undefined, "Thanks!")).toEqual({ ok: true });
+  expect(await workspaceAppInteract(location.origin, undefined, "Thanks!")).toMatchObject({
+    ok: true,
+  });
   expect(screen.getByRole("textbox").element().textContent).toBe("Thanks!");
   expect(onSubmit).not.toHaveBeenCalled();
 });
@@ -96,7 +98,7 @@ it("types into controlled text fields and refuses passwords and external links",
     </main>,
   );
   for (const label of ["Title", "Description"]) {
-    expect(await workspaceAppInteract(location.origin, label, "After")).toEqual({ ok: true });
+    expect(await workspaceAppInteract(location.origin, label, "After")).toMatchObject({ ok: true });
     expect(
       (
         screen.getByRole("textbox", { name: label }).element() as
@@ -129,8 +131,44 @@ it("waits for an editor opened by the optional click before typing", async () =>
     );
   }
   await using screen = await render(<Draft />);
-  expect(await workspaceAppInteract(location.origin, "Reply", "Replacement body")).toEqual({
+  expect(await workspaceAppInteract(location.origin, "Reply", "Replacement body")).toMatchObject({
     ok: true,
   });
   expect(screen.getByRole("textbox").element().textContent).toBe("Replacement body");
+});
+
+it("clicks the newest message's icon Reply button, then focuses and scrolls the typed draft into view", async () => {
+  function Thread() {
+    const [reply, setReply] = useState<number | null>(null);
+    return (
+      <article>
+        {[0, 1].map((n) => (
+          <section key={n}>
+            <button type="button" aria-label="Reply" onClick={() => setReply(n)}>
+              <svg aria-hidden="true" width="14" height="14" />
+            </button>
+          </section>
+        ))}
+        {reply !== null && (
+          <div
+            role="textbox"
+            aria-label="Reply body"
+            data-reply-to={reply}
+            contentEditable
+            suppressContentEditableWarning
+            ref={(node) => node?.focus()}
+          />
+        )}
+      </article>
+    );
+  }
+  await using screen = await render(<Thread />);
+  using scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  const result = await workspaceAppInteract(location.origin, "Reply", "Tuesday works for me.");
+  expect(result).toMatchObject({ ok: true, note: expect.stringContaining("unsent") });
+  const editor = screen.getByRole("textbox").element() as HTMLElement;
+  expect(editor.getAttribute("data-reply-to")).toBe("1");
+  expect(editor.textContent).toBe("Tuesday works for me.");
+  expect(document.activeElement).toBe(editor);
+  expect(scrolled).toHaveBeenCalled();
 });

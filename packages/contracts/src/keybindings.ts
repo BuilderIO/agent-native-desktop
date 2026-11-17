@@ -72,6 +72,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.toggleMaximized",
   "rightPanel.close",
   "workspaceApp.toggleChat",
+  "workspaceApp.reload",
   "view.reopenClosed",
   "pullRequest.copyNumber",
   "diff.toggle",
@@ -180,6 +181,7 @@ export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 // An app page keeps its own keys; only these chords act on the shell around it and are taken from the page.
 export const WORKSPACE_APP_SHELL_COMMANDS = [
   "workspaceApp.toggleChat",
+  "workspaceApp.reload",
   "chat.new",
   "sidebar.toggle",
   "commandPalette.toggle",

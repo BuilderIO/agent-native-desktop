@@ -38,7 +38,9 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
               clean(element.innerText).toLowerCase().includes(clean(click).toLowerCase()),
           )
         : [];
-    const matches = candidates.length > 0 ? candidates : rows;
+    // Every expanded message in a thread has its own Reply button; the newest is the last in DOM order.
+    const newestReply = candidates.length > 1 && /^reply$/i.test(clean(click));
+    const matches = newestReply ? [candidates.at(-1)!] : candidates.length > 0 ? candidates : rows;
     if (matches.length !== 1)
       return fail(
         matches.length > 1
@@ -148,6 +150,12 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       if (!document.execCommand("insertText", false, text))
         return fail("The rich-text editor refused input.");
     } else return fail("The focused element is not a text input or rich-text editor.");
+    element.focus();
+    element.scrollIntoView({ block: "center", inline: "nearest" });
+    return {
+      ok: true as const,
+      note: "The text is typed in the pane's editor, unsent and unsaved. Tell the user it is ready to edit.",
+    };
   }
   return { ok: true as const };
 }

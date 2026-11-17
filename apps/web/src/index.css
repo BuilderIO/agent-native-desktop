@@ -2708,21 +2708,14 @@ code {
 
 /* Steve 11/5: "when left sidebar is collapsed the traffic lights look a bit funky ... make the top bar go to the edge
    in this format so there isn't a divider breaking up the traffic lights". The rail's own right border used to run the
-   full window height, so the traffic lights sat in a narrow column walled off from the title bar, and the rail's
-   sidebar fill met the bar's background with a step at 48px. In this layout the title-bar row is one bar from the
-   window's left edge to the app pane: the strip is painted in the bar's background, the divider begins below it, and
-   nothing vertical crosses the row the window controls live in. */
+   full window height, so the traffic lights sat in a narrow column walled off from the title bar. Then a strip in the
+   bar's background covered the rail's top, which left a square of one gray on top of the rail's other gray behind the
+   traffic lights. The rail now takes the bar's background outright, so the title-bar row and the rail are one surface
+   with no corner; the divider begins below the row and nothing vertical crosses the row the window controls live in. */
 [data-slot="collapsed-app-rail"] {
   position: relative;
   border-right-width: 0;
-}
-[data-slot="collapsed-app-rail"]::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: var(--workspace-topbar-height);
-  background: var(--background);
-  pointer-events: none;
+  background-color: var(--background);
 }
 [data-slot="collapsed-app-rail"]::after {
   content: "";

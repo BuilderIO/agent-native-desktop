@@ -18,3 +18,10 @@ export { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppC
 export { waitForWorkspaceAppScreen } from "./workspaceAppSettle";
 
 export { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "./workspaceAppChat";
+
+export {
+  previousTurnText,
+  routeResultFromTransportError,
+  type AppRouteCall,
+  type AppRouteRecord,
+} from "./appIntentRoute";

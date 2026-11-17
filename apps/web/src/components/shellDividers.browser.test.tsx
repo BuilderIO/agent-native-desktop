@@ -2,8 +2,8 @@ import { expect, it } from "vite-plus/test";
 import "../index.css";
 import { render } from "../../test/render";
 
-// The collapsed rail's title-bar row must be one bar to the window's left edge: a strip in the bar's background, the
-// rail's divider starting below it, and no vertical line across the row the window controls sit in (Steve 11/5).
+// The collapsed rail's title-bar row must be one bar to the window's left edge: a rail filled with the bar's
+// background (no differently shaded corner behind the traffic lights), the rail's divider starting below it, and no vertical line across the row the window controls sit in (Steve 11/5).
 const resolveToken = (token: string) => {
   const probe = document.createElement("div");
   probe.style.color = `var(${token})`;
@@ -21,7 +21,6 @@ it("collapsed rail leaves the title-bar row unbroken", async () => {
   );
   const rail = screen.container.querySelector<HTMLElement>('[data-slot="collapsed-app-rail"]')!;
   const computed = getComputedStyle(rail);
-  const strip = getComputedStyle(rail, "::before");
   const divider = getComputedStyle(rail, "::after");
   const topbar = getComputedStyle(document.documentElement)
     .getPropertyValue("--workspace-topbar-height")
@@ -30,10 +29,9 @@ it("collapsed rail leaves the title-bar row unbroken", async () => {
   // nothing vertical crosses the row the window controls sit in
   expect(computed.borderRightWidth).toBe("0px");
 
-  // the strip is the title bar's own background, over exactly the bar's height
-  expect(strip.content).not.toBe("none");
-  expect(strip.backgroundColor).toBe(resolveToken("--background"));
-  expect(strip.height).toBe(topbar);
+  // the rail is the title bar's own background top to bottom, so no corner shows behind the lights
+  expect(computed.backgroundColor).toBe(resolveToken("--background"));
+  expect(getComputedStyle(rail, "::before").content).toBe("none");
 
   // the divider exists, but only below the bar
   expect(divider.content).not.toBe("none");

@@ -5,7 +5,11 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { WORKSPACE_APP_SHELL_COMMANDS, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  WORKSPACE_APP_SHELL_COMMANDS,
+  type KeybindingCommand,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -209,21 +213,24 @@ export function ReopenClosedViewShortcut() {
         isWeb: false,
       },
     };
+    // An app page is not a preview tab, so its chords resolve without previewFocus (mod+r reloads the app, not a preview).
+    const appOptions = { context: { ...options.context, previewFocus: false } };
     // Guest browser processes miss app keydown listeners; desktop forwards the chords as menu actions.
-    const commands = [
-      ...(hasHistory ? (["view.reopenClosed"] as const) : []),
-      ...PREVIEW_FORWARDED_COMMANDS,
-      ...(workspaceApp === null ? [] : WORKSPACE_APP_SHELL_COMMANDS),
-    ];
+    const forward = (commands: ReadonlyArray<KeybindingCommand>, matchOptions: typeof options) =>
+      commands.flatMap((command) =>
+        effectiveShortcutsForCommand(keybindings, command, matchOptions).map((shortcut) => ({
+          command,
+          shortcut,
+        })),
+      );
     void preview
-      .setForwardedShortcuts(
-        commands.flatMap((command) =>
-          effectiveShortcutsForCommand(keybindings, command, options).map((shortcut) => ({
-            command,
-            shortcut,
-          })),
+      .setForwardedShortcuts([
+        ...forward(
+          [...(hasHistory ? (["view.reopenClosed"] as const) : []), ...PREVIEW_FORWARDED_COMMANDS],
+          options,
         ),
-      )
+        ...(workspaceApp === null ? [] : forward(WORKSPACE_APP_SHELL_COMMANDS, appOptions)),
+      ])
       .catch(() => undefined);
     return () => {
       void preview.setForwardedShortcuts([]).catch(() => undefined);

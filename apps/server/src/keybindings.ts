@@ -112,6 +112,11 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
       when: "composerFocus && draftThreadRoute",
     },
   },
+  {
+    id: "workspaceApp.toggleChat:mod+backslash",
+    alongside: { key: "mod+.", command: "workspaceApp.toggleChat" },
+    rule: { key: "mod+\\", command: "workspaceApp.toggleChat" },
+  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

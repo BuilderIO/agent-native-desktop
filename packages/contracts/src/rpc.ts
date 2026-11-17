@@ -3,6 +3,8 @@ import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   AppActionApprovalListInput,
+  AppIntentRouteInput,
+  AppIntentRouteResult,
   PendingAppActionApproval,
   AppActionApprovalDecisionInput,
   AppActionApprovalError,
@@ -534,6 +536,7 @@ export const WS_METHODS = {
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   appActionApprovalsList: "appActionApproval.list",
   appActionApprovalDecide: "appActionApproval.decide",
+  appIntentRoute: "appIntent.route",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
@@ -873,6 +876,12 @@ const WsAppActionApprovalsListRpc = Rpc.make(WS_METHODS.appActionApprovalsList, 
 const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide, {
   payload: AppActionApprovalDecisionInput,
   error: Schema.Union([AppActionApprovalError, EnvironmentAuthorizationError]),
+});
+
+const WsAppIntentRouteRpc = Rpc.make(WS_METHODS.appIntentRoute, {
+  payload: AppIntentRouteInput,
+  success: AppIntentRouteResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
@@ -2191,6 +2200,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateSettingsRpc,
   WsAppActionApprovalsListRpc,
   WsAppActionApprovalDecideRpc,
+  WsAppIntentRouteRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,
