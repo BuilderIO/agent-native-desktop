@@ -1,0 +1,50 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import {
+  CUSTOM_APPS_WS_METHODS as methods,
+  CustomAppError,
+  CustomAppInput,
+  CustomAppPublishInput,
+  CustomAppRecord,
+  CustomAppResyncResult,
+  CustomAppRevertResult,
+  CustomAppSelectInput,
+  CustomAppStatusInput,
+  CustomAppStatusResult,
+} from "./customApps.ts";
+
+const error = Schema.Union([CustomAppError, EnvironmentAuthorizationError]);
+export const customAppsRpcs = [
+  Rpc.make(methods.customAppsList, {
+    payload: CustomAppStatusInput,
+    success: CustomAppStatusResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsSubscribe, {
+    payload: Schema.Struct({}),
+    success: CustomAppStatusResult,
+    error,
+    stream: true,
+  }),
+  Rpc.make(methods.customAppsSelect, {
+    payload: CustomAppSelectInput,
+    success: CustomAppRecord,
+    error,
+  }),
+  Rpc.make(methods.customAppsResync, {
+    payload: CustomAppInput,
+    success: CustomAppResyncResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsRevert, {
+    payload: CustomAppInput,
+    success: CustomAppRevertResult,
+    error,
+  }),
+  Rpc.make(methods.customAppsPublish, {
+    payload: CustomAppPublishInput,
+    success: CustomAppRecord,
+    error,
+  }),
+] as const;

@@ -1,3 +1,5 @@
+import { CustomAppsToolkit } from "./toolkits/customApps/tools.ts";
+import * as CustomAppsHandlers from "./toolkits/customApps/handlers.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1356,6 +1358,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
+  toolkitRegistration(CustomAppsToolkit, CustomAppsHandlers.layer),
   layerAgentNativeAppsToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
