@@ -249,6 +249,9 @@ export function createVoiceSetupOwner(options: {
         await verify(owner, signal);
         await raceAbort(runtime.warm(signal), signal);
         await verify(owner, signal);
+        // Started here, not on the first press, so practice captures from the moment the key goes down.
+        await raceAbort(runtime.enable(), signal);
+        await verify(owner, signal);
         return runtime;
       } catch (error) {
         if (owner.runtime === slot) owner.runtime = undefined;
@@ -279,25 +282,15 @@ export function createVoiceSetupOwner(options: {
     const practice: Practice = { deliver: practiceDeliver, report };
     owner.practice = practice;
     const practiceSignal = AbortSignal.any([owner.abort.signal, lifetime.signal]);
-    try {
-      await raceAbort(runtime.enable(), signal);
-      await verify(owner, signal);
-      if (owner.practice !== practice || owner.runtime !== slot) throw failure();
-      return {
-        down: () => raceAbort(runtime.down(), practiceSignal),
-        up: () => raceAbort(runtime.up(), practiceSignal),
-        dispose: async () => {
-          if (owner.practice === practice) owner.practice = undefined;
-          if (owner.runtime === slot) owner.runtime = undefined;
-          await disposeSlot(slot);
-        },
-      };
-    } catch (error) {
-      if (owner.practice === practice) owner.practice = undefined;
-      if (owner.runtime === slot) owner.runtime = undefined;
-      await disposeSlot(slot).catch(() => {});
-      throw error;
-    }
+    return {
+      down: () => raceAbort(runtime.down(), practiceSignal),
+      up: () => raceAbort(runtime.up(), practiceSignal),
+      // The runtime outlives the attempt; cancelling drops any transcript still in flight for it.
+      dispose: async () => {
+        if (owner.practice === practice) owner.practice = undefined;
+        await runtime.cancel();
+      },
+    };
   };
 
   const persistProgress = async (owner: Owner, value: unknown, input: AbortSignal) => {

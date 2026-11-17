@@ -265,16 +265,27 @@ export function createVoiceFlow(options: {
         await options.transcriptSink(text, owner.abort.signal);
         await valid(owner);
       } else {
+        const previous = last;
+        last = { text, identity: owner.identity, session: owner.session };
         options.onState("inserting");
         owner.inserting = true;
-        await pasteTranscript(helper, {
-          target: owner.target,
-          text,
-          pasteId: owner.id,
-        });
+        try {
+          await pasteTranscript(helper, {
+            target: owner.target,
+            text,
+            pasteId: owner.id,
+          });
+        } catch (failure) {
+          owner.inserting = false;
+          const message = failure instanceof Error ? failure.message : "";
+          if (owner.abort.signal.aborted || message === "Paste cancelled") last = previous;
+          // A Secure Input refusal usually means a password field, so that text stays out of history.
+          else if (message !== "Paste was blocked")
+            await options.onDictation?.(text, owner.abort.signal).catch(() => {});
+          throw failure;
+        }
         owner.inserting = false;
         await valid(owner);
-        last = { text, identity: owner.identity, session: owner.session };
         await options.onDictation?.(text, owner.abort.signal);
       }
     } finally {

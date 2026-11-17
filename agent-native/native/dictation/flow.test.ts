@@ -431,13 +431,23 @@ it("guided practice refuses delivery after account changes during recognition", 
   await f.flow.dispose();
 });
 
-it("retains only successfully pasted dictations and keeps practice out of history", async () => {
+it("retains dictations whose paste failed, except Secure Input refusals, and keeps practice out of history", async () => {
   const retain = vi.fn(async () => {});
   const normal = fixture("cloud", undefined, false, undefined, retain);
   await normal.flow.enable();
   await normal.flow.down();
   await normal.flow.up();
   expect(retain).toHaveBeenCalledWith("hello", expect.any(AbortSignal));
+  retain.mockClear();
+  mock.paste.mockRejectedValueOnce(new Error("Accessibility permission is required"));
+  await normal.flow.down();
+  await normal.flow.up();
+  expect(retain).toHaveBeenCalledWith("hello", expect.any(AbortSignal));
+  retain.mockClear();
+  mock.paste.mockRejectedValueOnce(new Error("Paste was blocked"));
+  await normal.flow.down();
+  await normal.flow.up();
+  expect(retain).not.toHaveBeenCalled();
   await normal.flow.dispose();
   retain.mockClear();
   const practice = fixture("cloud", undefined, false, async () => {}, retain);
@@ -448,6 +458,29 @@ it("retains only successfully pasted dictations and keeps practice out of histor
   await practice.flow.dispose();
 });
 
+it("paste-last re-inserts a dictation whose paste failed instead of the one before it", async () => {
+  const { flow, session } = fixture();
+  let spoken = "first";
+  vi.mocked(session.fetch).mockImplementation(async (url) =>
+    url.includes("auth/session")
+      ? Response.json({ email: "a@example.test", orgId: "one" })
+      : Response.json({ text: spoken }),
+  );
+  await flow.enable();
+  await flow.down();
+  await flow.up();
+  spoken = "second";
+  mock.paste.mockRejectedValueOnce(new Error("Accessibility permission is required"));
+  await flow.down();
+  await flow.up();
+  mock.paste.mockClear();
+  await flow.pasteLast();
+  expect(mock.paste).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ text: "second" }),
+  );
+  await flow.dispose();
+});
 it("keeps the last successfully registered chord after a settings registration failure", async () => {
   let chord: "fn" | "control+space" = "fn";
   const { flow } = fixture("cloud", undefined, false, undefined, undefined, () => chord);
