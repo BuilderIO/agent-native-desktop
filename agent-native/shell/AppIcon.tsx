@@ -10,6 +10,7 @@ import {
   IconApps,
   IconPalette,
   IconPresentation,
+  IconShare,
   IconVideo,
 } from "@tabler/icons-react";
 import type { ShellAppEntry } from "./appProfile";
@@ -24,6 +25,7 @@ const icons = {
   file: IconFile,
   palette: IconPalette,
   presentation: IconPresentation,
+  share: IconShare,
   video: IconVideo,
 };
 export function AppIcon({ entry }: { entry: ShellAppEntry }) {
