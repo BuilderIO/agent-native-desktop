@@ -189,12 +189,17 @@ const GIT_CONFIG = [
 function run(
   cmd: string,
   args: string[],
-  opts: { allowFail?: boolean; input?: string | undefined } = {},
+  opts: {
+    allowFail?: boolean;
+    input?: string | undefined;
+    env?: NodeJS.ProcessEnv | undefined;
+  } = {},
 ) {
   try {
     const stdout = NodeChildProcess.execFileSync(cmd, args, {
       encoding: "utf8",
       input: opts.input,
+      env: opts.env,
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["pipe", "pipe", "inherit"],
     });
@@ -209,6 +214,14 @@ function run(
 const git = (args: string[], opts?: { allowFail?: boolean }) =>
   run("git", [...GIT_CONFIG, ...args], opts);
 const gh = (args: string[], input?: string) => run("gh", args, { input }).stdout;
+// The app installation may lack issue access, so issue calls use the workflow token when it is passed.
+const ghIssue = (args: string[], input?: string) =>
+  run("gh", args, { input, env: issueEnv() }).stdout;
+
+function issueEnv(): NodeJS.ProcessEnv {
+  const token = process.env.GH_ISSUES_TOKEN;
+  return token ? { ...process.env, GH_TOKEN: token } : process.env;
+}
 
 function say(text: string) {
   console.log(text);
@@ -236,7 +249,7 @@ function openSyncPr(prefix: string, base: string) {
 
 function openTrackingIssue() {
   const issues = JSON.parse(
-    gh([
+    ghIssue([
       "issue",
       "list",
       "--state",
@@ -277,8 +290,8 @@ function reportBaseConflict(
     "",
   ].join("\n");
   const issue = openTrackingIssue();
-  if (issue) gh(["issue", "edit", String(issue.number), "--body-file", "-"], body);
-  else gh(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body);
+  if (issue) ghIssue(["issue", "edit", String(issue.number), "--body-file", "-"], body);
+  else ghIssue(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body);
 }
 
 /** Merges the open sync PR with a merge commit once it is green. Returns whether it landed. */
@@ -399,7 +412,7 @@ function main() {
     );
     const issue = !pr && openTrackingIssue();
     if (issue && !dryRun) {
-      gh([
+      ghIssue([
         "issue",
         "close",
         String(issue.number),
@@ -418,14 +431,25 @@ function main() {
     );
     say(["", "```", ...decision.files, "```"].join("\n"));
     if (dryRun) return;
-    const body = issueBody(range, decision.files, runUrl);
-    const issue = openTrackingIssue();
-    if (issue) {
-      gh(["issue", "edit", String(issue.number), "--body-file", "-"], body);
-      say(`Updated tracking issue #${issue.number}.`);
-    } else {
-      const url = gh(["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"], body).trim();
-      say(`Opened tracking issue ${url}.`);
+    try {
+      const body = issueBody(range, decision.files, runUrl);
+      const issue = openTrackingIssue();
+      if (issue) {
+        ghIssue(["issue", "edit", String(issue.number), "--body-file", "-"], body);
+        say(`Updated tracking issue #${issue.number}.`);
+      } else {
+        const url = ghIssue(
+          ["issue", "create", "--title", ISSUE_TITLE, "--body-file", "-"],
+          body,
+        ).trim();
+        say(`Opened tracking issue ${url}.`);
+      }
+    } catch (error) {
+      // The conflict list above is already in the run summary; say why no issue carries it.
+      say(
+        `::error::Could not file the conflict tracking issue; the conflicting files are listed above.`,
+      );
+      throw error;
     }
     return;
   }
@@ -468,7 +492,7 @@ function main() {
     }
     const issue = openTrackingIssue();
     if (issue)
-      gh([
+      ghIssue([
         "issue",
         "close",
         String(issue.number),
