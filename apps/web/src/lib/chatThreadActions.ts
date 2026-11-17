@@ -142,13 +142,6 @@ export async function startNewThreadFromContext(
   return true;
 }
 
-export function resolveAppChatTarget(input: {
-  readonly currentTarget: unknown;
-  readonly appId: string;
-}): { readonly kind: "keep" } | { readonly kind: "create"; readonly originApp: string } {
-  return input.currentTarget ? { kind: "keep" } : { kind: "create", originApp: input.appId };
-}
-
 /** The origin to stamp on a thread created beside an app, or null for a plain chat. */
 export function threadOriginForApp(openAppId: string | null | undefined): string | null {
   const trimmed = openAppId?.trim();

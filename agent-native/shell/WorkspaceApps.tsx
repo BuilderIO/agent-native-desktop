@@ -1579,6 +1579,8 @@ export async function readWorkspaceAppPane(
           (input.show || (!current.busy && current.contentKey !== previous.contentKey))
         )
           break;
+        // The app's router took the route and only rewrote its query or kept the same content; a reload would flash the pane for nothing.
+        if (attempt === 0 && new URL(current.url).pathname === new URL(target).pathname) break;
         if (
           attempt === 1 &&
           current.contentKey === previous.contentKey &&

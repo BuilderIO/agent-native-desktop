@@ -330,12 +330,10 @@ function RecordingPill(props: Props & { prefix: string }) {
   if (props.kind === "dock" && !props.pendingFinish)
     return h(
       "nav",
-      { className: "recording-pill", "aria-label": status },
+      { className: "recording-pill", "data-stoppable": !!finish, "aria-label": status },
       props.transcriptionWarning
         ? h("span", { className: "transcription-warning", "aria-hidden": "true" }, "!")
         : null,
-      // The capsule is ONE hit target: the reference's collapsed nub has a single clickable capsule, and two
-      // anchors inside it made the note row and the meter row behave like separate buttons.
       openNote
         ? h(
             ActionLink,
@@ -362,6 +360,13 @@ function RecordingPill(props: Props & { prefix: string }) {
                     ),
                   ),
             ),
+          )
+        : null,
+      finish
+        ? h(
+            ActionLink,
+            { action: finish, prefix: props.prefix, className: "pill-action" },
+            h(IconPlayerStop, { size: 13 }),
           )
         : null,
     );

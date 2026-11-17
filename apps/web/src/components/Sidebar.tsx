@@ -4,7 +4,9 @@ import {
   useWorkspaceApp,
   useWorkspaceAppEntries,
   openWorkspaceApp,
+  type ShellAppEntry,
 } from "@agent-native/shell";
+import { showAppChat } from "../appChatStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -2948,7 +2950,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    // Beside an app, + starts that app's next chat directly; choosing a project is for plain chats.
     if (
+      openWorkspaceAppKey !== null ||
       shouldCreateNewThreadInCurrentProject(
         event?.shiftKey ?? false,
         scopeGroups.length,
@@ -2971,6 +2975,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "new-thread-in" });
+  };
+
+  // Per-app chats: an app opens beside its own chat, the one it showed last or a fresh one. The layout
+  // is for this launch only, so the click never rewrites the layout saved for the next one.
+  const openAppWithItsChat = (entry: ShellAppEntry) => {
+    void openWorkspaceApp(entry, "panel", { persist: false }).then((opened) => {
+      if (!opened) return;
+      return showAppChat({
+        appKey: shellAppKey(entry),
+        router,
+        projectRef: newThreadContext.defaultProjectRef,
+        handleNewThread,
+      });
+    });
   };
 
   const newThreadShortcutLabel =
@@ -3671,13 +3689,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. Full width,
-          and it never rewrites the layout the person saved for their next launch: the chat column they left
-          closed must stay closed, and a click here must not decide it. */}
+      {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
       <AppCatalog
         className="shrink-0"
         entries={shellAppEntries}
-        onOpen={(entry) => void openWorkspaceApp(entry, "fullPage", { persist: false })}
+        onOpen={openAppWithItsChat}
         selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}

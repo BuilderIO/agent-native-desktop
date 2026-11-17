@@ -172,3 +172,38 @@ it("clicks the newest message's icon Reply button, then focuses and scrolls the 
   expect(document.activeElement).toBe(editor);
   expect(scrolled).toHaveBeenCalled();
 });
+
+it("opens the selected list row when the requested control lives in its detail view", async () => {
+  function Inbox() {
+    const [open, setOpen] = useState(false);
+    const [replying, setReplying] = useState(false);
+    return (
+      <main>
+        <ul>
+          <li role="listitem" aria-selected="true" onClick={() => setOpen(true)}>
+            Kyle Fowler Re: access key
+          </li>
+          <li role="listitem">Ketty 30 day notice</li>
+        </ul>
+        {open && (
+          <button type="button" onClick={() => setReplying(true)}>
+            Reply
+          </button>
+        )}
+        {replying && (
+          <div
+            role="textbox"
+            contentEditable
+            suppressContentEditableWarning
+            ref={(node) => node?.focus()}
+          />
+        )}
+      </main>
+    );
+  }
+  await using screen = await render(<Inbox />);
+  expect(await workspaceAppInteract(location.origin, "Reply", "Thanks Kyle")).toMatchObject({
+    ok: true,
+  });
+  expect(screen.getByRole("textbox").element().textContent).toBe("Thanks Kyle");
+});

@@ -683,11 +683,14 @@ NodeTest.test(
     let unavailable = false,
       finishes = 0,
       recoveryNeeded = 0;
+    const stopSequence: string[] = [];
     const session = {
       async fetch(url: string) {
         const route = new URL(url).pathname;
-        if (route === "/_agent-native/auth/session")
+        if (route === "/_agent-native/auth/session") {
+          if (unavailable) stopSequence.push("identity");
           return unavailable ? new Response("offline", { status: 503 }) : identity();
+        }
         if (route === "/_agent-native/actions/create-meeting-note")
           return Response.json({ note: { id: "note" } });
         if (route === "/_agent-native/actions/finish-meeting-recording") finishes++;
@@ -704,19 +707,27 @@ NodeTest.test(
       onRecoveryNeeded: () => {
         recoveryNeeded++;
       },
-      createHost: (exe, stateDir) =>
-        new CaptureHelperHost(exe, stateDir, {
+      createHost: (exe, stateDir) => {
+        const host = new CaptureHelperHost(exe, stateDir, {
           spawn: (socket, token) =>
             NodeChildProcess.spawn(exe, ["--socket", socket, "--fake-capture"], {
               env: { ...process.env, CAPTURE_HELPER_TOKEN: token },
               stdio: "ignore",
             }),
-        }),
+        });
+        const request = host.request.bind(host);
+        host.request = (method, ...rest) => {
+          if (method === "capture.audio.stop") stopSequence.push("native-stop");
+          return request(method, ...rest);
+        };
+        return host;
+      },
     });
     try {
       await flow.startNew();
       unavailable = true;
       await NodeAssert.rejects(flow.stop());
+      NodeAssert.equal(stopSequence[0], "native-stop");
       NodeAssert.equal(recoveryNeeded, 1);
       NodeAssert.equal(finishes, 0);
       NodeAssert.ok(

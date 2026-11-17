@@ -240,12 +240,7 @@ export function DraftHeroHeadline({
             />
           }
         >
-          <DraftProjectName
-            value={
-              isScratchDraft ? "Work in a project" : (activeProjectTitle ?? "Choose a project")
-            }
-            singleLine
-          />
+          <DraftProjectName value={activeProjectTitle ?? "Choose a project"} singleLine />
         </TooltipTrigger>
         {activeProjectTitle && !isScratchDraft ? (
           <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
@@ -356,7 +351,7 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={activeProjectTitle ?? "Choose a project"}>
+        <DraftHeroProjectHeading projectName={activeProjectTitle}>
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
@@ -370,9 +365,9 @@ export function DraftHeroHeadline({
           )}
         </h1>
       )}
-      {scratchWorkspaceRoot === null ? null : (
+      {scratchWorkspaceRoot === null || isScratchDraft ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
-          {isScratchDraft ? projectSelector : orStartWithoutProject}
+          {orStartWithoutProject}
         </p>
       )}
     </div>
