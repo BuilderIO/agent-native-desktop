@@ -6,7 +6,6 @@ import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChi
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
-  getThemeDefinition,
   applyThemePalette,
   canonicalThemePreference,
   contextChipVariables,
