@@ -65,6 +65,7 @@ import {
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
+  isOrchestrationV2WorkActive,
   type OrchestrationProjectShell,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
@@ -152,6 +153,7 @@ import {
   coalesceLiveUpdatedEvents,
   coalesceThreadLiveStream,
 } from "./orchestration-v2/ThreadLiveEventCoalescer.ts";
+import * as ToolDeliveryTiming from "./orchestration-v2/ToolDeliveryTiming.ts";
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
@@ -918,6 +920,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptCompactIds?: boolean;
   }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const toolTiming = yield* ToolDeliveryTiming.ToolDeliveryTiming;
     const dedupeBodies = input.acceptDedupedBodies === true;
     // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) =>
@@ -947,6 +950,15 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         .pipe(
           Stream.map(threadStreamEventItem),
           coalesceThreadLiveStream,
+          // Server-side hand-off to the subscription; client receipt and paint are not observed.
+          Stream.tap((item) =>
+            toolTiming.enabled &&
+            item.kind === "event" &&
+            item.event.type === "turn-item.updated" &&
+            !isOrchestrationV2WorkActive(item.event.payload.status)
+              ? toolTiming.mark(String(item.event.payload.id), "streamed")
+              : Effect.void,
+          ),
           Stream.mapError(
             (cause) =>
               new OrchestrationV2GetThreadProjectionError({
