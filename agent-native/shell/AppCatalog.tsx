@@ -1,5 +1,5 @@
 import { ChevronDown, LayoutGrid } from "lucide-react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { AppIcon } from "./AppIcon";
 
@@ -12,6 +12,7 @@ export interface AppCatalogProps {
   readonly collapsed?: boolean;
   readonly onCollapsedChange?: (collapsed: boolean) => void;
   readonly className?: string;
+  readonly renderAction?: (entry: ShellAppEntry) => ReactNode;
 }
 
 export function AppCatalog({
@@ -21,6 +22,7 @@ export function AppCatalog({
   collapsed = false,
   onCollapsedChange,
   className,
+  renderAction,
 }: AppCatalogProps) {
   const listId = useId();
   if (entries.length === 0) return null;
@@ -53,8 +55,9 @@ export function AppCatalog({
       >
         {entries.map((entry) => {
           const isSelected = selectedKey === shellAppKey(entry);
+          const action = renderAction?.(entry);
           return (
-            <li key={shellAppKey(entry)}>
+            <li key={shellAppKey(entry)} className="group/app-row relative">
               <button
                 type="button"
                 data-app-id={entry.catalogId ?? entry.appId}
@@ -73,6 +76,11 @@ export function AppCatalog({
                 </span>
                 <span className="min-w-0 flex-1 truncate">{entry.displayName}</span>
               </button>
+              {action ? (
+                <div className="absolute inset-y-0 right-1 flex items-center opacity-0 group-focus-within/app-row:opacity-100 group-hover/app-row:opacity-100 has-[[data-popup-open]]:opacity-100">
+                  {action}
+                </div>
+              ) : null}
             </li>
           );
         })}

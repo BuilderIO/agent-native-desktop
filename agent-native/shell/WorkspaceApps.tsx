@@ -443,10 +443,11 @@ export function startWorkspaceAppPreload(): () => void {
         }
         if (document.visibilityState !== "visible") return;
         const next = queue.shift();
-        const entry = next?.entry;
+        // The live entry, so a deployment chosen after the queue was built is used.
+        const entry = next && lookup(shellAppKey(next.entry));
         if (
+          next &&
           entry &&
-          lookup(shellAppKey(entry)) &&
           cachedApps.length < APP_CACHE_LIMIT &&
           !cachedApps.some((app) => shellAppKey(app.entry) === shellAppKey(entry)) &&
           !retiringApps.has(shellAppKey(entry))
@@ -1048,6 +1049,20 @@ export async function decideWorkspaceAppApproval(
 }
 
 const initialAppUrls = new Map<string, string>();
+
+/** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
+export function urlOnDeployment(saved: string | undefined, entryUrl: string): string {
+  if (!saved) return entryUrl;
+  try {
+    const page = new URL(saved);
+    const target = new URL(entryUrl);
+    const base = target.pathname.replace(/\/$/, "");
+    if (page.pathname !== base && !page.pathname.startsWith(`${base}/`)) return entryUrl;
+    return `${target.origin}${page.pathname}${page.search}${page.hash}`;
+  } catch {
+    return entryUrl;
+  }
+}
 let appNavigationRequest = 0;
 const navigatingAppViews = new Map<string, number>();
 
@@ -1170,10 +1185,24 @@ let appRouteGeneration = 0;
 
 /** Base-only agent opens preserve the current page; explicit paths may refine it. */
 export async function showWorkspaceAppBesideChat(
-  entry: ShellAppEntry,
-  url?: string,
+  requested: ShellAppEntry,
+  requestedUrl?: string,
 ): Promise<boolean> {
   if (selected && effectiveWorkspaceAppMode() === "fullPage") return false;
+  // A saved page may predate a switch between the prod and custom deployments.
+  const entry = lookup(shellAppKey(requested)) ?? requested;
+  let url = requestedUrl;
+  if (requestedUrl) {
+    const moved = urlOnDeployment(requestedUrl, entry.url);
+    // A page outside this app maps to the app root; leave it for the checks below to refuse.
+    let isRoot = false;
+    try {
+      isRoot =
+        new URL(requestedUrl).pathname.replace(/\/$/, "") ===
+        new URL(entry.url).pathname.replace(/\/$/, "");
+    } catch {}
+    if (moved !== entry.url || isRoot) url = moved;
+  }
   let target: string | undefined;
   try {
     if (url && !sameAppView(url, entry.url)) target = resolveWorkspaceAppPath(entry.url, url);
@@ -2233,12 +2262,31 @@ export function WorkspaceAppSurface({
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     // Release the guest to navigate only after the listeners exist, so a fast
     // dom-ready cannot land before the readiness handler is registered.
-    const initialUrl = initialAppUrls.get(appKey) ?? entry.url;
-    initialAppUrls.delete(appKey);
     const deploymentChanged = loadedEntryUrl.current !== entry.url;
     loadedEntryUrl.current = entry.url;
-    if (!guest.getAttribute("src") || deploymentChanged) guest.setAttribute("src", initialUrl);
+    const pageOf = () => {
+      // Electron throws from getURL() until the guest has reached dom-ready.
+      try {
+        return (guest as HTMLElement & { getURL?: () => string }).getURL?.() || undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const initialUrl = urlOnDeployment(initialAppUrls.get(appKey), entry.url);
+    initialAppUrls.delete(appKey);
+    let moveWhenReady: (() => void) | undefined;
+    if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
+    else if (deploymentChanged) {
+      const page = pageOf();
+      // Electron drops a src change made while the first load is still attaching.
+      if (page) guest.setAttribute("src", urlOnDeployment(page, entry.url));
+      else {
+        moveWhenReady = () => guest.setAttribute("src", urlOnDeployment(pageOf(), entry.url));
+        guest.addEventListener("dom-ready", moveWhenReady, { once: true });
+      }
+    }
     return () => {
+      if (moveWhenReady) guest.removeEventListener("dom-ready", moveWhenReady);
       resumePaintProbe.current = null;
       disposed = true;
       invalidateAttempt();

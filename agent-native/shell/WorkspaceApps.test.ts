@@ -3,6 +3,7 @@ import {
   FIRST_PAINT_SCRIPT,
   FIRST_PAINT_TIMEOUT_MS,
   probeGuestFirstPaint,
+  urlOnDeployment,
   type CachedWorkspaceApp,
 } from "./WorkspaceApps";
 import {
@@ -1493,5 +1494,33 @@ describe("slow app pages", () => {
     rendered = true;
     await app.clearWorkspaceAppPaneErrorIfRendered(guest, entry.url);
     expect(app.useWorkspaceAppError()).toBeNull();
+  });
+});
+
+describe("urlOnDeployment", () => {
+  const custom = "https://c-0123456789ab--agent-native-labs-workspace.netlify.app/tasks-2";
+  it.each([
+    [
+      "moves a saved page onto the selected deployment",
+      "https://labs.agent-native.com/tasks-2/my-issues?x=1#a",
+      custom,
+      `${custom}/my-issues?x=1#a`,
+    ],
+    [
+      "moves a custom page back to prod",
+      `${custom}/my-issues`,
+      "https://labs.agent-native.com/tasks-2",
+      "https://labs.agent-native.com/tasks-2/my-issues",
+    ],
+    ["keeps a page already on the deployment", `${custom}/inbox`, custom, `${custom}/inbox`],
+    [
+      "falls back to the app root outside the app's path",
+      "https://labs.agent-native.com/mail-2/home",
+      custom,
+      custom,
+    ],
+    ["falls back when there is no saved page", undefined, custom, custom],
+  ])("%s", (_name, saved, entryUrl, expected) => {
+    expect(urlOnDeployment(saved, entryUrl)).toBe(expected);
   });
 });

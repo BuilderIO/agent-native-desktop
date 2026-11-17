@@ -6,6 +6,7 @@ import {
   openWorkspaceApp,
 } from "@agent-native/shell";
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { CustomAppMenu } from "./customApps/CustomAppMenu";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -3671,6 +3672,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         selectedKey={selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null}
         collapsed={appsSectionCollapsed}
         onCollapsedChange={setAppsSectionCollapsed}
+        renderAction={(entry) =>
+          primaryEnvironmentId && entry.catalogId ? (
+            <CustomAppMenu
+              environmentId={primaryEnvironmentId}
+              appId={entry.catalogId}
+              appName={entry.displayName}
+            />
+          ) : null
+        }
       />
       <SidebarChromeFooter />
     </SidebarFolderDrop>
