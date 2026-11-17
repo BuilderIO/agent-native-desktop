@@ -6,13 +6,14 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 
 const guides = {
   mail: {
-    text: `mail: navigate {view:inbox|sent|drafts,threadId}; search /search/<q>. Banner≠outage; never refuse/ask.
+    text: `mail: list-mail-for-chat {folder:"inbox"} newest first;no split. navigate {threadId};search /search/<q>.
 Reply: app_open {navigate:{threadId},click:"Reply",type:body}; draft in pane, unsent; chat one line.
 manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
 send-gmail-message(if asked) {accountEmail,clientMutationId:UUID,message:{to,cc,bcc,subject,bodyText,expectedDraft:{id,messageId}}}.
 manage-gmail-thread {accountEmail,clientMutationId:UUID,operation:{type:"archive",threadIds}};undo {type:"set-label",threadIds,labelId:"INBOX",change:"add"}.
 get/update-mail-split-config;keep revision.`,
     tools: [
+      "list-mail-for-chat",
       "manage-gmail-thread",
       "manage-gmail-draft",
       "send-gmail-message",
@@ -36,7 +37,12 @@ manage-saved-view(filters+sort),manage-label,manage-custom-field;own only.`,
 export function appGuideToolReadonly(app: string, tool: string): boolean | undefined {
   const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;
   if (!guide?.tools.some((name) => name === tool)) return undefined;
-  return tool === "list-events" || tool === "list-workspace-data" || PANE_TAB_TOOLS.has(tool);
+  return (
+    tool === "list-mail-for-chat" ||
+    tool === "list-events" ||
+    tool === "list-workspace-data" ||
+    PANE_TAB_TOOLS.has(tool)
+  );
 }
 
 /** Whether the app's content comes from its data tools, so its pane is only a visual. */

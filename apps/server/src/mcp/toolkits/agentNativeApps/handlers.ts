@@ -1,6 +1,6 @@
 import type { WorkspaceAppPaneResult, WorkspaceAppTabClaimResult } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import { resolveWorkspaceAppPath } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -246,7 +246,7 @@ const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* 
   ensurePane: boolean,
 ) {
   const apps = yield* AgentNativeApps.AgentNativeApps;
-  const notMoved = (error?: string) => ({ navigated: false, error }) as const;
+  const notMoved = (error?: string) => ({ navigated: false, error, path: undefined }) as const;
   // A guide that delivers navigate already vouches for it; no catalog fetch.
   if (appGuideToolReadonly(entry.app, "navigate") === undefined) {
     const described = yield* apps.describe(entry, connection).pipe(Effect.option);
@@ -258,10 +258,42 @@ const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* 
   if (Option.isNone(result)) return notMoved();
   // The app's own refusal (e.g. a missing field) tells the agent how to retry.
   if (result.value.isError) return notMoved(refusalText(result.value));
-  return result.value.approval === undefined && result.value.actionApproval === undefined
-    ? ({ navigated: true } as const)
-    : notMoved();
+  if (result.value.approval !== undefined || result.value.actionApproval !== undefined)
+    return notMoved();
+  return { navigated: true, path: openedPath(entry, result.value) } as const;
 });
+
+// Apps return { message, path } either as structured data or as flattened "message path" text.
+const openedPath = (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  result: { readonly text: string; readonly structured?: unknown },
+): string | undefined => {
+  const data = result.structured ?? parseJson(result.text);
+  const path =
+    typeof data === "object" && data !== null && "path" in data
+      ? data.path
+      : result.text.trim().split(/\s+/).at(-1);
+  if (typeof path !== "string" || !path.startsWith("/")) return undefined;
+  try {
+    resolveWorkspaceAppPath(entry.url, path);
+    return path;
+  } catch {
+    return undefined;
+  }
+};
+
+const paneShows = (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  path: string,
+  pane: WorkspaceAppPaneResult,
+): boolean => {
+  if ("status" in pane) return true;
+  try {
+    return workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, path), pane.url);
+  } catch {
+    return true;
+  }
+};
 
 const parseJson = (text: string): unknown => {
   try {
@@ -756,10 +788,19 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: WorkspaceAppPaneResult | undefined;
       const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
-      if (!result.isError && (show !== undefined || isWrite)) {
+      if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
         const id = writeResultId(data, result.text);
         const showResult = Effect.gen(function* () {
+          if (tool === "navigate" && show === undefined) {
+            const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+            const path = openedPath(state.entry, result);
+            return path === undefined ||
+              refreshed === undefined ||
+              paneShows(state.entry, path, refreshed)
+              ? refreshed
+              : yield* openInPane(state.entry, path);
+          }
           // Every write shows its result: move the pane to the object it made, with no reload.
           if (isWrite) {
             // Mail and Calendar spell out their arguments; other apps are matched to their navigate schema.
@@ -785,12 +826,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               id,
               navigateProperties,
             });
-            if (
-              navigateArgs !== undefined &&
-              (yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false))
-                .navigated
-            )
-              return yield* notifyAppToolDone(state.entry, tool, args, true);
+            const moved =
+              navigateArgs === undefined
+                ? undefined
+                : yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false);
+            if (moved?.navigated) {
+              const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+              if (
+                moved.path === undefined ||
+                refreshed === undefined ||
+                paneShows(state.entry, moved.path, refreshed)
+              )
+                return refreshed;
+              return yield* openInPane(state.entry, moved.path);
+            }
           }
           if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
           if (show.includes("{id}") && !id)
@@ -861,7 +910,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       }
       // The app's own `navigate` moves its UI client-side; a URL load is only the fallback.
-      const navigation: { navigated: boolean; error?: string } =
+      const navigation: { navigated: boolean; error?: string; path?: string } =
         navigate === undefined
           ? { navigated: false }
           : yield* connected(entry.app).pipe(
@@ -893,14 +942,20 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             Effect.mapError(openFailure(entry)),
           )
         : undefined;
+      // An app whose server cannot tell which tab the pane is leaves the pane where it was.
+      const stayed =
+        shown !== undefined &&
+        !("status" in shown) &&
+        navigation.path !== undefined &&
+        !paneShows(entry, navigation.path, shown);
       const result =
         shown !== undefined && "status" in shown
           ? shown
-          : navigated && click === undefined && type === undefined
+          : navigated && !stayed && click === undefined && type === undefined
             ? shown!
             : yield* openInPane(
                 entry,
-                navigated ? undefined : path,
+                navigated ? (stayed ? navigation.path : undefined) : path,
                 click,
                 type,
                 undefined,

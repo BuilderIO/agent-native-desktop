@@ -262,32 +262,30 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect(
-    "only shows a Calendar view and bounds a read, so the pane never holds the answer",
-    () =>
-      Effect.forEach(
-        [
-          { input: { app: "calendar" }, show: true, timeoutMs: 6_000 },
-          { input: { app: "calendar", path: "/day/2026/11/17" }, show: true, timeoutMs: 6_000 },
-          { input: { app: "mail" }, show: false, timeoutMs: 8_000 },
-          { input: { app: "calendar", click: "Description" }, show: false, timeoutMs: 8_000 },
-        ] as const,
-        ({ input, show, timeoutMs }) =>
-          run(
-            ["preview"],
-            (call, invocations) =>
-              Effect.gen(function* () {
-                yield* call("agent_native_app_open", input);
-                expect(invocations).toHaveLength(1);
-                if (show) expect(invocations[0]?.input).toHaveProperty("show", true);
-                else expect(invocations[0]?.input).not.toHaveProperty("show");
-                expect(invocations[0]?.timeoutMs).toBe(timeoutMs);
-              }),
-            [],
-            undefined,
-            { list: () => [calendar, { ...calendar, app: "mail", name: "Mail" }] },
-          ),
-      ),
+  it.effect("only shows views with data tools and bounds interaction reads", () =>
+    Effect.forEach(
+      [
+        { input: { app: "calendar" }, show: true, timeoutMs: 6_000 },
+        { input: { app: "calendar", path: "/day/2026/11/17" }, show: true, timeoutMs: 6_000 },
+        { input: { app: "mail" }, show: true, timeoutMs: 6_000 },
+        { input: { app: "calendar", click: "Description" }, show: false, timeoutMs: 8_000 },
+      ] as const,
+      ({ input, show, timeoutMs }) =>
+        run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              yield* call("agent_native_app_open", input);
+              expect(invocations).toHaveLength(1);
+              if (show) expect(invocations[0]?.input).toHaveProperty("show", true);
+              else expect(invocations[0]?.input).not.toHaveProperty("show");
+              expect(invocations[0]?.timeoutMs).toBe(timeoutMs);
+            }),
+          [],
+          undefined,
+          { list: () => [calendar, { ...calendar, app: "mail", name: "Mail" }] },
+        ),
+    ),
   );
 
   it.effect("refuses a caller that did not sign in from a thread", () =>
@@ -1480,6 +1478,9 @@ describe("app navigate contract", () => {
       readonly claim?: boolean;
       readonly navigate?: boolean;
       readonly navigateFails?: boolean;
+      readonly paneStays?: boolean;
+      readonly paneUrl?: string;
+      readonly navigationResult?: AgentNativeApps.GatedAppToolCallResult;
     } = {},
   ) => ({
     describe: () =>
@@ -1502,13 +1503,27 @@ describe("app navigate contract", () => {
           ? "claim"
           : `pane:${input.path ?? input.refreshPath ?? "current"}${input.toolDone ? `+${input.toolDone}` : ""}`,
       );
-      return overrides.claim === false && input.operation === "claimTab"
-        ? { code: "pane_not_available" }
-        : claimed(request);
+      if (overrides.claim === false && input.operation === "claimTab")
+        return { code: "pane_not_available" };
+      if (
+        (overrides.paneStays === true || overrides.paneUrl !== undefined) &&
+        input.operation !== "claimTab"
+      )
+        return {
+          app: "calendar",
+          url:
+            input.path === undefined
+              ? (overrides.paneUrl ?? "https://labs.agent-native.com/calendar-2/week/2026/11/09")
+              : `https://labs.agent-native.com/calendar-2${input.path}`,
+          title: "Calendar",
+          screen: "",
+        };
+      return claimed(request);
     },
     call: (tool: string, args: unknown) =>
       Effect.sync(() => {
         log.push(`${tool}:${JSON.stringify(args)}`);
+        if (tool === "navigate" && overrides.navigationResult) return overrides.navigationResult;
         return (overrides.navigateFails === true || overrides.navigate === false) &&
           tool === "navigate"
           ? {
@@ -1516,7 +1531,13 @@ describe("app navigate contract", () => {
               text: "bad",
               structured: { error: { errorCode: "invalid_navigation" } },
             }
-          : { isError: false, text: "Team sync (event-9) is ready." };
+          : {
+              isError: false,
+              text:
+                overrides.paneStays === true && tool === "navigate"
+                  ? "Opening calendar. /day/2026/11/17"
+                  : "Team sync (event-9) is ready.",
+            };
       }),
   });
 
@@ -1544,6 +1565,106 @@ describe("app navigate contract", () => {
       withNavigate(log),
     );
   });
+
+  it.effect(
+    "loads navigate's returned path before clicking and typing when the pane did not move",
+    () =>
+      Effect.forEach([false, true], (interact) => {
+        const log: Array<string> = [];
+        return run(
+          [],
+          (call, requests) =>
+            Effect.gen(function* () {
+              const result = callResult(
+                yield* call("agent_native_app_open", {
+                  app: "calendar",
+                  navigate: { view: "calendar", date: "2026-11-17" },
+                  ...(interact ? { click: "Title", type: "Team sync" } : {}),
+                }),
+              );
+              expect(result).toMatchObject({ url: `${calendar.url}/day/2026/11/17` });
+              expect(log).toEqual([
+                "claim",
+                'navigate:{"view":"calendar","date":"2026-11-17"}',
+                "pane:current+navigate",
+                "pane:/day/2026/11/17",
+              ]);
+              expect(requests.at(-1)?.input).toMatchObject({
+                path: "/day/2026/11/17",
+                ...(interact ? { click: "Title", type: "Team sync" } : {}),
+              });
+            }),
+          [],
+          undefined,
+          withNavigate(log, {
+            paneStays: true,
+            ...(interact
+              ? {
+                  navigationResult: {
+                    isError: false,
+                    text: "Opening calendar.",
+                    structured: { path: "/day/2026/11/17" },
+                  },
+                }
+              : {}),
+          }),
+        );
+      }),
+  );
+
+  it.effect("checks navigate's returned path for direct calls and after writes", () =>
+    Effect.forEach(["navigate", "manage-event"], (tool) => {
+      const log: Array<string> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            const result = callResult(
+              yield* call("agent_native_app_call", {
+                app: "calendar",
+                tool,
+                arguments:
+                  tool === "navigate"
+                    ? { view: "calendar", date: "2026-11-17" }
+                    : { operation: "create", startAt: "2026-11-17T09:00:00-08:00" },
+              }),
+            );
+            expect(result).toMatchObject({
+              status: "ok",
+              pane: { url: `${calendar.url}/day/2026/11/17` },
+            });
+            expect(log.slice(-2)).toEqual([`pane:current+${tool}`, "pane:/day/2026/11/17"]);
+          }),
+        [],
+        undefined,
+        withNavigate(log, { paneStays: true }),
+      );
+    }),
+  );
+
+  it.effect("keeps a pane already at the returned route and ignores unsafe returned paths", () =>
+    Effect.forEach(["/day/2026/11/17", "//elsewhere.invalid", "/../../outside"], (path) => {
+      const log: Array<string> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call("agent_native_app_open", {
+              app: "calendar",
+              navigate: { date: "2026-11-17" },
+            });
+            expect(log.at(-1)).toBe("pane:current+navigate");
+            expect(log).toHaveLength(3);
+          }),
+        [],
+        undefined,
+        withNavigate(log, {
+          paneUrl: `${calendar.url}/day/2026/11/17?panel=details`,
+          navigationResult: { isError: false, text: "Opening calendar.", structured: { path } },
+        }),
+      );
+    }),
+  );
 
   it.effect(
     "falls back to the URL when the app has no navigate, the claim fails or navigate errors",
@@ -1622,7 +1743,13 @@ describe("app navigate contract", () => {
             arguments: { eventId: "e1" },
           });
           yield* call("agent_native_app_call", { app: "calendar", tool: "view-screen" });
-          expect(log).toEqual(["claim", 'navigate:{"eventId":"e1"}', "claim", "view-screen:{}"]);
+          expect(log).toEqual([
+            "claim",
+            'navigate:{"eventId":"e1"}',
+            "pane:current+navigate",
+            "claim",
+            "view-screen:{}",
+          ]);
         }),
       [],
       undefined,
