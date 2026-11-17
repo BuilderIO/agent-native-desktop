@@ -5,7 +5,7 @@ import { AppsTabScreen } from "../../workspace-apps/AppsTabScreen";
 import { AgentNativeChatScreen } from "../../agent-native-chat/AgentNativeChatScreen";
 
 export function WorkspaceExtraTab(props: {
-  tab: Exclude<NavigationTab, "threads" | "pullRequests">;
+  tab: Exclude<NavigationTab, "threads" | "pullRequests" | "issues">;
 }) {
   if (props.tab === "builder") return <AgentNativeChatScreen />;
   if (props.tab === "apps") return <AppsTabScreen />;

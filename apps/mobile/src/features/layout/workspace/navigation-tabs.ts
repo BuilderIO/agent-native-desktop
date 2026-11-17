@@ -6,11 +6,13 @@ import {
   navigationCustomizationAvailable,
   resolveHiddenNavigationTabs,
   enabledNavigationTabs,
+  sharedSlotAbsentee,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
+import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
 export const WORKSPACE_TAB_LABELS = {
@@ -23,6 +25,7 @@ export const NAVIGATION_TAB_ICONS = {
   threads: "text.bubble",
   apps: "square.grid.2x2",
   pullRequests: PullRequestGlyph.pullRequest,
+  issues: "git.issue",
   usage: "chart.bar.xaxis",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
@@ -43,11 +46,15 @@ const DEFAULT_HIDDEN_NAVIGATION_TABS: readonly NavigationTab[] = [
 
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const saved = AsyncResult.isSuccess(preferences)
-    ? preferences.value.hiddenNavigationTabs
-    : undefined;
-  if (saved === undefined || saved.length === 0) return DEFAULT_HIDDEN_NAVIGATION_TABS;
-  return navigationCustomizationAvailable() ? resolveHiddenNavigationTabs(saved) : [];
+  const selected = useWorkspaceTabs()?.state.selectedTab ?? "threads";
+  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+  const hidden =
+    saved?.hiddenNavigationTabs === undefined || saved.hiddenNavigationTabs.length === 0
+      ? DEFAULT_HIDDEN_NAVIGATION_TABS
+      : navigationCustomizationAvailable()
+        ? resolveHiddenNavigationTabs(saved.hiddenNavigationTabs)
+        : [];
+  return [...hidden, sharedSlotAbsentee(selected, saved?.sharedSlotTab)];
 }
 
 export function useEnabledNavigationTabs() {
