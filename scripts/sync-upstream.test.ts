@@ -9,6 +9,7 @@ import {
   branchName,
   decide,
   issueBody,
+  landing,
   parseArgs,
   parseUnmerged,
   prTitle,
@@ -164,5 +165,36 @@ describe("parseArgs", () => {
     expect(() => parseArgs([])).toThrow(/--upstream is required/);
     expect(() => parseArgs(["--upstream"])).toThrow(/needs a value/);
     expect(() => parseArgs(["--upstream", "u", "--force"])).toThrow(/Unknown argument/);
+  });
+});
+
+describe("landing", () => {
+  const ok = { status: "COMPLETED", conclusion: "SUCCESS" };
+  it("lands a mergeable PR whose checks are all green or skipped", () => {
+    expect(
+      landing({
+        mergeable: "MERGEABLE",
+        isDraft: false,
+        checks: [ok, { status: "COMPLETED", conclusion: "SKIPPED" }, { state: "SUCCESS" }],
+      }),
+    ).toBe("land");
+  });
+  it("waits on pending checks, no checks, or unknown mergeability", () => {
+    expect(
+      landing({ mergeable: "MERGEABLE", isDraft: false, checks: [ok, { status: "IN_PROGRESS" }] }),
+    ).toBe("wait");
+    expect(landing({ mergeable: "MERGEABLE", isDraft: false, checks: [] })).toBe("wait");
+    expect(landing({ mergeable: "UNKNOWN", isDraft: false, checks: [ok] })).toBe("wait");
+  });
+  it("blocks on a failed check, a conflict, or a draft", () => {
+    expect(
+      landing({
+        mergeable: "MERGEABLE",
+        isDraft: false,
+        checks: [ok, { status: "COMPLETED", conclusion: "FAILURE" }],
+      }),
+    ).toBe("blocked");
+    expect(landing({ mergeable: "CONFLICTING", isDraft: false, checks: [ok] })).toBe("blocked");
+    expect(landing({ mergeable: "MERGEABLE", isDraft: true, checks: [ok] })).toBe("blocked");
   });
 });

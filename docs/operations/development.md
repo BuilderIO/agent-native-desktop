@@ -365,11 +365,16 @@ Add `--signed` after configuring the platform credentials in the
 
 ## Upstream sync
 
-`.github/workflows/sync-upstream.yml` runs daily (and on `workflow_dispatch`) to merge
-`pingdotgg/t3code` `main` into this repo with `scripts/sync-upstream.ts`. It always merges, never
-rebases. A clean merge is pushed to `sync/upstream-YYYY-MM-DD` and opens one ready PR, "Sync
-upstream YYYY-MM-DD"; while that PR is open, later runs add to it. Land it with a merge commit, not
-a squash. A conflicting merge is aborted, nothing is pushed, and the one open "Upstream sync
-conflicts" issue lists the files and the upstream range. To resolve it, run
-`git merge --no-ff upstream/main` in a task worktree and land the result with a merge commit. Add
+`.github/workflows/sync-upstream.yml` runs hourly (and on `workflow_dispatch`, and when CI finishes
+green on a `sync/upstream-*` branch) to merge `pingdotgg/t3code` `main` into this repo with
+`scripts/sync-upstream.ts`. It always merges, never rebases. A clean merge is pushed to
+`sync/upstream-YYYY-MM-DD` and opens one ready PR, "Sync upstream YYYY-MM-DD"; while that PR is
+open, later runs add to it. Each run first merges the open sync PR with a merge commit, never a
+squash, when it is mergeable and every check is green, then syncs whatever upstream added since.
+Pending checks wait for the next run; a failing check leaves the PR open. A conflicting merge is
+aborted, nothing is pushed, and the one open "Upstream sync conflicts" issue lists the files and the
+upstream range. If main moves under an open sync PR and no longer merges into it, the PR stays open,
+the same issue lists the files, and the run fails. To resolve either, run `git merge --no-ff
+upstream/main` (or `origin/main` into the sync branch) in a task worktree and land the result with a
+merge commit. Add
 `--dry-run` to see the outcome locally without pushing.
