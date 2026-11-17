@@ -149,3 +149,20 @@ export function createNativeAppRoutes(
     },
   };
 }
+
+/**
+ * Moves a guest that is already on its app through the app's own router, so the page changes in
+ * place. Only a guest that cannot run the script (crashed, or a different origin) is loaded again.
+ */
+export async function navigateAppGuest(
+  contents: Pick<Electron.WebContents, "executeJavaScript" | "loadURL">,
+  href: string,
+): Promise<void> {
+  try {
+    await contents.executeJavaScript(
+      `history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate"));`,
+    );
+  } catch {
+    await contents.loadURL(href);
+  }
+}

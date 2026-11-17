@@ -736,7 +736,6 @@ export function revealWorkspaceAppChat(): boolean {
 type WorkspaceAppGuest = HTMLElement & {
   getURL?: () => string;
   getTitle?: () => string;
-  loadURL?: (url: string) => Promise<void>;
   executeJavaScript?: (code: string) => Promise<unknown>;
 };
 
@@ -1077,6 +1076,11 @@ export function useWorkspaceAppNavigating(entry: ShellAppEntry) {
   );
 }
 
+/** Guest script that moves the app's own router; a pane never reloads to change its page. */
+function inDocumentNavigation(href: string): string {
+  return `history.pushState(null, "", ${JSON.stringify(href)}); window.dispatchEvent(new PopStateEvent("popstate"));`;
+}
+
 function sameAppView(left: string, right: string): boolean {
   const canonical = (value: string) => {
     const url = new URL(value);
@@ -1276,21 +1280,16 @@ export async function showWorkspaceAppBesideChat(
       const account = page.searchParams.get("account");
       if (account && !destination.searchParams.has("account"))
         destination.searchParams.set("account", account);
-      // These apps use React Router, just like the pane tool's existing in-document navigation.
-      if (guest.executeJavaScript) {
-        await guest.executeJavaScript(
-          `(async () => {
-            (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
-            const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
-            const previous = snapshot().contentKey;
-            history.pushState(null, "", ${JSON.stringify(destination.href)});
-            window.dispatchEvent(new PopStateEvent("popstate"));
-            await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous);
-          })()`,
-        );
-      } else {
-        await guest.loadURL?.(destination.href);
-      }
+      // These apps use React Router, so the page changes in place.
+      await guest.executeJavaScript?.(
+        `(async () => {
+          (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
+          const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+          const previous = snapshot().contentKey;
+          ${inDocumentNavigation(destination.href)}
+          await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous);
+        })()`,
+      );
     } catch {
       reportWorkspaceAppError(`Could not open ${entry.displayName}. Retry opening it.`);
       return false;
@@ -1440,6 +1439,15 @@ export async function readWorkspaceAppPane(
     message:
       code === "navigation_failed" && input.app === "mail" ? message + MAIL_PANE_FALLBACK : message,
   });
+  // The app's bare root is an open, not a page: apps redirect it with a full load, so the pane keeps its page.
+  if (entry && input.path !== undefined) {
+    try {
+      if (sameAppView(resolveWorkspaceAppPath(entry.url, input.path), entry.url)) {
+        const { path: _root, ...open } = input;
+        input = open;
+      }
+    } catch {}
+  }
   if (input.path !== undefined) appNavigationRequest += 1;
   if (!entry || !desktopNative())
     return fail(
@@ -1464,24 +1472,23 @@ export async function readWorkspaceAppPane(
         "The write succeeded; no mounted pane is available to refresh.",
       );
     try {
-      const reloadCalendar = input.app === "calendar" && input.toolDone === "manage-event";
-      if (reloadCalendar) {
-        if (!guest.loadURL) throw new Error("Calendar guest cannot reload");
+      // The write's day is shown in place: tool-done refetches the app's data, so the pane never reloads.
+      let refreshTarget: string | null = null;
+      if (input.refreshPath !== undefined) {
         const current = new URL(guest.getURL?.() || entry.url);
-        const target = new URL(
-          resolveWorkspaceAppPath(entry.url, input.refreshPath ?? current.href),
-        );
+        const target = new URL(resolveWorkspaceAppPath(entry.url, input.refreshPath));
         const account = current.searchParams.get("account");
         if (account) target.searchParams.set("account", account);
-        await guest.loadURL(target.href);
+        if (!sameAppView(current.href, target.href)) refreshTarget = target.href;
       }
       await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
         const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
         const previous = snapshot().contentKey;
+        ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, ${reloadCalendar ? "undefined" : "previous"}, ${WORKSPACE_APP_SHOW_SETTLE_MS});
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_SHOW_SETTLE_MS});
         const current = snapshot();
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen };
       })()`)) as WorkspaceAppPaneResult;
@@ -1531,7 +1538,7 @@ export async function readWorkspaceAppPane(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
     );
     let current = await snapshot();
-    if (input.toolDone && !(input.app === "calendar" && input.toolDone === "manage-event")) {
+    if (input.toolDone) {
       const previousContent = current.contentKey;
       await guest.executeJavaScript(
         `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
@@ -1554,44 +1561,17 @@ export async function readWorkspaceAppPane(
         "sign_in_required",
         "The visible app requires sign-in. No credentials were entered.",
       );
-    if (input.app === "calendar" && input.toolDone === "manage-event") {
-      if (!guest.loadURL) throw new Error("Calendar guest cannot reload");
-      await guest.loadURL(target);
-      await workspaceAppCapabilitySettled(guest, 4000);
-      await settle();
-      current = await snapshot();
-    }
+    let redirectNote: string | null = null;
     if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
       const previous = current;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (attempt === 0) {
-          await guest.executeJavaScript(
-            `(() => { history.pushState(null, "", ${JSON.stringify(target)}); window.dispatchEvent(new PopStateEvent("popstate")); })()`,
-          );
-        } else {
-          await guest.loadURL?.(target);
-        }
-        await settle(previous.contentKey);
-        current = await snapshot();
-        const confirmed = workspaceAppLocationMatches(target, current.url);
-        if (
-          confirmed &&
-          (input.show || (!current.busy && current.contentKey !== previous.contentKey))
-        )
-          break;
-        // The app's router took the route and only rewrote its query or kept the same content; a reload would flash the pane for nothing.
-        if (attempt === 0 && new URL(current.url).pathname === new URL(target).pathname) break;
-        if (
-          attempt === 1 &&
-          current.contentKey === previous.contentKey &&
-          !(input.show && confirmed)
-        ) {
-          reportWorkspaceAppError("The app kept showing the previous page. Retry opening it.");
-          return fail(
-            "navigation_failed",
-            "The route changed but the requested content did not render. Retry opening it.",
-          );
-        }
+      await guest.executeJavaScript(inDocumentNavigation(target));
+      await settle(previous.contentKey);
+      current = await snapshot();
+      if (!workspaceAppLocationMatches(target, current.url)) {
+        // The app's router redirected or rewrote the route. Its page is the answer; reloading would land there again.
+        if (new URL(current.url).pathname !== new URL(target).pathname)
+          redirectNote = `The app routed ${input.path} to ${current.url}.`;
+        target = current.url;
       }
     }
     let interactionNote: string | null = null;
@@ -1670,6 +1650,7 @@ export async function readWorkspaceAppPane(
     const notes = [
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
       verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
+      redirectNote,
       interactionNote,
     ].filter((note) => note !== null);
     return {
