@@ -27,7 +27,7 @@ describe("workspace app guides", () => {
         })),
       ),
     );
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(2048);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(2080);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");
