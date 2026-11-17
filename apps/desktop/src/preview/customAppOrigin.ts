@@ -1,0 +1,68 @@
+import { appNavigationAllowed, LABS_ORIGIN } from "@agent-native/shell/appProfile";
+import type { Cookie, CookiesSetDetails, Session } from "electron";
+
+const CUSTOM_ORIGIN = /^https:\/\/c-[0-9a-f]{12}--agent-native-labs-workspace\.netlify\.app$/;
+
+export function customAppOrigin(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return !parsed.username && !parsed.password && CUSTOM_ORIGIN.test(parsed.origin)
+      ? parsed.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function customAppNavigationAllowed(url: string, appOrigin: string): boolean {
+  return (
+    appNavigationAllowed(url, appOrigin) ||
+    (appOrigin === LABS_ORIGIN && customAppOrigin(url) !== null)
+  );
+}
+
+export function customAppCookie(cookie: Cookie, origin: string): CookiesSetDetails {
+  if (customAppOrigin(origin) !== origin) throw new Error("Invalid custom app origin");
+  return {
+    url: origin,
+    name: cookie.name,
+    value: cookie.value,
+    ...(cookie.path === undefined ? {} : { path: cookie.path }),
+    ...(cookie.secure === undefined ? {} : { secure: cookie.secure }),
+    ...(cookie.httpOnly === undefined ? {} : { httpOnly: cookie.httpOnly }),
+    sameSite: cookie.sameSite,
+    ...(!cookie.session && cookie.expirationDate !== undefined
+      ? { expirationDate: cookie.expirationDate }
+      : {}),
+  };
+}
+
+export async function copyCustomAppCookies(browserSession: Pick<Session, "cookies">, url: string) {
+  const origin = customAppOrigin(url);
+  if (!origin) throw new Error("Invalid custom app URL");
+  const source = new URL(url);
+  const cookies = await browserSession.cookies.get({ url: `${LABS_ORIGIN}${source.pathname}` });
+  await Promise.all(
+    cookies.map((cookie) => browserSession.cookies.set(customAppCookie(cookie, origin))),
+  );
+}
+
+// Pausing the request covers renderer loads, reloads, and main-process navigation alike.
+export function prepareCustomAppRequest(
+  browserSession: Pick<Session, "cookies">,
+  appOrigin: string,
+  request: { resourceType: string; url: string },
+  callback: (response: { cancel: boolean }) => void,
+): boolean {
+  if (
+    appOrigin !== LABS_ORIGIN ||
+    request.resourceType !== "mainFrame" ||
+    customAppOrigin(request.url) === null
+  )
+    return false;
+  void copyCustomAppCookies(browserSession, request.url).then(
+    () => callback({ cancel: false }),
+    () => callback({ cancel: true }),
+  );
+  return true;
+}

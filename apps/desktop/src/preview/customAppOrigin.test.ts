@@ -1,0 +1,113 @@
+import type { Cookie, Session } from "electron";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { LABS_ORIGIN } from "@agent-native/shell/appProfile";
+import {
+  copyCustomAppCookies,
+  customAppCookie,
+  customAppNavigationAllowed,
+  customAppOrigin,
+  prepareCustomAppRequest,
+} from "./customAppOrigin.ts";
+
+const origin = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app";
+const cookie: Cookie = {
+  name: "__Host-session",
+  value: "secret",
+  domain: ".agent-native.com",
+  path: "/",
+  secure: true,
+  httpOnly: true,
+  session: false,
+  sameSite: "strict",
+  expirationDate: 2_000_000_000,
+};
+
+describe("custom app origins", () => {
+  it.each([
+    [origin + "/mail-2", origin],
+    [origin + ":443/tasks-2", origin],
+    [origin.replace("https:", "http:"), null],
+    [origin.replace("012345abcdef", "012345abcde"), null],
+    [origin.replace("012345abcdef", "012345abcdeg"), null],
+    [origin + ".evil.test/mail-2", null],
+    [origin + ":8443/mail-2", null],
+    [origin.replace("https://", "https://user:pass@"), null],
+    ["https://labs.agent-native.com", null],
+    ["not a URL", null],
+  ])("validates %s", (url, expected) => {
+    expect(customAppOrigin(url!)).toBe(expected);
+  });
+
+  it("keeps Labs allowed and limits custom navigation to Labs profiles", () => {
+    expect(customAppNavigationAllowed(origin + "/mail-2", LABS_ORIGIN)).toBe(true);
+    expect(customAppNavigationAllowed(LABS_ORIGIN + "/mail-2", LABS_ORIGIN)).toBe(true);
+    expect(customAppNavigationAllowed(origin, "http://127.0.0.1:4173")).toBe(false);
+    expect(customAppNavigationAllowed("https://example.com", LABS_ORIGIN)).toBe(false);
+  });
+
+  it("preserves cookie attributes while removing the source domain", () => {
+    expect(customAppCookie(cookie, origin)).toEqual({
+      url: origin,
+      name: cookie.name,
+      value: cookie.value,
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "strict",
+      expirationDate: cookie.expirationDate,
+    });
+    expect(customAppCookie({ ...cookie, session: true }, origin)).not.toHaveProperty(
+      "expirationDate",
+    );
+    expect(() => customAppCookie(cookie, "https://example.com")).toThrow();
+  });
+
+  it("copies the latest session again on every load and waits before navigation", async () => {
+    const get = vi.fn().mockResolvedValue([cookie]);
+    const set = vi.fn().mockResolvedValue(undefined);
+    const browserSession = { cookies: { get, set } } as unknown as Pick<Session, "cookies">;
+    await copyCustomAppCookies(browserSession, origin + "/mail-2/inbox");
+    get.mockResolvedValue([{ ...cookie, value: "refreshed" }]);
+    const copied = await new Promise<{ cancel: boolean }>((resolve) => {
+      expect(
+        prepareCustomAppRequest(
+          browserSession,
+          LABS_ORIGIN,
+          {
+            resourceType: "mainFrame",
+            url: origin + "/mail-2/inbox",
+          },
+          resolve,
+        ),
+      ).toBe(true);
+    });
+    expect(copied).toEqual({ cancel: false });
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ value: "refreshed" }));
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenLastCalledWith({ url: LABS_ORIGIN + "/mail-2/inbox" });
+    set.mockRejectedValue(new Error("Cookie store unavailable"));
+    const failed = await new Promise<{ cancel: boolean }>((resolve) => {
+      prepareCustomAppRequest(
+        browserSession,
+        LABS_ORIGIN,
+        {
+          resourceType: "mainFrame",
+          url: origin,
+        },
+        resolve,
+      );
+    });
+    expect(failed).toEqual({ cancel: true });
+    expect(
+      prepareCustomAppRequest(
+        browserSession,
+        "https://other.test",
+        {
+          resourceType: "mainFrame",
+          url: origin,
+        },
+        vi.fn(),
+      ),
+    ).toBe(false);
+  });
+});

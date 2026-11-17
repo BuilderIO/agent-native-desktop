@@ -1,4 +1,15 @@
-import { routeWorkspaceAppIntent } from "@agent-native/shell";
+import {
+  beginWorkspaceAppRouting,
+  previousTurnText,
+  routeResultFromTransportError,
+} from "@agent-native/shell";
+import {
+  assistantTextLength,
+  beginTurnTrace,
+  markTurnFeedback,
+  markTurnRoute,
+} from "../../lib/appRouteTrace";
+import { serverEnvironment } from "../../state/server";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -49,6 +60,7 @@ import { type SetStateAction, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
+  runAtomCommand,
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -181,6 +193,11 @@ interface ComposerSendInput {
   readonly activeProjectIsScratch: boolean;
   readonly activeProjectDefaultModelSelection: ModelSelection | null;
   readonly activeMessageCount: number;
+  /** The thread's messages as shown, for the previous turn the app route reads. */
+  readonly readTimelineMessages: () => ReadonlyArray<{
+    readonly role: string;
+    readonly text: string;
+  }>;
   readonly isServerThread: boolean;
   readonly isLocalDraftThread: boolean;
   readonly isGitRepo: boolean;
@@ -282,6 +299,7 @@ export function useComposerSend(input: ComposerSendInput) {
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
     activeMessageCount,
+    readTimelineMessages,
     isServerThread,
     isLocalDraftThread,
     isGitRepo,
@@ -391,6 +409,7 @@ export function useComposerSend(input: ComposerSendInput) {
     source: "composer" | "app" = "composer",
   ) => {
     e?.preventDefault();
+    const sendStartedAt = performance.now();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     const promptAtSend = promptRef.current;
@@ -784,10 +803,28 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
-    const routedView =
+    // The hosted route runs beside the turn below and is never awaited by it.
+    const timeline = readTimelineMessages();
+    beginTurnTrace(routeThreadKey, sendStartedAt, assistantTextLength(timeline));
+    const routing =
       source === "composer" && submissionIntent === "foreground" && !directAnnotation
-        ? routeWorkspaceAppIntent(promptForSend, environmentId)
+        ? beginWorkspaceAppRouting(promptForSend, environmentId, {
+            call: (request) =>
+              runAtomCommand(
+                appAtomRegistry,
+                serverEnvironment.routeAppIntent,
+                { environmentId, input: { threadId: threadIdForSend, ...request } },
+                { reportFailure: false, reportDefect: false },
+              ).then((result) =>
+                result._tag === "Success"
+                  ? result.value
+                  : routeResultFromTransportError(squashAtomCommandFailure(result)),
+              ),
+            previousTurn: previousTurnText(timeline),
+          })
         : null;
+    void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
+    const routedView = routing?.view ?? null;
     const appView = appViewContextForSend(promptForSend, routedView);
     const sendSnapshot = snapshotComposerSend({
       prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
@@ -1214,6 +1251,7 @@ export function useComposerSend(input: ComposerSendInput) {
       optimisticBlobPreviews.release(optimisticMessage);
     }
     setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
+    markTurnFeedback(routeThreadKey);
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
       const toastCopy = buildExpiredTerminalContextToastCopy(

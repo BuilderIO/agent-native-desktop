@@ -1,15 +1,13 @@
+import { customAppNavigationAllowed, prepareCustomAppRequest } from "./customAppOrigin.ts";
 import { appSessionOpened } from "../native/AppSessionBindings.ts";
 import {
   allowGoogleNavigation,
+  gatePopupNavigation,
   isWebNavigation,
   registerAppSession,
   notifyBlockedNavigation,
 } from "@agent-native/shell/authPolicy";
-import {
-  appSessionScope,
-  appOriginForProfile,
-  appNavigationAllowed,
-} from "@agent-native/shell/appProfile";
+import { appSessionScope, appOriginForProfile } from "@agent-native/shell/appProfile";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents, WebFrameMain } from "electron";
 import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
@@ -754,10 +752,32 @@ export const make = Effect.gen(function* BrowserSessionMake() {
             registerDisplayCaptureSession(browserSession, scope);
             const googleRestores = new Map<number, Promise<void>>();
             browserSession.webRequest.onBeforeRequest((request, callback) => {
+              if (prepareCustomAppRequest(browserSession, appOrigin, request, callback)) return;
               const navigation =
                 request.resourceType === "mainFrame" || request.resourceType === "subFrame";
-              const leavingApp = navigation && !appNavigationAllowed(request.url, appOrigin);
+              const leavingApp = navigation && !customAppNavigationAllowed(request.url, appOrigin);
               const contentsId = request.webContentsId;
+              const gated = navigation
+                ? gatePopupNavigation(
+                    browserSession,
+                    contentsId,
+                    request.url,
+                    request.resourceType === "mainFrame",
+                  )
+                : "default";
+              if (gated === "blank") {
+                callback({ cancel: false });
+                return;
+              }
+              if (gated === "block") {
+                callback({ cancel: true });
+                if (request.resourceType === "mainFrame") {
+                  const host = URL.canParse(request.url) ? new URL(request.url).host : "unparsable";
+                  runFork(Effect.logWarning(`Blocked connect popup navigation to ${host}`));
+                  notifyBlockedNavigation(browserSession, contentsId, host);
+                }
+                return;
+              }
               const ownsGuest = () =>
                 allowGoogleNavigation(
                   browserSession,

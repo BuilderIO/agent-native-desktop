@@ -1,0 +1,296 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as CustomApps from "./CustomApps.ts";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
+const branch = "custom/octocat/mail-2";
+const sha = "a".repeat(40);
+const updatedAt = "2026-01-01T00:00:00.000Z";
+const setup = Effect.fn("CustomAppsTest.setup")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-custom-apps-" });
+  const root = `${base}/custom-apps`;
+  const path = `${root}/worktrees/mail-2`;
+  const calls: ProcessRunner.ProcessRunInput[] = [];
+  const remote = {
+    exists: false,
+    state: "pending",
+    context: "agent-native/custom-app",
+    sha,
+    targetUrl: "https://custom.example/mail-2",
+  };
+  const local = {
+    exists: false,
+    branch,
+    dirty: false,
+    merging: false,
+    mergeConflict: false,
+    conflicts: [] as string[],
+    fail: "",
+  };
+  const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
+    run: Effect.fn("CustomAppsTest.run")(function* (input: ProcessRunner.ProcessRunInput) {
+      calls.push(input);
+      const args = input.args;
+      let stdout = "";
+      let code = 0;
+      if (input.command === "gh") {
+        stdout =
+          args[1] === "user"
+            ? "octocat\n"
+            : encodeJson([
+                {
+                  sha: remote.sha,
+                  statuses:
+                    remote.state === "none"
+                      ? []
+                      : [
+                          {
+                            context: remote.context,
+                            state: remote.state,
+                            target_url: remote.targetUrl,
+                            updated_at: updatedAt,
+                          },
+                        ],
+                },
+              ]);
+      } else {
+        switch (args[0]) {
+          case "clone":
+            yield* fs.makeDirectory(`${root}/agent-native-labs/.git`, { recursive: true });
+            break;
+          case "fetch":
+            break;
+          case "ls-remote":
+            stdout = remote.exists ? `${remote.sha}\trefs/heads/${branch}\n` : "";
+            break;
+          case "show-ref":
+            code = local.exists ? 0 : 1;
+            break;
+          case "worktree":
+            if (args[1] === "add") {
+              local.exists = true;
+              yield* fs.makeDirectory(`${path}/templates/mail-2`, { recursive: true });
+            } else yield* fs.remove(path, { recursive: true });
+            break;
+          case "branch":
+            if (args[1] === "--show-current") stdout = local.branch;
+            else local.exists = false;
+            break;
+          case "diff":
+            stdout = local.conflicts.join("\0");
+            break;
+          case "status":
+            stdout = local.dirty ? " M templates/mail-2/app.tsx\n" : "";
+            break;
+          case "rev-parse":
+            if (args.includes("MERGE_HEAD")) code = local.merging ? 0 : 1;
+            else stdout = sha;
+            break;
+          case "add":
+          case "sparse-checkout":
+          case "checkout":
+            break;
+          case "commit":
+            local.dirty = false;
+            local.merging = false;
+            break;
+          case "merge":
+            if (local.mergeConflict) {
+              code = 1;
+              local.merging = true;
+              local.conflicts = ["templates/mail-2/app.tsx"];
+            }
+            break;
+          case "push":
+            remote.exists = !args.includes("--delete");
+            break;
+          default:
+            return yield* Effect.die(`Unexpected command: ${args.join(" ")}`);
+        }
+      }
+      if (local.fail && args.includes(local.fail)) code = 128;
+      return {
+        stdout,
+        stderr: code ? "fixture command failure" : "",
+        code: ChildProcessSpawner.ExitCode(code),
+        timedOut: false,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutInvalidUtf8: false,
+        stderrInvalidUtf8: false,
+      };
+    }, Effect.orDie),
+  });
+  const layer = CustomApps.layer.pipe(
+    Layer.provide(runner),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
+  );
+  return { layer, root, path, calls, remote, local, fs };
+});
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
+  it.effect(
+    "publishes edits, retains pending until the matching context succeeds, and streams the switch",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          expect(yield* apps.fork("mail-2")).toEqual({
+            path: fixture.path,
+            appPath: `${fixture.path}/templates/mail-2`,
+            branch,
+          });
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+          fixture.local.dirty = true;
+          expect((yield* apps.publish("mail-2", "Use a compact inbox")).build.state).toBe(
+            "pending",
+          );
+          fixture.remote.state = "none";
+          expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("pending");
+          fixture.remote.state = "success";
+          fixture.remote.context = "unrelated-check";
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+          fixture.remote.context = "agent-native/custom-app";
+          const queue = yield* apps.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
+          yield* Queue.take(queue);
+          yield* TestClock.adjust("30 seconds");
+          const next = yield* Queue.take(queue);
+          expect(next.apps["mail-2"]).toMatchObject({
+            mode: "custom",
+            build: { sha, state: "success", targetUrl: fixture.remote.targetUrl },
+          });
+          expect(next.apps["mail-2"]?.url).toBe(
+            "https://c-bcbe3afd2759--agent-native-labs-workspace.netlify.app/mail-2",
+          );
+          expect(
+            fixture.calls.some((call) => call.args.includes(`custom(mail-2): Use a compact inbox`)),
+          ).toBe(true);
+          fixture.remote.sha = "b".repeat(40);
+          fixture.remote.state = "failure";
+          expect((yield* apps.status()).apps["mail-2"]?.build).toMatchObject({
+            sha: fixture.remote.sha,
+            state: "failure",
+          });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "persists explicit prod selection across restart and rearms automatic selection on a later publish",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.fork("mail-2");
+          yield* apps.publish("mail-2", "First change");
+          yield* apps.select("mail-2", "prod");
+        }).pipe(Effect.provide(fixture.layer));
+        fixture.remote.state = "success";
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+          yield* apps.publish("mail-2", "Second change");
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("custom");
+          yield* apps.select("mail-2", "prod");
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
+          yield* apps.select("mail-2", "custom");
+          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("custom");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("returns resync conflicts without pushing and publishes a resolved merge", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup();
+      yield* Effect.gen(function* () {
+        const apps = yield* CustomApps.CustomApps;
+        yield* apps.fork("mail-2");
+        fixture.local.mergeConflict = true;
+        expect(yield* apps.resync("mail-2")).toEqual({ conflicts: ["templates/mail-2/app.tsx"] });
+        expect(fixture.calls.filter((call) => call.args[0] === "push")).toHaveLength(0);
+        expect((yield* apps.publish("mail-2", "Resolve merge").pipe(Effect.flip)).reason).toBe(
+          "conflicts",
+        );
+        fixture.local.conflicts = [];
+        expect((yield* apps.publish("mail-2", "Resolve merge")).build.state).toBe("pending");
+        expect(fixture.local.merging).toBe(false);
+        fixture.local.mergeConflict = false;
+        expect(yield* apps.resync("mail-2")).toMatchObject({
+          conflicts: [],
+          record: { build: { state: "pending" } },
+        });
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect(
+    "reverts to prod and drops the record and worktree even when the remote branch is already absent",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        fixture.remote.exists = true;
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          yield* apps.fork("mail-2");
+          expect(fixture.calls.some((call) => call.args.includes(`origin/${branch}`))).toBe(true);
+          yield* apps.revert("mail-2");
+          expect(fixture.remote.exists).toBe(false);
+          expect(yield* fixture.fs.exists(fixture.path)).toBe(false);
+          expect(yield* apps.status()).toEqual({ apps: {} });
+          expect(
+            decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
+          ).toEqual({ version: 1, apps: {} });
+          yield* apps.fork("mail-2");
+          yield* apps.revert("mail-2");
+          expect(yield* apps.status()).toEqual({ apps: {} });
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "rejects traversal, unsafe publishing, dirty resync and command failures without pretending a build started",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          expect((yield* apps.fork("../escape").pipe(Effect.flip)).reason).toBe("invalid_input");
+          expect((yield* apps.select("constructor", "prod").pipe(Effect.flip)).reason).toBe(
+            "not_forked",
+          );
+          expect(fixture.calls).toHaveLength(0);
+          yield* apps.fork("mail-2");
+          expect((yield* apps.select("mail-2", "custom").pipe(Effect.flip)).reason).toBe(
+            "build_not_ready",
+          );
+          fixture.local.dirty = true;
+          expect((yield* apps.resync("mail-2").pipe(Effect.flip)).reason).toBe("dirty");
+          fixture.local.branch = "integrate";
+          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
+            "wrong_branch",
+          );
+          fixture.local.branch = branch;
+          fixture.local.fail = "push";
+          expect((yield* apps.publish("mail-2", "Change").pipe(Effect.flip)).reason).toBe(
+            "command",
+          );
+          expect((yield* apps.status()).apps["mail-2"]?.build.state).toBe("none");
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+});

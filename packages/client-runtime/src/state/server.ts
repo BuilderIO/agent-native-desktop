@@ -1387,6 +1387,10 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    routeAppIntent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:route-app-intent",
+      tag: WS_METHODS.appIntentRoute,
+    }),
     decideAppActionApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:decide-app-action-approval",
       tag: WS_METHODS.appActionApprovalDecide,

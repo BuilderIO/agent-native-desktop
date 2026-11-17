@@ -12,6 +12,13 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
+  [WS_METHODS.customAppsList]: "customApps",
+  [WS_METHODS.customAppsSubscribe]: "customApps",
+  [WS_METHODS.customAppsSelect]: "customApps",
+  [WS_METHODS.customAppsResync]: "customApps",
+  [WS_METHODS.customAppsRevert]: "customApps",
+  [WS_METHODS.customAppsPublish]: "customApps",
+
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",
@@ -68,6 +75,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetDatabaseStorage]: "server",
   [WS_METHODS.appActionApprovalsList]: "agentNativeApps",
   [WS_METHODS.appActionApprovalDecide]: "agentNativeApps",
+  [WS_METHODS.appIntentRoute]: "agentNativeApps",
   [WS_METHODS.serverReclaimDatabaseSpace]: "server",
   [WS_METHODS.peerLinksList]: "peerLinks",
   [WS_METHODS.peerLinksLink]: "peerLinks",

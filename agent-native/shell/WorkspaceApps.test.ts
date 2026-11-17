@@ -3,6 +3,7 @@ import {
   FIRST_PAINT_SCRIPT,
   FIRST_PAINT_TIMEOUT_MS,
   probeGuestFirstPaint,
+  urlOnDeployment,
   type CachedWorkspaceApp,
 } from "./WorkspaceApps";
 import {
@@ -14,6 +15,12 @@ import {
   shellAppKey,
   type ShellAppEntry,
 } from "./appProfile";
+import {
+  judgeWorkspaceAppRead,
+  WORKSPACE_APP_LOAD_WAIT_MS,
+  WORKSPACE_APP_PARTIAL_NOTE,
+  WORKSPACE_APP_SHOW_SETTLE_MS,
+} from "./workspaceAppPaneRead";
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -336,6 +343,19 @@ describe("workspace app per-guest cache", () => {
     await app.openWorkspaceApp(app.entries[0]!);
     await app.openWorkspaceApp(app.entries[1]!);
     await app.openWorkspaceApp(app.entries[0]!);
+    const { setWorkspaceAppUrlOverrides } = await import("./useWorkspaceAppEntries");
+    const mail = app.entries[0]!;
+    app.registerWorkspaceAppGuest(mail, 42);
+    const customUrl = "https://c-012345abcdef--agent-native-labs-workspace.netlify.app/mail-2";
+    setWorkspaceAppUrlOverrides(new Map([[mail.profileId, customUrl]]));
+    expect(app.useWorkspaceApp()?.url).toBe(customUrl);
+    expect(app.useWorkspaceAppCache().at(-1)).toMatchObject({
+      guestId: 42,
+      entry: { profileId: mail.profileId, url: customUrl },
+    });
+    setWorkspaceAppUrlOverrides(new Map());
+    expect(app.useWorkspaceApp()?.url).toBe(mail.url);
+    expect(app.useWorkspaceAppCache().at(-1)?.guestId).toBe(42);
     expect(app.selection()).toBe(JSON.stringify(["beta", "mail"]));
     expect(closeAll).not.toHaveBeenCalled();
     expect(closeGuest).not.toHaveBeenCalled();
@@ -1188,6 +1208,62 @@ it("routes only available apps in the pane's environment and preserves full-wind
   expect(unavailable.useWorkspaceApp()).toBeNull();
 });
 
+it("starts the hosted route without waiting, then opens or switches the pane from its answer", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("route-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  let answer!: (result: { status: "ok"; app: string }) => void;
+  const call = vi.fn(
+    () =>
+      new Promise<{ status: "ok"; app: string }>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  // No keyword matches: nothing opens until the route answers, and the send is not held up.
+  const routing = app.beginWorkspaceAppRouting("did Dana get back to me", environmentId, {
+    call,
+  });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(routing?.view).toBeNull();
+  expect(app.useWorkspaceApp()).toBeNull();
+  answer({ status: "ok", app: "mail" });
+  expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "mail" });
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("mail"));
+
+  // The keyword guess opens instantly; a different route answer replaces it.
+  const second = app.beginWorkspaceAppRouting("show my tasks", environmentId, { call });
+  expect(second?.view?.appId).toBe("tasks");
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("tasks"));
+  answer({ status: "ok", app: "calendar" });
+  expect((await second!.settled).disposition).toEqual({
+    kind: "switched",
+    from: "tasks",
+    to: "calendar",
+  });
+  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("calendar"));
+
+  // not_configured and none leave the pane alone.
+  const third = app.beginWorkspaceAppRouting("tell me a joke", environmentId, { call });
+  answer({ status: "ok", app: "none" } as never);
+  expect((await third!.settled).disposition.kind).toBe("chat_only");
+  expect(app.useWorkspaceApp()?.appId).toBe("calendar");
+});
+
+it("retires the keyword pre-open when its flag is off", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const { EnvironmentId } = await import("@t3tools/contracts");
+  const environmentId = EnvironmentId.make("flag-environment");
+  app.setWorkspaceAppEnvironment(environmentId);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  vi.stubGlobal("localStorage", { getItem: () => "off" });
+  expect(app.keywordPreOpenEnabled()).toBe(false);
+  expect(app.routeWorkspaceAppIntent("show my tasks", environmentId)).toBeNull();
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  expect(app.keywordPreOpenEnabled()).toBe(true);
+});
+
 it("delivers a view requested while the retained guest is still attaching", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
   const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
@@ -1284,3 +1360,167 @@ it.each([undefined, "/day/2026/11/16"])(
     expect(app.currentWorkspaceAppMode()).toBe("fullPage");
   },
 );
+
+describe("slow app pages", () => {
+  const rows = "Inbox | Steve, Weekly sync, 9:00 AM | Billing, Invoice due, 8:15 AM | Docs, Review";
+  const ok = { selected: true, locationMatches: true };
+
+  it.each([
+    ["content, idle", rows, false, ok, false, "ready"],
+    ["empty shell before the budget", "", false, ok, false, "wait"],
+    ["busy with rows before the budget", rows, true, ok, false, "wait"],
+    ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
+    ["busy with rows at the budget", rows, true, ok, true, "partial"],
+    ["nothing rendered at the budget", "Loading", true, ok, true, "failed"],
+    ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
+    ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
+  ] as const)("judges a read: %s", (_name, screen, busy, state, expired, verdict) => {
+    expect(judgeWorkspaceAppRead({ screen, busy }, { ...state, expired })).toBe(verdict);
+  });
+
+  it.each([
+    ["busy page with the route up", "Loading", true, ok, false, "ready"],
+    ["other page before the budget", rows, false, { ...ok, locationMatches: false }, false, "wait"],
+    ["other page at the budget", rows, false, { ...ok, locationMatches: false }, true, "partial"],
+    ["another app selected", rows, false, { ...ok, selected: false }, false, "failed"],
+  ] as const)("judges a show: %s", (_name, screen, busy, state, expired, verdict) => {
+    expect(judgeWorkspaceAppRead({ screen, busy }, { ...state, expired, show: true })).toBe(
+      verdict,
+    );
+  });
+
+  async function slowMail(screenAt: (elapsedMs: number) => { screen: string; busy: boolean }) {
+    vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+      workspaceAppCapabilitySettled: async () => {},
+    }));
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((candidate) => candidate.appId === "mail")!;
+    await app.openWorkspaceApp(entry, "panel");
+    let elapsed = 0;
+    vi.stubGlobal("performance", { now: () => elapsed });
+    const guest = {
+      getBoundingClientRect: () => ({ width: 800 }),
+      closest: () => null,
+      getURL: () => `${entry.url}/home`,
+      executeJavaScript: vi.fn(async (script: string) => {
+        if (script.includes("function waitForWorkspaceAppScreen")) {
+          elapsed += 3000;
+          return;
+        }
+        if (script.includes("function workspaceAppScreen"))
+          return {
+            url: `${entry.url}/home`,
+            title: "Mail",
+            ...screenAt(elapsed),
+            contentKey: screenAt(elapsed).screen,
+            pendingRequests: 0,
+            signIn: false,
+            conversationUnavailable: false,
+          };
+        return {};
+      }),
+    };
+    vi.stubGlobal("window", { ...window, setTimeout });
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+      removeEventListener: vi.fn(),
+    });
+    return { app, entry, guest, advance: (ms: number) => (elapsed += ms) };
+  }
+
+  it("waits out a slow page and returns its rows without a banner", async () => {
+    const { app, entry } = await slowMail((elapsed) =>
+      elapsed < 2000 ? { screen: "", busy: false } : { screen: rows, busy: false },
+    );
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ screen: rows });
+    expect(result).not.toHaveProperty("status", "error");
+    expect(result).not.toHaveProperty("note");
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+
+  it("returns visible rows that are still busy as partial, not failed", async () => {
+    const { app, entry } = await slowMail(() => ({ screen: rows, busy: true }));
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({
+      screen: rows,
+      note: WORKSPACE_APP_PARTIAL_NOTE,
+    });
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+
+  it("bounds a read that never finishes to the read budget, and a show to the show budget", async () => {
+    for (const [show, budget] of [
+      [false, WORKSPACE_APP_LOAD_WAIT_MS],
+      [true, WORKSPACE_APP_SHOW_SETTLE_MS],
+    ] as const) {
+      const { app, entry, guest } = await slowMail(() => ({ screen: rows, busy: true }));
+      const settles: number[] = [];
+      const run = guest.executeJavaScript.getMockImplementation()!;
+      guest.executeJavaScript.mockImplementation(async (script: string) => {
+        const timeout = script.match(/, (\d+)\)$/)?.[1];
+        if (script.includes("function waitForWorkspaceAppScreen") && timeout !== undefined)
+          settles.push(Number(timeout));
+        return run(script);
+      });
+      const result = await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        ...(show ? { show: true } : {}),
+      });
+      expect(result).toMatchObject({ screen: rows });
+      expect(settles.length).toBeGreaterThan(0);
+      for (const timeout of settles) expect(timeout).toBeLessThanOrEqual(budget);
+      if (show) expect(result).not.toHaveProperty("note");
+      else expect(result).toHaveProperty("note", WORKSPACE_APP_PARTIAL_NOTE);
+    }
+  });
+
+  it("fails a page that never renders, points Mail at its read tools, and clears the banner once rows render", async () => {
+    let rendered = false;
+    const { app, entry, guest } = await slowMail(() =>
+      rendered ? { screen: rows, busy: false } : { screen: "", busy: false },
+    );
+    const result = await app.readWorkspaceAppPane({ app: "mail", baseUrl: entry.url });
+    expect(result).toMatchObject({ status: "error", code: "navigation_failed" });
+    expect((result as { message: string }).message).toContain("Pane not rendered yet");
+    expect((result as { message: string }).message).toContain("list-mail-for-chat");
+    expect(app.useWorkspaceAppError()).toContain("did not finish rendering");
+    await app.clearWorkspaceAppPaneErrorIfRendered(guest, entry.url);
+    expect(app.useWorkspaceAppError()).not.toBeNull();
+    rendered = true;
+    await app.clearWorkspaceAppPaneErrorIfRendered(guest, entry.url);
+    expect(app.useWorkspaceAppError()).toBeNull();
+  });
+});
+
+describe("urlOnDeployment", () => {
+  const custom = "https://c-0123456789ab--agent-native-labs-workspace.netlify.app/tasks-2";
+  it.each([
+    [
+      "moves a saved page onto the selected deployment",
+      "https://labs.agent-native.com/tasks-2/my-issues?x=1#a",
+      custom,
+      `${custom}/my-issues?x=1#a`,
+    ],
+    [
+      "moves a custom page back to prod",
+      `${custom}/my-issues`,
+      "https://labs.agent-native.com/tasks-2",
+      "https://labs.agent-native.com/tasks-2/my-issues",
+    ],
+    ["keeps a page already on the deployment", `${custom}/inbox`, custom, `${custom}/inbox`],
+    [
+      "falls back to the app root outside the app's path",
+      "https://labs.agent-native.com/mail-2/home",
+      custom,
+      custom,
+    ],
+    ["falls back when there is no saved page", undefined, custom, custom],
+  ])("%s", (_name, saved, entryUrl, expected) => {
+    expect(urlOnDeployment(saved, entryUrl)).toBe(expected);
+  });
+});

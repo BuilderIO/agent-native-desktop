@@ -1,5 +1,6 @@
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { reloadWorkspaceApp } from "@agent-native/shell";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
@@ -132,6 +133,9 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     if (chatRouteShowing()) toggleChatBesideApp();
   });
 
+  const reloadAppPane = () => chatRouteShowing() && reloadWorkspaceApp();
+  const unregisterAppReloadMenuAction = registerMenuAction("workspaceApp.reload", reloadAppPane);
+
   const unregisterNewChatMenuAction = registerMenuAction("chat.new", startNewChat);
   const unregisterNewChat = registerCommands(
     {
@@ -150,6 +154,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     {
       "workspaceApp.toggleChat": (event) => {
         if (!toggleChatBesideApp()) return false;
+        claim(event);
+      },
+      "workspaceApp.reload": (event) => {
+        if (!reloadAppPane()) return false;
         claim(event);
       },
       "chat.newLocal": startNewLocal,
@@ -215,5 +223,6 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     unregisterNewChat();
     unregisterNewChatMenuAction();
     unregisterAppChatMenuAction();
+    unregisterAppReloadMenuAction();
   };
 }

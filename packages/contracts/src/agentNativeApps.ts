@@ -1,26 +1,59 @@
 import * as Schema from "effect/Schema";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-export const TURN_GRANT_ALLOWLIST = [
-  { app: "calendar", basePath: "/calendar-2", tools: ["list-events", "manage-event"] },
-  {
-    app: "mail",
-    basePath: "/mail-2",
-    tools: [
-      "manage-gmail-draft",
-      "manage-gmail-thread",
-      "get-mail-split-config",
-      "update-mail-split-config",
-    ],
-  },
+const TURN_GRANT_APPS = [
+  { app: "calendar", basePath: "/calendar-2" },
+  { app: "mail", basePath: "/mail-2" },
 ] as const;
 
+/** Tool-listing key an app sets on a tool that may use the foreground user-turn grant. */
+const USER_TURN_TOOL_META_KEY = "agent-native/userTurn";
+
+// Only for apps whose tool listing carries no userTurn metadata; remove one release after every app ships it.
+const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
+  calendar: ["list-events", "manage-event"],
+  mail: [
+    "manage-gmail-draft",
+    "manage-gmail-thread",
+    "send-gmail-message",
+    "get-mail-split-config",
+    "read-mail-thread",
+    "list-mail-for-chat",
+    "update-mail-split-config",
+  ],
+};
+
 export function isTurnGrantApp(app: string, baseUrl?: string): boolean {
-  const policy = TURN_GRANT_ALLOWLIST.find((entry) => entry.app === app);
+  const policy = TURN_GRANT_APPS.find((entry) => entry.app === app);
   if (!policy) return false;
   // Review records lack a configured base URL, so clients require a click for every deployment.
   if (baseUrl === undefined) return true;
   return URL.canParse(baseUrl) && new URL(baseUrl).pathname.endsWith(policy.basePath);
+}
+
+const userTurnKind = (tool: { readonly _meta?: unknown }): "read" | "approval" | undefined => {
+  const meta = tool._meta;
+  const kind =
+    typeof meta === "object" && meta !== null
+      ? (meta as Record<string, unknown>)[USER_TURN_TOOL_META_KEY]
+      : undefined;
+  return kind === "read" || kind === "approval" ? kind : undefined;
+};
+
+/**
+ * Whether `tool` may use the foreground user-turn grant, decided by the app's own tool metadata.
+ * A listing that marks any tool decides for all of them, so an unmarked tool gets no grant; only
+ * a missing listing or one with no marks at all falls back to the legacy name list.
+ */
+export function isTurnGrantTool(
+  app: string,
+  tool: string | undefined,
+  listing: ReadonlyArray<{ readonly name: string; readonly _meta?: unknown }> | undefined,
+): boolean {
+  if (tool === undefined || !TURN_GRANT_APPS.some((entry) => entry.app === app)) return false;
+  if (listing?.some((entry) => userTurnKind(entry) !== undefined))
+    return listing.some((entry) => entry.name === tool && userTurnKind(entry) !== undefined);
+  return LEGACY_TURN_GRANT_TOOLS[app]?.includes(tool) ?? false;
 }
 
 export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): boolean {
@@ -125,7 +158,7 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext"])),
+  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext", "claimTab"])),
   toolDone: Schema.optional(Schema.String),
   refreshPath: Schema.optional(Schema.String),
   app: Schema.String,
@@ -133,6 +166,8 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   path: Schema.optional(Schema.String),
   click: Schema.optional(Schema.String),
   type: Schema.optional(Schema.String),
+  /** The pane is only being shown: return once the route is confirmed, after a short settle. */
+  show: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
 
@@ -147,6 +182,15 @@ export const WorkspaceAppTurnGrantResult = Schema.Union([
   }),
 ]);
 export type WorkspaceAppTurnGrantResult = typeof WorkspaceAppTurnGrantResult.Type;
+
+/** The pane's own browser tab, made the app's most recently used one so tab-scoped actions reach it. */
+export const WorkspaceAppTabClaimResult = Schema.Union([
+  Schema.Struct({ tabId: Schema.String }),
+  Schema.Struct({
+    code: Schema.Literals(["pane_not_available", "sign_in_required", "claim_refused"]),
+  }),
+]);
+export type WorkspaceAppTabClaimResult = typeof WorkspaceAppTabClaimResult.Type;
 
 export const WorkspaceAppPaneContext = Schema.Struct({
   calendarId: Schema.optionalKey(Schema.String),
@@ -178,3 +222,31 @@ export const WorkspaceAppPaneResult = Schema.Union([
   }),
 ]);
 export type WorkspaceAppPaneResult = typeof WorkspaceAppPaneResult.Type;
+
+/** Sent while the agent turn starts; the hosted route action reads only these three fields. */
+export const AppIntentRouteInput = Schema.Struct({
+  threadId: ThreadId,
+  message: Schema.String.check(Schema.isMaxLength(4000)),
+  openApp: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  previousTurn: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
+});
+export type AppIntentRouteInput = typeof AppIntentRouteInput.Type;
+
+/** `app` is an installed app id, or "none" when the message needs no app. */
+export const AppIntentRouteResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    app: Schema.String,
+    provider: Schema.optional(Schema.String),
+    model: Schema.optional(Schema.String),
+    cached: Schema.optional(Schema.Boolean),
+    latencyMs: Schema.optional(Schema.Number),
+  }),
+  Schema.Struct({
+    status: Schema.Literals(["not_configured", "failed"]),
+    reason: Schema.String,
+    /** Dispatch's sign-in page, when the desktop can approve it with the person's own session. */
+    approvalUrl: Schema.optional(Schema.String),
+  }),
+]);
+export type AppIntentRouteResult = typeof AppIntentRouteResult.Type;

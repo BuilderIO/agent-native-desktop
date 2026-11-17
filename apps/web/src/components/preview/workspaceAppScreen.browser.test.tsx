@@ -42,7 +42,7 @@ it("reads visible rows and selections, keeps navigable ids, and caps untrusted c
   expect(new TextEncoder().encode(result.screen).length).toBeLessThanOrEqual(
     WORKSPACE_APP_SCREEN_LIMIT + 55,
   );
-  expect(result.screen).toContain("[screen truncated]");
+  expect(result.screen).toContain("truncated]");
   expect(screen.container.textContent).toContain("Inbox");
   await screen.rerender(<div>Task detail rendered without headings, articles or list rows</div>);
   expect(workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT).contentKey).toContain(
@@ -70,6 +70,44 @@ it("reads visible rows and selections, keeps navigable ids, and caps untrusted c
   expect(workspaceAppScreen(`${location.origin}/calendar-2`, WORKSPACE_APP_SCREEN_LIMIT).busy).toBe(
     true,
   );
+});
+
+it("keeps the newest messages of a long mail thread when truncating", async () => {
+  const filler = (n: number) => `Message ${n} ${"quoted history ".repeat(40)}`;
+  await using screen = await render(
+    <main>
+      <h1>Thread subject</h1>
+      <article data-thread-source="gmail">
+        {Array.from({ length: 40 }, (_, n) => (
+          <section key={n}>
+            <p>{n === 39 ? "Latest message: can you confirm Tuesday works?" : filler(n)}</p>
+          </section>
+        ))}
+        <button aria-label="Reply">Reply</button>
+      </article>
+    </main>,
+  );
+  const result = workspaceAppScreen(`${location.origin}/mail-2`, WORKSPACE_APP_SCREEN_LIMIT);
+  expect(result.truncated).toBe(true);
+  expect(result.screen).toContain("Thread subject");
+  expect(result.screen).toContain("Latest message: can you confirm Tuesday works?");
+  expect(result.screen).toContain("button: Reply");
+  expect(result.screen).toContain("[older content truncated]");
+  expect(result.screen).not.toContain("Message 10 ");
+  expect(new TextEncoder().encode(result.screen).length).toBeLessThanOrEqual(
+    WORKSPACE_APP_SCREEN_LIMIT + 80,
+  );
+  await screen.rerender(
+    <main>
+      <h1>Inbox</h1>
+      <p>{"word ".repeat(2500)}</p>
+      <p>Last line</p>
+    </main>,
+  );
+  const list = workspaceAppScreen(`${location.origin}/mail-2`, WORKSPACE_APP_SCREEN_LIMIT);
+  expect(list.screen).toContain("Inbox");
+  expect(list.screen).not.toContain("Last line");
+  expect(list.screen).toContain("[screen truncated]");
 });
 
 it("reads only the owner's primary calendar id and rendered timezone without app requests", async () => {

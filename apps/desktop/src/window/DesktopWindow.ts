@@ -1,5 +1,6 @@
 import {
   appAuthOrigin,
+  appPopupGate,
   isAuthAppSession,
   isRegisteredAppSession,
   isInitialPopupUrl,
@@ -828,7 +829,13 @@ export const make = Effect.gen(function* () {
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
           contents.setWindowOpenHandler(({ url }) => {
-            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)) {
+            // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
+            // navigates it; the gate keeps that window on the connect flow.
+            const gate =
+              parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)
+                ? appPopupGate(url, expectedOrigin, contents.getURL())
+                : undefined;
+            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin) && !gate) {
               // Any other link a page opens in a new window goes to the default browser, like a standard browser tab.
               if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
                 void runPromise(electronShell.openExternal(url));
@@ -877,6 +884,7 @@ export const make = Effect.gen(function* () {
                   !registerAuthPopup(appSession, child.webContents.id, {
                     parentId: contents.id,
                     parentIsValid: valid,
+                    gate,
                     onBlockedNavigation: (host) => {
                       reportAppNavigationError("blocked", host);
                       close();

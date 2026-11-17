@@ -282,6 +282,7 @@ describe("CodexAdapterV2 workspace connectors", () => {
           ServerSettings.layerTest(),
           Layer.mock(AgentNativeApps.AgentNativeApps)({
             find: () => undefined,
+            lastTools: () => undefined,
             markRead: () => false,
             trackHeld: () => false,
             list: () =>

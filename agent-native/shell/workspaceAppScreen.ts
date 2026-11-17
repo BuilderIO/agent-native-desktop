@@ -14,28 +14,33 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       return false;
     // Positioned app roots can paint their children without giving body a layout height.
     if (el === document.body) return true;
+    // A scrolled mail thread's newest message sits below the fold; it is still part of the open conversation.
+    const inThread = el.closest("article[data-thread-source]") !== null;
     return (
       style.display === "contents" ||
       (box.width > 0 &&
         box.height > 0 &&
-        box.bottom > 0 &&
-        box.right > 0 &&
-        box.top < innerHeight &&
-        box.left < innerWidth)
+        (inThread ||
+          (box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth)))
     );
   };
   let loading = false;
   const lines: string[] = [];
   const eventLines: string[] = [];
   const seen = new Set<string>();
+  let size = 0;
   const add = (line: string) => {
     if (line && !seen.has(line)) {
       seen.add(line);
       lines.push(line);
+      size += line.length + 1;
     }
   };
+  // Mail threads read oldest first, so the newest message sits at the end; collect past the limit to keep that tail.
+  const thread = [...document.querySelectorAll("article[data-thread-source]")].some(visible);
+  const cap = thread ? limit * 6 : limit;
   const walk = (el: Element, depth: number) => {
-    if (!visible(el) || lines.join("\n").length >= limit) return;
+    if (!visible(el) || size >= cap) return;
     // Hosted calendar skeletons label a plain div rather than a status region.
     if (/^(loading|connecting)\b/i.test(clean(el.getAttribute("aria-label")))) loading = true;
     const role = el.getAttribute("role") ?? el.tagName.toLowerCase();
@@ -109,10 +114,17 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   const text = lines.join("\n");
   const bytes = new TextEncoder().encode(text);
   const authRoot = document.querySelector("#agent-native-auth-root");
-  const screen =
-    bytes.length <= limit
-      ? text
-      : new TextDecoder().decode(bytes.slice(0, limit - 30)) + "\n[screen truncated]";
+  const decoder = new TextDecoder();
+  const marker = "\n[older content truncated]\n";
+  let screen = text;
+  if (bytes.length > limit && thread) {
+    const head = Math.floor(limit * 0.2);
+    let tailStart = bytes.length - (limit - head - marker.length);
+    while (tailStart < bytes.length && (bytes[tailStart]! & 0xc0) === 0x80) tailStart++;
+    screen = decoder.decode(bytes.slice(0, head)) + marker + decoder.decode(bytes.slice(tailStart));
+  } else if (bytes.length > limit) {
+    screen = decoder.decode(bytes.slice(0, limit - 30)) + "\n[screen truncated]";
+  }
   return {
     url: location.href,
     title: document.title,

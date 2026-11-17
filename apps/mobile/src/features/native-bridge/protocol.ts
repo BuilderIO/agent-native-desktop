@@ -14,6 +14,9 @@ import {
 } from "@t3tools/contracts/nativeBridge";
 import * as Schema from "effect/Schema";
 
+const MAX_MESSAGE_CHARS = 16384;
+// A 1 MB value can grow about 6x when JSON escapes it.
+const MAX_STORAGE_MESSAGE_CHARS = 7 * 1024 * 1024;
 const decodeEnvelope = Schema.decodeUnknownSync(NativeEnvelope);
 const decodeParams = Object.fromEntries(
   Object.entries(nativeMethodParams).map(([method, schema]) => [
@@ -89,7 +92,14 @@ export function createNativeBridge(options: {
         options.send({ t: NATIVE_BRIDGE_TAG, version: 1, event });
     },
     async handleMessage(data: string, nativeUrl: string): Promise<boolean> {
-      if (closed || data.length > 16384) return false;
+      if (closed) return false;
+      // Only storage.set may carry a large value, and only from the hosted app's own document.
+      const large = data.length > MAX_MESSAGE_CHARS;
+      if (
+        large &&
+        (data.length > MAX_STORAGE_MESSAGE_CHARS || !isHostedAppUrl(nativeUrl, options.baseUrl))
+      )
+        return false;
       let raw: unknown;
       try {
         raw = JSON.parse(data);
@@ -106,6 +116,7 @@ export function createNativeBridge(options: {
       }
       if (!isHostedAppUrl(nativeUrl, options.baseUrl) || envelope.session !== options.session)
         return true;
+      if (large && envelope.method !== "storage.set") return true;
       const callEpoch = epoch;
       const reply = (result: NativeResponse) => {
         if (!closed && epoch === callEpoch) options.send(result);

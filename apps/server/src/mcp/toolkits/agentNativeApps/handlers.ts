@@ -1,6 +1,6 @@
-import type { WorkspaceAppPaneResult } from "@t3tools/contracts";
+import type { WorkspaceAppPaneResult, WorkspaceAppTabClaimResult } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import { resolveWorkspaceAppPath } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath, workspaceAppLocationMatches } from "@t3tools/contracts";
 import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -9,7 +9,14 @@ import * as Option from "effect/Option";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
-import { appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
+import { appGuideHasDataTools, appGuideToolReadonly } from "../../../agentNativeApps/appGuides.ts";
+import {
+  navigateArgsForWrite,
+  EXPLICIT_NAVIGATE_APPS,
+  PANE_TAB_TOOLS,
+  schemaPropertyNames,
+  writeResultId,
+} from "../../../agentNativeApps/appNavigate.ts";
 import {
   summarizeDescription,
   type AgentNativeAppConnection,
@@ -96,12 +103,21 @@ const openApprovalInPane = Effect.fn("AgentNativeAppsToolkit.openApprovalInPane"
   return true;
 });
 
+/**
+ * `show` returns once the route is confirmed, after a short settle: the pane is a visual and the
+ * answer comes from the app's data tools. A read waits a little longer for the page to render,
+ * and is capped either way so a slow page never holds the agent's answer.
+ */
+const SHOW_PANE_TIMEOUT_MS = 6_000;
+const READ_PANE_TIMEOUT_MS = 8_000;
+
 const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   entry: AgentNativeApps.AgentNativeAppEntry,
   path?: string,
   click?: string,
   type?: string,
   toolDone?: string,
+  mode: "show" | "read" = "show",
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
@@ -110,11 +126,12 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
     .invoke<WorkspaceAppPaneResult>({
       scope,
       operation: "workspaceApp",
-      timeoutMs: 15_000,
+      timeoutMs: mode === "show" ? SHOW_PANE_TIMEOUT_MS : READ_PANE_TIMEOUT_MS,
       updateCurrentTab: false,
       input: {
         app: entry.app,
         baseUrl: entry.url,
+        ...(mode === "show" ? { show: true } : {}),
         ...(toolDone === undefined ? {} : { toolDone }),
         ...(path === undefined ? {} : { path }),
         ...(click === undefined ? {} : { click }),
@@ -139,13 +156,15 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
   entry: AgentNativeApps.AgentNativeAppEntry,
   tool: string,
   args: unknown,
+  navigated = false,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   if (!invocation.thread) return;
   const startAt =
     typeof args === "object" && args !== null && "startAt" in args ? args.startAt : undefined;
+  // A pane the app already navigated stays where it is; the refresh only reloads its data.
   const day =
-    entry.app === "calendar" && tool === "manage-event" && typeof startAt === "string"
+    !navigated && entry.app === "calendar" && tool === "manage-event" && typeof startAt === "string"
       ? startAt.match(/^(\d{4})-(\d{2})-(\d{2})T/)
       : undefined;
   const refreshPath = day ? `/day/${day[1]}/${day[2]}/${day[3]}` : undefined;
@@ -167,6 +186,114 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
     timeoutMs: 8000,
   });
 });
+
+/**
+ * `navigate` and `view-screen` act on the tab of the app the caller used last, and a tab only
+ * records use while its window has focus, which a pane beside the chat rarely has. The pane
+ * records its own use first so the call reaches it. With `ensurePane` a closed pane is opened.
+ */
+const claimPaneTab = Effect.fn("AgentNativeAppsToolkit.claimPaneTab")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  ensurePane: boolean,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.thread) return false;
+  const scope = { ...invocation, thread: invocation.thread };
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const claim = () =>
+    broker
+      .invoke<WorkspaceAppTabClaimResult>({
+        scope,
+        operation: "workspaceApp",
+        input: { app: entry.app, baseUrl: entry.url, operation: "claimTab" },
+        updateCurrentTab: false,
+        timeoutMs: 4500,
+      })
+      .pipe(
+        Effect.map((result) => typeof result === "object" && "tabId" in result),
+        Effect.orElseSucceed(() => false),
+      );
+  if (yield* claim()) return true;
+  if (!ensurePane) return false;
+  const opened = yield* openInPane(entry).pipe(Effect.orElseSucceed(() => undefined));
+  if (opened === undefined || "status" in opened) return false;
+  return yield* claim();
+});
+
+/**
+ * Moves the visible pane with the app's own `navigate` action: client-side, no reload. False
+ * means nothing moved (no such action, no mounted pane, or the call failed) and the caller falls
+ * back to loading a URL.
+ */
+// An app that refuses structurally names its errorCode there; the text may not repeat it.
+const refusalText = (result: { readonly text: string; readonly structured?: unknown }) => {
+  const structured = result.structured as
+    | { errorCode?: unknown; error?: { errorCode?: unknown } }
+    | null
+    | undefined;
+  const code = structured?.error?.errorCode ?? structured?.errorCode;
+  const text = result.text.slice(0, 300);
+  return typeof code === "string" && code !== "" && !text.includes(code)
+    ? `${text} (errorCode: ${code})`
+    : text;
+};
+
+const navigatePane = Effect.fn("AgentNativeAppsToolkit.navigatePane")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  connection: AgentNativeAppConnection,
+  caller: AgentNativeApps.AppActionCaller,
+  args: Record<string, unknown>,
+  ensurePane: boolean,
+) {
+  const apps = yield* AgentNativeApps.AgentNativeApps;
+  const notMoved = (error?: string) => ({ navigated: false, error, path: undefined }) as const;
+  // A guide that delivers navigate already vouches for it; no catalog fetch.
+  if (appGuideToolReadonly(entry.app, "navigate") === undefined) {
+    const described = yield* apps.describe(entry, connection).pipe(Effect.option);
+    if (Option.isNone(described) || !described.value.tools.some((tool) => tool.name === "navigate"))
+      return notMoved();
+  }
+  if (!(yield* claimPaneTab(entry, ensurePane))) return notMoved();
+  const result = yield* apps.call(entry, connection, "navigate", args, caller).pipe(Effect.option);
+  if (Option.isNone(result)) return notMoved();
+  // The app's own refusal (e.g. a missing field) tells the agent how to retry.
+  if (result.value.isError) return notMoved(refusalText(result.value));
+  if (result.value.approval !== undefined || result.value.actionApproval !== undefined)
+    return notMoved();
+  return { navigated: true, path: openedPath(entry, result.value) } as const;
+});
+
+// Apps return { message, path } either as structured data or as flattened "message path" text.
+const openedPath = (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  result: { readonly text: string; readonly structured?: unknown },
+): string | undefined => {
+  const data = result.structured ?? parseJson(result.text);
+  const path =
+    typeof data === "object" && data !== null && "path" in data
+      ? data.path
+      : result.text.trim().split(/\s+/).at(-1);
+  if (typeof path !== "string" || !path.startsWith("/")) return undefined;
+  try {
+    resolveWorkspaceAppPath(entry.url, path);
+    return path;
+  } catch {
+    return undefined;
+  }
+};
+
+const paneShows = (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  path: string,
+  pane: WorkspaceAppPaneResult,
+): boolean => {
+  if ("status" in pane) return true;
+  try {
+    return workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, path), pane.url);
+  } catch {
+    return true;
+  }
+};
 
 const parseJson = (text: string): unknown => {
   try {
@@ -221,6 +348,21 @@ const hasToolDetails = (tool: SearchTool): boolean =>
   tool.inputSchema !== null &&
   !Array.isArray(tool.inputSchema);
 
+const textEncoder = new TextEncoder();
+
+/** The tool list and guide are what the model reads before acting: log their size per call. */
+const loggedContextBytes = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.tap((result) =>
+      Effect.logInfo("app_routing.context").pipe(
+        Effect.annotateLogs({
+          "app_routing.context_kind": "tool_list",
+          "app_routing.context_bytes": textEncoder.encode(JSON.stringify(result) ?? "").byteLength,
+        }),
+      ),
+    ),
+  );
+
 const callerScope = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((scope) => scope.thread?.threadId ?? scope.environmentId),
 );
@@ -247,6 +389,8 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
     },
     Effect.orElseSucceed(() => undefined),
   );
+  // The app's tool metadata says which tools take the grant; a listing not read yet falls back to the legacy list.
+  const listing = (yield* AgentNativeApps.AgentNativeApps).lastTools(entry);
   const turnGrant = yield* grants.prepare(
     invocation,
     entry,
@@ -260,6 +404,7 @@ const actionCaller = Effect.fn("AgentNativeAppsToolkit.actionCaller")(function* 
             Schema.toCodecJson(AgentNativeAppsToolkit.tools.agent_native_app_call.parametersSchema),
           ),
         },
+    listing,
   );
   return {
     environmentId: invocation.environmentId,
@@ -354,66 +499,68 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     }),
   ),
   agent_native_app_tools: McpToolAccess.actsAsCaller(({ app, query, tools }) =>
-    Effect.gen(function* () {
-      const state = yield* connected(app);
-      if (state.approval) return state.approval;
-      if (query !== undefined && query.trim().length > 0) {
-        const scope = yield* callerScope;
-        const { matches, catalogFallback } = yield* searchTools(
-          state.entry,
-          state.connection,
-          query,
-          state.caller,
-        ).pipe(
-          Effect.catchTags({
-            AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
-          }),
-        );
-        if (matches.length > 0 || catalogFallback) {
-          for (const tool of matches)
-            if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
-          return { status: "connected" as const, tools: matches };
+    loggedContextBytes(
+      Effect.gen(function* () {
+        const state = yield* connected(app);
+        if (state.approval) return state.approval;
+        if (query !== undefined && query.trim().length > 0) {
+          const scope = yield* callerScope;
+          const { matches, catalogFallback } = yield* searchTools(
+            state.entry,
+            state.connection,
+            query,
+            state.caller,
+          ).pipe(
+            Effect.catchTags({
+              AgentNativeAppError: (error) => Effect.fail(failureFor(state.entry)(error)),
+            }),
+          );
+          if (matches.length > 0 || catalogFallback) {
+            for (const tool of matches)
+              if (hasToolDetails(tool)) state.apps.markRead(scope, state.entry, tool.name);
+            return { status: "connected" as const, tools: matches };
+          }
+          // The app found nothing: say so and hand back its closest candidates, never an empty list.
+          const fallback = yield* state.apps
+            .describe(state.entry, state.connection)
+            .pipe(Effect.mapError(failureFor(state.entry)));
+          return {
+            status: "connected" as const,
+            instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
+            tools: fallback.tools.map((tool) => ({
+              name: tool.name,
+              summary: summarizeDescription(tool.description),
+            })),
+          };
         }
-        // The app found nothing: say so and hand back its closest candidates, never an empty list.
-        const fallback = yield* state.apps
+        const described = yield* state.apps
           .describe(state.entry, state.connection)
           .pipe(Effect.mapError(failureFor(state.entry)));
+        if (tools === undefined || tools.length === 0)
+          return {
+            status: "connected" as const,
+            instructions: described.instructions,
+            tools: described.tools.map((tool) => ({
+              name: tool.name,
+              summary: summarizeDescription(tool.description),
+            })),
+          };
+        const wanted = new Set(tools);
+        const found = described.tools.filter((tool) => wanted.has(tool.name));
+        const scope = yield* callerScope;
+        for (const tool of found) state.apps.markRead(scope, state.entry, tool.name);
+        const unknownTools = tools.filter((name) => !found.some((tool) => tool.name === name));
         return {
           status: "connected" as const,
-          instructions: `${fallback.instructions}\n\nThe app's own tool search found no match for: ${query}. These are its tools; choose the closest or ask the user which they mean.`,
-          tools: fallback.tools.map((tool) => ({
+          tools: found.map((tool) => ({
             name: tool.name,
-            summary: summarizeDescription(tool.description),
+            ...(tool.description === undefined ? {} : { description: tool.description }),
+            ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
           })),
+          ...(unknownTools.length === 0 ? {} : { unknownTools }),
         };
-      }
-      const described = yield* state.apps
-        .describe(state.entry, state.connection)
-        .pipe(Effect.mapError(failureFor(state.entry)));
-      if (tools === undefined || tools.length === 0)
-        return {
-          status: "connected" as const,
-          instructions: described.instructions,
-          tools: described.tools.map((tool) => ({
-            name: tool.name,
-            summary: summarizeDescription(tool.description),
-          })),
-        };
-      const wanted = new Set(tools);
-      const found = described.tools.filter((tool) => wanted.has(tool.name));
-      const scope = yield* callerScope;
-      for (const tool of found) state.apps.markRead(scope, state.entry, tool.name);
-      const unknownTools = tools.filter((name) => !found.some((tool) => tool.name === name));
-      return {
-        status: "connected" as const,
-        tools: found.map((tool) => ({
-          name: tool.name,
-          ...(tool.description === undefined ? {} : { description: tool.description }),
-          ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
-        })),
-        ...(unknownTools.length === 0 ? {} : { unknownTools }),
-      };
-    }),
+      }),
+    ),
   ),
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {
@@ -563,6 +710,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (
         definition !== undefined &&
         definition.annotations?.readOnlyHint !== true &&
+        !PANE_TAB_TOOLS.has(tool) &&
         !(guideDelivered ?? state.apps.markRead(yield* callerScope, state.entry, tool))
       )
         return {
@@ -570,6 +718,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
+      if (PANE_TAB_TOOLS.has(tool)) yield* claimPaneTab(state.entry, false);
       const caller = state.caller;
       const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
         Effect.catchTags({
@@ -638,17 +787,61 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: WorkspaceAppPaneResult | undefined;
-      if (
-        !result.isError &&
-        (show !== undefined || definition?.annotations?.readOnlyHint !== true)
-      ) {
+      const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
+      if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
+        const data = result.structured ?? parseJson(result.text);
+        const id = writeResultId(data, result.text);
         const showResult = Effect.gen(function* () {
+          if (tool === "navigate" && show === undefined) {
+            const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+            const path = openedPath(state.entry, result);
+            return path === undefined ||
+              refreshed === undefined ||
+              paneShows(state.entry, path, refreshed)
+              ? refreshed
+              : yield* openInPane(state.entry, path);
+          }
+          // Every write shows its result: move the pane to the object it made, with no reload.
+          if (isWrite) {
+            // Mail and Calendar spell out their arguments; other apps are matched to their navigate schema.
+            const navigateProperties = EXPLICIT_NAVIGATE_APPS.has(state.entry.app)
+              ? undefined
+              : (yield* state.apps
+                  .describe(state.entry, state.connection)
+                  .pipe(Effect.option)).pipe(
+                  Option.flatMap((described) =>
+                    Option.fromNullishOr(
+                      described.tools.find((candidate) => candidate.name === "navigate"),
+                    ),
+                  ),
+                  Option.flatMapNullishOr((navigateTool) =>
+                    schemaPropertyNames(navigateTool.inputSchema),
+                  ),
+                  Option.getOrUndefined,
+                );
+            const navigateArgs = navigateArgsForWrite({
+              app: state.entry.app,
+              tool,
+              args: args ?? {},
+              id,
+              navigateProperties,
+            });
+            const moved =
+              navigateArgs === undefined
+                ? undefined
+                : yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false);
+            if (moved?.navigated) {
+              const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+              if (
+                moved.path === undefined ||
+                refreshed === undefined ||
+                paneShows(state.entry, moved.path, refreshed)
+              )
+                return refreshed;
+              return yield* openInPane(state.entry, moved.path);
+            }
+          }
           if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
-          const data = result.structured ?? parseJson(result.text);
-          const id =
-            typeof data === "object" && data !== null && "id" in data && typeof data.id === "string"
-              ? data.id
-              : result.text.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
           if (show.includes("{id}") && !id)
             return {
               app: state.entry.app,
@@ -662,7 +855,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             show.replaceAll("{id}", encodeURIComponent(id ?? "")),
             undefined,
             undefined,
-            definition?.annotations?.readOnlyHint === true ? undefined : tool,
+            isWrite ? tool : undefined,
           );
         });
         pane = yield* showResult.pipe(
@@ -701,7 +894,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_app_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const { app, path, click, type } = input;
+      const { app, path, click, type, navigate } = input;
       const started = yield* Clock.currentTimeMillis;
       const { entry } = yield* findApp(app);
       const valid = yield* Effect.try({
@@ -716,9 +909,58 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           message: "Use a path within this app's own origin and base path.",
         };
       }
-      const result = yield* openInPane(entry, path, click, type).pipe(
-        Effect.mapError(openFailure(entry)),
-      );
+      // The app's own `navigate` moves its UI client-side; a URL load is only the fallback.
+      const navigation: { navigated: boolean; error?: string; path?: string } =
+        navigate === undefined
+          ? { navigated: false }
+          : yield* connected(entry.app).pipe(
+              Effect.flatMap((state) =>
+                state.approval === undefined
+                  ? navigatePane(entry, state.connection, state.caller, navigate, true)
+                  : Effect.succeed({ navigated: false }),
+              ),
+              Effect.orElseSucceed(() => ({ navigated: false })),
+            );
+      const navigated = navigation.navigated;
+      if (navigate !== undefined && !navigated && path === undefined)
+        return {
+          app: entry.app,
+          status: "error" as const,
+          code: "navigation_failed" as const,
+          message: navigation.error
+            ? `${entry.name} refused the navigate fields: ${navigation.error}. Fix them and retry, or open it with a path.`
+            : `${entry.name} could not navigate its pane. Open it with a path instead.`,
+        };
+      // An app whose content comes from data tools only has its view shown; any other open is a read.
+      const mode =
+        appGuideHasDataTools(entry.app) && click === undefined && type === undefined
+          ? ("show" as const)
+          : ("read" as const);
+      // Settle on what navigate showed (the pane waits for the content to change), then click or type.
+      const shown = navigated
+        ? yield* openInPane(entry, undefined, undefined, undefined, "navigate", mode).pipe(
+            Effect.mapError(openFailure(entry)),
+          )
+        : undefined;
+      // An app whose server cannot tell which tab the pane is leaves the pane where it was.
+      const stayed =
+        shown !== undefined &&
+        !("status" in shown) &&
+        navigation.path !== undefined &&
+        !paneShows(entry, navigation.path, shown);
+      const result =
+        shown !== undefined && "status" in shown
+          ? shown
+          : navigated && !stayed && click === undefined && type === undefined
+            ? shown!
+            : yield* openInPane(
+                entry,
+                navigated ? (stayed ? navigation.path : undefined) : path,
+                click,
+                type,
+                undefined,
+                mode,
+              ).pipe(Effect.mapError(openFailure(entry)));
       if (!("status" in result)) {
         const apps = yield* AgentNativeApps.AgentNativeApps;
         yield* apps.rememberPaneContext(entry, result.context);
@@ -727,7 +969,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       yield* Effect.logInfo("workspace app pane", {
         app: entry.app,
         durationMs: finished - started,
-        navigated: path !== undefined,
+        navigated: path !== undefined || navigated,
+        viaNavigate: navigated,
         success: !("status" in result),
       });
       return result;

@@ -697,6 +697,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         <UserMessageContextReferenceChip
           reference={reference}
           record={record}
+          rawRecord={resolvedContext.recordsById.get(reference.contextId)}
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
