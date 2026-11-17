@@ -100,6 +100,8 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
             else stdout = sha;
             break;
           case "add":
+          case "sparse-checkout":
+          case "checkout":
             break;
           case "commit":
             local.dirty = false;

@@ -238,7 +238,11 @@ const make = Effect.gen(function* () {
     yield* load();
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
     if (!(yield* io("read", fs.exists(join(clone, ".git"))))) {
-      yield* git(["clone", "--filter=blob:none", repository, clone], root, "clone repository");
+      yield* git(
+        ["clone", "--filter=blob:none", "--no-checkout", repository, clone],
+        root,
+        "clone repository",
+      );
     }
     yield* git(
       ["fetch", "origin", "+refs/heads/integrate:refs/remotes/origin/integrate"],
@@ -275,11 +279,26 @@ const make = Effect.gen(function* () {
         );
       yield* git(
         local.code === 0
-          ? ["worktree", "add", path, branch]
-          : ["worktree", "add", "-b", branch, path, sha ? `origin/${branch}` : "origin/integrate"],
+          ? ["worktree", "add", "--no-checkout", path, branch]
+          : [
+              "worktree",
+              "add",
+              "--no-checkout",
+              "-b",
+              branch,
+              path,
+              sha ? `origin/${branch}` : "origin/integrate",
+            ],
         clone,
         "create worktree",
       );
+      // The full tree is ~50k files; the agent only edits this app, so check out just it.
+      yield* git(
+        ["sparse-checkout", "set", "--cone", `templates/${appId}`],
+        path,
+        "limit checkout",
+      );
+      yield* git(["checkout", branch], path, "check out app");
     }
     if (!existing) {
       const hash = (yield* digest.digest(Digest.sha256, new TextEncoder().encode(branch)).pipe(
