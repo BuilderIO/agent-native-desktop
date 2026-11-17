@@ -38,6 +38,17 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
             clean(element.innerText).toLowerCase().includes(clean(request).toLowerCase()),
         )
       : [];
+  // A row opens through its largest control, as a user's click on it would.
+  const clickRow = (row: HTMLElement) => {
+    const area = (element: HTMLElement) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width * rect.height;
+    };
+    const open = [...row.querySelectorAll<HTMLElement>('a[href],button,[role="button"]')]
+      .filter(visible)
+      .sort((a, b) => area(b) - area(a))[0];
+    (open ?? row).click();
+  };
   if (click !== undefined) {
     let candidates = controls(click);
     // A selected list row whose detail isn't open hides controls like Reply; open the row and wait for them.
@@ -53,13 +64,8 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
         (element, index, all): element is HTMLElement =>
           element !== null && visible(element) && all.indexOf(element) === index,
       );
-    if (candidates.length === 0 && rowMatches(click).length === 0 && selectedRows.length === 1) {
-      const rect = selectedRows[0]!.getBoundingClientRect();
-      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-      (hit instanceof HTMLElement && selectedRows[0]!.contains(hit)
-        ? hit
-        : selectedRows[0]!
-      ).click();
+    if (candidates.length === 0 && rowMatches(click).length !== 1 && selectedRows.length === 1) {
+      clickRow(selectedRows[0]!);
       candidates = await new Promise<HTMLElement[]>((resolve) => {
         const check = () => {
           const found = controls(click);
@@ -71,7 +77,7 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
           observer.disconnect();
           resolve(found);
         };
-        const timer = window.setTimeout(() => finish(controls(click)), 2500);
+        const timer = window.setTimeout(() => finish(controls(click)), 5000);
         observer.observe(document.documentElement, {
           subtree: true,
           childList: true,
@@ -123,7 +129,8 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
         return fail("Only links within this app can be clicked.");
     }
     element.focus();
-    element.click();
+    if (isRow) clickRow(element);
+    else element.click();
   }
   if (text !== undefined && click !== undefined) {
     const focusedEditor = () => {

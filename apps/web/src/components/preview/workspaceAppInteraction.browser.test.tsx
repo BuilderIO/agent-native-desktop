@@ -175,18 +175,30 @@ it("clicks the newest message's icon Reply button, then focuses and scrolls the 
 
 it("opens the selected list row when the requested control lives in its detail view", async () => {
   function Inbox() {
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useState<string | null>(null);
     const [replying, setReplying] = useState(false);
+    // Like Mail, a row opens from an inner button, and another row's text mentions a reply.
     return (
       <main>
         <ul>
-          <li role="listitem" aria-selected="true" onClick={() => setOpen(true)}>
-            Kyle Fowler Re: access key
+          <li role="listitem" data-highlighted="true">
+            <button type="button" onClick={() => setOpen("kyle")}>
+              Kyle Fowler Re: access key
+            </button>
           </li>
-          <li role="listitem">Ketty 30 day notice</li>
+          <li role="listitem">
+            <button type="button" onClick={() => setOpen("ketty")}>
+              Ketty Please reply by Friday
+            </button>
+          </li>
+          <li role="listitem">
+            <button type="button" onClick={() => setOpen("matt")}>
+              Matt Reply needed on Q2
+            </button>
+          </li>
         </ul>
         {open && (
-          <button type="button" onClick={() => setReplying(true)}>
+          <button type="button" data-thread={open} onClick={() => setReplying(true)}>
             Reply
           </button>
         )}
@@ -205,5 +217,29 @@ it("opens the selected list row when the requested control lives in its detail v
   expect(await workspaceAppInteract(location.origin, "Reply", "Thanks Kyle")).toMatchObject({
     ok: true,
   });
+  expect(document.querySelector("[data-thread]")?.getAttribute("data-thread")).toBe("kyle");
   expect(screen.getByRole("textbox").element().textContent).toBe("Thanks Kyle");
+});
+
+it("opens a list row clicked by its text through the row's own open control", async () => {
+  function Inbox() {
+    const [open, setOpen] = useState(false);
+    return (
+      <main>
+        <ul>
+          <li role="listitem">
+            <button type="button" onClick={() => setOpen(true)}>
+              Me [flow] mail-2 check
+            </button>
+          </li>
+        </ul>
+        {open && <h2>Thread open</h2>}
+      </main>
+    );
+  }
+  await using screen = await render(<Inbox />);
+  expect(await workspaceAppInteract(location.origin, "[flow] mail-2 check")).toMatchObject({
+    ok: true,
+  });
+  await expect.element(screen.getByRole("heading", { name: "Thread open" })).toBeVisible();
 });
