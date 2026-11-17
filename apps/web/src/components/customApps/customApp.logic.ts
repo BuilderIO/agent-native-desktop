@@ -10,13 +10,13 @@ export function customAppMenuState(record: CustomAppRecord | undefined) {
   return {
     status: !record
       ? "No custom version"
-      : `Custom version · ${
+      : `My version · ${
           record.build.state === "pending"
             ? "building…"
             : record.build.state === "success"
               ? "live"
               : record.build.state === "failure"
-                ? "failed"
+                ? "build failed"
                 : "not built"
         }`,
     customDisabledReason: !record
