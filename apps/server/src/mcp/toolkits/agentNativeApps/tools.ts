@@ -1,7 +1,7 @@
 import { AppUpdateSuggestion, WorkspaceAppPaneResult } from "@t3tools/contracts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -123,7 +123,8 @@ const AppToolsTool = Tool.make("agent_native_app_tools", {
   .annotate(Tool.Title, "Read Agent-Native app tools")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AppCallTool = Tool.make("agent_native_app_call", {
   ...shared,
@@ -163,7 +164,8 @@ const AppCallTool = Tool.make("agent_native_app_call", {
 })
   .annotate(Tool.Title, "Call Agent-Native app tool")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AppOpenTool = Tool.make("agent_native_app_open", {
   ...shared,
@@ -199,7 +201,8 @@ const AppOpenTool = Tool.make("agent_native_app_open", {
 })
   .annotate(Tool.Title, "Open Agent-Native app")
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ToolSearchTool = Tool.make("agent_native_tool_search", {
   ...shared,
@@ -225,7 +228,8 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(Tool.Title, "Search Agent-Native app tools")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const AgentNativeAppsToolkit = Toolkit.make(
   AppsTool,

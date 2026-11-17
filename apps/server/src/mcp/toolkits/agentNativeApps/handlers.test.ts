@@ -255,13 +255,13 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("refuses a caller that did not sign in from a thread", () =>
+  it.effect("does not offer the tool to a caller that did not sign in from a thread", () =>
     run(
       [],
       (call) =>
         Effect.gen(function* () {
-          const result = yield* call("agent_native_app_open", { app: "calendar" });
-          expect(result.isError).toBe(true);
+          const failure = yield* Effect.flip(call("agent_native_app_open", { app: "calendar" }));
+          expect(failure.message).toContain("agent_native_app_open");
         }),
       [],
       outsideThread,

@@ -21,8 +21,11 @@ on:
       - scripts/sync-upstream.ts
       - scripts/sync-upstream.test.ts
 
+# The workflow token files and closes the conflict tracking issue; pushes and PRs use the app token.
 permissions:
   contents: read
+  pull-requests: write
+  issues: write
 
 concurrency:
   group: sync-upstream-${{ github.event_name == 'pull_request' && github.ref || 'scheduled' }}
@@ -71,6 +74,7 @@ jobs:
       - name: Merge upstream
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_ISSUES_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ (github.event_name == 'pull_request' || inputs.dry_run) && '--dry-run' || '' }}
         run: node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git $DRY_RUN

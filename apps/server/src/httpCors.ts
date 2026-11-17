@@ -42,3 +42,6 @@ export function resolveBrowserApiCorsOptions(input: {
     credentials: true,
   };
 }
+
+/** MCP refuses every browser Origin with 403, so the browser CORS layer must not answer for it. */
+export const MCP_HTTP_PATH = "/mcp";
