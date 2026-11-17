@@ -2,10 +2,11 @@ import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import { createVoiceRuntimeOwner } from "./VoiceRuntimeOwner.ts";
 
-it("uses verified workspace identity and disposes the old runtime on cookie or account change", async () => {
+it("keeps the runtime across rolled cookies and disposes it when the verified account changes", async () => {
+  let cookieValue = "one";
   const cookies = Object.assign(new NodeEvents.EventEmitter(), {
     get: vi.fn(async () => [
-      { name: "s", domain: "voice.test", path: "/", value: "one", httpOnly: true },
+      { name: "s", domain: "voice.test", path: "/", value: cookieValue, httpOnly: true },
     ]),
   });
   let user = "u1";
@@ -22,11 +23,12 @@ it("uses verified workspace identity and disposes the old runtime on cookie or a
     made.push(item);
     return item;
   });
+  const onInvalidated = vi.fn();
   const owner = createVoiceRuntimeOwner({
     origin: "https://voice.test",
     session: () => session,
     create,
-    onInvalidated: vi.fn(),
+    onInvalidated,
   });
   try {
     await owner.get();
@@ -38,9 +40,17 @@ it("uses verified workspace identity and disposes the old runtime on cookie or a
     await owner.get();
     expect(made[0]!.dispose).toHaveBeenCalledOnce();
     expect(made[1]!.scope).toEqual({ workspaceId: "org", accountId: "u2" });
+    const secondIdentity = await owner.authorize(new AbortController().signal);
+    cookieValue = "two";
     cookies.emit("changed", {}, { httpOnly: true });
+    expect(await owner.get(secondIdentity.key)).toBe(made[1]);
+    expect(made[1]!.dispose).not.toHaveBeenCalled();
+    const invalidations = onInvalidated.mock.calls.length;
+    user = "u3";
+    cookies.emit("changed", {}, { httpOnly: true });
+    await vi.waitFor(() => expect(made[1]!.dispose).toHaveBeenCalledOnce());
+    expect(onInvalidated).toHaveBeenCalledTimes(invalidations + 1);
     await owner.get();
-    expect(made[1]!.dispose).toHaveBeenCalledOnce();
     expect(made).toHaveLength(3);
   } finally {
     await owner.dispose();
@@ -151,7 +161,7 @@ it("fails closed when the prior runtime cannot be disposed", async () => {
     onInvalidated: vi.fn(),
   });
   await owner.get();
-  cookies.emit("changed", {}, { httpOnly: true });
+  owner.invalidate();
   await expect(owner.get()).rejects.toThrow("capture stop failed");
   expect(create).toHaveBeenCalledOnce();
   await expect(owner.dispose()).rejects.toThrow("capture stop failed");

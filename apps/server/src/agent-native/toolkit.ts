@@ -3,7 +3,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import type { createAuthenticatedBridge } from "./bridge.ts";
@@ -59,7 +59,7 @@ export const NativeToolkit = Toolkit.make(
     ...shared,
     description: "Request approval for an available native capability.",
     parameters: Schema.Struct({ capability: Schema.String }),
-  }),
+  }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
   Tool.make("t3_native_execute", {
     ...shared,
     description: "Execute an approved native capability.",
@@ -68,7 +68,7 @@ export const NativeToolkit = Toolkit.make(
       approvalId: Schema.String,
       input: Schema.Unknown,
     }),
-  }),
+  }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients),
 );
 export const nativeHandlers = McpToolAccess.toLayer(NativeToolkit, {
   t3_native_approval_request: McpToolAccess.actsAsCaller(({ capability }) =>

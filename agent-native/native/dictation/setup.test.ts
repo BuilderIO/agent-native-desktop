@@ -17,6 +17,7 @@ vi.mock("./helper-client.ts", () => ({
 import { createVoiceSetupHost } from "./setup.ts";
 function fixture() {
   let allowed = true;
+  let spoken = "A synthetic practice sentence";
   const dispose = vi.fn(async () => {});
   const save = vi.fn(async () => {});
   const progress = vi.fn(async () => {});
@@ -33,7 +34,7 @@ function fixture() {
     createPractice: async (_shortcut, deliver) => ({
       down: async () => {},
       up: async () => {
-        await deliver("A synthetic practice sentence", new AbortController().signal);
+        await deliver(spoken, new AbortController().signal);
       },
       dispose,
     }),
@@ -53,6 +54,9 @@ function fixture() {
     suspendNormal,
     revoke: () => {
       allowed = false;
+    },
+    speak: (text: string) => {
+      spoken = text;
     },
   };
 }
@@ -74,9 +78,14 @@ it("wires native helper events to guided practice and completion", async () => {
   await vi.waitFor(() =>
     expect(f.controller.getSnapshot().transcript).toBe("A synthetic practice sentence"),
   );
+  f.speak("");
+  f.helper.emit("hotkeyDown", "control+space");
+  await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("recording"));
+  f.helper.emit("hotkeyUp", "control+space");
+  await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe("error"));
   await f.controller.finish();
   expect(f.save).toHaveBeenCalledOnce();
-  expect(f.dispose).toHaveBeenCalledOnce();
+  expect(f.dispose).toHaveBeenCalledTimes(2);
   expect(f.controller.getSnapshot().step).toBe("complete");
   f.controller.disconnect();
   await f.host.dispose();
