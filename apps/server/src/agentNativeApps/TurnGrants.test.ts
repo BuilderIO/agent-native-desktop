@@ -380,10 +380,13 @@ describe.each(["codex", "claudeAgent"] as const)("per-turn app grants (%s)", (dr
       mark("list-mail-for-chat", "write"),
       mark("manage-gmail-draft"),
       mark("new-mail-read", "read"),
+      mark("create-mail-label", "direct"),
     ];
     expect(isTurnGrantTool("mail", "read-mail-thread", listing)).toBe(true);
     expect(isTurnGrantTool("mail", "send-gmail-message", listing)).toBe(true);
     expect(isTurnGrantTool("mail", "new-mail-read", listing)).toBe(true);
+    // A direct write uses the grant and its own needsApproval predicate decides each call.
+    expect(isTurnGrantTool("mail", "create-mail-label", listing)).toBe(true);
     // Marked listings decide for every tool: unmarked, unknown-valued and absent tools get nothing.
     expect(isTurnGrantTool("mail", "manage-gmail-draft", listing)).toBe(false);
     expect(isTurnGrantTool("mail", "list-mail-for-chat", listing)).toBe(false);
