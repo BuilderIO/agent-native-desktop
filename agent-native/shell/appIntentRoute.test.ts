@@ -171,6 +171,48 @@ describe("firm keyword routes", () => {
   );
 });
 
+describe("follow-up context", () => {
+  it.each([
+    ["reply to that: thanks, tomorrow", "mail", "mail"],
+    ["what is the task called now?", "tasks", "tasks"],
+    ["draft a reply to the first email saying thanks", "mail", "mail"],
+    ["write back, ill check tomorrow", "mail", "mail"],
+    ["write up a launch plan doc", "content", "content"],
+    ["new doc: launch plan", "content", "content"],
+    ["whats my last few meetings", "meeting-notes", "meeting-notes"],
+    ["show my lists", "crm", "crm"],
+    ["find my draft about pricing", "social", "social"],
+  ])("keeps %s in %s despite the hosted guess", async (message, app, expected) => {
+    const { open, promise } = run(
+      { status: "ok", app: "tasks" },
+      {
+        request: { message, openApp: app },
+        shownApp: () => app,
+        installedApp: (id) => id,
+      },
+    );
+    expect((await promise).route).toBe(expected);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["open my mail inbox", "social", "mail"],
+    ["show my calendar tomorrow", "meeting-notes", "calendar"],
+    ["search my docs for onboarding", "mail", "content-2"],
+    ["write an email to Avery about the renewal", "crm", "mail"],
+  ])("allows a clear switch: %s", async (message, app, expected) => {
+    const { open, promise } = run(
+      { status: "ok", app: expected },
+      {
+        request: { message, openApp: app },
+        shownApp: () => app,
+        installedApp: (id) => id,
+      },
+    );
+    expect((await promise).route).toBe(expected);
+    expect(open).toHaveBeenCalledWith(expected);
+  });
+});
+
 describe("previousTurnText", () => {
   it("pairs the last reply with the message before it", () => {
     expect(

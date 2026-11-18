@@ -54,7 +54,7 @@ it("releases pending pane reads when a request fails", async () => {
   });
   const guestWindow = Object.assign(new EventTarget(), {
     fetch: vi.fn((_input: RequestInfo | URL) => response),
-    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
   });
   vi.stubGlobal("window", guestWindow);
   vi.stubGlobal("location", { href: "https://example.invalid/tasks/my-issues" });
@@ -66,6 +66,12 @@ it("releases pending pane reads when a request fails", async () => {
     reject(new Error("offline"));
     await failure;
     expect(guestWindow.__agentNativePaneRequests?.pending).toBe(0);
+    for (const type of ["input", "change", "popstate", "agent-native:tool-done"])
+      guestWindow.dispatchEvent(new Event(type));
+    expect(guestWindow.__agentNativePaneRequests?.revision).toBe(4);
+    trackWorkspaceAppRequests("https://example.invalid/tasks");
+    guestWindow.dispatchEvent(new Event("input"));
+    expect(guestWindow.__agentNativePaneRequests?.revision).toBe(5);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -118,7 +124,7 @@ it("counts batched action reads but not polls as pending pane reads", async () =
     fetch: vi.fn(
       (_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}),
     ),
-    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
   });
   vi.stubGlobal("window", guestWindow);
   vi.stubGlobal("location", { href: "https://example.invalid/calendar-2/day" });
@@ -201,7 +207,7 @@ it("does not count application-state writes as pending pane reads", async () => 
   });
   const guestWindow = Object.assign(new EventTarget(), {
     fetch: vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => response),
-    __agentNativePaneRequests: undefined as { pending: number } | undefined,
+    __agentNativePaneRequests: undefined as { pending: number; revision: number } | undefined,
   });
   vi.stubGlobal("window", guestWindow);
   vi.stubGlobal("location", { href: "https://example.invalid/calendar" });

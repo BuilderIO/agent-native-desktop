@@ -1845,6 +1845,98 @@ describe("app navigate contract", () => {
     );
   });
 
+  it.effect("opens the returned Gmail draft instead of a guessed show route", () => {
+    const entry = { ...calendar, app: "mail", url: "https://apps.test/mail" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "mail",
+              tool: "manage-gmail-draft",
+              arguments: { operation: "create", accountEmail: "qa@example.test" },
+              show: "/draft/{id}",
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(requests.at(-1)?.input).toMatchObject({
+            path: "/home?draftId=d1&compose=1&account=qa%40example.test",
+            toolDone: "manage-gmail-draft",
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () =>
+          Effect.succeed({ instructions: "", tools: [{ name: "manage-gmail-draft" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: '{"shown":true,"draft":{"id":"d1","threadId":"t1"}}\nBrowser tab: recent',
+          }),
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "claimTab"
+            ? { code: "claim_refused" }
+            : undefined,
+      },
+    );
+  });
+
+  it.effect("keeps a requested card selection when the receipt links only to its deck", () => {
+    const entry = { ...calendar, app: "slides", url: "https://apps.test/decks" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "slides",
+            tool: "patch-card",
+            arguments: { id: "deck1", cardId: "s2" },
+            show: "/docs/deck1?card=s2",
+          });
+          expect(requests.at(-1)?.input).toMatchObject({
+            path: "/docs/deck1?card=s2",
+            toolDone: "patch-card",
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () => Effect.succeed({ instructions: "", tools: [{ name: "patch-card" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "Deck (deck1) is ready. https://apps.test/decks/docs/deck1",
+          }),
+      },
+    );
+  });
+
+  it.effect("refreshes a delete in place even when show names the current day", () => {
+    const log: Array<string> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "manage-event",
+            arguments: { operation: "delete", eventId: "event-9" },
+            show: "/day/2026/11/17",
+          });
+          expect(log.at(-1)).toBe("pane:current+manage-event");
+        }),
+      [],
+      undefined,
+      withNavigate(log),
+    );
+  });
+
   it.effect("opens the write's page when the app's navigate left the pane elsewhere", () => {
     const log: Array<string> = [];
     return run(

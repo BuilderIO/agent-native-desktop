@@ -25,9 +25,9 @@ describe("classifyAppIntent", () => {
     ["whats in my docs", "content", "home", "/home"],
     ["recent pages", "content", "home", "/home"],
     ["open my Q4 planning doc", "content", "home", "/home"],
-    ["search my docs for onboarding", "content", "home", "/home"],
-    ["find onboarding docs", "content", "home", "/home"],
-    ["any pages about onboarding", "content", "home", "/home"],
+    ["search my docs for onboarding", "content", "search", "/home"],
+    ["find onboarding docs", "content", "search", "/home"],
+    ["any pages about onboarding", "content", "search", "/home"],
     ["draft a doc about our launch plan", "content", "home", "/home"],
     ["write up a launch plan doc", "content", "home", "/home"],
     ["new doc: launch plan", "content", "home", "/home"],
@@ -39,9 +39,9 @@ describe("classifyAppIntent", () => {
     ["open my design review notes", "meeting-notes", "my-notes", "/my-notes"],
     ["pull up the design review note", "meeting-notes", "my-notes", "/my-notes"],
     ["design review", "meeting-notes", "my-notes", "/my-notes"],
-    ["search my notes for pricing", "meeting-notes", "my-notes", "/my-notes"],
-    ["find pricing in my notes", "meeting-notes", "my-notes", "/my-notes"],
-    ["notes mentioning pricing", "meeting-notes", "my-notes", "/my-notes"],
+    ["search my notes for pricing", "meeting-notes", "search", "/search?q=pricing"],
+    ["find pricing in my notes", "meeting-notes", "search", "/search?q=pricing"],
+    ["notes mentioning pricing", "meeting-notes", "search", "/search?q=pricing"],
     ["pull up my voice notes", "voice", "history", "/history"],
     ["dictionary add Kubernetes", "voice", "dictionary", "/dictionary"],
     ["add Kubernetes to my dictionary", "voice", "dictionary", "/dictionary"],
@@ -170,7 +170,7 @@ describe("classifyAppIntent", () => {
     ["what should I cook tomorrow?", "calendar", null],
     ["draft a reply to this email saying thanks, I'll look tomorrow", "mail", null],
     ["reply to it: sounds good", "mail", null],
-    ["draft a reply to Sarah", "mail", "/home?folder=drafts"],
+    ["draft a reply to Sarah", "mail", null],
     ["show me next month", "calendar", "/month/2026/12"],
     ["month view", "calendar", "/month/2026/11"],
     ["what's coming up in december", "calendar", "/month/2026/12"],
@@ -180,6 +180,18 @@ describe("classifyAppIntent", () => {
     ["any new notifications?", "tasks", "/inbox"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
+  });
+
+  it.each([
+    ["search my docs for onboarding", "content", "onboarding"],
+    ["find onboarding docs", "content", "onboarding"],
+    ["any pages about onboarding", "content", "onboarding"],
+    ["search my notes for pricing", "meeting-notes", "pricing"],
+  ])("pre-opens the actual search for %s", (message, appId, search) => {
+    const intent = classifyAppIntent(message, now);
+    expect(intent).toMatchObject(
+      appId === "content" ? { appId, search } : { appId, deepLink: `/search?q=${search}` },
+    );
   });
 
   it("uses local dates across month/year boundaries and caps input", () => {

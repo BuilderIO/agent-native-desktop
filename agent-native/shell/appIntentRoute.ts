@@ -1,7 +1,7 @@
 // @effect-diagnostics globalDate:off - Firm keyword routes never read the date.
 import type { AppIntentRouteResult } from "@t3tools/contracts";
 
-import { classifyAppIntent, isAppsListRequest } from "./intentRouter";
+import { classifyAppIntent, isAppsListRequest, keepsWorkspaceAppContext } from "./intentRouter";
 
 export interface AppRouteRequest {
   readonly message: string;
@@ -77,6 +77,7 @@ export function planRouteResult(
  */
 function firmRoute(request: AppRouteRequest): string | null {
   if (isAppsListRequest(request.message)) return "none";
+  if (keepsWorkspaceAppContext(request.message, request.openApp)) return request.openApp!;
   const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
   return intent?.firm ? intent.appId : null;
 }

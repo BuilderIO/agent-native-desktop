@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   navigateArgsForWrite,
+  searchResultView,
   writeResultPath,
   schemaPropertyNames,
   writeResultId,
@@ -11,6 +12,10 @@ describe("what a write shows", () => {
   it("reads the object id from structured data or the receipt", () => {
     expect(writeResultId({ id: "e1" }, "")).toBe("e1");
     expect(writeResultId(undefined, "Team sync (e2) is ready.")).toBe("e2");
+    expect(
+      writeResultId(undefined, '{"shown":true,"draft":{"id":"d2"}}\nBrowser tab: recent'),
+    ).toBe("d2");
+    expect(writeResultId({ page: { id: "p1" } }, "")).toBe("p1");
     expect(writeResultId({ id: 4 }, "saved")).toBeUndefined();
   });
 
@@ -53,11 +58,14 @@ describe("what a write shows", () => {
     ).toBeUndefined();
   });
 
-  it("shows a mail draft in its thread, else in Drafts", () => {
+  it("opens the matching draft composer, preserving its reply thread", () => {
     const draft = (args: Record<string, unknown>) =>
       navigateArgsForWrite({ app: "mail", tool: "manage-gmail-draft", args, id: "d1" });
-    expect(draft({ operation: "create", threadId: "t9" })).toEqual({ threadId: "t9" });
-    expect(draft({ operation: "create" })).toEqual({ view: "drafts" });
+    expect(draft({ operation: "create", threadId: "t9" })).toEqual({
+      draftId: "d1",
+      threadId: "t9",
+    });
+    expect(draft({ operation: "create" })).toEqual({ draftId: "d1" });
     expect(draft({ operation: "delete" })).toBeUndefined();
   });
 
@@ -93,6 +101,41 @@ describe("what a write shows", () => {
     expect(writeResultPath("https://other.example.invalid/social/drafts/d1", base)).toBeUndefined();
     expect(writeResultPath("https://labs.example.invalid/socialx/drafts/d1", base)).toBeUndefined();
     expect(writeResultPath("no link", base)).toBeUndefined();
+  });
+
+  it("targets the edited or appended card rather than the containing deck", () => {
+    const navigateProperties = ["deckId", "cardId"];
+    expect(
+      navigateArgsForWrite({
+        app: "slides",
+        tool: "patch-card",
+        args: { id: "d1", cardId: "s2" },
+        id: "d1",
+        navigateProperties,
+      }),
+    ).toEqual({ deckId: "d1", cardId: "s2" });
+    expect(
+      navigateArgsForWrite({
+        app: "slides",
+        tool: "replace-deck",
+        args: { id: "d1", cards: [{ id: "s1" }, { id: "s6" }] },
+        id: "d1",
+        navigateProperties,
+      }),
+    ).toEqual({ deckId: "d1", cardId: "s6" });
+  });
+
+  it("shows searches even when their data has no result links", () => {
+    expect(
+      searchResultView("meeting-notes", "list-meeting-notes", { search: "pricing & fees" }),
+    ).toEqual({ path: "/search?q=pricing%20%26%20fees" });
+    expect(searchResultView("content", "search-content-pages", { query: "onboarding" })).toEqual({
+      search: "onboarding",
+    });
+    expect(
+      searchResultView("content", "get-content-page", { query: "onboarding" }),
+    ).toBeUndefined();
+    expect(searchResultView("meeting-notes", "list-meeting-notes", {})).toBeUndefined();
   });
 
   it("lists a tool schema's properties", () => {
