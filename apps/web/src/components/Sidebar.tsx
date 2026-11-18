@@ -2977,18 +2977,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  // Per-app chats: an app opens beside its own chat, the one it showed last or a fresh one. The layout
-  // is for this launch only, so the click never rewrites the layout saved for the next one.
+  // Per-app chats: an app opens beside its own chat, the one it showed last or a fresh one. The chat
+  // switches first, so the chat being left keeps the app it last showed. The layout is for this launch
+  // only, so the click never rewrites the layout saved for the next one.
   const openAppWithItsChat = (entry: ShellAppEntry) => {
-    void openWorkspaceApp(entry, "panel", { persist: false }).then((opened) => {
-      if (!opened) return;
-      return showAppChat({
-        appKey: shellAppKey(entry),
-        router,
-        projectRef: newThreadContext.defaultProjectRef,
-        handleNewThread,
-      });
-    });
+    void showAppChat({
+      appKey: shellAppKey(entry),
+      router,
+      projectRef: newThreadContext.defaultProjectRef,
+      handleNewThread,
+    }).then(() => openWorkspaceApp(entry, "panel", { persist: false }));
   };
 
   const newThreadShortcutLabel =

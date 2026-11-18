@@ -31,7 +31,7 @@ import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/envi
 import { resolveThreadAppSelection } from "../lib/originAppLabel";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { handleNativeOpenApp } from "~/lib/chatNativeOpenApp";
 import { addWorkspaceAppSurface } from "../components/preview/addWorkspaceAppSurface";
@@ -48,7 +48,13 @@ import { ThreadRouteView } from "../components/ThreadRouteView";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { readThreadShell } from "../state/entities";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { rememberAppChatForRoute, showAppChat } from "../appChatStore";
+import {
+  readThreadApp,
+  rememberAppChatForRoute,
+  rememberThreadApp,
+  showAppChat,
+  threadAppKeyForRoute,
+} from "../appChatStore";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -109,6 +115,16 @@ function ChatRouteLayout() {
     (shownTarget?.kind === "server"
       ? (readThreadShell(shownTarget.threadRef)?.originApp ?? null)
       : null);
+  const shownThreadAppKey = shownTarget ? threadAppKeyForRoute(shownTarget) : null;
+  const selectedAppKey = workspaceApp ? shellAppKey(workspaceApp) : null;
+  const recordedAppKey = useRef(selectedAppKey);
+  // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
+  useEffect(() => {
+    if (recordedAppKey.current === selectedAppKey) return;
+    recordedAppKey.current = selectedAppKey;
+    if (selectedAppKey && shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
+  }, [selectedAppKey, shownThreadAppKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native shortcuts need the visible route selection, including settings overlays.
   useEffect(() => {
     void window.desktopBridge?.appShortcuts
@@ -362,6 +378,7 @@ function handleThreadRouteSelection(
     panelOpen: effectiveWorkspaceAppMode() === "panel",
     entries,
     originApp: thread.originApp,
+    lastApp: readThreadApp(target ? threadAppKeyForRoute(target) : null),
     threadEnvironmentId: thread.environmentId,
     paneEnvironmentId: readPrimaryEnvironmentId(),
   });
