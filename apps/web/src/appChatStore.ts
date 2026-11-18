@@ -137,3 +137,47 @@ export async function showAppChat(input: {
   if (created)
     useAppChatStore.getState().remember(input.appKey, { kind: "draft", draftId: created.draftId });
 }
+
+// Index once per structural update; each message reads only its own turn, never the thread's last app.
+const messageAppsByProjection = new WeakMap<object, Map<string, string>>();
+
+export function messageAppFromTurn(
+  projection:
+    | {
+        readonly runs: ReadonlyArray<{ readonly id: string; readonly userMessageId: string }>;
+        readonly turnItems: ReadonlyArray<{
+          readonly type: string;
+          readonly runId: string | null;
+          readonly status: string;
+          readonly toolName?: string | null;
+          readonly input?: unknown;
+        }>;
+      }
+    | null
+    | undefined,
+  messageId: string,
+): string | null {
+  if (!projection) return null;
+  let apps = messageAppsByProjection.get(projection);
+  if (!apps) {
+    apps = new Map();
+    const prompts = new Map(projection.runs.map((run) => [run.id, run.userMessageId]));
+    for (const item of projection.turnItems) {
+      if (
+        item.type !== "dynamic_tool" ||
+        item.runId === null ||
+        (item.status !== "completed" && item.status !== "running") ||
+        !/(?:^|[.\s_])agent_native_app_(?:open|call|read)$/.test(item.toolName ?? "") ||
+        typeof item.input !== "object" ||
+        item.input === null ||
+        !("app" in item.input) ||
+        typeof item.input.app !== "string"
+      )
+        continue;
+      const prompt = prompts.get(item.runId);
+      if (prompt) apps.set(prompt, item.input.app);
+    }
+    messageAppsByProjection.set(projection, apps);
+  }
+  return apps.get(messageId) ?? null;
+}
