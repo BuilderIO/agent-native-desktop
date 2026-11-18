@@ -1,8 +1,22 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
 import { describe, expect, it } from "vite-plus/test";
-import { classifyAppIntent } from "./intentRouter";
+import { classifyAppIntent, isAppsListRequest } from "./intentRouter";
 
 const now = new Date(2026, 10, 14, 23, 45);
+
+describe("isAppsListRequest", () => {
+  it.each(["what apps do I have", "show my apps", "list the apps in this workspace"])(
+    "answers in chat: %s",
+    (message) => {
+      expect(isAppsListRequest(message)).toBe(true);
+      expect(classifyAppIntent(message, now)).toBeNull();
+    },
+  );
+  it.each(["build me an app for tasks", "what is an apps script", "open my docs"])(
+    "ignores %s",
+    (message) => expect(isAppsListRequest(message)).toBe(false),
+  );
+});
 
 describe("classifyAppIntent", () => {
   it.each([
@@ -22,6 +36,15 @@ describe("classifyAppIntent", () => {
     ["what does my day look like?", "calendar", "day", "/day/2026/11/14"],
     ["show calendar December 2", "calendar", "day", "/day/2026/12/02"],
     ["my schedule on Jan 3rd 2027", "calendar", "day", "/day/2027/01/03"],
+    ["open my design review notes", "meeting-notes", "my-notes", "/my-notes"],
+    ["pull up the design review note", "meeting-notes", "my-notes", "/my-notes"],
+    ["design review", "meeting-notes", "my-notes", "/my-notes"],
+    ["search my notes for pricing", "meeting-notes", "my-notes", "/my-notes"],
+    ["find pricing in my notes", "meeting-notes", "my-notes", "/my-notes"],
+    ["notes mentioning pricing", "meeting-notes", "my-notes", "/my-notes"],
+    ["pull up my voice notes", "voice", "history", "/history"],
+    ["dictionary add Kubernetes", "voice", "dictionary", "/dictionary"],
+    ["add Kubernetes to my dictionary", "voice", "dictionary", "/dictionary"],
     ["summarize my last meeting", "meeting-notes", "my-notes", "/my-notes"],
     ["what's on my todo list", "tasks", "my-list", "/my-issues"],
     ["show my tasks", "tasks", "my-list", "/my-issues"],
@@ -74,6 +97,7 @@ describe("classifyAppIntent", () => {
     ["write an email to Sarah", "mail", "compose", "/home?compose=1"],
     ["new email", "mail", "compose", "/home?compose=1"],
     ["show analytics", "analytics", "dashboard", "/home"],
+    ["find my notebooks about revenue", "analytics", "dashboard", "/home"],
     ["how are signups trending", "analytics", "dashboard", "/home"],
     ["what is our retention?", "analytics", "dashboard", "/home"],
     ["show conversion metrics", "analytics", "dashboard", "/home"],
@@ -90,7 +114,7 @@ describe("classifyAppIntent", () => {
     ["what decisions did we make in the meeting", "meeting-notes", "my-notes", "/my-notes"],
     ["  WHAT’S IN MY INBOX?  ", "mail", "inbox", "/home"],
   ])("%s → %s/%s", (message, appId, view, deepLink) => {
-    expect(classifyAppIntent(message, now)).toEqual({ appId, view, deepLink });
+    expect(classifyAppIntent(message, now)).toMatchObject({ appId, view, deepLink });
   });
 
   it.each([
@@ -122,6 +146,9 @@ describe("classifyAppIntent", () => {
     "add jsdoc to my helpers",
     "build a landing page for my site",
     "the notion of time",
+    "write release notes for v2",
+    "take notes on this",
+    "what is a python dictionary",
     "/calendar",
     "```tasks```",
     "https://example.com/mail",

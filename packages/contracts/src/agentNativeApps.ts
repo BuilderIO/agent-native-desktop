@@ -176,6 +176,8 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   type: Schema.optional(Schema.String),
   /** The pane is only being shown: return once the route is confirmed, after a short settle. */
   show: Schema.optional(Schema.Boolean),
+  /** After a read elsewhere: bring this app forward, or answer `unchanged` without reading when it already shows the route. */
+  follow: Schema.optional(Schema.Boolean),
 });
 export type WorkspaceAppPaneInput = typeof WorkspaceAppPaneInput.Type;
 
@@ -216,6 +218,8 @@ export const WorkspaceAppPaneResult = Schema.Union([
     screen: Schema.String,
     note: Schema.optionalKey(Schema.String),
     context: Schema.optionalKey(WorkspaceAppPaneContext),
+    /** A follow found this app already on screen at that route, so nothing was read or moved. */
+    unchanged: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     app: Schema.String,

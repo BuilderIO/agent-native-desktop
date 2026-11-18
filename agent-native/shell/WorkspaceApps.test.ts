@@ -1378,6 +1378,67 @@ it.each([undefined, "/day/2026/11/16"])(
   },
 );
 
+it.each([undefined, "/drafts"])(
+  "a read elsewhere leaves the app already showing that route alone (path: %s)",
+  async (path) => {
+    const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+    const entry = app.entries.find((entry) => entry.appId === "mail")!;
+    await app.openWorkspaceApp(entry, "panel");
+    const guest = { getURL: () => `${entry.url}/drafts`, executeJavaScript: vi.fn() };
+    vi.stubGlobal("document", {
+      querySelectorAll: () => [
+        { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+      ],
+    });
+    expect(
+      await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        follow: true,
+        show: true,
+        ...(path === undefined ? {} : { path }),
+      }),
+    ).toMatchObject({ unchanged: true, url: `${entry.url}/drafts` });
+    expect(guest.executeJavaScript).not.toHaveBeenCalled();
+  },
+);
+
+it("brings a written app forward instead of refreshing it unseen", async () => {
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const mail = app.entries.find((entry) => entry.appId === "mail")!;
+  const calendar = app.entries.find((entry) => entry.appId === "calendar")!;
+  await app.openWorkspaceApp(mail, "panel");
+  const url = `${calendar.url}/day/2026/11/16`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    loadURL: vi.fn(async () => {}),
+    executeJavaScript: vi.fn(async () => ({
+      url,
+      title: "Calendar",
+      screen: "Monday, November 16 | Team sync 9:00 AM | Design review 11:00 AM | Lunch",
+      contentKey: "day",
+      busy: false,
+      pendingRequests: 0,
+    })),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(calendar) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  await app.readWorkspaceAppPane({
+    app: "calendar",
+    baseUrl: calendar.url,
+    toolDone: "manage-event",
+    refreshPath: "/day/2026/11/16",
+  });
+  expect(app.selectedWorkspaceAppKey()).toBe(shellAppKey(calendar));
+});
+
 it.each([
   [
     "rewrites the opened route's query",

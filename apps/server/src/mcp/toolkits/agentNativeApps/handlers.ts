@@ -14,6 +14,7 @@ import {
   navigateArgsForWrite,
   EXPLICIT_NAVIGATE_APPS,
   PANE_TAB_TOOLS,
+  readFollowPath,
   schemaPropertyNames,
   writeRemovesObject,
   writeResultId,
@@ -214,6 +215,50 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
     timeoutMs: 8000,
   });
 });
+
+/**
+ * A read brings its app forward so the pane never contradicts the answer. An app already on
+ * screen at that route is left alone without a screen read, so repeated reads stay cheap.
+ */
+const followRead = Effect.fn("AgentNativeAppsToolkit.followRead")(function* (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  path: string | undefined,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.thread) return undefined;
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const pane = yield* broker
+    .invoke<WorkspaceAppPaneResult>({
+      scope: { ...invocation, thread: invocation.thread },
+      operation: "workspaceApp",
+      timeoutMs: SHOW_PANE_TIMEOUT_MS,
+      updateCurrentTab: false,
+      input: {
+        app: entry.app,
+        baseUrl: entry.url,
+        follow: true,
+        show: true,
+        ...(path === undefined ? {} : { path }),
+      },
+    })
+    .pipe(Effect.orElseSucceed(() => undefined));
+  return pane !== undefined && !("status" in pane) && pane.unchanged === true ? undefined : pane;
+});
+
+/** Whether the pane is on the page a path names; query and hash details are the app's own. */
+const paneOnPage = (
+  entry: AgentNativeApps.AgentNativeAppEntry,
+  path: string,
+  pane: WorkspaceAppPaneResult,
+): boolean => {
+  if ("status" in pane) return false;
+  try {
+    const strip = (value: string) => new URL(value).pathname.replace(/\/$/, "");
+    return strip(resolveWorkspaceAppPath(entry.url, path)) === strip(pane.url);
+  } catch {
+    return true;
+  }
+};
 
 /**
  * `navigate` and `view-screen` act on the tab of the app the caller used last, and a tab only
@@ -840,6 +885,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
         const id = writeResultId(data, result.text);
+        // The page the write's object lives on: the caller's show, else the receipt's in-app link.
+        const expectedPage =
+          isWrite && !writeRemovesObject(tool, args ?? {})
+            ? show !== undefined && (!show.includes("{id}") || id)
+              ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
+              : EXPLICIT_NAVIGATE_APPS.has(state.entry.app)
+                ? undefined
+                : writeResultPath(result.text, state.entry.url)
+            : undefined;
         const showResult = Effect.gen(function* () {
           if (tool === "navigate" && show === undefined) {
             const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
@@ -881,13 +935,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 : yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false);
             if (moved?.navigated) {
               const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
-              if (
-                moved.path === undefined ||
-                refreshed === undefined ||
-                paneShows(state.entry, moved.path, refreshed)
-              )
-                return refreshed;
-              return yield* openInPane(state.entry, moved.path);
+              // An app's navigate can report success while its pane stays on another page.
+              if (refreshed === undefined) return refreshed;
+              const page =
+                moved.path !== undefined && !paneShows(state.entry, moved.path, refreshed)
+                  ? moved.path
+                  : expectedPage !== undefined && !paneOnPage(state.entry, expectedPage, refreshed)
+                    ? expectedPage
+                    : undefined;
+              return page === undefined ? refreshed : yield* openInPane(state.entry, page);
             }
           }
           // No navigate fits: the receipt's own in-app link is the object the write made; show is the fallback.
@@ -927,6 +983,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         );
         if (pane && !("status" in pane) && pane.context !== undefined)
           yield* state.apps.rememberPaneContext(state.entry, pane.context);
+      } else if (!result.isError) {
+        const follow = readFollowPath(tool, result.text, state.entry.url);
+        if (follow !== undefined) pane = yield* followRead(state.entry, follow.path);
       }
       const paneFinished = yield* Clock.currentTimeMillis;
       yield* Effect.logInfo("workspace app call timing", {
