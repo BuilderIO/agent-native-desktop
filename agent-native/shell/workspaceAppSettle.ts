@@ -47,29 +47,30 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
 }
 
 // Serialized into the guest; animation attributes must not delay a semantically ready page.
-// Ready means the content changed (when a previous key is given), no reads are pending, no
-// loading markers show, and the DOM then stays quiet briefly; the deadline returns what is there.
+// Ready means the written fields match (or content changed when a previous key is given),
+// no loading markers show, and the DOM stays quiet briefly; the deadline returns what is there.
 // Typed text waits longer: search boxes debounce before their first request.
 export function waitForWorkspaceAppScreen(
-  snapshot: () => Pick<ReturnType<typeof workspaceAppScreen>, "screen" | "contentKey" | "busy">,
+  snapshot: () => Pick<ReturnType<typeof workspaceAppScreen>, "screen" | "contentKey" | "busy"> &
+    Partial<Pick<ReturnType<typeof workspaceAppScreen>, "writePending">>,
   previousContent?: string,
   timeoutMs = 2500,
   quietMs = 150,
   confirmedWrite = false,
 ) {
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let readyContent: string | undefined;
     let waitForRequests = true;
     let waitForChange = previousContent !== undefined;
-    const finish = () => {
+    const finish = (expired = false) => {
       clearTimeout(quiet);
       clearTimeout(deadline);
       clearTimeout(requestDeadline);
       clearTimeout(changeDeadline);
       observer.disconnect();
       window.removeEventListener("agent-native:pane-request-state", ready);
-      resolve();
+      resolve(!expired);
     };
     const ready = () => {
       const current = snapshot();
@@ -80,12 +81,15 @@ export function waitForWorkspaceAppScreen(
       const renderedWrite =
         confirmedWrite &&
         previousContent !== undefined &&
-        semanticContent(current.contentKey) !== semanticContent(previousContent);
+        (current.writePending === false ||
+          (current.writePending === undefined &&
+            semanticContent(current.contentKey) !== semanticContent(previousContent)));
       if (
         (waitForRequests && requests?.pending && !renderedWrite) ||
+        current.writePending ||
         current.busy ||
         current.screen.length < 60 ||
-        (waitForChange && current.contentKey === previousContent)
+        (waitForChange && current.writePending !== false && current.contentKey === previousContent)
       ) {
         clearTimeout(quiet);
         quiet = undefined;
@@ -97,7 +101,7 @@ export function waitForWorkspaceAppScreen(
       quiet = setTimeout(finish, quietMs);
     };
     const observer = new MutationObserver(ready);
-    const deadline = setTimeout(finish, timeoutMs);
+    const deadline = setTimeout(() => finish(true), timeoutMs);
     // A stuck read cannot monopolize a rendered pane's settle window.
     const requestDeadline = setTimeout(
       () => {
@@ -120,7 +124,16 @@ export function waitForWorkspaceAppScreen(
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["aria-busy", "aria-hidden", "hidden", "aria-selected", "data-selected"],
+      attributeFilter: [
+        "aria-busy",
+        "aria-hidden",
+        "hidden",
+        "aria-selected",
+        "data-selected",
+        "aria-label",
+        "value",
+        "selected",
+      ],
     });
     ready();
   });

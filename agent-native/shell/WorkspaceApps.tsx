@@ -40,7 +40,11 @@ import {
   workspaceAppObjectUrl,
 } from "./workspaceAppReveal";
 import { readWorkspaceAppLiveState } from "./workspaceAppLiveState";
-import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
+import {
+  workspaceAppScreen,
+  WORKSPACE_APP_SCREEN_LIMIT,
+  WORKSPACE_APP_STALE_WRITE_NOTE,
+} from "./workspaceAppScreen";
 import {
   MAIL_PANE_FALLBACK,
   WORKSPACE_APP_LOAD_WAIT_MS,
@@ -1621,14 +1625,18 @@ export async function readWorkspaceAppPane(
       await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
-        const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT});
+        const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)});
         const previous = snapshot().contentKey;
         ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null});
+        const settled = await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null});
         (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
-        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(current.busy || current.pendingRequests ? { note: ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} } : {}) };
+        const notes = [
+          current.writePending || !settled ? ${JSON.stringify(WORKSPACE_APP_STALE_WRITE_NOTE)} : null,
+          current.busy || current.pendingRequests ? ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} : null,
+        ].filter(Boolean);
+        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(notes.length ? { note: notes.join(" ") } : {}) };
       })()`)) as WorkspaceAppPaneResult;
     } catch {
       return fail(
@@ -1661,16 +1669,19 @@ export async function readWorkspaceAppPane(
   await workspaceAppCapabilitySettled(guest);
   const snapshot = () =>
     guest.executeJavaScript!(
-      `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT})`,
+      `(${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)})`,
     ) as Promise<ReturnType<typeof workspaceAppScreen>>;
   // Every wait below shares one budget, so a slow page never holds the agent's answer past it.
   const budgetMs = input.show ? WORKSPACE_APP_SHOW_SETTLE_MS : WORKSPACE_APP_LOAD_WAIT_MS;
   let budgetEnd = performance.now() + budgetMs;
   const remainingMs = () => Math.max(1, budgetEnd - performance.now());
-  const settle = (previousContent?: string, timeoutMs?: number, quietMs?: number) =>
-    guest.executeJavaScript!(
-      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))}${quietMs === undefined ? "" : `, ${quietMs}`})`,
+  let settleExpired = false;
+  const settle = async (previousContent?: string, timeoutMs?: number, quietMs?: number) => {
+    const settled = await guest.executeJavaScript!(
+      `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}, ${JSON.stringify(input.expectedFields)}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(timeoutMs ?? 2500, remainingMs()))}, ${quietMs ?? 150}, ${input.toolDone !== undefined})`,
     );
+    settleExpired = settled === false;
+  };
   try {
     await guest.executeJavaScript(
       `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
@@ -1682,9 +1693,7 @@ export async function readWorkspaceAppPane(
         `window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }))`,
       );
       if (input.path === undefined || workspaceAppLocationMatches(target, current.url)) {
-        await guest.executeJavaScript(
-          `(${waitForWorkspaceAppScreen.toString()})(() => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, ${WORKSPACE_APP_SCREEN_LIMIT}), ${JSON.stringify(previousContent)}, ${JSON.stringify(Math.min(2500, remainingMs()))})`,
-        );
+        await settle(previousContent);
         current = await snapshot();
       }
     }
@@ -1762,6 +1771,7 @@ export async function readWorkspaceAppPane(
     if (
       current.pendingRequests ||
       current.busy ||
+      current.writePending ||
       !current.contentKey ||
       current.screen.length < 60
     ) {
@@ -1821,6 +1831,9 @@ export async function readWorkspaceAppPane(
     }
     clearWorkspaceAppPaneError();
     const notes = [
+      current.writePending || (input.toolDone && settleExpired)
+        ? WORKSPACE_APP_STALE_WRITE_NOTE
+        : null,
       current.truncated && input.app === "calendar" ? CALENDAR_TRUNCATED_NOTE : null,
       verdict === "partial" ? WORKSPACE_APP_PARTIAL_NOTE : null,
       redirectNote,

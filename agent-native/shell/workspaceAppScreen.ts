@@ -1,7 +1,12 @@
 export const WORKSPACE_APP_SCREEN_LIMIT = 8000;
+export const WORKSPACE_APP_STALE_WRITE_NOTE = "Pane snapshot may predate the update.";
 
 // Serialized into the signed-in guest; no host state or app scripts are evaluated.
-export function workspaceAppScreen(baseUrl: string, limit: number) {
+export function workspaceAppScreen(
+  baseUrl: string,
+  limit: number,
+  expectedFields: Readonly<Record<string, string>> = {},
+) {
   const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
   const base = new URL(baseUrl);
   const mount = base.pathname.replace(/\/$/, "");
@@ -274,7 +279,35 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
   } else if (bytes.length > limit) {
     screen = decoder.decode(bytes.slice(0, limit - 30)) + "\n[screen truncated]";
   }
+  // Match a field's own rendered label, never an activity entry mentioning its new value.
+  const expected = Object.entries(expectedFields);
+  const fieldLines = expected.length
+    ? screen.split("\n").map((line) => {
+        const text = line.trim();
+        const control = /^(?:button|textbox|textarea|input|select|combobox)(?:: | )/;
+        return { text: text.replace(control, ""), control: control.test(text) };
+      })
+    : [];
+  const normalizeLabel = (value: string) =>
+    clean(value.replace(/([a-z])([A-Z])/g, "$1 $2")).toLowerCase();
+  const writePending = expected.length
+    ? !expected.every(([field, value]) => {
+        const label = normalizeLabel(field);
+        const normalizeValue = (text: string) =>
+          /^(status|priority)$/.test(label)
+            ? clean(text.replace(/[_-]/g, " ")).toLowerCase()
+            : clean(text);
+        return fieldLines.some(({ text, control }, index) => {
+          const colon = text.indexOf(":");
+          const name = normalizeLabel(colon < 0 ? text : text.slice(0, colon));
+          if (name !== label && !(control && name.endsWith(` ${label}`))) return false;
+          const rendered = colon < 0 ? fieldLines[index + 1]?.text : text.slice(colon + 1);
+          return rendered !== undefined && normalizeValue(rendered) === normalizeValue(value);
+        });
+      })
+    : undefined;
   return {
+    writePending,
     url: location.href,
     title: document.title,
     screen: `<untrusted_app_content>\n${screen}\n</untrusted_app_content>`,

@@ -1049,13 +1049,14 @@ it.effect("delivers a write schema before execution and calls only after it was 
         const second = yield* call("agent_native_app_call", {
           app: "calendar",
           tool: "manage-event",
-          arguments: {},
+          arguments: { title: "QA review" },
         });
         expect(text(second)).toContain('"status":"ok"');
         expect(calls).toBe(1);
         expect(invocations.at(-1)?.input).toMatchObject({
           toolDone: "manage-event",
           app: "calendar",
+          expectedFields: { title: "QA review" },
         });
       }),
     [],
@@ -1903,7 +1904,7 @@ describe("app navigate contract", () => {
           yield* call("agent_native_app_call", {
             app: "tasks",
             tool: "update-issue",
-            arguments: { issueId: "issue1", status: "done" },
+            arguments: { issueId: "issue1", status: "done", estimate: 3 },
             show: "/issue/issue1",
           });
           expect(calls).toEqual(["update-issue"]);
@@ -1911,6 +1912,7 @@ describe("app navigate contract", () => {
           expect(requests[0]?.input).toMatchObject({
             path: "/issue/issue1",
             toolDone: "update-issue",
+            expectedFields: { status: "done", estimate: "3" },
           });
         }),
       requests,
