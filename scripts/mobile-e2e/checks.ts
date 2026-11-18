@@ -35,6 +35,177 @@ export interface Check {
   readonly detail: string;
 }
 
+export interface HostedPageSample {
+  readonly width: number;
+  readonly height: number;
+  readonly textLength: number;
+  readonly controls: number;
+  readonly loadError: boolean;
+  readonly login: boolean;
+  readonly overlaps: ReadonlyArray<unknown>;
+  readonly inlineDocumentsWork?: boolean;
+}
+
+export function hostedWorkspaceChecks(
+  snapshot: Snapshot,
+  input: {
+    readonly kind: "app" | "grid" | "chat" | "settings";
+    readonly page?: HostedPageSample;
+    readonly backgroundPagesHidden?: boolean;
+  },
+): Check[] {
+  const native = (node: SnapshotNode) =>
+    !ancestors(node, snapshot).some((parent) => parent.type === "WebView");
+  const web = snapshot.nodes.filter(
+    (node) => node.type === "WebView" && node.rect && area(node.rect) > 0,
+  );
+  const header =
+    snapshot.nodes.find((node) => node.identifier === "workspace-shell-header") ??
+    snapshot.nodes.find(
+      (node) => native(node) && /^Agent-Native,/.test(node.label ?? "") && node.rect,
+    );
+  const composers = snapshot.nodes.filter(
+    (node) => native(node) && node.label === "Ask anything" && node.rect,
+  );
+  const tabs = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.type === "Button" &&
+      ["Chats", "Apps", "Settings"].includes(node.label ?? "") &&
+      node.rect,
+  );
+  const overlaps = (a: Rect, b: Rect) => intersection(a, b) > 1;
+  const result = [
+    check(
+      "persistent shell header",
+      Boolean(header?.rect) && !web.some((node) => overlaps(header!.rect!, node.rect!)),
+      "header absent or covered by app",
+    ),
+    check("persistent shell composer", composers.length > 0, "no native prompt"),
+    check(
+      "all workspace tabs available",
+      new Set(tabs.map((node) => node.label)).size === 3,
+      "expected Chats, Apps and Settings",
+    ),
+    check(
+      "prompt beside tabs",
+      composers.some(
+        (composer) =>
+          tabs.length === 3 &&
+          tabs.every(
+            (tab) =>
+              tab.rect!.x + tab.rect!.width <= composer.rect!.x + 1 &&
+              Math.abs(
+                tab.rect!.y + tab.rect!.height / 2 - composer.rect!.y - composer.rect!.height / 2,
+              ) < 28,
+          ),
+      ),
+      "prompt must share the tabs' row on their right",
+    ),
+    check(
+      "app clear of shell controls",
+      !web.some((node) =>
+        [...composers, ...tabs, ...(header ? [header] : [])].some((control) =>
+          overlaps(node.rect!, control.rect!),
+        ),
+      ),
+      "app intersects header, tabs or prompt",
+    ),
+  ];
+  const nativeLabels = new Set(snapshot.nodes.filter(native).map((node) => node.label));
+  if (input.kind === "grid")
+    result.push(
+      check(
+        "Apps grid opened",
+        nativeLabels.has("Open Mail") &&
+          nativeLabels.has("Open Calendar") &&
+          nativeLabels.has("Open Content"),
+        "app catalog controls absent",
+      ),
+    );
+  if (input.kind === "settings")
+    result.push(
+      check(
+        "Settings list opened",
+        nativeLabels.has("General") &&
+          [...nativeLabels].some((label) => label?.includes("Environments")),
+        "Settings destination absent",
+      ),
+    );
+  if (input.kind === "chat")
+    result.push(
+      check(
+        "Chats screen opened",
+        nativeLabels.has("New chat") && nativeLabels.has("Show chats"),
+        "chat destination absent",
+      ),
+    );
+  const nativeInputs = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.rect &&
+      (node.type === "SearchField" || node.editable === true) &&
+      node.label !== "Ask anything",
+  );
+  result.push(
+    check(
+      "native fields clear of shell controls",
+      !nativeInputs.some((node) =>
+        [...composers, ...tabs].some((control) => overlaps(node.rect!, control.rect!)),
+      ),
+      "native search/input overlaps tabs or prompt",
+    ),
+  );
+  if (input.kind === "grid" || input.kind === "settings")
+    result.push(
+      check(
+        "hosted page hidden outside Chats",
+        web.length === 0,
+        "retained page covers workspace tab",
+      ),
+    );
+  if (input.kind === "app") {
+    const page = input.page;
+    result.push(
+      check(
+        "nonblank hosted app",
+        Boolean(
+          page &&
+          page.width >= 200 &&
+          page.height >= 150 &&
+          page.textLength >= 40 &&
+          page.controls >= 2 &&
+          web.length,
+        ),
+        "app missing, unready or zero-sized",
+      ),
+      check(
+        "no hosted app load error",
+        Boolean(page && !page.loadError && !page.login),
+        "load failure or sign-in screen",
+      ),
+      check("no app content overlap", page?.overlaps.length === 0, "app landmarks overlap"),
+    );
+  }
+  if (input.page?.inlineDocumentsWork !== undefined)
+    result.push(
+      check(
+        "inline message documents render",
+        input.page.inlineDocumentsWork,
+        "native host blocked the inline message document",
+      ),
+    );
+  if (input.backgroundPagesHidden !== undefined)
+    result.push(
+      check(
+        "inactive apps pause foreground reads",
+        input.backgroundPagesHidden,
+        "inactive page has no host-hidden signal",
+      ),
+    );
+  return result;
+}
+
 export const check = (name: string, pass: boolean, detail: string): Check => ({
   name,
   pass,
