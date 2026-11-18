@@ -152,14 +152,18 @@ function WorkspaceRootContent() {
               : enabled.length
                 ? TAB_TITLES[state.selectedTab]
                 : "Navigation",
-            headerShown: true,
+            headerShown: !bottomRow,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
               ? { backgroundColor: "transparent" }
               : undefined,
             contentStyle: undefined,
-            ...(enabled.length === 0
-              ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
+            ...(bottomRow || enabled.length === 0
+              ? {
+                  headerSearchBarOptions: undefined,
+                  unstable_headerToolbarItems: () => [],
+                  unstable_headerRightItems: () => [],
+                }
               : {}),
             unstable_headerLeftItems: () => [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
@@ -170,10 +174,14 @@ function WorkspaceRootContent() {
                 : undefined,
           }}
         />
-        <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
+        <SafeAreaInsetsContext
+          value={
+            bottomRow ? { ...insets, top: 0 } : compactTabs ? { ...insets, bottom: 0 } : insets
+          }
+        >
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
-            <WorkspaceSettingsList />
+            <WorkspaceSettingsList inlineSearch={bottomRow} />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
@@ -189,7 +197,7 @@ function WorkspaceRootContent() {
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceSidebarTabs />
         ) : null}
-        {hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
+        {bottomRow || hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
           state.selectedTab !== "usage" ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (

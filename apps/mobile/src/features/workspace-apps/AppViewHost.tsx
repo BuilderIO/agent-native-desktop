@@ -22,6 +22,9 @@ import { isLoaded, type HostedApp } from "./warmPool";
 import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
+import { useAppForeground } from "../../lib/appState";
+import { allowsAppViewNavigation, WORKSPACE_APP_ORIGIN_WHITELIST } from "./appViewNavigation";
+import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
 
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
 const OTHER_SITE = "That link opens another site, which this panel does not open.";
@@ -72,8 +75,10 @@ function HostedPage(props: {
   const { baseUrl, loadId } = app;
   const origin = new URL(baseUrl).origin;
   const shown = surface !== null;
+  const foreground = useAppForeground();
+  const interactive = shown && surface.interactive;
   const [evaluator] = useState(() => createWebViewEvaluator());
-  const nativeBridge = useNativeBridge(baseUrl, loadId, evaluator);
+  const nativeBridge = useNativeBridge(baseUrl, loadId, evaluator, interactive && foreground);
   // Tied to the load it came from, so asking for a new load clears it.
   const [failure, setFailure] = useState<{ readonly loadId: number; readonly text: string } | null>(
     null,
@@ -130,11 +135,12 @@ function HostedPage(props: {
   };
 
   const icon = findCatalogApp(baseUrl)?.icon;
-  const interactive = shown && surface.interactive;
   return (
     <Animated.View
       // Mounted for good: a hidden page stays in the window at full size, only invisible.
       pointerEvents={interactive ? "auto" : "none"}
+      accessibilityElementsHidden={!interactive}
+      importantForAccessibility={interactive ? "auto" : "no-hide-descendants"}
       className="absolute bg-sheet-solid"
       style={[
         {
@@ -161,6 +167,7 @@ function HostedPage(props: {
             }
           }}
           onLoadEnd={(event) => {
+            nativeBridge.onLoadEnd();
             // The session endpoint has set the cookie: forget the token and open the app itself.
             if (isSessionPromoteUrl(app.url)) {
               pool.reload(baseUrl, baseUrl);
@@ -190,11 +197,11 @@ function HostedPage(props: {
               startGoogleSignIn(request.url);
               return false;
             }
-            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
+            if (allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)) return true;
             setNotice(OTHER_SITE);
             return false;
           }}
-          originWhitelist={["https://*", "http://*"]}
+          originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
           setSupportMultipleWindows={false}
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
@@ -255,7 +262,6 @@ function CachePage(props: { readonly baseUrl: string }) {
   const { baseUrl } = props;
   const { width, height } = useWindowDimensions();
   const finished = useRef(false);
-  const origin = new URL(baseUrl).origin;
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
@@ -284,15 +290,17 @@ function CachePage(props: { readonly baseUrl: string }) {
     >
       <WebView<object>
         source={{ uri: baseUrl }}
+        injectedJavaScriptBeforeContentLoaded={surfaceVisibilityScript(true)}
+        injectedJavaScript={surfaceVisibilityScript(true) + ";true;"}
         // The subresources and caches settle shortly after the load event; wait before moving on.
         onLoadEnd={() => setTimeout(finish, SETTLE_MS)}
         onError={finish}
         onHttpError={finish}
         onContentProcessDidTerminate={finish}
         onShouldStartLoadWithRequest={(request) =>
-          request.url === "about:blank" || request.url.startsWith(origin)
+          allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)
         }
-        originWhitelist={["https://*", "http://*"]}
+        originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
         setSupportMultipleWindows={false}
         sharedCookiesEnabled
         style={{ flex: 1 }}

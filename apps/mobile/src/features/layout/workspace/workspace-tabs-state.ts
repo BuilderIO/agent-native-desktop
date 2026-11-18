@@ -19,8 +19,12 @@ export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 /** Server chats, Settings, pull requests and issues pair a list with a detail column. */
 export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false, hostedChat = false) {
   return (
-    settingsOpen ||
-    (tab !== "usage" && tab !== "builder" && tab !== "apps" && !(tab === "threads" && hostedChat))
+    (settingsOpen && !hostedChat) ||
+    (!settingsOpen &&
+      tab !== "usage" &&
+      tab !== "builder" &&
+      tab !== "apps" &&
+      !(tab === "threads" && hostedChat))
   );
 }
 

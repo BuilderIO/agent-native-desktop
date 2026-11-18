@@ -6,19 +6,11 @@ import Animated, {
   makeMutable,
   runOnJS,
   useAnimatedStyle,
-  useSharedValue,
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
 
-import {
-  pagerOffset,
-  swipeActivation,
-  swipeCommits,
-  swipeProgress,
-  transitionDirection,
-  type NavMode,
-} from "./appNavigation";
+import { pagerOffset, swipeActivation, swipeCommits, swipeProgress } from "./appNavigation";
 import { useCompanionSplit } from "./CompanionWorkspace";
 import { setCompanionMode, useCompanion } from "./companionStore";
 
@@ -173,23 +165,4 @@ export function PagerEdgeStrips(props: { readonly companionKey: string; readonly
       />
     </GestureDetector>
   );
-}
-
-/** Native tab changes bypass the companion pager; give their incoming content the same side. */
-export function useTabPageStyle(tab: string, mode: NavMode | null, enabled: boolean) {
-  const previous = useRef({ tab, mode });
-  const offset = useSharedValue(0);
-  const { width } = useWindowDimensions();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates native tab selection, which does not pass through the companion pager
-  useLayoutEffect(() => {
-    const from = previous.current;
-    previous.current = { tab, mode };
-    if (from.tab === tab) return;
-    cancelAnimation(offset);
-    const side =
-      enabled && from.mode !== null && mode !== null ? transitionDirection(from.mode, mode) : 0;
-    offset.set(side * width);
-    if (side !== 0) offset.set(withSpring(0, SPRING));
-  }, [tab, mode, enabled, width, offset]);
-  return useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
 }

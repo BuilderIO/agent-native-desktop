@@ -186,53 +186,60 @@ function CompanionPanel(props: {
           </Pressable>
         </PagerChatOverlay>
       ) : null}
-      <Animated.View
+      <View
         pointerEvents={chatShowing ? "none" : "auto"}
-        className="absolute top-0 z-10 bg-sheet-solid"
-        style={[
-          {
-            bottom: split ? insets.bottom : props.bottomReserve,
-            left: split?.appLeft ?? 0,
-            right: split ? undefined : 0,
-            width: split?.appWidth,
-          },
-          pageStyle,
-        ]}
+        className="absolute top-0 z-10"
+        style={{
+          bottom: Math.max(insets.bottom, props.bottomReserve),
+          left: split?.appLeft ?? 0,
+          right: split ? undefined : 0,
+          width: split?.appWidth,
+        }}
       >
         <View
-          className="border-b border-border"
-          style={{ paddingTop: insets.top, height: insets.top + HEADER_HEIGHT }}
-        >
-          <View className="h-11 flex-row items-center gap-1 px-2">
-            <HeaderButton
-              label="Back to apps"
-              symbol="chevron.left"
-              onPress={() => onBackRef.current()}
-            />
-            <AppGlyph icon={findIcon(baseUrl)} size={18} />
-            <Text className="flex-1 text-base font-t3-bold text-foreground" numberOfLines={1}>
-              {companion.name}
-            </Text>
-            <HeaderButton
-              label="Reload"
-              symbol="arrow.clockwise"
-              onPress={() => showCompanion(key, companion, { reload: true })}
-            />
-            {split ? null : (
-              <HeaderButton
-                label="Chat"
-                symbol="bubble.left"
-                onPress={() => leave(() => setCompanionMode(key, "chat"))}
-              />
-            )}
-          </View>
-        </View>
-        <View
           ref={bodyRef}
-          className="flex-1"
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: insets.top + HEADER_HEIGHT,
+            bottom: 0,
+            left: 0,
+            right: 0,
+          }}
           onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
         />
-      </Animated.View>
+        <Animated.View className="flex-1 bg-sheet-solid" style={pageStyle}>
+          <View
+            className="border-b border-border"
+            style={{ paddingTop: insets.top, height: insets.top + HEADER_HEIGHT }}
+          >
+            <View className="h-11 flex-row items-center gap-1 px-2">
+              <HeaderButton
+                label="Back to apps"
+                symbol="chevron.left"
+                onPress={() => onBackRef.current()}
+              />
+              <AppGlyph icon={findIcon(baseUrl)} size={18} />
+              <Text className="flex-1 text-base font-t3-bold text-foreground" numberOfLines={1}>
+                {companion.name}
+              </Text>
+              <HeaderButton
+                label="Reload"
+                symbol="arrow.clockwise"
+                onPress={() => showCompanion(key, companion, { reload: true })}
+              />
+              {split ? null : (
+                <HeaderButton
+                  label="Chat"
+                  symbol="bubble.left"
+                  onPress={() => leave(() => setCompanionMode(key, "chat"))}
+                />
+              )}
+            </View>
+          </View>
+          <View className="flex-1" />
+        </Animated.View>
+      </View>
     </>
   );
 }
@@ -243,7 +250,7 @@ const measureBody = (
   windowWidth: number,
 ) =>
   body.current?.measureInWindow((x, y, width, h) => {
-    if (h > 0)
+    if (h > 0 && width > 0 && x >= 0 && x < windowWidth && y < windowHeight)
       setSurfaceFrame({
         top: y,
         bottom: Math.max(0, windowHeight - y - h),

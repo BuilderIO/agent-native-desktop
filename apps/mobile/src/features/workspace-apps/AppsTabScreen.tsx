@@ -9,7 +9,6 @@ import {
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
-import { SettingsCogHeaderItem } from "../bottom-row/SettingsCog";
 import { AppTile } from "./AppsHomeSection";
 import { setPendingApp } from "./companionStore";
 import { beginLaunch } from "./launchTimings";
@@ -43,7 +42,6 @@ export function AppsTabScreen() {
   return (
     <>
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
-      <SettingsCogHeaderItem />
       <ScrollView
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : undefined}
         contentContainerClassName="px-5 pb-32 pt-4"

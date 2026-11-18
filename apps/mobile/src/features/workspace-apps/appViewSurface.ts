@@ -23,7 +23,7 @@ export interface SurfaceFrame {
 
 let surface: AppSurface | null = null;
 // The layer sits above every screen, and a screen that is not showing is frozen and cannot take
-// its surface away: whatever always stays live (the bottom row) says whether the chat's tab shows.
+// its surface away: the live workspace tab host says whether the chat's tab shows.
 let visible = true;
 let frame: SurfaceFrame | null = null;
 const listeners = new Set<() => void>();

@@ -13,7 +13,7 @@ export function surfaceVisibilityScript(hidden: boolean): string {
   window[${JSON.stringify(SURFACE_HIDDEN_FLAG)}] = next;
   window.dispatchEvent(new Event(${JSON.stringify(SURFACE_VISIBILITY_EVENT)}));
   return next;
-})()`;
+})();`;
 }
 
 type VisibilityGuest = HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> };
