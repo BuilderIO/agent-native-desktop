@@ -11,6 +11,7 @@ import {
   onWorkspaceAppGuestReady,
   readDispatchCatalog,
   readWorkspaceAppPane,
+  setShowLabsApps,
 } from "@agent-native/shell";
 import { WorkspaceAppPaneInput, type EnvironmentId } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -19,11 +20,19 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useContext, useEffect } from "react";
 import { previewEnvironment } from "~/state/preview";
+import { useServerConfigs } from "~/state/entities";
 
 const decodeInput = Schema.decodeUnknownSync(WorkspaceAppPaneInput);
 
 export function WorkspaceAppAutomation({ environmentId }: { environmentId: EnvironmentId | null }) {
   const registry = useContext(RegistryContext);
+  const configs = useServerConfigs();
+  const showLabsApps =
+    environmentId !== null && configs.get(environmentId)?.settings.showLabsApps === true;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes server settings with the desktop catalog consumed outside React
+  useEffect(() => {
+    setShowLabsApps(showLabsApps);
+  }, [showLabsApps]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;

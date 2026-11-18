@@ -3,6 +3,8 @@ import {
   appNavigationAllowed,
   appSessionProfileId,
   parseDispatchCatalog,
+  desktopWorkspaces,
+  setDesktopCatalog,
 } from "./appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -262,7 +264,7 @@ it("uses the registered remote beta host and rejects the legacy deployment alias
   expect(appNavigationAllowed("https://beta-crm-2.netlify.app/", CRM_BETA_ORIGIN)).toBe(false);
 });
 
-it("maps all twelve apps onto the shared Labs origin with stable app identities", () => {
+it("maps the fallback apps onto the shared Labs origin with stable app identities", () => {
   const { entries, rejected } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   expect(rejected).toEqual([]);
   expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
@@ -278,12 +280,19 @@ it("maps all twelve apps onto the shared Labs origin with stable app identities"
     "/decks-2",
     "/design",
     "/social",
+    "/brain-2",
+    "/automations-2",
+    "/gtm-2",
+    "/forms-2",
+    "/product-analytics-2",
+    "/scheduling-2",
+    "/slack-2",
   ]);
   for (const entry of entries) {
     expect(new URL(entry.url).origin).toBe("https://labs.agent-native.com");
     expect(appOriginForProfile(entry.profileId)).toBe("https://labs.agent-native.com");
   }
-  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(12);
+  expect(new Set(entries.map((entry) => entry.profileId)).size).toBe(19);
   expect(entries[8]?.url).toBe("https://labs.agent-native.com/clips");
   expect(entries[9]).toMatchObject({
     workspaceId: "beta",
@@ -308,6 +317,61 @@ it("maps all twelve apps onto the shared Labs origin with stable app identities"
 });
 
 describe("Dispatch catalog", () => {
+  const labsOnly = [
+    "automations-2",
+    "crm-2",
+    "gtm-2",
+    "forms-2",
+    "product-analytics-2",
+    "scheduling-2",
+    "slack-2",
+  ];
+  const regular = [
+    "analytics-2",
+    "brain-2",
+    "calendar-2",
+    "clips",
+    "decks-2",
+    "design",
+    "voice-2",
+    "content-2",
+    "mail-2",
+    "meeting-notes-2",
+    "social",
+    "tasks-2",
+  ];
+
+  it.each([false, true])(
+    "filters Labs apps with showLabsApps=%s while preserving custom apps",
+    (enabled) => {
+      const ids = [...regular, ...labsOnly, "custom-app"];
+      const rows = ids.map((id) => ({ path: `/${id}`, name: id }));
+      expect(parseDispatchCatalog(rows, enabled)?.apps.map((app) => app.catalogId)).toEqual(
+        enabled ? ids : [...regular, "custom-app"],
+      );
+      setDesktopCatalog(parseDispatchCatalog(rows, true));
+      try {
+        expect(desktopWorkspaces(enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
+          enabled ? ids : [...regular, "custom-app"],
+        );
+        expect(desktopWorkspaces(!enabled)[0]?.apps.map((app) => app.catalogId)).toEqual(
+          !enabled ? ids : [...regular, "custom-app"],
+        );
+      } finally {
+        setDesktopCatalog(null);
+      }
+    },
+  );
+
+  it("hides Labs apps by default in live catalogs and the offline fallback", () => {
+    expect(parseDispatchCatalog(labsOnly.map((id) => ({ path: `/${id}` })))?.apps).toEqual([]);
+    expect(
+      desktopWorkspaces()[0]
+        ?.apps.map((app) => app.catalogId)
+        .sort(),
+    ).toEqual([...regular].sort());
+  });
+
   // Trimmed from a live `list-workspace-apps` answer for the QA workspace.
   const dispatch = [
     { id: "dispatch", name: "Dispatch", path: "/dispatch", isDispatch: true, status: "ready" },
@@ -322,7 +386,7 @@ describe("Dispatch catalog", () => {
   ];
 
   it("lists Dispatch's ready apps on the Labs origin, keeping known app ids", () => {
-    const workspace = parseDispatchCatalog(dispatch);
+    const workspace = parseDispatchCatalog(dispatch, true);
     const { entries, rejected } = resolveWorkspaceApps([workspace!], DESKTOP_ORIGIN_ALLOWLIST);
     expect(rejected).toEqual([]);
     expect(
@@ -383,12 +447,15 @@ describe("Dispatch catalog", () => {
   });
 
   it("never gives two apps the same id", () => {
-    const workspace = parseDispatchCatalog([
-      { name: "Mail", path: "/mail-2" },
-      { name: "Mail classic", path: "/mail" },
-      { name: "Forms", path: "/forms-2" },
-      { name: "Forms classic", path: "/forms" },
-    ]);
+    const workspace = parseDispatchCatalog(
+      [
+        { name: "Mail", path: "/mail-2" },
+        { name: "Mail classic", path: "/mail" },
+        { name: "Forms", path: "/forms-2" },
+        { name: "Forms classic", path: "/forms" },
+      ],
+      true,
+    );
     expect(workspace?.apps.map((app) => [app.appId, app.catalogId])).toEqual([
       ["mail", "mail-2"],
       ["forms", "forms-2"],

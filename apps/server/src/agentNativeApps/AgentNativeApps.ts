@@ -8,6 +8,7 @@ import {
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
   parseDispatchCatalog,
+  filterLabsWorkspace,
   resolveWorkspaceApps,
   type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
@@ -33,6 +34,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as ServerSettings from "../serverSettings.ts";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
@@ -257,37 +260,53 @@ const make = Effect.gen(function* () {
   const approvalState = yield* AppActionApprovalState.AppActionApprovalState;
   const random = yield* SecureRandom.SecureRandom;
   const clock = yield* Clock.Clock;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const settingsChanges = Option.isSome(serverSettings)
+    ? yield* serverSettings.value.subscribeChanges
+    : Stream.empty;
+  let showLabsApps = Option.isSome(serverSettings)
+    ? yield* serverSettings.value.getSettings.pipe(
+        Effect.map((settings) => settings.showLabsApps),
+        Effect.orElseSucceed(() => false),
+      )
+    : false;
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
   const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
-    resolveWorkspaceApps(workspaces, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
-      (entry): AgentNativeAppEntry => {
-        const url = overrides.get(entry.appId) ?? entry.url;
-        return {
-          app: entry.appId,
-          name: entry.displayName,
-          url,
-          profileId: entry.profileId,
-          mcpUrl: mcpUrlFor(url),
-        };
-      },
-    );
+    resolveWorkspaceApps(
+      workspaces.map((workspace) => filterLabsWorkspace(workspace, showLabsApps)),
+      DESKTOP_ORIGIN_ALLOWLIST,
+    ).entries.map((entry): AgentNativeAppEntry => {
+      const url = overrides.get(entry.appId) ?? entry.url;
+      return {
+        app: entry.appId,
+        name: entry.displayName,
+        url,
+        profileId: entry.profileId,
+        mcpUrl: mcpUrlFor(url),
+      };
+    });
   const savedCatalog = yield* store
     .get(CATALOG_KEY)
     .pipe(
       Effect.map(
         Option.flatMap((bytes) =>
           decodeStoredCatalog(decoder.decode(bytes)).pipe(
-            Option.flatMap((rows) => Option.fromNullishOr(parseDispatchCatalog(rows))),
+            Option.flatMap((rows) => Option.fromNullishOr(parseDispatchCatalog(rows, true))),
           ),
         ),
       ),
       Effect.orElseSucceed(Option.none),
     );
-  let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(
-    Option.isSome(savedCatalog) ? [savedCatalog.value] : DESKTOP_WORKSPACES,
-  );
+  let workspaces = Option.isSome(savedCatalog) ? [savedCatalog.value] : DESKTOP_WORKSPACES;
+  let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(workspaces);
+  yield* Stream.runForEach(settingsChanges, (settings) =>
+    Effect.sync(() => {
+      showLabsApps = settings.showLabsApps;
+      entries = toEntries(workspaces);
+    }),
+  ).pipe(Effect.forkScoped);
   const pending = new Map<string, PendingApproval>();
   const descriptions = new Map<
     string,
@@ -677,9 +696,10 @@ const make = Effect.gen(function* () {
     }),
     list: () => entries,
     setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
-      const workspace = parseDispatchCatalog(input.apps);
+      const workspace = parseDispatchCatalog(input.apps, true);
       if (workspace === null) return;
-      entries = toEntries([workspace]);
+      workspaces = [workspace];
+      entries = toEntries(workspaces);
       yield* store
         .set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input.apps)))
         .pipe(Effect.ignore);
