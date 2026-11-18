@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
+import * as NodeReadline from "node:readline";
 import type { PlaywrightBrowserProvider } from "vite-plus/test/browser-playwright";
 import type { Page } from "playwright";
 
@@ -300,26 +301,35 @@ export function diagnosticPlaywright() {
         return await close(...args);
       } finally {
         try {
-          const netlog = JSON.parse(NodeFS.readFileSync(netLogPath, "utf8")) as {
-            constants: { logEventTypes: Record<string, number> };
-            events: {
-              type: number;
-              time: string;
-              phase: number;
-              source: { id: number };
-              params?: Record<string, unknown>;
-            }[];
-          };
-          const names = new Map(
-            Object.entries(netlog.constants.logEventTypes).map(([name, id]) => [id, name]),
-          );
-          const events = netlog.events.filter(
-            (event) =>
-              /WEBSOCKET/.test(names.get(event.type) ?? "") ||
-              (typeof event.params?.net_error === "number" && event.params.net_error < 0),
-          );
-          for (const event of events.slice(-150))
-            log("Chromium netlog", names.get(event.type), event);
+          const names = new Map<number, string>();
+          const events: { type: number; params?: Record<string, unknown> }[] = [];
+          const lines = NodeReadline.createInterface({
+            input: NodeFS.createReadStream(netLogPath),
+            crlfDelay: Infinity,
+          });
+          for await (const line of lines) {
+            const text = line.trim().replace(/,$/, "");
+            if (text.startsWith('{"constants":')) {
+              const header = JSON.parse(`${text}}`) as {
+                constants: { logEventTypes: Record<string, number> };
+              };
+              for (const [name, id] of Object.entries(header.constants.logEventTypes))
+                names.set(id, name);
+            } else if (text.startsWith("{")) {
+              const event = JSON.parse(text.replace(/\]$/, "")) as {
+                type: number;
+                params?: Record<string, unknown>;
+              };
+              if (
+                /WEBSOCKET/.test(names.get(event.type) ?? "") ||
+                (typeof event.params?.net_error === "number" && event.params.net_error < 0)
+              ) {
+                events.push(event);
+                if (events.length > 150) events.shift();
+              }
+            }
+          }
+          for (const event of events) log("Chromium netlog", names.get(event.type), event);
         } catch (error) {
           log("Chromium netlog unavailable", error);
         }
