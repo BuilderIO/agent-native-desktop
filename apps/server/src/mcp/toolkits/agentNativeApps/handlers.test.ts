@@ -1085,9 +1085,15 @@ it.effect("delivers a write schema before execution and calls only after it was 
 const callResult = (result: McpSchema.CallToolResult) =>
   result.structuredContent as Record<string, unknown>;
 
-it.effect.each([undefined, "/drafts/{id}", "/social"])(
-  "shows the page a write's receipt links to when no navigate or id applies (show: %s)",
-  (show) => {
+it.effect.each([
+  ...[undefined, "/drafts/{id}", "/draft/{id}", "/social"].map((show) => ({
+    show,
+    linked: "/drafts/d-1",
+  })),
+  { show: "/drafts?draftId=old", linked: "/drafts?draftId=d-1" },
+])(
+  "shows the receipt's object instead of a guessed or stale show route ($show)",
+  ({ show, linked }) => {
     const social = {
       ...calendar,
       app: "social",
@@ -1108,7 +1114,7 @@ it.effect.each([undefined, "/drafts/{id}", "/social"])(
           );
           expect(result.status).toBe("ok");
           expect(invocations.at(-1)?.input).toMatchObject({
-            path: "/drafts/d-1",
+            path: linked,
             toolDone: "create-draft",
           });
         }),
@@ -1124,7 +1130,8 @@ it.effect.each([undefined, "/drafts/{id}", "/social"])(
         call: () =>
           Effect.succeed({
             isError: false,
-            text: "create-draft completed for d-1.\n\n[Draft →](https://labs.agent-native.com/social/drafts/d-1)",
+            text: `create-draft completed for d-1.\n\n[Draft →](https://labs.agent-native.com/social${linked})`,
+            structured: { id: "d-1" },
           }),
       },
     );

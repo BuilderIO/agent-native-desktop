@@ -13,6 +13,24 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       !element.closest('[hidden],[aria-hidden="true"],[inert]')
     );
   };
+  const fieldLabel = (element: HTMLElement): string => {
+    const named = clean(
+      element.getAttribute("aria-label") ||
+        element
+          .getAttribute("aria-labelledby")
+          ?.split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" ") ||
+        element.getAttribute("placeholder"),
+    );
+    if (named) return named;
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
+      return clean(element.labels?.[0]?.textContent);
+    if (!element.isContentEditable) return "";
+    const panel = element.closest('article,[role="region"],section');
+    if (panel?.querySelectorAll('[contenteditable="true"],input,textarea').length !== 1) return "";
+    return clean(panel.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')?.textContent);
+  };
   const rowSelector = '[role="listitem"],[role="row"],[role="option"],li';
   const controls = (request: string) =>
     [
@@ -26,6 +44,7 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
           element.getAttribute("aria-label"),
           element.innerText,
           element.getAttribute("placeholder"),
+          fieldLabel(element),
         ].some((value) => value !== null && clean(value) === clean(request)),
     );
   // A list row (mail thread, event, issue) also matches when its text uniquely contains the request.
@@ -49,6 +68,8 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       .sort((a, b) => area(b) - area(a))[0];
     (open ?? row).click();
   };
+  let clicked: HTMLElement | undefined;
+  const previousFocus = document.activeElement;
   if (click !== undefined) {
     let candidates = controls(click);
     // A selected list row whose detail isn't open hides controls like Reply; open the row and wait for them.
@@ -97,6 +118,7 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
           : "No unique visible control matched. Use its exact text, its accessible label, or a unique part of a list row's text.",
       );
     const element = matches[0]!;
+    clicked = element;
     const isRow = element.matches(rowSelector);
     const action =
       element.closest<HTMLElement>(
@@ -166,6 +188,26 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
     const element = document.activeElement;
     if (!(element instanceof HTMLElement) || !visible(element))
       return fail("Focus a visible text field first.");
+    const label = fieldLabel(element);
+    if (
+      /\b(?:ask anything|ask (?:ai|agent|assistant)|message (?:agent|assistant)|chat (?:input|message))\b/i.test(
+        label,
+      ) ||
+      element.closest("[data-agent-chat], [data-agent-composer], [data-chat-input]")
+    )
+      return fail(
+        `Refused the app's agent or chat input ${JSON.stringify(label)}. No text was entered. Target the editable content field instead.`,
+      );
+    if (
+      clicked &&
+      ((clicked.matches('input,textarea,[contenteditable="true"],[role="textbox"]') &&
+        clicked !== element &&
+        !clicked.contains(element)) ||
+        (clicked !== element && element === previousFocus))
+    )
+      return fail(
+        `The click did not focus the requested field. Focus is on ${JSON.stringify(label)}; no text was entered.`,
+      );
     if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
       if (
         element.disabled ||
@@ -205,9 +247,18 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
     } else return fail("The focused element is not a text input or rich-text editor.");
     element.focus();
     element.scrollIntoView({ block: "center", inline: "nearest" });
+    const field = {
+      tag: element.tagName.toLowerCase(),
+      label,
+      value:
+        element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+          ? element.value
+          : element.innerText,
+    };
     return {
       ok: true as const,
-      note: "The text is typed in the pane's editor, unsent and unsaved. Tell the user it is ready to edit.",
+      field,
+      note: `Text was entered into ${JSON.stringify(field)}. The text is unsent. This does not confirm a saved draft or panel.`,
     };
   }
   return { ok: true as const };

@@ -899,15 +899,26 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
         const id = writeResultId(data, result.text);
-        // The page the write's object lives on: the caller's show, else the receipt's in-app link.
-        const expectedPage =
-          isWrite && !writeRemovesObject(tool, args ?? {})
-            ? show !== undefined && (!show.includes("{id}") || id)
-              ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
-              : EXPLICIT_NAVIGATE_APPS.has(state.entry.app)
-                ? undefined
-                : writeResultPath(result.text, state.entry.url)
+        const linked =
+          isWrite &&
+          !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
+          !writeRemovesObject(tool, args ?? {})
+            ? writeResultPath(result.text, state.entry.url)
             : undefined;
+        const requested =
+          show !== undefined && (!show.includes("{id}") || id)
+            ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
+            : undefined;
+        // A show may refine the receipt's selection, but cannot replace its object or route.
+        const expectedPage =
+          linked !== undefined &&
+          (requested === undefined ||
+            !workspaceAppLocationMatches(
+              resolveWorkspaceAppPath(state.entry.url, linked),
+              resolveWorkspaceAppPath(state.entry.url, requested),
+            ))
+            ? linked
+            : requested;
         const draftPath =
           state.entry.app === "mail" &&
           tool === "manage-gmail-draft" &&
@@ -977,36 +988,18 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               )
                 return refreshed;
               const page =
-                moved.path !== undefined && !paneShows(state.entry, moved.path, refreshed)
-                  ? moved.path
-                  : expectedPage !== undefined && !paneOnPage(state.entry, expectedPage, refreshed)
-                    ? expectedPage
+                expectedPage !== undefined && !paneOnPage(state.entry, expectedPage, refreshed)
+                  ? expectedPage
+                  : moved.path !== undefined && !paneShows(state.entry, moved.path, refreshed)
+                    ? moved.path
                     : undefined;
               return page === undefined ? refreshed : yield* openInPane(state.entry, page);
             }
           }
           if (draftPath)
             return yield* openInPane(state.entry, draftPath, undefined, undefined, tool);
-          // A show on the receipt's page can refine its child selection.
-          const linked =
-            isWrite &&
-            !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
-            !writeRemovesObject(tool, args ?? {})
-              ? writeResultPath(result.text, state.entry.url)
-              : undefined;
-          if (linked !== undefined) {
-            const requested =
-              show !== undefined && (!show.includes("{id}") || id)
-                ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
-                : undefined;
-            const path =
-              requested !== undefined &&
-              new URL(resolveWorkspaceAppPath(state.entry.url, requested)).pathname ===
-                new URL(resolveWorkspaceAppPath(state.entry.url, linked)).pathname
-                ? requested
-                : linked;
-            return yield* openInPane(state.entry, path, undefined, undefined, tool);
-          }
+          if (linked !== undefined)
+            return yield* openInPane(state.entry, expectedPage, undefined, undefined, tool);
           if (show === undefined)
             return yield* notifyAppToolDone(state.entry, tool, args, false, id);
           if (show.includes("{id}") && !id)

@@ -1550,6 +1550,8 @@ export async function readWorkspaceAppPane(
     message:
       code === "navigation_failed" && input.app === "mail" ? message + MAIL_PANE_FALLBACK : message,
   });
+  // Even a no-path read owns the visible view and supersedes a delayed earlier reveal.
+  if (input.operation !== "readContext") appNavigationRequest += 1;
   const onScreen = entry !== undefined && selectedWorkspaceAppKey() === shellAppKey(entry);
   // A read made elsewhere leaves an app already showing that route alone, without reading it.
   if (entry && input.follow && onScreen && desktopNative()) {
@@ -1576,7 +1578,6 @@ export async function readWorkspaceAppPane(
   // A write to an app that is not on screen brings it forward instead of refreshing it unseen.
   if (input.toolDone && input.path === undefined && !onScreen && input.refreshPath !== undefined)
     input = { ...input, path: input.refreshPath };
-  if (input.path !== undefined) appNavigationRequest += 1;
   if (!entry || !desktopNative())
     return fail(
       "pane_not_available",
@@ -1724,6 +1725,13 @@ export async function readWorkspaceAppPane(
       }
     }
     if (input.search !== undefined) {
+      if (input.app === "social") {
+        // Social's filter menu opens on pointerdown; its search shortcut opens the field directly.
+        await guest.executeJavaScript(
+          'window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))',
+        );
+        await settle();
+      }
       const searched = await guest.executeJavaScript(
         `(${searchWorkspaceAppContent.toString()})(${JSON.stringify(input.search)}, ${JSON.stringify(entry.url)})`,
       );
