@@ -17,6 +17,8 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.customAppsPrepare]: AuthSourceControlWriteScope,
+  [WS_METHODS.customAppsStop]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsSelect]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsResync]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsRevert]: AuthSourceControlWriteScope,

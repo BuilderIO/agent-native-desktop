@@ -1,3 +1,5 @@
+import * as LocalAppPreview from "./LocalAppPreview.ts";
+import { localPreviewRunner } from "./localPreviewRunner.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
 import * as Path from "effect/Path";
@@ -7,6 +9,7 @@ import {
   CustomAppPublishInput,
   CustomAppRecord,
   type CustomAppForkResult,
+  type CustomAppPrepareResult,
   type CustomAppResyncResult,
   type CustomAppStatusResult,
 } from "@t3tools/contracts";
@@ -17,13 +20,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
 const StoredRecord = Schema.Struct({
-  ...CustomAppRecord.fields,
+  ...CustomAppRecord.mapFields(Struct.omit(["localPreview"])).fields,
   autoSelect: Schema.optionalKey(Schema.Boolean),
 });
 const State = Schema.Struct({
@@ -44,6 +48,9 @@ const StatusPages = Schema.Array(
     ),
   }),
 );
+const encodePreviewRegistry = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 const decodeState = Schema.decodeEffect(Schema.fromJsonString(State));
 const encodeState = Schema.encodeEffect(Schema.fromJsonString(State));
 const decodeAppId = Schema.decodeEffect(CustomAppId);
@@ -56,6 +63,8 @@ export class CustomApps extends Context.Service<
   CustomApps,
   {
     readonly status: (appId?: string) => Effect.Effect<CustomAppStatusResult, CustomAppError>;
+    readonly prepare: (appId: string) => Effect.Effect<CustomAppPrepareResult, CustomAppError>;
+    readonly stop: (appId: string) => Effect.Effect<CustomAppRecord, CustomAppError>;
     readonly fork: (appId: string) => Effect.Effect<CustomAppForkResult, CustomAppError>;
     readonly publish: (
       appId: string,
@@ -72,6 +81,7 @@ export class CustomApps extends Context.Service<
 >()("t3/customApps/CustomApps") {}
 
 const make = Effect.gen(function* () {
+  const previews = yield* LocalAppPreview.LocalAppPreview;
   const config = yield* ServerConfig.ServerConfig;
   const { join } = yield* Path.Path;
   const digest = yield* Digest.Digest;
@@ -91,7 +101,13 @@ const make = Effect.gen(function* () {
     Object.hasOwn(state.apps, appId) ? state.apps[appId] : undefined;
   const snapshot = (value: State): CustomAppStatusResult => ({
     apps: Object.fromEntries(
-      Object.entries(value.apps).map(([id, { autoSelect: _, ...record }]) => [id, record]),
+      Object.entries(value.apps).map(([id, { autoSelect: _, ...record }]) => [
+        id,
+        {
+          ...record,
+          ...(previews.urls().get(id) ? { localPreview: { url: previews.urls().get(id)! } } : {}),
+        },
+      ]),
     ),
   });
   const io = <A, E>(operation: string, effect: Effect.Effect<A, E>) =>
@@ -105,6 +121,21 @@ const make = Effect.gen(function* () {
     }
     loaded = true;
   });
+  const emit = Effect.fn("CustomApps.emit")(function* () {
+    yield* io("write preview registry", fs.makeDirectory(root, { recursive: true }));
+    yield* io(
+      "write preview registry",
+      fs.writeFileString(
+        join(root, "local-previews.json.tmp"),
+        yield* encodePreviewRegistry(Object.fromEntries(previews.urls())).pipe(Effect.orDie),
+      ),
+    );
+    yield* io(
+      "write preview registry",
+      fs.rename(join(root, "local-previews.json.tmp"), join(root, "local-previews.json")),
+    );
+    yield* SubscriptionRef.set(snapshots, snapshot(state));
+  });
   const save = Effect.fn("CustomApps.save")(function* (apps: State["apps"]) {
     const next: State = { version: 1, apps };
     const encoded = yield* io("encode", encodeState(next));
@@ -114,7 +145,7 @@ const make = Effect.gen(function* () {
     yield* io("write", fs.rename(`${statePath}.tmp`, statePath));
     state = next;
     encodedState = encoded;
-    yield* SubscriptionRef.set(snapshots, snapshot(state));
+    yield* emit();
   }, Effect.uninterruptible);
   const validate = Effect.fn("CustomApps.validate")(function* (appId: string) {
     yield* decodeAppId(appId).pipe(
@@ -131,7 +162,7 @@ const make = Effect.gen(function* () {
     return record;
   });
   const run = Effect.fn("CustomApps.run")(function* (
-    command: "git" | "gh",
+    command: "git" | "gh" | "python3" | "pnpm",
     args: ReadonlyArray<string>,
     cwd: string,
     operation: string,
@@ -217,6 +248,7 @@ const make = Effect.gen(function* () {
               : "none"));
       apps[id] = {
         ...record,
+        ...(buildState === "success" ? { deployedUrl: record.url } : {}),
         mode: buildState === "success" && record.autoSelect === true ? "custom" : record.mode,
         build: {
           sha: head.sha,
@@ -233,7 +265,7 @@ const make = Effect.gen(function* () {
       ? snapshot(state)
       : { apps: recordFor(appId) ? { [appId]: snapshot(state).apps[appId]! } : {} };
   }, lock.withPermit);
-  const fork = Effect.fn("CustomApps.fork")(function* (appId: string) {
+  const forkUnlocked = Effect.fn("CustomApps.fork")(function* (appId: string) {
     yield* validate(appId);
     yield* load();
     yield* io("create directory", fs.makeDirectory(join(root, "worktrees"), { recursive: true }));
@@ -319,7 +351,8 @@ const make = Effect.gen(function* () {
       });
     }
     return { path, appPath: join(path, "templates", appId), branch };
-  }, lock.withPermit);
+  });
+  const fork = Effect.fn("CustomApps.forkLocked")(forkUnlocked, lock.withPermit);
   const checkBranch = Effect.fn("CustomApps.checkBranch")(function* (
     appId: string,
     branch: string,
@@ -348,6 +381,7 @@ const make = Effect.gen(function* () {
     yield* git(["push", "origin", record.branch], worktree(appId), "push custom branch");
     const next = {
       ...record,
+      ...(record.build.state === "success" ? { deployedUrl: record.url } : {}),
       autoSelect: true,
       build: { sha, state: "pending" as const, updatedAt: yield* timestamp },
     };
@@ -386,7 +420,12 @@ const make = Effect.gen(function* () {
   }, lock.withPermit);
   const select = Effect.fn("CustomApps.select")(function* (appId: string, mode: "custom" | "prod") {
     const record = yield* requireRecord(appId);
-    if (mode === "custom" && record.build.state !== "success")
+    if (
+      mode === "custom" &&
+      record.build.state !== "success" &&
+      !record.deployedUrl &&
+      !previews.urls().has(appId)
+    )
       return yield* new CustomAppError({ operation: "select", reason: "build_not_ready" });
     yield* save({ ...state.apps, [appId]: { ...record, mode, autoSelect: mode === "custom" } });
     return snapshot(state).apps[appId]!;
@@ -425,6 +464,12 @@ const make = Effect.gen(function* () {
     yield* validate(appId);
     yield* load();
     const record = recordFor(appId);
+    yield* previews.stop(appId);
+    yield* io(
+      "remove dependency marker",
+      fs.remove(join(root, `${appId}.dependencies`), { force: true }),
+    );
+    yield* emit();
     if (!record) return { appId };
     yield* save({ ...state.apps, [appId]: { ...record, mode: "prod", autoSelect: false } });
     if (yield* remoteHead(record.branch)) {
@@ -445,6 +490,107 @@ const make = Effect.gen(function* () {
     yield* save(apps);
     return { appId };
   }, lock.withPermit);
+  const prepare = Effect.fn("CustomApps.prepare")(function* (appId: string) {
+    const result = yield* forkUnlocked(appId);
+    if (!previews.urls().has(appId)) {
+      const pinPath = join(result.path, "PUBLIC_PIN");
+      const pin = (yield* io("read public pin", fs.exists(pinPath)))
+        ? (yield* io("read public pin", fs.readFileString(pinPath))).trim()
+        : "";
+      const overlayPath = join(result.path, ".public-state");
+      const overlay = (yield* io("read public overlay", fs.exists(overlayPath)))
+        ? yield* io("read public overlay", fs.readFileString(overlayPath))
+        : "";
+      if (!pin || !overlay.startsWith(`pin\n${pin}\n`)) {
+        yield* git(
+          ["sparse-checkout", "add", "scripts", "packages", ".agent-native"],
+          result.path,
+          "prepare framework checkout",
+        );
+        yield* run(
+          "python3",
+          ["scripts/public-sync.py", "--release"],
+          result.path,
+          "prepare pinned framework",
+        );
+      }
+      const metadata = yield* Effect.forEach(
+        ["PUBLIC_PIN", `templates/${appId}/package.json`, "pnpm-lock.yaml"],
+        (relative) =>
+          io(
+            "read dependency metadata",
+            fs
+              .exists(join(result.path, relative))
+              .pipe(
+                Effect.flatMap((exists) =>
+                  exists ? fs.readFileString(join(result.path, relative)) : Effect.succeed(""),
+                ),
+              ),
+          ),
+      );
+      const stamp = yield* digest
+        .digest(Digest.sha256, new TextEncoder().encode(metadata.join("\n")))
+        .pipe(
+          Effect.map(Hex.encode),
+          Effect.mapError(
+            (cause) =>
+              new CustomAppError({ operation: "read dependency metadata", reason: "io", cause }),
+          ),
+        );
+      const marker = join(root, `${appId}.dependencies`);
+      const previous = (yield* io("read dependency marker", fs.exists(marker)))
+        ? yield* io("read dependency marker", fs.readFileString(marker))
+        : "";
+      if (previous !== stamp) {
+        yield* run(
+          "pnpm",
+          ["--filter", `${appId}...`, "install", "--frozen-lockfile", "--ignore-scripts"],
+          result.path,
+          "install local frontend",
+        );
+        yield* run(
+          "pnpm",
+          ["--filter", `${appId}^...`, "--if-present", "run", "build"],
+          result.path,
+          "build frontend dependencies",
+        );
+        yield* io("write dependency marker", fs.writeFileString(marker, stamp));
+      }
+      const runnerPath = join(root, "local-preview.mjs");
+      yield* io("write preview runner", fs.writeFileString(runnerPath, localPreviewRunner));
+      const exclude = (yield* git(
+        ["rev-parse", "--git-path", "info/exclude"],
+        result.path,
+        "find local excludes",
+      )).stdout.trim();
+      yield* io(
+        "exclude preview config",
+        fs.writeFileString(exclude, "\n.agent-native-local.vite.mjs\n", { flag: "a" }),
+      );
+      yield* previews.start(appId, result.appPath, runnerPath);
+    }
+    const record = yield* requireRecord(appId);
+    yield* save({ ...state.apps, [appId]: { ...record, mode: "custom" } });
+    yield* emit();
+    return { ...result, record: snapshot(state).apps[appId]! };
+  }, lock.withPermit);
+  const stop = Effect.fn("CustomApps.stop")(function* (appId: string) {
+    yield* requireRecord(appId);
+    yield* previews.stop(appId);
+    yield* emit();
+    return snapshot(state).apps[appId]!;
+  }, lock.withPermit);
+  yield* emit();
+  yield* previews.changes.pipe(
+    Stream.runForEach(() => emit().pipe(lock.withPermit)),
+    Effect.forkIn(scope),
+  );
+  yield* Effect.addFinalizer(() =>
+    io(
+      "remove preview registry",
+      fs.remove(join(root, "local-previews.json"), { force: true }),
+    ).pipe(Effect.orDie),
+  );
   yield* Effect.forever(
     Effect.sleep("30 seconds").pipe(
       Effect.andThen(refresh(undefined, true)),
@@ -454,6 +600,8 @@ const make = Effect.gen(function* () {
   return CustomApps.of({
     status: Effect.fn("CustomApps.list")((appId) => refresh(appId, false)),
     fork,
+    prepare,
+    stop,
     publish,
     select,
     resync,

@@ -1,3 +1,4 @@
+import * as LocalAppPreview from "./LocalAppPreview.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -46,7 +47,9 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
       const args = input.args;
       let stdout = "";
       let code = 0;
-      if (input.command === "gh") {
+      if (input.command === "python3" || input.command === "pnpm") {
+        stdout = "";
+      } else if (input.command === "gh") {
         stdout =
           args[1] === "user"
             ? "octocat\n"
@@ -96,6 +99,10 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
             stdout = local.dirty ? " M templates/mail-2/app.tsx\n" : "";
             break;
           case "rev-parse":
+            if (args.includes("--git-path")) {
+              stdout = `${root}/exclude`;
+              break;
+            }
             if (args.includes("MERGE_HEAD")) code = local.merging ? 0 : 1;
             else stdout = sha;
             break;
@@ -134,14 +141,79 @@ const setup = Effect.fn("CustomAppsTest.setup")(function* () {
       };
     }, Effect.orDie),
   });
+  const urls = new Map<string, string>();
+  const previewEvents = yield* Queue.unbounded<string>();
+  const previews = Layer.succeed(LocalAppPreview.LocalAppPreview, {
+    start: (appId) =>
+      Effect.sync(() => {
+        const url = `http://127.0.0.1:4321/${appId}`;
+        urls.set(appId, url);
+        return url;
+      }),
+    stop: (appId) =>
+      Effect.sync(() => {
+        urls.delete(appId);
+      }),
+    urls: () => urls,
+    changes: Stream.fromQueue(previewEvents),
+  });
   const layer = CustomApps.layer.pipe(
+    Layer.provide(previews),
     Layer.provide(runner),
     Layer.provide(ServerConfig.layerTest(process.cwd(), base)),
   );
-  return { layer, root, path, calls, remote, local, fs };
+  return { layer, root, path, calls, remote, local, fs, urls, previewEvents };
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (it) => {
+  it.effect(
+    "prepares once, retains deployment during local editing, stops and does not restore stale previews",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* Effect.gen(function* () {
+          const apps = yield* CustomApps.CustomApps;
+          const prepared = yield* apps.prepare("mail-2");
+          expect(prepared.record).toMatchObject({
+            mode: "custom",
+            localPreview: { url: "http://127.0.0.1:4321/mail-2" },
+          });
+          yield* apps.prepare("mail-2");
+          expect(
+            fixture.calls.filter(
+              (call) => call.command === "pnpm" && call.args.includes("install"),
+            ),
+          ).toHaveLength(1);
+          expect(fixture.calls.some((call) => call.args[0] === "push")).toBe(false);
+          expect(
+            JSON.parse(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)).apps[
+              "mail-2"
+            ],
+          ).not.toHaveProperty("localPreview");
+          yield* apps.publish("mail-2", "Persist frontend edit");
+          fixture.remote.state = "success";
+          expect((yield* apps.status()).apps["mail-2"]).toMatchObject({
+            mode: "custom",
+            build: { state: "success" },
+            localPreview: prepared.record.localPreview,
+          });
+          expect(yield* apps.stop("mail-2")).not.toHaveProperty("localPreview");
+          yield* apps.prepare("mail-2");
+          yield* apps.revert("mail-2");
+          expect(fixture.urls.size).toBe(0);
+          expect((yield* apps.status()).apps).toEqual({});
+          yield* apps.prepare("mail-2");
+          expect(
+            fixture.calls.filter(
+              (call) => call.command === "pnpm" && call.args.includes("install"),
+            ),
+          ).toHaveLength(2);
+          yield* apps.revert("mail-2");
+        }).pipe(Effect.provide(fixture.layer));
+        expect(yield* fixture.fs.exists(`${fixture.root}/local-previews.json`)).toBe(false);
+      }),
+  );
+
   it.effect(
     "publishes edits, retains pending until the matching context succeeds, and streams the switch",
     () =>
@@ -201,10 +273,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
           yield* apps.select("mail-2", "prod");
         }).pipe(Effect.provide(fixture.layer));
         fixture.remote.state = "success";
+        const deployedUrl =
+          "https://c-bcbe3afd2759--agent-native-labs-workspace.netlify.app/mail-2";
+        yield* fixture.fs.writeFileString(
+          `${fixture.root}/state.json`,
+          encodeJson({
+            version: 1,
+            apps: {
+              "mail-2": {
+                branch,
+                url: deployedUrl,
+                mode: "prod",
+                autoSelect: false,
+                build: { sha, state: "success", updatedAt },
+              },
+            },
+          }),
+        );
         yield* Effect.gen(function* () {
           const apps = yield* CustomApps.CustomApps;
-          expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");
-          yield* apps.publish("mail-2", "Second change");
+          const queue = yield* apps.changes.pipe(Stream.toQueue({ capacity: "unbounded" }));
+          expect((yield* Queue.take(queue)).apps["mail-2"]?.mode).toBe("prod");
+          const pending = yield* apps.publish("mail-2", "Second change");
+          expect(pending.build.state).toBe("pending");
+          expect(pending.deployedUrl).toBe(deployedUrl);
           expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("custom");
           yield* apps.select("mail-2", "prod");
           expect((yield* apps.status()).apps["mail-2"]?.mode).toBe("prod");

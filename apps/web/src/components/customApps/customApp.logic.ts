@@ -1,23 +1,44 @@
 import type { CustomAppRecord } from "@t3tools/contracts";
 
-export function customAppUrl(prodUrl: string, record: CustomAppRecord | undefined): string {
-  return record?.mode === "custom" && record.build.state === "success" ? record.url : prodUrl;
+export function localPreviewAvailable(environmentUrl: string | null | undefined): boolean {
+  if (!environmentUrl) return false;
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(environmentUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function customAppUrl(
+  prodUrl: string,
+  record: CustomAppRecord | undefined,
+  allowLocal = true,
+): string {
+  if (allowLocal && record?.mode === "custom" && record.localPreview)
+    return record.localPreview.url;
+  if (record?.mode !== "custom") return prodUrl;
+  return record.deployedUrl ?? (record.build.state === "success" ? record.url : prodUrl);
 }
 
 export function customAppMenuState(record: CustomAppRecord | undefined) {
   const missingReason = "Ask the AI to change this app to create one";
-  const ready = record?.build.state === "success";
+  const ready =
+    record?.build.state === "success" ||
+    Boolean(record?.deployedUrl) ||
+    Boolean(record?.localPreview);
   return {
     status: !record
       ? "No custom version"
       : `My version · ${
-          record.build.state === "pending"
-            ? "building…"
-            : record.build.state === "success"
-              ? "live"
-              : record.build.state === "failure"
-                ? "build failed"
-                : "not built"
+          record.localPreview
+            ? "editing locally"
+            : record.build.state === "pending"
+              ? "building…"
+              : record.build.state === "success"
+                ? "live"
+                : record.build.state === "failure"
+                  ? "build failed"
+                  : "not built"
         }`,
     customDisabledReason: !record
       ? missingReason

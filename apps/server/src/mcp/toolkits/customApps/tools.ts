@@ -3,6 +3,7 @@ import {
   CustomAppStatusInput,
   CustomAppStatusResult,
   CustomAppForkResult,
+  CustomAppPrepareResult,
   CustomAppPublishInput,
   CustomAppRecord,
   CustomAppSelectInput,
@@ -16,7 +17,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
 const flow =
-  "To change an app for the user: custom_app_fork(appId) → edit files under the returned appPath with your normal file tools (UI/actions only, no database migrations) → custom_app_publish(appId, summary) → poll custom_app_status until build success (about 10 minutes) → tell the user it's live; the pane switches automatically. custom_app_resync merges latest prod; custom_app_revert goes back to prod.";
+  "To edit an app, call custom_app_prepare(appId) first. It forks if needed, installs the frontend and starts local live preview. Edit files under the returned appPath with your normal file tools (UI/actions only, no database migrations). While localPreview is running, changes appear in the pane immediately through HMR. Always call custom_app_publish(appId, summary) afterwards to persist the changes; deployment builds in the background and the pane stays local. Without localPreview, poll custom_app_status until build success before saying a deployed change is live. custom_app_stop ends local editing; custom_app_resync merges latest prod; custom_app_revert discards the custom version.";
 const shared = {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -27,6 +28,19 @@ const shared = {
   ],
 };
 export const CustomAppsToolkit = Toolkit.make(
+  Tool.make("custom_app_prepare", {
+    ...shared,
+    description: `Prepare local frontend editing, preserving the user's live Labs data and identity. Use a Labs catalog id such as mail-2 or social. ${flow}`,
+    parameters: CustomAppInput,
+    success: CustomAppPrepareResult,
+  }),
+  Tool.make("custom_app_stop", {
+    ...shared,
+    description:
+      "Stop local editing and fall back to the deployed My version, or production if none exists. Keeps unpublished files.",
+    parameters: CustomAppInput,
+    success: CustomAppRecord,
+  }),
   Tool.make("custom_app_status", {
     ...shared,
     description: `Read custom app versions and refresh deployment status. Omit appId to list all. ${flow}`,
@@ -41,14 +55,14 @@ export const CustomAppsToolkit = Toolkit.make(
   }),
   Tool.make("custom_app_publish", {
     ...shared,
-    description: `Commit local changes using summary, push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; do not claim it is live until status reports success. ${flow}`,
+    description: `Commit local changes using summary, push without force and start a build. Resolve and stage merge conflicts first. Returns pending immediately; The deployment is live only when status reports success; a running localPreview already shows edits through HMR. ${flow}`,
     parameters: CustomAppPublishInput,
     success: CustomAppRecord,
   }),
   Tool.make("custom_app_select", {
     ...shared,
     description:
-      "Choose custom or prod for this app. Custom requires a successful build. Selecting prod during a build prevents its automatic switch; a later publish starts a new automatic switch opportunity.",
+      "Choose custom or prod for this app. Custom requires a running local preview or a successful build. Selecting prod during a build prevents its automatic switch; a later publish starts a new automatic switch opportunity.",
     parameters: CustomAppSelectInput,
     success: CustomAppRecord,
   }),

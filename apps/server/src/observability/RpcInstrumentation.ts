@@ -12,6 +12,8 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
+  [WS_METHODS.customAppsPrepare]: "customApps",
+  [WS_METHODS.customAppsStop]: "customApps",
   [WS_METHODS.customAppsList]: "customApps",
   [WS_METHODS.customAppsSubscribe]: "customApps",
   [WS_METHODS.customAppsSelect]: "customApps",
