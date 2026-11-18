@@ -1659,3 +1659,60 @@ describe("urlOnDeployment", () => {
     expect(urlOnDeployment(saved, entryUrl)).toBe(expected);
   });
 });
+
+it("a current-screen read cancels a delayed reveal of an earlier Design object", async () => {
+  let release!: () => void;
+  let waiting!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    waiting = resolve;
+  });
+  let calls = 0;
+  vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
+    workspaceAppCapabilitySettled: () => {
+      if (++calls !== 1) return Promise.resolve();
+      waiting();
+      return gate;
+    },
+  }));
+  const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
+  const entry = app.entries.find((candidate) => candidate.appId === "design")!;
+  await app.openWorkspaceApp(entry, "panel");
+  const url = `${entry.url}/home`;
+  const guest = {
+    getURL: () => url,
+    getBoundingClientRect: () => ({ width: 800 }),
+    closest: () => null,
+    executeJavaScript: vi.fn(async (_script: string) => ({
+      url,
+      title: "Design",
+      screen: "Recent checkout search: No designs match your search".repeat(2),
+      contentKey: "checkout",
+      busy: false,
+      pendingRequests: 0,
+    })),
+  };
+  vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+  vi.stubGlobal("document", {
+    querySelectorAll: () => [
+      { dataset: { workspaceApp: shellAppKey(entry) }, querySelector: () => guest },
+    ],
+    removeEventListener: vi.fn(),
+  });
+  const oldReveal = app.showWorkspaceAppBesideChat(
+    entry,
+    `${entry.url}/design/coffee?editorView=overview`,
+  );
+  await started;
+  expect(await app.readWorkspaceAppPane({ app: "design", baseUrl: entry.url })).toMatchObject({
+    url,
+  });
+  release();
+  expect(await oldReveal).toBe(false);
+  expect(
+    guest.executeJavaScript.mock.calls.some(([script]) => script.includes("history.pushState")),
+  ).toBe(false);
+});
