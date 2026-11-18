@@ -137,6 +137,10 @@ describe("what a write shows", () => {
     ).toBeUndefined();
     expect(searchResultView("meeting-notes", "list-meeting-notes", {})).toBeUndefined();
     expect(searchResultView("meeting-notes", "get-meeting-list", {})).toBeUndefined();
+    expect(searchResultView("clips", "get-meeting", {})).toBeUndefined();
+    expect(searchResultView("clips", "get-recording-player-data", {})).toBeUndefined();
+    expect(searchResultView("crm", "list-insights", {})).toBeUndefined();
+    expect(searchResultView("crm", "get-meeting", { id: "m1" })).toBeUndefined();
     expect(searchResultView("crm", "get-meeting-list", { id: "folder-one" })).toBeUndefined();
   });
 
@@ -153,6 +157,15 @@ describe("what a write shows", () => {
     ["meeting-notes", "get-meeting-list", { id: "folder one" }, { path: "/list/folder%20one" }],
     ["clips", "list-meetings", { view: "past" }, { path: "/meetings?tab=past" }],
     ["clips", "list-dictations", {}, { path: "/dictate" }],
+    ["clips", "get-meeting", { id: "meeting one" }, { path: "/meetings/meeting%20one" }],
+    ["clips", "get-recording-player-data", { recordingId: "clip one" }, { path: "/r/clip%20one" }],
+    ["product-analytics", "list-insights", {}, { path: "/insights?tab=all" }],
+    [
+      "product-analytics",
+      "list-insights",
+      { projectId: 12 },
+      { path: "/project/12/insights?tab=all" },
+    ],
     ["crm", "list-tasks", {}, { path: "/tasks" }],
     ["brain", "get-indexing-overview", {}, { path: "/admin/indexing-status" }],
     ["brain", "get-indexing-status", {}, { path: "/admin/indexing-status" }],

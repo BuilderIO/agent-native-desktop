@@ -10,8 +10,8 @@ describe("workspace app guides", () => {
       { app: "tasks", name: "Tasks" },
       { app: "meeting-notes", name: "Meeting Notes" },
     ]);
-    const allApps = buildAppGuideContext(
-      DESKTOP_WORKSPACES.flatMap(({ apps }) =>
+    const allApps = buildAppGuideContext([
+      ...DESKTOP_WORKSPACES.flatMap(({ apps }) =>
         apps.map(({ appId, displayName }) => ({
           app: appId,
           name: displayName,
@@ -26,8 +26,10 @@ describe("workspace app guides", () => {
             : {}),
         })),
       ),
-    );
-    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(2080);
+      { app: "brain", name: "Brain" },
+      { app: "product-analytics", name: "Product Analytics" },
+    ]);
+    expect(new TextEncoder().encode(allApps.text).byteLength).toBeLessThanOrEqual(3072);
     expect(new TextEncoder().encode(context.text).byteLength).toBeLessThanOrEqual(2048);
     expect(context.text).toContain("meeting-notes (Meeting Notes)");
     expect(context.text).not.toContain("crm");

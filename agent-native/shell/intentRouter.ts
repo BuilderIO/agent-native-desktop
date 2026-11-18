@@ -10,7 +10,9 @@ export type IntentAppId =
   | "crm"
   | "clips"
   | "automations"
-  | "voice";
+  | "voice"
+  | "brain"
+  | "product-analytics";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -41,6 +43,23 @@ const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const voiceAppName =
   /\bvoice\b(?! (?:notes?|memos?|recordings?)\b)|\b(?:open|in|using|switch to) dictation\b/;
+
+const namedApps: ReadonlyArray<readonly [string, RegExp]> = [
+  ["mail", /\b(?:mail|gmail|e-?mail)\b/],
+  ["calendar", /\bcalend[ae]r\b/],
+  ["analytics", /(?<!product )\banalytics\b/],
+  ["product-analytics", /\bproduct analytics\b/],
+  ["brain", /\bbrain\b/],
+  ["meeting-notes", /\bmeeting notes\b/],
+  ["social", /\bsocial\b/],
+  ["crm", /\bcrm\b/],
+  ["clips", /\bclips\b/],
+  ["voice", voiceAppName],
+  ["automations", /\bautomations\b/],
+  ["content", /\b(?:docs|notion)\b/],
+  ["slides", /\b(?:decks|slides)\b/],
+  ["tasks", /\b(?:in|using|switch to|go to|open) tasks\b/],
+];
 
 function calendarDate(text: string, now: Date): Date | null {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
@@ -76,20 +95,6 @@ function calendarDate(text: string, now: Date): Date | null {
 export function keepsWorkspaceAppContext(message: string, currentApp?: string | null): boolean {
   const text = message.trim().toLowerCase().replace(/\s+/g, " ");
   if (text.length > 4000 || /https?:\/\/|```/.test(text)) return false;
-  const namedApps: ReadonlyArray<readonly [string, RegExp]> = [
-    ["mail", /\b(?:mail|gmail|e-?mail)\b/],
-    ["calendar", /\bcalend[ae]r\b/],
-    ["analytics", /\banalytics\b/],
-    ["meeting-notes", /\bmeeting notes\b/],
-    ["social", /\bsocial\b/],
-    ["crm", /\bcrm\b/],
-    ["clips", /\bclips\b/],
-    ["voice", voiceAppName],
-    ["automations", /\bautomations\b/],
-    ["content", /\b(?:docs|notion)\b/],
-    ["slides", /\b(?:decks|slides)\b/],
-    ["tasks", /\b(?:in|using|switch to|go to|open) tasks\b/],
-  ];
   if (namedApps.some(([app, pattern]) => app !== currentApp && pattern.test(text))) return false;
   if (
     /\b(?:this|that|these|those|here|it)\b|\bwhat(?:'s| is) (?:open|on (?:my |the )?screen)|\b(?:current|visible) (?:screen|view|app)\b/.test(
@@ -103,7 +108,8 @@ export function keepsWorkspaceAppContext(message: string, currentApp?: string | 
     analytics: /\b(?:projects?|notebooks?|queries|charts?|data|tables?)\b/,
     "meeting-notes": /\b(?:meetings?|action items?|to-?dos?|follow[ -]?ups?|folders?|lists?)\b/,
     tasks: /\b(?:tasks?|issues?|projects?|inbox)\b/,
-    clips: /\b(?:meetings?|dictat\w*|voice notes?|audio notes?)\b/,
+    clips: /\b(?:meetings?|dictat\w*|voice notes?|audio notes?|insights?)\b/,
+    "product-analytics": /\b(?:insights?|dashboards?|funnels?|retention|replay|events?)\b/,
     voice: /\b(?:dictat\w*|voice|audio|history|dictionary)\b/,
   };
   if (currentApp && concepts[currentApp]?.test(text)) return true;
@@ -209,6 +215,21 @@ export function classifyAppIntent(
     return intent("meeting-notes", "action-items", "/action-items", true);
   if (/^(?:(?:open|show|list)(?: me)? )?(?:(?:my|the|our) )?automations[?.!]*$/.test(text))
     return intent("automations", "overview", "/overview", true);
+  if (
+    opensView &&
+    /\b(?:how(?:'s| is) indexing going|(?:open|show|check|view)(?: me)?(?: the| my| brain)? indexing (?:status|progress))\b/.test(
+      text,
+    ) &&
+    !keepsContext
+  )
+    return intent("brain", "indexing-status", "/admin/indexing-status", true);
+  if (
+    opensView &&
+    /\bsaved insights?\b/.test(text) &&
+    !keepsContext &&
+    !namedApps.some(([app, pattern]) => app !== "product-analytics" && pattern.test(text))
+  )
+    return intent("product-analytics", "insights", "/insights?tab=all", true);
   if (keepsContext) return null;
   if (
     /^dictionary\b/.test(text) ||
