@@ -7,7 +7,7 @@ export const WORKSPACE_OWN_CALENDAR = "workspace-own-calendar";
 const guides = {
   mail: {
     text: `mail: list-mail-for-chat {folder:"inbox"} newest first;no split. navigate {threadId};search /search/<q>.
-Reply: app_open {navigate:{threadId},click:"Reply",type:body}; draft in pane, unsent; chat one line.
+Reply:app_open {navigate:{threadId,compose:"reply",body}};unsent;chat one line.
 manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
 Send only if asked+approved;denial keeps draft open.`,
     tools: ["list-mail-for-chat", "manage-gmail-draft", "navigate", "view-screen"],
@@ -22,7 +22,7 @@ Send only if asked+approved;denial keeps draft open.`,
     tools: ["search-workspace", "get-project", "navigate", "view-screen"],
   },
   tasks: {
-    text: `tasks: todo:/my-issues;inbox:/inbox;reviews:/reviews. New: create-issue {teamId,title,assigneeId:currentMemberId}. Ids: list-workspace-data {};no guesses/other assignees.
+    text: `tasks: todo:/my-issues;inbox:/inbox;reviews:/reviews. Create:create-issue {teamId,title,assigneeId:currentMemberId}. Draft:app_open {path:"/my-issues",click:"New issue"};click/type "Issue title","Add description…";keep unsaved;never create-issue. Ids:list-workspace-data {};no guesses/other assignees.
 update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it:last id. Show:navigate else /issue/<id>.
 `,
     tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
@@ -56,7 +56,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Shared concepts:visible app only if it owns the concept;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Concepts:visible app must own it;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
