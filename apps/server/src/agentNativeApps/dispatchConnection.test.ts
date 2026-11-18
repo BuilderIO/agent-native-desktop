@@ -159,20 +159,20 @@ describe("Labs app connection and catalog", () => {
       secrets.clear();
       const rows = [
         { path: "/mail-2", name: "Mail" },
-        { path: "/forms-2", name: "Forms", icon: "forms" },
+        { path: "/recipes", name: "Recipes", icon: "book" },
       ];
       yield* Effect.gen(function* () {
         const apps = yield* AgentNativeApps.AgentNativeApps;
-        expect(apps.find("forms")).toBeUndefined();
+        expect(apps.find("recipes")).toBeUndefined();
         yield* apps.setCatalog({ apps: rows });
-        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "forms"]);
-        expect(apps.find("forms")?.url).toBe("https://labs.agent-native.com/forms-2");
+        expect(apps.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
+        expect(apps.find("recipes")?.url).toBe("https://labs.agent-native.com/recipes");
         // An unusable list leaves the last good one in place.
         yield* apps.setCatalog({ apps: [] });
         expect(apps.list()).toHaveLength(2);
       }).pipe(Effect.provide(testLayer));
       const restarted = yield* AgentNativeApps.AgentNativeApps.pipe(Effect.provide(testLayer));
-      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "forms"]);
+      expect(restarted.list().map((entry) => entry.app)).toEqual(["mail", "recipes"]);
     }),
   );
 });

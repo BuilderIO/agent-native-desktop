@@ -76,7 +76,7 @@ describe("sidebar apps section", () => {
 
     const header = screen.getByRole("button", { name: "Apps", exact: true });
     await expect.element(header).toHaveAttribute("aria-expanded", "true");
-    const lastApp = screen.getByRole("button", { name: "Slides", exact: true });
+    const lastApp = screen.getByRole("button", { name: "Decks", exact: true });
     const catalog = screen.container.querySelector<HTMLElement>('[data-slot="app-catalog"]')!;
     const chatViewport = screen.container.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
