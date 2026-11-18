@@ -1,14 +1,19 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Temporary Node-side browser test diagnostics.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
 import type { PlaywrightBrowserProvider } from "vite-plus/test/browser-playwright";
 import type { Page } from "playwright";
 
-process.env.DEBUG = [process.env.DEBUG, "vitest:browser:api"].filter(Boolean).join(",");
+process.env.DEBUG = [process.env.DEBUG, "vitest:browser:api", "pw:browser"]
+  .filter(Boolean)
+  .join(",");
 const requireVitePlus = NodeModule.createRequire(import.meta.resolve("vite-plus/test/node"));
 const requireVitest = NodeModule.createRequire(requireVitePlus.resolve("vitest/node"));
 const debug = requireVitest("obug") as { enable: (namespaces: string) => void };
 debug.enable(process.env.DEBUG);
+const playwrightDebug = requireVitest("debug") as { enable: (namespaces: string) => void };
+playwrightDebug.enable(process.env.DEBUG);
 const { playwright } = await import("vite-plus/test/browser-playwright");
 
 function log(event: string, ...values: unknown[]) {
@@ -96,7 +101,12 @@ type ServerSocket = {
 const tracedServers = new WeakSet();
 
 export function diagnosticPlaywright() {
-  const option = playwright();
+  const netLogPath = `${NodeOS.tmpdir()}/vitest-netlog-${process.pid}.json`;
+  const option = playwright({
+    launchOptions: {
+      args: [`--log-net-log=${netLogPath}`, "--enable-logging=stderr", "--vmodule=websocket*=2"],
+    },
+  });
   const factory = option.providerFactory;
   option.providerFactory = (...args) => {
     const provider = factory(...args) as PlaywrightBrowserProvider;
@@ -284,6 +294,37 @@ export function diagnosticPlaywright() {
     for (const key of ["clear", "delete"] as const)
       traceMethod(provider.mocker, key, "mock cleanup");
     traceMethod(provider, "close", "provider");
+    const close = provider.close.bind(provider);
+    provider.close = async (...args) => {
+      try {
+        return await close(...args);
+      } finally {
+        try {
+          const netlog = JSON.parse(NodeFS.readFileSync(netLogPath, "utf8")) as {
+            constants: { logEventTypes: Record<string, number> };
+            events: {
+              type: number;
+              time: string;
+              phase: number;
+              source: { id: number };
+              params?: Record<string, unknown>;
+            }[];
+          };
+          const names = new Map(
+            Object.entries(netlog.constants.logEventTypes).map(([name, id]) => [id, name]),
+          );
+          const events = netlog.events.filter(
+            (event) =>
+              /WEBSOCKET/.test(names.get(event.type) ?? "") ||
+              (typeof event.params?.net_error === "number" && event.params.net_error < 0),
+          );
+          for (const event of events.slice(-150))
+            log("Chromium netlog", names.get(event.type), event);
+        } catch (error) {
+          log("Chromium netlog unavailable", error);
+        }
+      }
+    };
     return provider;
   };
   return option;
