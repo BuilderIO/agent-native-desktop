@@ -860,7 +860,8 @@ export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
     const state = await guest.executeJavaScript(`(async () => {
       (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
       const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, 6000);
-      await (${waitForWorkspaceAppScreen.toString()})(snapshot, undefined, 1500, ${TYPED_SETTLE_QUIET_MS});
+      const quietMs = performance.now() - (window.__agentNativePaneRequests?.lastInputAt ?? -Infinity) < ${TYPED_SETTLE_QUIET_MS} ? ${TYPED_SETTLE_QUIET_MS} : 150;
+      await (${waitForWorkspaceAppScreen.toString()})(snapshot, undefined, 1500, quietMs);
       const dom = snapshot();
       return { url: dom.url, title: dom.title, selection: ${VIEW_SELECTION_SCRIPT}, liveState: dom.screen, revision: dom.revision };
     })()`);
@@ -1549,15 +1550,6 @@ export async function readWorkspaceAppPane(
     message:
       code === "navigation_failed" && input.app === "mail" ? message + MAIL_PANE_FALLBACK : message,
   });
-  // The app's bare root is an open, not a page: apps redirect it with a full load, so the pane keeps its page.
-  if (entry && input.path !== undefined) {
-    try {
-      if (sameAppView(resolveWorkspaceAppPath(entry.url, input.path), entry.url)) {
-        const { path: _root, ...open } = input;
-        input = open;
-      }
-    } catch {}
-  }
   const onScreen = entry !== undefined && selectedWorkspaceAppKey() === shellAppKey(entry);
   // A read made elsewhere leaves an app already showing that route alone, without reading it.
   if (entry && input.follow && onScreen && desktopNative()) {
@@ -1570,6 +1562,16 @@ export async function readWorkspaceAppPane(
       )
         return { app: input.app, url, title: entry.displayName, screen: "", unchanged: true };
     } catch {}
+  }
+  if (entry && input.toolDone && input.path !== undefined && onScreen) {
+    const current = guestFor(entry)?.getURL?.();
+    if (
+      current &&
+      workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, input.path), current)
+    ) {
+      const { path: _path, ...refresh } = input;
+      input = refresh;
+    }
   }
   // A write to an app that is not on screen brings it forward instead of refreshing it unseen.
   if (input.toolDone && input.path === undefined && !onScreen && input.refreshPath !== undefined)
@@ -1622,7 +1624,7 @@ export async function readWorkspaceAppPane(
         const previous = snapshot().contentKey;
         ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS});
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS}, 300, ${refreshTarget === null});
         (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(current.busy || current.pendingRequests ? { note: ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} } : {}) };
@@ -1707,6 +1709,10 @@ export async function readWorkspaceAppPane(
     let redirectNote: string | null = null;
     if (input.path !== undefined && !workspaceAppLocationMatches(target, current.url)) {
       const previous = current;
+      if (input.app === "analytics" && input.search === undefined)
+        await guest.executeJavaScript(
+          `document.querySelector('[role="dialog"][aria-label="Search your workspace"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`,
+        );
       await guest.executeJavaScript(inDocumentNavigation(target));
       await settle(previous.contentKey);
       current = await snapshot();

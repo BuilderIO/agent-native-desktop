@@ -182,6 +182,15 @@ describe("follow-up context", () => {
     ["whats my last few meetings", "meeting-notes", "meeting-notes"],
     ["show my lists", "crm", "crm"],
     ["find my draft about pricing", "social", "social"],
+    ["what's open right now", "mail", "mail"],
+    ["which meeting is this", "meeting-notes", "meeting-notes"],
+    ["tell me about this meeting", "calendar", "calendar"],
+    ["my tasks", "crm", "crm"],
+    ["show my recent projects", "analytics", "analytics"],
+    ["open the schedule", "social", "social"],
+    ["followup draft pls", "mail", "mail"],
+    ["email everyone in my first meeting tmrw", "mail", "mail"],
+    ["email myself the monthly orders", "mail", "mail"],
   ])("keeps %s in %s despite the hosted guess", async (message, app, expected) => {
     const { open, promise } = run(
       { status: "ok", app: "tasks" },
@@ -196,6 +205,10 @@ describe("follow-up context", () => {
   });
   it.each([
     ["open my mail inbox", "social", "mail"],
+    ["my tasks", "mail", "tasks"],
+    ["the schedule", "crm", "calendar"],
+    ["open Calendar for this meeting", "meeting-notes", "calendar"],
+    ["open Analytics", "mail", "analytics"],
     ["show my calendar tomorrow", "meeting-notes", "calendar"],
     ["search my docs for onboarding", "mail", "content-2"],
     ["write an email to Avery about the renewal", "crm", "mail"],

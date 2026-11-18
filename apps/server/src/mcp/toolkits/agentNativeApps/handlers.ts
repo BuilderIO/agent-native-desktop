@@ -927,6 +927,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           }
           if (isWrite && writeRemovesObject(tool, args ?? {}))
             return yield* notifyAppToolDone(state.entry, tool, args, true);
+          if (
+            isWrite &&
+            id &&
+            expectedPage &&
+            !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
+            new URL(resolveWorkspaceAppPath(state.entry.url, expectedPage)).pathname
+              .split("/")
+              .includes(encodeURIComponent(id))
+          )
+            return yield* openInPane(state.entry, expectedPage, undefined, undefined, tool);
           // Every write shows its result: move the pane to the object it made, with no reload.
           if (isWrite) {
             // Mail and Calendar spell out their arguments; other apps are matched to their navigate schema.

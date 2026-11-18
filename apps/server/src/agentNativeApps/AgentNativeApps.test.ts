@@ -250,7 +250,7 @@ describe("injected app schemas", () => {
         yield* apps.rememberPaneContext(mail, undefined);
         expect(yield* apps.runtimeContext("thread-a")).not.toContain("user@example.com");
         expect(apps.markRead("thread-a", mail, "manage-gmail-draft")).toBe(true);
-        expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(true);
+        expect(apps.markRead("thread-a", mail, "manage-gmail-thread")).toBe(false);
         expect(apps.markRead("thread-b", mail, "manage-gmail-draft")).toBe(false);
         expect(apps.markRead("thread-a", calendar, "manage-event")).toBe(false);
         expect(apps.markRead("thread-a", mail, "other-write")).toBe(false);

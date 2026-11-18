@@ -176,10 +176,32 @@ describe("classifyAppIntent", () => {
     ["what's coming up in december", "calendar", "/month/2026/12"],
     ["what's coming up in february", "calendar", "/month/2027/02"],
     ["show me next month", "mail", null],
-    ["what's in my inbox", "tasks", "/home"],
+    ["what's in my inbox", "tasks", null],
     ["any new notifications?", "tasks", "/inbox"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
+  });
+
+  it.each([
+    ["what's open right now", "mail"],
+    ["tell me about this meeting", "calendar"],
+    ["which meeting is this", "meeting-notes"],
+    ["change that query to only include 2025", "analytics"],
+    ["what do we have here", "social"],
+    ["my tasks", "crm"],
+    ["what do I need to do today", "crm"],
+    ["open the schedule", "social"],
+    ["whats scheduled", "social"],
+    ["show my recent projects", "analytics"],
+    ["show the customer calls folder", "meeting-notes"],
+    ["write a follow-up for that meeting", "mail"],
+    ["followup draft pls", "mail"],
+    ["email everyone in my first meeting tmrw", "mail"],
+    ["draft renewal email", "mail"],
+    ["email myself the monthly orders", "mail"],
+    ["make it more formal", "mail"],
+  ])("keeps the visible subject for %s in %s", (message, current) => {
+    expect(classifyAppIntent(message, now, current)).toBeNull();
   });
 
   it.each([

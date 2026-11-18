@@ -49,14 +49,7 @@ describe("workspace app guides", () => {
     expect(context.deliveredTools).toEqual([
       {
         app: "mail",
-        tools: [
-          "list-mail-for-chat",
-          "manage-gmail-thread",
-          "manage-gmail-draft",
-          "send-gmail-message",
-          "navigate",
-          "view-screen",
-        ],
+        tools: ["list-mail-for-chat", "manage-gmail-draft", "navigate", "view-screen"],
       },
       {
         app: "calendar",
@@ -110,7 +103,7 @@ describe("workspace app guides", () => {
     const context = buildAppGuideContext([{ app: "custom", name: "My App" }]);
     expect(context.text).toContain("custom (My App)");
     expect(context.text).toContain("agent_native_app_open");
-    expect(context.text).toContain("agent_native_app_tools({app,query})");
+    expect(context.text).toContain("app_tools {app,query}");
     expect(context.text).toContain("create decks/designs/posts in-app");
     expect(context.deliveredTools).toEqual([]);
   });
