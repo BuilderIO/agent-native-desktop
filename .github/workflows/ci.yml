@@ -396,7 +396,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
@@ -459,8 +459,18 @@ jobs:
           ) > "$diagnostics" 2>&1 &
           monitor_pid=$!
           set +e
-          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
-          result=$?
+          log="$RUNNER_TEMP/web-test-output.log"
+          vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$log"
+          result=${PIPESTATUS[0]}
+          # Chromium sometimes drops the Vitest browser connection with every test passing
+          # (vitest-dev/vitest#11968, investigated in #486). Rerun the shard once for exactly
+          # that signature; any failed test or file still fails the job.
+          if [ "$result" -ne 0 ] && grep -q VITEST_BROWSER_CONNECTION_CLOSED "$log" \
+            && ! grep -qE '(Tests|Test Files) +.*[0-9]+ failed' "$log"; then
+            echo "::warning::Browser connection dropped with no failed tests; rerunning shard once (#486)"
+            vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+            result=$?
+          fi
           kill "$monitor_pid" 2>/dev/null
           wait "$monitor_pid" 2>/dev/null
           if [ "$result" -ne 0 ]; then cat "$diagnostics"; fi
