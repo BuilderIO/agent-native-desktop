@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off -- Serialized guest interaction observes the app UI.
 // Serialized into the visible guest; refuse consequential clicks rather than bypass tool approvals.
 export async function workspaceAppInteract(baseUrl: string, click?: string, text?: string) {
   const fail = (message: string) => ({ ok: false as const, message });
@@ -262,4 +263,95 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
     };
   }
   return { ok: true as const };
+}
+
+// Serialized into Decks: its Search dialog calls the editable field "Jump to".
+export async function searchWorkspaceAppDecks(query: string): Promise<boolean> {
+  const visible = (element: HTMLElement) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      !element.closest('[hidden],[aria-hidden="true"],[inert]')
+    );
+  };
+  const field = () =>
+    [
+      ...document.querySelectorAll<HTMLInputElement>(
+        '[role="dialog"] input[aria-label="Jump to"], [role="dialog"] input[aria-label="Search decks"]',
+      ),
+    ].find(visible);
+  let input = field();
+  if (!input) {
+    const button = [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].find(
+      (element) =>
+        visible(element) &&
+        /^search$/i.test((element.getAttribute("aria-label") ?? element.innerText).trim()),
+    );
+    if (!button) return false;
+    button.click();
+    input = await new Promise<HTMLInputElement | undefined>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        observer.disconnect();
+        resolve(field());
+      };
+      const check = () => {
+        if (field()) finish();
+      };
+      const observer = new MutationObserver(check);
+      const timer = setTimeout(finish, 1500);
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      check();
+    });
+  }
+  if (!input) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+  input.dispatchEvent(
+    new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: query }),
+  );
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+export function workspaceAppDecksQuery(message: string): string | undefined {
+  return message.match(
+    /\b(?:find|search|show)\b.*?\b(?:decks?|slides|presentations?)\s+(?:about|for|on|with(?: the)?(?: name| title)?|named|called)\s+["'“]?(.+?)["'”?.!]*$/i,
+  )?.[1];
+}
+
+export function workspaceAppNavigationUrl(
+  baseUrl: string,
+  current: string,
+  target: string,
+): string {
+  const base = new URL(baseUrl);
+  const page = new URL(current);
+  const next = new URL(target);
+  const mount = base.pathname.replace(/\/$/, "");
+  const day = next.pathname
+    .slice(mount.length)
+    .match(/^\/(day|week|month)\/(\d{4})\/(\d{1,2})\/(\d{1,2})\/?$/);
+  // Calendar's grid already handles these query fields; keep its mounted route and lazy modules.
+  if (
+    mount.endsWith("/calendar-2") &&
+    page.origin === base.origin &&
+    next.origin === base.origin &&
+    next.pathname.startsWith(`${mount}/`) &&
+    (page.pathname.replace(/\/$/, "") === mount || page.pathname === `${mount}/home`) &&
+    day
+  ) {
+    page.searchParams.delete("eventId");
+    for (const [key, value] of next.searchParams) page.searchParams.set(key, value);
+    page.searchParams.set(
+      "date",
+      `${day[2]}-${day[3]!.padStart(2, "0")}-${day[4]!.padStart(2, "0")}`,
+    );
+    page.searchParams.set("view", day[1]!);
+    return page.href;
+  }
+  return target;
 }

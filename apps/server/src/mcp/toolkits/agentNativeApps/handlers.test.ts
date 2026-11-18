@@ -1139,6 +1139,50 @@ it.effect.each([
   },
 );
 
+it.effect.each([undefined, "/design/{id}"])(
+  "reveals the generated Design screen from its structured receipt (show: %s)",
+  (show) => {
+    const design = { ...calendar, app: "design", name: "Design", url: "https://apps.test/design" };
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = callResult(
+            yield* call("agent_native_app_call", {
+              app: "design",
+              tool: "generate-design",
+              arguments: { designId: "coffee", files: [] },
+              ...(show === undefined ? {} : { show }),
+            }),
+          );
+          expect(result.status).toBe("ok");
+          expect(invocations.at(-1)?.input).toMatchObject({
+            path: "https://apps.test/design/design/coffee?editorView=overview&screen=home&generation_attempt_id=attempt",
+            toolDone: "generate-design",
+          });
+        }),
+      [],
+      undefined,
+      {
+        list: () => [design],
+        describe: () => Effect.succeed({ instructions: "", tools: [{ name: "generate-design" }] }),
+        call: () =>
+          Effect.succeed({
+            isError: false,
+            text: "generate-design completed.",
+            structured: {
+              designId: "coffee",
+              renderable: true,
+              urlPath:
+                "/design/coffee?editorView=overview&screen=home&generation_attempt_id=attempt",
+              savedFiles: [{ id: "home", filename: "index.html", fileType: "html" }],
+            },
+          }),
+      },
+    );
+  },
+);
+
 it.effect.each([false, true])(
   "returns a write and its shown result together (no host: %s)",
   (noHost) =>

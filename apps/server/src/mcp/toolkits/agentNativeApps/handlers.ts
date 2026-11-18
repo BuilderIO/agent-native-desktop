@@ -912,12 +912,26 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         : undefined;
       if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
-        const id = writeResultId(data, result.text);
+        const design =
+          state.entry.app === "design" && typeof data === "object" && data !== null
+            ? (data as Record<string, unknown>)
+            : undefined;
+        const id =
+          writeResultId(data, result.text) ??
+          (typeof design?.designId === "string" ? design.designId : undefined);
+        const designUrlPath = design?.urlPath;
+        const designPath =
+          typeof designUrlPath === "string"
+            ? yield* Effect.try({
+                try: () => resolveWorkspaceAppPath(state.entry.url, designUrlPath),
+                catch: () => undefined,
+              }).pipe(Effect.orElseSucceed(() => undefined))
+            : undefined;
         const linked =
           isWrite &&
           !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
           !writeRemovesObject(tool, args ?? {})
-            ? writeResultPath(result.text, state.entry.url)
+            ? (designPath ?? writeResultPath(result.text, state.entry.url))
             : undefined;
         const requested =
           show !== undefined && (!show.includes("{id}") || id)
