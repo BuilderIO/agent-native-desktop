@@ -5,7 +5,6 @@ import * as NodeZlib from "node:zlib";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import compression from "compression";
-import { playwright } from "vite-plus/test/browser-playwright";
 import { defineProject, type TestProjectInlineConfiguration } from "vite-plus/test/config";
 import "vite-plus/test/config";
 import { defineConfig, type Connect, type Plugin } from "vite-plus";
@@ -23,6 +22,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
+import { diagnosticPlaywright } from "./test/browserDiagnostics";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 
 const repoEnv = loadRepoEnv();
@@ -103,7 +103,6 @@ const unitTestProject = {
 // Hash checkout paths to ports 20000-23999; Vitest's fixed port collides under inherited strictPort.
 // Stay below ephemeral ranges: Windows reserves Hyper-V/WSL blocks there and EACCES is not skipped.
 const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
-const tracedBrowserPages = new WeakSet();
 
 const browserTestProject = {
   extends: true,
@@ -141,28 +140,13 @@ const browserTestProject = {
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: diagnosticPlaywright(),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
         // position starts hovered. test/browserSetup.ts parks it off the page before each test.
         resetPointer: async ({ page }) => {
-          if (!tracedBrowserPages.has(page)) {
-            tracedBrowserPages.add(page);
-            page.on("framenavigated", (frame) =>
-              console.error("[browser navigation]", frame === page.mainFrame(), frame.url()),
-            );
-            page.on("close", () => console.error("[browser page closed]", page.url()));
-            page.on("console", (message) => {
-              if (message.text().includes("[vite]")) {
-                console.error("[browser console]", message.text(), message.location());
-              }
-            });
-            page.on("websocket", (socket) =>
-              socket.on("close", () => console.error("[browser socket closed]", socket.url())),
-            );
-          }
           await page.mouse.move(-1, -1);
         },
       },
