@@ -65,9 +65,9 @@ function YourServersChip() {
 }
 
 /**
- * The chat's floating top controls, over the conversation like Claude Code's: the chat list on the
- * left, a new chat on the right. Beside a full-height app the workspace rail joins them, since the
- * bottom of the chat column holds only the chat bar.
+ * The chat's floating top controls, over the conversation: the chat list on the left, a new chat
+ * on the right. Beside a full-height app the workspace rail joins them, since the bottom of the
+ * chat column holds only the chat bar.
  */
 function ChatTopBar(props: {
   readonly top: number;
