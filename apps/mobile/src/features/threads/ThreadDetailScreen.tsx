@@ -1424,7 +1424,12 @@ function ThreadDetailBody(
       ) : showContent ? (
         <PagerChatPage
           companionKey={companionKey(props.environmentId, props.selectedThread.id)}
-          style={{ flex: 1, paddingTop: companionSplit ? 52 : 0 }}
+          style={{
+            flex: 1,
+            paddingTop: companionSplit
+              ? Math.max(navigationHeaderHeight, nativeMetrics?.safeArea.top ?? 0) + 52
+              : 0,
+          }}
         >
           <View
             style={{ flex: 1 }}

@@ -95,11 +95,10 @@ function HostedPage(props: {
       leave: snap.leave,
       guest: { evaluate: evaluator.evaluate },
     });
-    return () => {
-      unregister();
-      evaluator.dispose();
-    };
+    return unregister;
   }, [baseUrl, evaluator, snap.leave]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only closing the page rejects pending reads; resizing its controls keeps them alive
+  useEffect(() => () => evaluator.dispose(), [evaluator]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page that never reports back must not hold up the pages queued behind it
   useEffect(() => {
     if (loaded) return;
