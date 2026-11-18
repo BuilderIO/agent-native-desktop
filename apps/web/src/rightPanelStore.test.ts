@@ -674,7 +674,7 @@ describe("rightPanelStore", () => {
     });
   });
 
-  it("drops the pull-request list's shared panel so a restart opens the page fresh", () => {
+  it("restores the pull-request and issues panels alongside thread panels", () => {
     const id = pullRequestSurfaceId({
       projectId: "project-a",
       repository: "pingdotgg/t3code",
@@ -697,11 +697,16 @@ describe("rightPanelStore", () => {
       migratePersistedRightPanelState({
         byThreadKey: {
           "env-1:pull-requests-panel": panelState,
+          "env-1:issues-panel": panelState,
           "env-1:thread-A": panelState,
         },
       }),
     ).toEqual({
-      byThreadKey: { "env-1:thread-A": panelState },
+      byThreadKey: {
+        "env-1:thread-A": panelState,
+        "env-1:pull-requests-panel": panelState,
+        "env-1:issues-panel": panelState,
+      },
       threadPanelVisibilityByThreadKey: {},
     });
   });

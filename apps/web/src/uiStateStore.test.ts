@@ -1,3 +1,4 @@
+import { createLayoutStorage } from "@agent-native/shell/layoutPreferences";
 import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -235,7 +236,7 @@ describe("uiStateStore persistence", () => {
     persistState(state);
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
     expect(persisted).toEqual({
       projectExpandedById: {
@@ -268,7 +269,7 @@ describe("uiStateStore persistence", () => {
     persistState(makeUiState({ sidebarProjectScopeKeys: keys }));
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
 
     expect(parsePersistedState(persisted).sidebarProjectScopeKeys).toEqual(keys);
@@ -278,7 +279,7 @@ describe("uiStateStore persistence", () => {
     persistState(makeUiState({ sidebarProjectScopeKeys: ["github.com/pingdotgg/t3code"] }));
 
     const persisted = JSON.parse(
-      localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
     ) as PersistedUiState;
 
     expect(persisted.sidebarProjectScopeKey).toBe("github.com/pingdotgg/t3code");
@@ -292,7 +293,9 @@ describe("uiStateStore persistence", () => {
 
     persistState({ ...migrated, pullRequestMergeMethod: "squash" });
     const reloaded = parsePersistedState(
-      JSON.parse(localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}") as PersistedUiState,
+      JSON.parse(
+        createLayoutStorage(localStorageStub).getItem(PERSISTED_STATE_KEY) ?? "{}",
+      ) as PersistedUiState,
     );
 
     expect(resolveProjectExpanded(reloaded.projectExpandedById, [projectAKey])).toBe(true);
