@@ -58,6 +58,11 @@ export function waitForWorkspaceAppScreen(
   quietMs = 150,
   confirmedWrite = false,
 ) {
+  // Composer text is already rendered; only search fields need the debounce allowance.
+  const quietDelay =
+    quietMs >= 700 && document.activeElement?.matches('textarea,[contenteditable="true"]')
+      ? 150
+      : quietMs;
   return new Promise<boolean>((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let readyContent: string | undefined;
@@ -98,7 +103,7 @@ export function waitForWorkspaceAppScreen(
       if (quiet !== undefined && current.contentKey === readyContent) return;
       clearTimeout(quiet);
       readyContent = current.contentKey;
-      quiet = setTimeout(finish, quietMs);
+      quiet = setTimeout(finish, quietDelay);
     };
     const observer = new MutationObserver(ready);
     const deadline = setTimeout(() => finish(true), timeoutMs);

@@ -1725,6 +1725,65 @@ describe("app navigate contract", () => {
       }),
   );
 
+  it.effect.each([true, false])(
+    "uses Mail's reply navigation when supported (%s), otherwise clicks",
+    (supported) => {
+      const entry = { ...calendar, app: "mail", url: "https://apps.test/mail" };
+      const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+      const calls: Array<unknown> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call("agent_native_app_open", {
+              app: "mail",
+              navigate: { threadId: "t1" },
+              click: "Reply",
+              type: "Review tomorrow.",
+            });
+            expect(calls).toEqual([
+              supported
+                ? { threadId: "t1", compose: "reply", body: "Review tomorrow." }
+                : { threadId: "t1" },
+            ]);
+            const panes = requests.filter(
+              (request) => (request.input as { operation?: string }).operation !== "claimTab",
+            );
+            expect(panes).toHaveLength(supported ? 1 : 2);
+            if (supported)
+              expect(panes.some((request) => "click" in (request.input as object))).toBe(false);
+            else
+              expect(panes.at(-1)?.input).toMatchObject({
+                click: "Reply",
+                type: "Review tomorrow.",
+              });
+          }),
+        requests,
+        undefined,
+        {
+          list: () => [entry],
+          describe: () =>
+            Effect.succeed({
+              instructions: "",
+              tools: [
+                {
+                  name: "navigate",
+                  inputSchema: {
+                    properties: { threadId: {}, ...(supported ? { compose: {}, body: {} } : {}) },
+                  },
+                },
+              ],
+            }),
+          call: (_tool, args) => {
+            calls.push(args);
+            return Effect.succeed({ isError: false, text: "Opening Mail." });
+          },
+          paneResponse: claimed,
+        },
+      );
+    },
+  );
+
   it.effect("checks navigate's returned path for direct calls and after writes", () =>
     Effect.forEach(["navigate", "manage-event"], (tool) => {
       const log: Array<string> = [];
@@ -2010,6 +2069,46 @@ describe("app navigate contract", () => {
       },
     );
   });
+
+  it.effect.each(["arguments", "receipt"])(
+    "selects the appended card from %s even when show names only its deck",
+    (source) => {
+      const entry = { ...calendar, app: "slides", url: "https://apps.test/decks" };
+      const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+      return run(
+        [],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call("agent_native_app_call", {
+              app: "slides",
+              tool: "update-deck",
+              arguments: {
+                id: "deck1",
+                expectedRevision: 1,
+                ...(source === "arguments" ? { cards: [{ id: "s1" }, { id: "s6" }] } : {}),
+              },
+              show: "/docs/{id}",
+            });
+            expect(requests.at(-1)?.input).toMatchObject({
+              path: "/docs/deck1?card=s6",
+              toolDone: "update-deck",
+            });
+          }),
+        requests,
+        undefined,
+        {
+          list: () => [entry],
+          describe: () => Effect.succeed({ instructions: "", tools: [{ name: "update-deck" }] }),
+          call: () =>
+            Effect.succeed({
+              isError: false,
+              text: "Deck (deck1) is ready. https://apps.test/decks/docs/deck1",
+              ...(source === "receipt" ? { structured: { id: "deck1", cardId: "s6" } } : {}),
+            }),
+        },
+      );
+    },
+  );
 
   it.effect("refreshes a delete in place even when show names the current day", () => {
     const log: Array<string> = [];

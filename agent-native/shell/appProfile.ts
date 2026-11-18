@@ -291,20 +291,37 @@ export const SYNTHETIC_WORKSPACES: ReadonlyArray<WorkspaceDescriptor> = [
 export const LABS_WORKSPACE_ID = "beta";
 const LABS_WORKSPACE_NAME = "Labs";
 
+const LABS_ONLY_CATALOG_IDS = new Set([
+  "automations-2",
+  "crm-2",
+  "gtm-2",
+  "forms-2",
+  "product-analytics-2",
+  "scheduling-2",
+  "slack-2",
+]);
+
 /** Labs apps the desktop already knew: Dispatch's id -> the stable app id, name and icon used here. */
 const KNOWN_LABS_APPS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["mail-2", "mail", "Mail", "mail"],
   ["calendar-2", "calendar", "Calendar", "calendar"],
-  ["content-2", "content", "Content", "file"],
+  ["content-2", "content", "Docs", "file"],
   ["tasks-2", "tasks", "Tasks", "checklist"],
   ["crm-2", "crm", "CRM", "users"],
   ["analytics-2", "analytics", "Analytics", "chart-bar"],
-  ["meeting-notes-2", "meeting-notes", "Meeting Notes", "notes"],
-  ["voice-2", "voice", "Voice", "microphone"],
+  ["meeting-notes-2", "meeting-notes", "Meetings", "notes"],
+  ["voice-2", "voice", "Dictation", "microphone"],
   ["clips", "clips", "Clips", "video"],
-  ["decks-2", "slides", "Slides", "presentation"],
+  ["decks-2", "slides", "Decks", "presentation"],
   ["design", "design", "Design", "palette"],
   ["social", "social", "Social", "share"],
+  ["brain-2", "brain", "Brain", "brain"],
+  ["automations-2", "automations", "Automations", "bolt"],
+  ["gtm-2", "gtm", "GTM", "table"],
+  ["forms-2", "forms", "Forms", "forms"],
+  ["product-analytics-2", "product-analytics", "Product analytics", "chart-line"],
+  ["scheduling-2", "scheduling", "Scheduling", "calendar-time"],
+  ["slack-2", "slack", "Team Chat", "messages"],
 ];
 const KNOWN_ICONS: Readonly<Record<string, string>> = {
   "forms-2": "forms",
@@ -351,7 +368,10 @@ const CATALOG_ID = /^[a-z0-9][a-z0-9-]{0,19}$/;
  * own mount path, so Dispatch can name apps but never point the desktop at another site.
  * Null when the answer is not a usable list.
  */
-export function parseDispatchCatalog(value: unknown): WorkspaceDescriptor | null {
+export function parseDispatchCatalog(
+  value: unknown,
+  showLabsApps = false,
+): WorkspaceDescriptor | null {
   const rows = Array.isArray(value)
     ? value
     : value && typeof value === "object" && Array.isArray((value as { apps?: unknown }).apps)
@@ -383,7 +403,24 @@ export function parseDispatchCatalog(value: unknown): WorkspaceDescriptor | null
   }
   return apps.length === 0
     ? null
-    : { workspaceId: LABS_WORKSPACE_ID, displayName: LABS_WORKSPACE_NAME, apps };
+    : filterLabsWorkspace(
+        { workspaceId: LABS_WORKSPACE_ID, displayName: LABS_WORKSPACE_NAME, apps },
+        showLabsApps,
+      );
+}
+
+export function filterLabsWorkspace(
+  workspace: WorkspaceDescriptor,
+  showLabsApps: boolean,
+): WorkspaceDescriptor {
+  return showLabsApps
+    ? workspace
+    : {
+        ...workspace,
+        apps: workspace.apps.filter(
+          (app) => !app.catalogId || !LABS_ONLY_CATALOG_IDS.has(app.catalogId),
+        ),
+      };
 }
 
 /** The Labs app a profile id names, from its encoding alone, so any catalog app resolves. */
@@ -399,10 +436,17 @@ function labsAppIdForProfile(profileId: string): string | undefined {
 }
 
 let currentLabsWorkspace: WorkspaceDescriptor = DESKTOP_WORKSPACES[0]!;
+let labsAppsEnabled = false;
+
+export function setDesktopLabsAppsEnabled(enabled: boolean): void {
+  labsAppsEnabled = enabled;
+}
 
 /** The catalog this process shows: the last list Dispatch gave it, else the fallback. */
-export function desktopWorkspaces(): ReadonlyArray<WorkspaceDescriptor> {
-  return [currentLabsWorkspace];
+export function desktopWorkspaces(
+  showLabsApps = labsAppsEnabled,
+): ReadonlyArray<WorkspaceDescriptor> {
+  return [filterLabsWorkspace(currentLabsWorkspace, showLabsApps)];
 }
 
 export function setDesktopCatalog(workspace: WorkspaceDescriptor | null): void {

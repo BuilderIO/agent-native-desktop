@@ -938,7 +938,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
             : undefined;
         // A show may refine the receipt's selection, but cannot replace its object or route.
-        const expectedPage =
+        let expectedPage =
           linked !== undefined &&
           (requested === undefined ||
             !workspaceAppLocationMatches(
@@ -947,6 +947,34 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             ))
             ? linked
             : requested;
+        if (
+          state.entry.app === "slides" &&
+          isWrite &&
+          expectedPage &&
+          !writeRemovesObject(tool, args ?? {})
+        ) {
+          const returned =
+            typeof data === "object" && data !== null
+              ? (data as Record<string, unknown>)
+              : undefined;
+          const lastCard = Array.isArray(args?.cards) ? args.cards.at(-1) : undefined;
+          const cardId =
+            returned?.cardId ??
+            args?.cardId ??
+            (typeof lastCard === "object" && lastCard !== null && "id" in lastCard
+              ? lastCard.id
+              : undefined);
+          if (typeof cardId === "string" && cardId.length > 0) {
+            const page = new URL(resolveWorkspaceAppPath(state.entry.url, expectedPage));
+            if (!page.searchParams.has("card")) {
+              page.searchParams.set("card", cardId);
+              expectedPage = page.href.slice(
+                new URL(state.entry.url).origin.length +
+                  new URL(state.entry.url).pathname.replace(/\/$/, "").length,
+              );
+            }
+          }
+        }
         const draftPath =
           state.entry.app === "mail" &&
           tool === "manage-gmail-draft" &&
@@ -1117,18 +1145,57 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       }
       // The app's own `navigate` moves its UI client-side; a URL load is only the fallback.
-      const navigation: { navigated: boolean; error?: string; path?: string } =
+      const navigation: {
+        navigated: boolean;
+        error?: string | undefined;
+        path?: string | undefined;
+        composed?: boolean;
+      } =
         navigate === undefined
           ? { navigated: false }
           : yield* connected(entry.app).pipe(
               Effect.flatMap((state) =>
-                state.approval === undefined
-                  ? navigatePane(entry, state.connection, state.caller, navigate, true)
-                  : Effect.succeed({ navigated: false }),
+                Effect.gen(function* () {
+                  if (state.approval !== undefined) return { navigated: false };
+                  if (
+                    entry.app === "mail" &&
+                    /^reply$/i.test(click ?? "") &&
+                    typeof navigate.threadId === "string"
+                  ) {
+                    const properties = yield* state.apps.describe(entry, state.connection).pipe(
+                      Effect.map((description) =>
+                        schemaPropertyNames(
+                          description.tools.find((tool) => tool.name === "navigate")?.inputSchema,
+                        ),
+                      ),
+                      Effect.orElseSucceed(() => undefined),
+                    );
+                    if (
+                      properties?.includes("compose") &&
+                      (type === undefined || properties.includes("body"))
+                    ) {
+                      const reply = yield* navigatePane(
+                        entry,
+                        state.connection,
+                        state.caller,
+                        {
+                          ...navigate,
+                          compose: "reply",
+                          ...(type === undefined ? {} : { body: type }),
+                        },
+                        true,
+                      );
+                      if (reply.navigated) return { ...reply, composed: true };
+                    }
+                  }
+                  return yield* navigatePane(entry, state.connection, state.caller, navigate, true);
+                }),
               ),
               Effect.orElseSucceed(() => ({ navigated: false })),
             );
       const navigated = navigation.navigated;
+      const paneClick = navigation.composed ? undefined : click;
+      const paneType = navigation.composed ? undefined : type;
       if (navigate !== undefined && !navigated && path === undefined)
         return {
           app: entry.app,
@@ -1140,7 +1207,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         };
       // An app whose content comes from data tools only has its view shown; any other open is a read.
       const mode =
-        appGuideHasDataTools(entry.app) && click === undefined && type === undefined
+        appGuideHasDataTools(entry.app) && paneClick === undefined && paneType === undefined
           ? ("show" as const)
           : ("read" as const);
       // Settle on what navigate showed (the pane waits for the content to change), then click or type.
@@ -1158,13 +1225,13 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const result =
         shown !== undefined && "status" in shown
           ? shown
-          : navigated && !stayed && click === undefined && type === undefined
+          : navigated && !stayed && paneClick === undefined && paneType === undefined
             ? shown!
             : yield* openInPane(
                 entry,
                 navigated ? (stayed ? navigation.path : undefined) : path,
-                click,
-                type,
+                paneClick,
+                paneType,
                 undefined,
                 mode,
               ).pipe(Effect.mapError(openFailure(entry)));

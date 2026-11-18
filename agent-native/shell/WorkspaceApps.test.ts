@@ -10,6 +10,7 @@ import {
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  desktopWorkspaces,
   appSessionProfileId,
   encodeAppProfileId,
   resolveWorkspaceApps,
@@ -60,7 +61,7 @@ async function setup(
     native ? { native } : close ? { native: { closeWorkspaceApps: close } } : undefined,
   );
   const apps = await import("./WorkspaceApps");
-  const entries = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
+  const entries = resolveWorkspaceApps(desktopWorkspaces(), DESKTOP_ORIGIN_ALLOWLIST).entries;
   const selection = () => stored.get("agent-native.workspace-app");
   return { ...apps, entries, selection };
 }
@@ -1242,23 +1243,19 @@ it("starts the hosted route without waiting, then opens or switches the pane fro
   expect((await routing!.settled).disposition).toEqual({ kind: "opened", app: "mail" });
   await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("mail"));
 
-  // The keyword guess opens instantly; a different route answer replaces it.
+  // An explicitly named app opens instantly and outranks a different route answer.
   const second = app.beginWorkspaceAppRouting("show my tasks", environmentId, { call });
   expect(second?.view?.appId).toBe("tasks");
   await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("tasks"));
   answer({ status: "ok", app: "calendar" });
-  expect((await second!.settled).disposition).toEqual({
-    kind: "switched",
-    from: "tasks",
-    to: "calendar",
-  });
-  await vi.waitFor(() => expect(app.useWorkspaceApp()?.appId).toBe("calendar"));
+  expect((await second!.settled).disposition).toEqual({ kind: "kept", app: "tasks" });
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
 
   // not_configured and none leave the pane alone.
   const third = app.beginWorkspaceAppRouting("tell me a joke", environmentId, { call });
   answer({ status: "ok", app: "none" } as never);
   expect((await third!.settled).disposition.kind).toBe("chat_only");
-  expect(app.useWorkspaceApp()?.appId).toBe("calendar");
+  expect(app.useWorkspaceApp()?.appId).toBe("tasks");
 });
 
 it("retires the keyword pre-open when its flag is off", async () => {

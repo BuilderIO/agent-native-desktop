@@ -6,6 +6,7 @@ import {
   parseDispatchCatalog,
   resolveWorkspaceApps,
   setDesktopCatalog,
+  setDesktopLabsAppsEnabled,
   type WorkspaceDescriptor,
   type ShellAppEntry,
 } from "./appProfile";
@@ -23,7 +24,7 @@ const cacheRows = (workspace: WorkspaceDescriptor) =>
 function readCachedCatalog(): WorkspaceDescriptor | null {
   try {
     const raw = globalThis.localStorage?.getItem(CATALOG_CACHE_KEY);
-    return raw ? parseDispatchCatalog(JSON.parse(raw)) : null;
+    return raw ? parseDispatchCatalog(JSON.parse(raw), true) : null;
   } catch {
     return null;
   }
@@ -43,7 +44,7 @@ let urlOverrides: ReadonlyMap<string, string> = new Map();
  * An unusable answer keeps the last good list. Returns the adopted workspace, or null.
  */
 export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null {
-  const workspace = parseDispatchCatalog(value);
+  const workspace = parseDispatchCatalog(value, true);
   if (!workspace) return null;
   setDesktopCatalog(workspace);
   try {
@@ -59,7 +60,14 @@ export function applyDispatchCatalog(value: unknown): WorkspaceDescriptor | null
 
 /** The current Labs list in the shape the server's catalog takes. */
 export function currentCatalogRows() {
-  return cacheRows(desktopWorkspaces()[0]!);
+  return cacheRows(desktopWorkspaces(true)[0]!);
+}
+
+export function setShowLabsApps(enabled: boolean): void {
+  setDesktopLabsAppsEnabled(enabled);
+  defaults = labsEntries();
+  baseEntries = [...defaults, ...localEntries];
+  setWorkspaceAppUrlOverrides(urlOverrides);
 }
 
 export function setWorkspaceAppUrlOverrides(overrides: ReadonlyMap<string, string>): void {

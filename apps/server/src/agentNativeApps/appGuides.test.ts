@@ -45,8 +45,8 @@ describe("workspace app guides", () => {
     expect(context.text).toContain("create-event {title,startAt,endAt}");
     expect(context.text).toContain('list-mail-for-chat {folder:"inbox"}');
     expect(context.text).toContain("navigate {threadId}");
-    expect(context.text).toContain('app_open {navigate:{threadId},click:"Reply",type:body}');
-    expect(context.text).toContain("draft in pane, unsent");
+    expect(context.text).toContain('app_open {navigate:{threadId,compose:"reply",body}}');
+    expect(context.text).toContain("keep unsaved;never create-issue");
     expect(context.text).toContain("chat one line");
     expect(context.deliveredTools).toEqual([
       {

@@ -17,9 +17,11 @@ it.each([
   ["Post", false, "option"],
   ["Approve", false, "option"],
   ["Save", false],
+  ["New issue", true, undefined, 2, "tasks-2"],
+  ["Open data source", false, undefined, 2],
 ])(
   "classifies the visible click %s",
-  async (label, allowed, role: string | undefined = undefined) => {
+  async (label, allowed, role: string | undefined = undefined, copies = 1, app = "analytics") => {
     class Element {
       innerText = label;
       getAttribute(name: string) {
@@ -44,17 +46,18 @@ it.each([
       type = "button";
       form = null;
     }
-    const button = new Button();
+    const buttons = Array.from({ length: copies }, () => new Button());
+    const button = buttons[0]!;
     vi.stubGlobal("HTMLElement", Element);
     vi.stubGlobal("HTMLButtonElement", Button);
     vi.stubGlobal("HTMLInputElement", class extends Element {});
     vi.stubGlobal("HTMLAnchorElement", class extends Element {});
     vi.stubGlobal("getComputedStyle", () => ({ visibility: "visible", display: "block" }));
     vi.stubGlobal("document", {
-      querySelectorAll: (selector: string) => (selector.startsWith("a[href]") ? [button] : []),
+      querySelectorAll: (selector: string) => (selector.startsWith("a[href]") ? buttons : []),
     });
     try {
-      expect((await workspaceAppInteract("https://app.test/analytics", label)).ok).toBe(allowed);
+      expect((await workspaceAppInteract(`https://app.test/${app}`, label)).ok).toBe(allowed);
       expect(button.click).toHaveBeenCalledTimes(allowed ? 1 : 0);
     } finally {
       vi.unstubAllGlobals();
