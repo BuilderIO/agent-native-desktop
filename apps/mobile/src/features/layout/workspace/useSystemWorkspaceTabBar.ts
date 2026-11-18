@@ -1,3 +1,4 @@
+import { useChatBackend } from "../../agent-native-chat/chatBackend";
 import { isDuoDevice } from "../../../lib/device-type";
 import { Platform } from "react-native";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
@@ -8,8 +9,10 @@ import { workspaceUsesColumns } from "./workspace-tabs-state";
 
 function useWorkspacePage() {
   const workspace = useWorkspaceTabs();
+  const hostedChat = useChatBackend() === "agent-native";
   return (
-    workspace !== null && !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen)
+    workspace !== null &&
+    !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen, hostedChat)
   );
 }
 

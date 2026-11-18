@@ -11,6 +11,7 @@ import {
   useAppSurface,
   useSurfaceFrame,
   type AppSurface,
+  type SurfaceFrame,
 } from "./appViewSurface";
 import { isGoogleAuthStart, isGoogleConsent, signInWithGoogle } from "./googleSignIn";
 import { logLaunch, logPageTimings } from "./launchTimings";
@@ -64,7 +65,7 @@ export function AppViewHost() {
 
 function HostedPage(props: {
   readonly app: HostedApp;
-  readonly layer: { readonly top: number; readonly bottom: number };
+  readonly layer: SurfaceFrame;
   readonly surface: AppSurface | null;
 }) {
   const { app, surface } = props;
@@ -86,7 +87,7 @@ function HostedPage(props: {
   const snap = useAppSnapshotCapture(baseUrl, shotRef, shown);
   const poster = useAppSnapshot(baseUrl);
   const loaded = isLoaded(app);
-  const style = useHostedLayerStyle(surface?.key ?? null);
+  const style = useHostedLayerStyle(surface?.key ?? null, surface?.split);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes this mounted page to the pane host and to the screens that collapse it, and rejects pending reads when it unmounts
   useEffect(() => {
@@ -135,11 +136,13 @@ function HostedPage(props: {
     <Animated.View
       // Mounted for good: a hidden page stays in the window at full size, only invisible.
       pointerEvents={interactive ? "auto" : "none"}
-      className="absolute inset-x-0 bg-sheet-solid"
+      className="absolute bg-sheet-solid"
       style={[
         {
           top: props.layer.top,
           bottom: props.layer.bottom,
+          left: props.layer.left ?? 0,
+          right: props.layer.right ?? 0,
           opacity: shown ? 1 : 0,
           zIndex: shown ? 10 : 0,
         },
@@ -216,7 +219,9 @@ function HostedPage(props: {
           </Pressable>
         </View>
       ) : null}
-      {shown ? <SurfaceOverlays surface={surface} hasNotice={notice !== null} /> : null}
+      {shown && !surface.split ? (
+        <SurfaceOverlays surface={surface} hasNotice={notice !== null} />
+      ) : null}
     </Animated.View>
   );
 }

@@ -8,6 +8,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import Animated from "react-native-reanimated";
 
+import { useCompanionSplit } from "./CompanionWorkspace";
 import { AppGlyph } from "./AppGlyph";
 import { PagerChatOverlay, useAppPageStyle, usePagerSync } from "./appPager";
 import {
@@ -93,7 +94,9 @@ function CompanionPanel(props: {
   const { companionKey: key, companion } = props;
   const { baseUrl } = companion;
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const split = useCompanionSplit();
+  const windowHeight = window.height;
   const selectTab = useSelectWorkspaceTab();
   const bodyRef = useRef<ViewInstance>(null);
 
@@ -144,7 +147,8 @@ function CompanionPanel(props: {
     logLaunch(baseUrl, "panel", { loaded: app !== undefined && isLoaded(app) });
   }, [baseUrl]);
 
-  const chatShowing = companion.mode === "chat";
+  const splitShowing = split !== null;
+  const chatShowing = !split && companion.mode === "chat";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the app view host which app to put on screen, and takes it away when this panel goes
   useLayoutEffect(() => {
     publishAppSurface({
@@ -152,17 +156,12 @@ function CompanionPanel(props: {
       baseUrl,
       name: companion.name,
       interactive: !chatShowing,
+      split: splitShowing,
       latestReply: props.latestReply,
       onBack: () => onBackRef.current(),
     });
     return () => withdrawAppSurface(key);
-  }, [key, baseUrl, companion.name, chatShowing, props.latestReply]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host where the app area is: its layer takes the body's place
-  useLayoutEffect(() => {
-    measureBody(bodyRef, windowHeight);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the reserve under the body and the top inset move it
-  }, [props.bottomReserve, insets.top, windowHeight]);
-
+  }, [key, baseUrl, companion.name, chatShowing, props.latestReply, splitShowing]);
   usePagerSync(key, chatShowing);
   const pageStyle = useAppPageStyle(key);
   return (
@@ -189,8 +188,16 @@ function CompanionPanel(props: {
       ) : null}
       <Animated.View
         pointerEvents={chatShowing ? "none" : "auto"}
-        className="absolute inset-x-0 top-0 z-10 bg-sheet-solid"
-        style={[{ bottom: props.bottomReserve }, pageStyle]}
+        className="absolute top-0 z-10 bg-sheet-solid"
+        style={[
+          {
+            bottom: split ? insets.bottom : props.bottomReserve,
+            left: split?.appLeft ?? 0,
+            right: split ? undefined : 0,
+            width: split?.appWidth,
+          },
+          pageStyle,
+        ]}
       >
         <View
           className="border-b border-border"
@@ -211,26 +218,38 @@ function CompanionPanel(props: {
               symbol="arrow.clockwise"
               onPress={() => showCompanion(key, companion, { reload: true })}
             />
-            <HeaderButton
-              label="Chat"
-              symbol="bubble.left"
-              onPress={() => leave(() => setCompanionMode(key, "chat"))}
-            />
+            {split ? null : (
+              <HeaderButton
+                label="Chat"
+                symbol="bubble.left"
+                onPress={() => leave(() => setCompanionMode(key, "chat"))}
+              />
+            )}
           </View>
         </View>
         <View
           ref={bodyRef}
           className="flex-1"
-          onLayout={() => measureBody(bodyRef, windowHeight)}
+          onLayout={() => measureBody(bodyRef, windowHeight, window.width)}
         />
       </Animated.View>
     </>
   );
 }
 
-const measureBody = (body: RefObject<ViewInstance | null>, windowHeight: number) =>
-  body.current?.measureInWindow((_x, y, _width, h) => {
-    if (h > 0) setSurfaceFrame({ top: y, bottom: Math.max(0, windowHeight - y - h) });
+const measureBody = (
+  body: RefObject<ViewInstance | null>,
+  windowHeight: number,
+  windowWidth: number,
+) =>
+  body.current?.measureInWindow((x, y, width, h) => {
+    if (h > 0)
+      setSurfaceFrame({
+        top: y,
+        bottom: Math.max(0, windowHeight - y - h),
+        left: x,
+        right: Math.max(0, windowWidth - x - width),
+      });
   });
 
 const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
