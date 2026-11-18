@@ -106,7 +106,11 @@ export function runAppIntentRoute(run: AppRouteRun): Promise<AppRouteRecord> {
   const local = localRoute(run.request);
   let pending: Promise<AppIntentRouteResult>;
   try {
-    pending = run.call(withPaneContext(run.request));
+    let request = run.request;
+    try {
+      request = withPaneContext(run.request);
+    } catch {}
+    pending = run.call(request);
   } catch (cause) {
     pending = Promise.reject(cause);
   }
