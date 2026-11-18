@@ -92,6 +92,7 @@ function traceMethod<T extends object, K extends keyof T>(object: T, key: K, own
 type ServerSocket = {
   close: (...args: unknown[]) => unknown;
   terminate: (...args: unknown[]) => unknown;
+  send: (...args: unknown[]) => unknown;
   on: (event: string, listener: (...args: unknown[]) => void) => unknown;
   _receiver?: {
     prependListener: (event: string, listener: (...args: unknown[]) => void) => unknown;
@@ -105,7 +106,12 @@ export function diagnosticPlaywright() {
   const netLogPath = `${NodeOS.tmpdir()}/vitest-netlog-${process.pid}.json`;
   const option = playwright({
     launchOptions: {
-      args: [`--log-net-log=${netLogPath}`, "--enable-logging=stderr", "--vmodule=websocket*=2"],
+      args: [
+        `--log-net-log=${netLogPath}`,
+        "--net-log-max-size-mb=32",
+        "--enable-logging=stderr",
+        "--vmodule=websocket*=2",
+      ],
     },
   });
   const factory = option.providerFactory;
@@ -147,6 +153,14 @@ export function diagnosticPlaywright() {
           if (!ws) return log("server WS not found", owner);
           traceMethod(ws, "close", owner);
           traceMethod(ws, "terminate", owner);
+          const send = ws.send;
+          ws.send = new Proxy(send, {
+            apply(target, receiver, args) {
+              if (typeof args[0] === "string" && args[0].includes("resolveManualMock"))
+                log("manual mock outgoing RPC", owner, args[0]);
+              return Reflect.apply(target, receiver, args);
+            },
+          });
           if (ws._sender)
             traceMethod(ws._sender, "close", { ...owner, direction: "close frame sent" });
           ws._receiver?.prependListener("conclude", (...details) =>
@@ -163,24 +177,6 @@ export function diagnosticPlaywright() {
         });
       });
     }
-
-    const state = project.browser!.state as unknown as {
-      testers: Map<string, { resolveManualMock: (url: string) => Promise<unknown> }>;
-    };
-    const setTester = state.testers.set.bind(state.testers);
-    state.testers.set = (rpcId, rpc) => {
-      const resolve = rpc.resolveManualMock.bind(rpc);
-      rpc.resolveManualMock = async (url) => {
-        log("tester RPC resolveManualMock", rpcId, url);
-        try {
-          return await resolve(url);
-        } catch (error) {
-          log("tester RPC resolveManualMock error", rpcId, url, error);
-          throw error;
-        }
-      };
-      return setTester(rpcId, rpc);
-    };
 
     // Installed Vitest 5.0.5 calls this private method immediately before page.goto.
     const internal = provider as unknown as {
