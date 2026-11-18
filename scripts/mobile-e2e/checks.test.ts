@@ -52,6 +52,12 @@ it("rejects load failures, blank apps, retained overlays and displaced chrome", 
       .map((item) => item.name);
   expect(failures()).toEqual([]);
   expect(failures(snapshot, { ...page, loadError: true })).toContain("no hosted app load error");
+  expect(
+    hostedWorkspaceChecks(snapshot, {
+      kind: "app",
+      page: { ...page, inlineDocumentsWork: false },
+    }).find((item) => item.name === "inline message documents render")?.pass,
+  ).toBe(false);
   expect(failures(snapshot, { ...page, width: 0, height: 0, textLength: 0 })).toContain(
     "nonblank hosted app",
   );

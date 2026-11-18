@@ -43,6 +43,7 @@ export interface HostedPageSample {
   readonly loadError: boolean;
   readonly login: boolean;
   readonly overlaps: ReadonlyArray<unknown>;
+  readonly inlineDocumentsWork?: boolean;
 }
 
 export function hostedWorkspaceChecks(
@@ -186,6 +187,14 @@ export function hostedWorkspaceChecks(
       check("no app content overlap", page?.overlaps.length === 0, "app landmarks overlap"),
     );
   }
+  if (input.page?.inlineDocumentsWork !== undefined)
+    result.push(
+      check(
+        "inline message documents render",
+        input.page.inlineDocumentsWork,
+        "native host blocked the inline message document",
+      ),
+    );
   if (input.backgroundPagesHidden !== undefined)
     result.push(
       check(

@@ -23,6 +23,7 @@ import { appViewPool as pool, workspaceAppSnapshots } from "./warmRuntime";
 import { useAppSnapshotCapture } from "./useAppSnapshotCapture";
 import { createWebViewEvaluator } from "./webViewEvaluator";
 import { useAppForeground } from "../../lib/appState";
+import { allowsAppViewNavigation, WORKSPACE_APP_ORIGIN_WHITELIST } from "./appViewNavigation";
 import { surfaceVisibilityScript } from "@agent-native/shell/surfaceVisibility";
 
 const LOAD_FAILED = "The app could not load. Check the connection and try again.";
@@ -196,11 +197,11 @@ function HostedPage(props: {
               startGoogleSignIn(request.url);
               return false;
             }
-            if (request.url === "about:blank" || request.url.startsWith(origin)) return true;
+            if (allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)) return true;
             setNotice(OTHER_SITE);
             return false;
           }}
-          originWhitelist={["https://*", "http://*"]}
+          originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
           setSupportMultipleWindows={false}
           sharedCookiesEnabled
           style={{ flex: 1, backgroundColor: "transparent" }}
@@ -261,7 +262,6 @@ function CachePage(props: { readonly baseUrl: string }) {
   const { baseUrl } = props;
   const { width, height } = useWindowDimensions();
   const finished = useRef(false);
-  const origin = new URL(baseUrl).origin;
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
@@ -298,9 +298,9 @@ function CachePage(props: { readonly baseUrl: string }) {
         onHttpError={finish}
         onContentProcessDidTerminate={finish}
         onShouldStartLoadWithRequest={(request) =>
-          request.url === "about:blank" || request.url.startsWith(origin)
+          allowsAppViewNavigation(request.url, baseUrl, request.isTopFrame)
         }
-        originWhitelist={["https://*", "http://*"]}
+        originWhitelist={WORKSPACE_APP_ORIGIN_WHITELIST}
         setSupportMultipleWindows={false}
         sharedCookiesEnabled
         style={{ flex: 1 }}

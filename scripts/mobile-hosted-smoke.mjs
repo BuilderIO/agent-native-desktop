@@ -195,6 +195,12 @@ try {
           break;
         await sleep(500);
       } while (Date.now() < deadline);
+      if (app.app === "mail" && page?.identity === "qa-fleet@builder.io") {
+        const probe = `new Promise(resolve=>{const frame=document.createElement("iframe");frame.sandbox="allow-same-origin";frame.style.cssText="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";frame.srcdoc="<p>QA inline document</p>";let done=false;const finish=()=>{if(done)return;done=true;let ok=false;try{ok=frame.contentDocument?.body?.textContent.trim()==="QA inline document";}catch{}frame.remove();resolve(ok);};frame.onload=finish;setTimeout(finish,5000);document.body.append(frame);})`;
+        page.inlineDocumentsWork = await evaluate(
+          `${surface}.getAppViewControls(${JSON.stringify(app.baseUrl)})?.guest.evaluate(${JSON.stringify(probe)})`,
+        );
+      }
       if (!page) checkerError = true;
       await capture(pose, app.app, "app", page);
       await grid();
