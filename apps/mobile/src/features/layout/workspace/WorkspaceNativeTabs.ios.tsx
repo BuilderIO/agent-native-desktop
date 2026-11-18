@@ -158,6 +158,7 @@ export function WorkspaceNativeTabs(props: {
   readonly tabsInSidebarColumn?: boolean;
 }) {
   const workspace = useWorkspaceTabs()!;
+  const hostedChat = useChatBackend() === "agent-native";
   const order = useEnabledNavigationTabs();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
@@ -172,7 +173,7 @@ export function WorkspaceNativeTabs(props: {
   const hiddenWithSidebar =
     deviceType === "pad" &&
     layout.usesSplitView &&
-    workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen) &&
+    workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen, hostedChat) &&
     !panes.primarySidebarVisible;
   const floatingTabs = useFloatingWorkspaceTabs();
   const { width } = useWindowDimensions();
@@ -298,7 +299,7 @@ export function WorkspaceNativeTabs(props: {
       (deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&
-          !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
+          !workspaceUsesColumns(selectedTab, workspace.settingsOpen, hostedChat))) &&
       !props.hidden &&
       !props.tabsInSidebarColumn &&
       !hiddenWithSidebar ? (

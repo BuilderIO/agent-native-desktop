@@ -7,6 +7,7 @@ import {
   useActiveAgentNativeThread,
 } from "./chatBackend";
 import { failedRunMessage, isRunning, localFeedEntry, threadToFeed, userTexts } from "./feed";
+import { followHostedApp, hostedMessage } from "./hostedAppPane";
 import {
   getSharedChat,
   patchSharedChat,
@@ -50,7 +51,11 @@ export function useAgentNativeChat() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the chat client's thread store, which lives outside React
   useEffect(() => {
     if (!client) return undefined;
-    const update = () => setThread(client.getThread(threadId));
+    const update = () => {
+      const next = client.getThread(threadId);
+      if (next) followHostedApp(next);
+      setThread(next);
+    };
     update();
     return client.subscribe(update);
   }, [client, threadId]);
@@ -127,7 +132,11 @@ export function useAgentNativeChat() {
       try {
         const active = chatClient();
         await active.loadThread(threadId);
-        await active.sendMessage({ threadId, text, options: {} });
+        await active.sendMessage({
+          threadId,
+          text: await hostedMessage(threadId, text),
+          options: {},
+        });
       } catch (cause) {
         handleFailure(cause);
       }

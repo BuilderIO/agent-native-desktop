@@ -1,6 +1,8 @@
 import type { AgentThreadState } from "@agent-native/agentkit";
 import type { MessageId, ThreadId } from "@t3tools/contracts";
 
+import { hostedMessageText } from "./hostedAppPane";
+
 import type { ThreadFeedEntry } from "../../lib/threadActivity";
 
 const iso = (value: string | undefined) => {
@@ -48,7 +50,11 @@ export function failedRunMessage(thread: AgentThreadState): string | null {
 export function userTexts(thread: AgentThreadState): string[] {
   return thread.messages.flatMap((message) =>
     message.role === "user"
-      ? [message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")]
+      ? [
+          hostedMessageText(
+            message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+          ),
+        ]
       : [],
   );
 }
@@ -62,9 +68,10 @@ export function threadToFeed(thread: AgentThreadState, threadId: string): Thread
   const entries: ThreadFeedEntry[] = [];
   thread.messages.forEach((message, index) => {
     if (message.role !== "user" && message.role !== "assistant") return;
-    const text = message.parts
+    const rawText = message.parts
       .flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
       .join("\n");
+    const text = message.role === "user" ? hostedMessageText(rawText) : rawText;
     if (text.trim().length === 0) return;
     const createdAt = iso(message.createdAt);
     entries.push({
