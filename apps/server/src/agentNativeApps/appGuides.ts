@@ -9,21 +9,21 @@ const guides = {
     text: `mail: list-mail-for-chat {folder:"inbox"} newest first;no split. navigate {threadId};search /search/<q>.
 Reply: app_open {navigate:{threadId},click:"Reply",type:body}; draft in pane, unsent; chat one line.
 manage-gmail-draft {operation:create|update|delete,id,accountEmail,to,cc,bcc,subject,bodyText,threadId,inReplyToRfc822Id,references}.
-send-gmail-message only if asked;app approval required. Keep draft open if denied.`,
+Send only if asked+approved;denial keeps draft open.`,
     tools: ["list-mail-for-chat", "manage-gmail-draft", "navigate", "view-screen"],
   },
   calendar: {
-    text: `calendar: navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery}; month=/month/YYYY/MM. truncated → list-events {from,to}. New: create-event {title,startAt,endAt} own cal. manage-event {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
+    text: `calendar: navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery};month=/month/YYYY/MM. truncated → list-events {from,to}. create-event {title,startAt,endAt} own cal. manage-event {operation:"update",eventId,...changes,sendUpdates:"none"}: same id;edit both times.
 `,
     tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
   },
   analytics: {
-    text: `analytics: search-workspace {text};get-project {projectId}. Build/edit queries and charts in its notebooks (app_tools), never html_render/chat charts.`,
+    text: `analytics: search-workspace {text};get-project {projectId}. Queries/charts:edit notebook via app_tools,never html_render/chat.`,
     tools: ["search-workspace", "get-project", "navigate", "view-screen"],
   },
   tasks: {
-    text: `tasks: todo/plate:/my-issues;inbox:/inbox;reviews:/reviews. No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}. Ids? list-workspace-data {} once;no guesses/other assignees.
-update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it: last id. Show: navigate else /issue/<id>.
+    text: `tasks: todo:/my-issues;inbox:/inbox;reviews:/reviews. New: create-issue {teamId,title,assigneeId:currentMemberId}. Ids: list-workspace-data {};no guesses/other assignees.
+update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it:last id. Show:navigate else /issue/<id>.
 `,
     tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
   },
@@ -56,12 +56,18 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Keep this/that/here in the visible app; keep unsent composers through follow-ups and denied sends. App inventory: call agent_native_apps; list every app, including disconnected, in chat. Never open Automations. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Shared concepts:visible app;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
-      "Others: agent_native_app_open reads; create decks/designs/posts in-app. Show read/search results in the app.",
+      `Others: agent_native_app_open reads;create decks/designs/posts in-app. Deck>X:read deck;app_tools {app:"social",query:"create draft"};create/open unsent Social draft;not deck/chat.`,
     );
+  if (apps.some(({ app }) => app === "meeting-notes"))
+    sections.push(
+      "meeting-notes:todos/follow-ups:list-meeting-action-items;open /action-items. Folder:list-meeting-lists;get-meeting-list {id};/list/<id>.",
+    );
+  if (apps.some(({ app }) => app === "crm"))
+    sections.push("crm:my tasks/to-dos:list-tasks;/tasks.");
   const identities: string[] = [];
   for (const { app, context } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;

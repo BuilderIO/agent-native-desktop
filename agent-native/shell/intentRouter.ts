@@ -7,6 +7,9 @@ export type IntentAppId =
   | "slides"
   | "meeting-notes"
   | "content"
+  | "crm"
+  | "clips"
+  | "automations"
   | "voice";
 
 export interface AppIntent {
@@ -36,6 +39,8 @@ export function isAppsListRequest(message: string): boolean {
 
 const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const voiceAppName =
+  /\bvoice\b(?! (?:notes?|memos?|recordings?)\b)|\b(?:open|in|using|switch to) dictation\b/;
 
 function calendarDate(text: string, now: Date): Date | null {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
@@ -78,6 +83,9 @@ export function keepsWorkspaceAppContext(message: string, currentApp?: string | 
     ["meeting-notes", /\bmeeting notes\b/],
     ["social", /\bsocial\b/],
     ["crm", /\bcrm\b/],
+    ["clips", /\bclips\b/],
+    ["voice", voiceAppName],
+    ["automations", /\bautomations\b/],
     ["content", /\b(?:docs|notion)\b/],
     ["slides", /\b(?:decks|slides)\b/],
     ["tasks", /\b(?:in|using|switch to|go to|open) tasks\b/],
@@ -95,6 +103,8 @@ export function keepsWorkspaceAppContext(message: string, currentApp?: string | 
     analytics: /\b(?:projects?|notebooks?|queries|charts?|data|tables?)\b/,
     "meeting-notes": /\b(?:meetings?|action items?|to-?dos?|follow[ -]?ups?|folders?|lists?)\b/,
     tasks: /\b(?:tasks?|issues?|projects?|inbox)\b/,
+    clips: /\b(?:meetings?|dictat\w*|voice notes?|audio notes?)\b/,
+    voice: /\b(?:dictat\w*|voice|audio|history|dictionary)\b/,
   };
   if (currentApp && concepts[currentApp]?.test(text)) return true;
   if (
@@ -150,12 +160,11 @@ export function classifyAppIntent(
   if (!text || text.startsWith("/") || /```|https?:\/\//.test(text)) return null;
   if (/\b(?:don't|do not|never) (?:open|show|switch|navigate)\b/.test(text)) return null;
   if (
-    /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|api|component|function|algorithm|task scheduler)\b/.test(
+    /\b(?:code|typescript|javascript|python|sql|rust|regex|unit tests?|api|component|function|algorithm|parser|task scheduler)\b/.test(
       text,
     )
   )
     return null;
-  if (keepsWorkspaceAppContext(text, currentApp)) return null;
   const intent = (appId: IntentAppId, view: string, deepLink: string, firm?: true): AppIntent => ({
     appId,
     view,
@@ -163,8 +172,44 @@ export function classifyAppIntent(
     ...(firm ? { firm } : {}),
   });
 
-  if (/\b(?:voice|audio) (?:notes?|memos?|recordings?)\b|\bdictations?\b/.test(text))
-    return intent("voice", "history", "/history", true);
+  const keepsContext = keepsWorkspaceAppContext(text, currentApp);
+  const opensView =
+    !/\b(?:add|create|delete|rename|mark|complete|edit|update|turn|make|write|draft)\b/.test(text);
+  const taskList =
+    /\b(?:my tasks|task list|to-?dos?|to do list|need to do|have to get done)\b/.test(text);
+  if (opensView && taskList && ((currentApp === "crm" && keepsContext) || /\bcrm\b/.test(text)))
+    return intent("crm", "tasks", "/tasks", true);
+  const dictations =
+    /\b(?:voice|audio) (?:notes?|memos?|recordings?)\b|\bdictations?\b|\bwhat i dictated\b/.test(
+      text,
+    );
+  if (
+    opensView &&
+    (dictations || /\b(?:open|show) voice(?: history)?\b/.test(text)) &&
+    (!keepsContext || currentApp === "clips" || currentApp === "voice")
+  ) {
+    const voice = voiceAppName.test(text) || (currentApp === "voice" && keepsContext);
+    return voice
+      ? intent("voice", "history", "/history", true)
+      : intent("clips", "dictate", "/dictate", true);
+  }
+  if (
+    opensView &&
+    /\b(?:past meetings?|what meetings did i have)\b/.test(text) &&
+    !/\b(?:calendar|calender|meeting notes)\b/.test(text) &&
+    (!keepsContext || currentApp === "clips")
+  )
+    return intent("clips", "past-meetings", "/meetings?tab=past", true);
+  if (
+    opensView &&
+    /\b(?:action items?|to-?dos?|follow[ -]?ups? i owe)\b/.test(text) &&
+    ((currentApp === "meeting-notes" && keepsContext) ||
+      /\b(?:meeting notes|from meetings)\b/.test(text))
+  )
+    return intent("meeting-notes", "action-items", "/action-items", true);
+  if (/^(?:(?:open|show|list)(?: me)? )?(?:(?:my|the|our) )?automations[?.!]*$/.test(text))
+    return intent("automations", "overview", "/overview", true);
+  if (keepsContext) return null;
   if (
     /^dictionary\b/.test(text) ||
     /\b(?:add|remove|new|my|custom|personal|private|open|show)\b[\w\s-]{0,30}\bdictionary\b/.test(

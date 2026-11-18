@@ -216,6 +216,12 @@ export function searchResultView(
   }
   if (app === "meeting-notes" && tool === "list-meeting-action-items")
     return { path: "/action-items" };
+  if (app === "meeting-notes" && tool === "get-meeting-list" && text(args.id))
+    return { path: `/list/${encodeURIComponent(String(args.id))}` };
+  if (app === "clips" && tool === "list-meetings" && args.view === "past")
+    return { path: "/meetings?tab=past" };
+  if (app === "clips" && tool === "list-dictations") return { path: "/dictate" };
+  if (app === "crm" && tool === "list-tasks") return { path: "/tasks" };
   if (
     app === "brain" &&
     ["get-indexing-overview", "get-indexing-status", "list-indexing-connector-details"].includes(
