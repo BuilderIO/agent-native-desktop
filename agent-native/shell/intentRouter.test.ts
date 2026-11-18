@@ -123,6 +123,9 @@ describe("classifyAppIntent", () => {
     ["filter for Sarah Jones", "mail", "/search/sarah%20jones"],
     ["filter for GitHub", "calendar", null],
     ["what should I cook tomorrow?", "calendar", null],
+    ["draft a reply to this email saying thanks, I'll look tomorrow", "mail", null],
+    ["reply to it: sounds good", "mail", null],
+    ["draft a reply to Sarah", "mail", "/home?folder=drafts"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
   });

@@ -104,6 +104,14 @@ export function classifyAppIntent(
     )
   ) {
     const viewText = text.replace(/\b(?:don't|do not|never)\b[^.!?;—]*/g, "");
+    // "this email" is the one the open Mail pane shows; moving the pane would lose it.
+    if (
+      currentApp === "mail" &&
+      /\b(?:this|that) (?:e-?mail|message|thread|mail|conversation|one)\b|\breply to (?:it|this|that)\b/.test(
+        viewText,
+      )
+    )
+      return null;
     if (/\b(?:draft|drafts|reply)\b/.test(viewText))
       return intent("mail", "drafts", "/home?folder=drafts");
     if (/\b(?:compose|write|new|send)\b/.test(viewText))
