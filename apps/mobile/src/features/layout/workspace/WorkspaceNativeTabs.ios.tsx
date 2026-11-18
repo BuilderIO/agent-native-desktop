@@ -13,7 +13,6 @@ import {
   type SetStateAction,
 } from "react";
 import { View, useWindowDimensions, type NativeSyntheticEvent } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -44,7 +43,6 @@ import { AgentNativeBottomRow } from "../../bottom-row/AgentNativeBottomRow";
 import { setAppSurfaceVisible } from "../../workspace-apps/appViewSurface";
 import { useChatBackend } from "../../agent-native-chat/chatBackend";
 import { useBottomRowEnabled } from "../../bottom-row/bottomRow";
-import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -177,7 +175,6 @@ export function WorkspaceNativeTabs(props: {
   const selectedTab = workspace.state.selectedTab;
   // The pencil starts a server chat; Agent Native has its own New chat control.
   const bottomRow = useBottomRowEnabled();
-  const insets = useSafeAreaInsets();
   const appVisible = hostedChat && selectedTab === "threads" && !workspace.settingsOpen;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- this host stays live while inactive native tabs freeze, so it owns hosted-page visibility
   useLayoutEffect(() => setAppSurfaceVisible(appVisible), [appVisible]);
@@ -215,18 +212,6 @@ export function WorkspaceNativeTabs(props: {
   const request = { selectedScreenKey, baseProvenance: provenance };
   return (
     <View style={{ flex: 1 }}>
-      {bottomRow && !props.hidden ? (
-        <View
-          testID="workspace-shell-header"
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel="Agent-Native, workspace"
-          className="flex-row items-center bg-screen px-4"
-          style={{ paddingTop: insets.top, height: insets.top + 44, zIndex: 20 }}
-        >
-          <CompactBrandTitle accessibilityLabel="Agent-Native, workspace" fit />
-        </View>
-      ) : null}
       <View style={{ flex: 1 }}>
         <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
           <Tabs.Host
