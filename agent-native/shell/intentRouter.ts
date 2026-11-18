@@ -14,6 +14,7 @@ export interface AppIntent {
   readonly view: string;
   /** App-relative path; resolve against the catalog entry, never a hard-coded host. */
   readonly deepLink: string;
+  readonly search?: string;
   /** A deterministic match the hosted route must not override (it picks Design for "design review"). */
   readonly firm?: boolean;
 }
@@ -66,6 +67,48 @@ function calendarDate(text: string, now: Date): Date | null {
   return date;
 }
 
+/** Follow-ups whose objects belong to the app already visible beside the chat. */
+export function keepsWorkspaceAppContext(message: string, currentApp?: string | null): boolean {
+  const text = message.trim().toLowerCase().replace(/\s+/g, " ");
+  if (text.length > 4000 || /https?:\/\/|```/.test(text)) return false;
+  if (
+    /\b(?:open|switch to|go to)\b.*\b(?:mail|calendar|tasks|docs|social|crm|meeting notes)\b/.test(
+      text,
+    )
+  )
+    return false;
+  if (currentApp === "tasks")
+    return /\b(?:task|issue)\b.*\b(?:called|named|title)\b|\b(?:rename|retitle) (?:it|this|that)\b/.test(
+      text,
+    );
+  if (currentApp === "mail")
+    return (
+      /\breply\b|\bwrite back\b/.test(text) &&
+      !/\b(?:social|post|comment|question|prompt)\b/.test(text)
+    );
+  if (currentApp === "content")
+    return (
+      /\b(?:write up|create|new|draft)\b/.test(text) &&
+      /\b(?:doc|document|page|launch plan)\b/.test(text) &&
+      !/\b(?:email|mail|calendar|deck|slide)\b/.test(text)
+    );
+  if (currentApp === "meeting-notes")
+    return (
+      /\b(?:last|latest|recent|previous)(?: few)? meetings?\b/.test(text) &&
+      !/\b(?:calendar|schedule|agenda)\b/.test(text)
+    );
+  if (currentApp === "crm")
+    return (
+      /\b(?:show|open|find|list|my)\b.*\blists\b/.test(text) &&
+      !/\b(?:task|todo|to-do|mail)\b/.test(text)
+    );
+  if (currentApp === "social")
+    return (
+      /\bdrafts?\b/.test(text) && !/\b(?:email|mail|gmail|reply|inbox|doc|document)\b/.test(text)
+    );
+  return false;
+}
+
 /** Bounded local routing; context is used only for explicit, short navigation follow-ups. */
 export function classifyAppIntent(
   message: string,
@@ -86,6 +129,7 @@ export function classifyAppIntent(
     )
   )
     return null;
+  if (keepsWorkspaceAppContext(text, currentApp)) return null;
   const intent = (appId: IntentAppId, view: string, deepLink: string, firm?: true): AppIntent => ({
     appId,
     view,
@@ -102,6 +146,13 @@ export function classifyAppIntent(
     )
   )
     return intent("voice", "dictionary", "/dictionary", true);
+
+  const noteQuery =
+    text.match(/\bsearch (?:my |the |our )?notes for (.+?)[?.!]*$/)?.[1] ??
+    text.match(/\bfind (.+?) in (?:my |the |our )?notes[?.!]*$/)?.[1] ??
+    text.match(/\bnotes mentioning (.+?)[?.!]*$/)?.[1];
+  if (noteQuery)
+    return intent("meeting-notes", "search", `/search?q=${encodeURIComponent(noteQuery)}`, true);
 
   const mailFilter = currentApp === "mail" ? text.match(/^filter for (.+?)[?.!]*$/)?.[1] : null;
   if (mailFilter) return intent("mail", "search", `/search/${encodeURIComponent(mailFilter)}`);
@@ -147,8 +198,16 @@ export function classifyAppIntent(
         text,
       ) ||
       /\bpages? about\b|\bnotion (?:pages?|specs?|docs?)\b|\b(?:from|in) notion\b/.test(text))
-  )
-    return intent("content", "home", "/home");
+  ) {
+    const search =
+      text.match(/\bsearch (?:my |the |our )?(?:docs?|documents?|pages?) for (.+?)[?.!]*$/)?.[1] ??
+      text.match(/\bfind (.+?) docs?[?.!]*$/)?.[1] ??
+      text.match(/\bpages? about (.+?)[?.!]*$/)?.[1];
+    return {
+      ...intent("content", search ? "search" : "home", "/home"),
+      ...(search ? { search } : {}),
+    };
+  }
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||

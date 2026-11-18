@@ -16,11 +16,27 @@ const text = (value: unknown): string | undefined =>
 
 /** The object a write returned: `structured.id`, else the "Title (id) is ready." receipt. */
 export function writeResultId(structured: unknown, receipt: string): string | undefined {
-  const fromStructured =
-    typeof structured === "object" && structured !== null && "id" in structured
-      ? text(structured.id)
-      : undefined;
-  return fromStructured ?? receipt.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
+  let data = structured;
+  if (data === undefined) {
+    try {
+      data = JSON.parse(receipt.split("\n")[0]!);
+    } catch {
+      /* Receipts may be plain text. */
+    }
+  }
+  if (typeof data === "object" && data !== null) {
+    const record = data as Record<string, unknown>;
+    const direct = text(record.id);
+    if (direct) return direct;
+    for (const key of ["draft", "page", "event", "issue", "deck", "document"]) {
+      const object = record[key];
+      if (typeof object === "object" && object !== null && "id" in object) {
+        const id = text(object.id);
+        if (id) return id;
+      }
+    }
+  }
+  return receipt.match(/^[^\n]* \(([^()\s]+)\) is ready\./)?.[1];
 }
 
 /**
@@ -114,10 +130,28 @@ export function navigateArgsForWrite(input: {
   if (app === "mail") {
     if (tool === "manage-gmail-draft") {
       const threadId = text(args.threadId);
-      return threadId === undefined ? { view: "drafts" } : { threadId };
+      const accountEmail = text(args.accountEmail);
+      return {
+        ...(id ? { draftId: id } : { folder: "drafts" }),
+        ...(threadId ? { threadId } : {}),
+        ...(accountEmail ? { accountEmail } : {}),
+      };
     }
     if (tool === "send-gmail-message") return { view: "sent" };
     return undefined;
+  }
+  if (app === "slides" && input.navigateProperties?.includes("deckId")) {
+    const deckId = text(args.id) ?? id;
+    const cards = Array.isArray(args.cards) ? args.cards : undefined;
+    const last = cards?.at(-1);
+    const cardId =
+      text(args.cardId) ??
+      (typeof last === "object" && last !== null && "id" in last ? text(last.id) : undefined);
+    if (deckId)
+      return {
+        deckId,
+        ...(cardId && input.navigateProperties.includes("cardId") ? { cardId } : {}),
+      };
   }
   const subject = id ?? undefined;
   if (subject === undefined || input.navigateProperties === undefined) return undefined;
@@ -151,4 +185,21 @@ export function schemaPropertyNames(inputSchema: unknown): ReadonlyArray<string>
   return typeof properties === "object" && properties !== null
     ? Object.keys(properties)
     : undefined;
+}
+
+/** Search reads show the app's results, including its empty-results state. */
+export function searchResultView(
+  app: string,
+  tool: string,
+  args: Args,
+): { path?: string; search?: string } | undefined {
+  if (app === "meeting-notes" && tool === "list-meeting-notes" && text(args.search))
+    return { path: `/search?q=${encodeURIComponent(String(args.search))}` };
+  if (
+    app === "content" &&
+    (tool === "search-content-pages" || tool === "search-documents") &&
+    text(args.query)
+  )
+    return { search: String(args.query).slice(0, 1000) };
+  return undefined;
 }

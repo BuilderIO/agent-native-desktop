@@ -29,24 +29,7 @@ const APP_VIEW_HREF_PREFIX = formatComposerContextHref(
   "" as ComposerContextId,
 );
 
-let latest: WorkspaceAppView | null = null;
-
-/** Re-read what the open app shows. The page keeps the person's selection after they turn to the chat. */
-export function refreshAppView(): void {
-  void readWorkspaceAppView().then((view) => {
-    latest = view;
-  });
-}
-
-// Reading the page is asynchronous and a send must not wait on it, so the read happens when the
-// person moves into the composer and the send uses what that read found.
-if (typeof window !== "undefined") {
-  window.addEventListener("focusin", (event) => {
-    if (event.target instanceof Element && event.target.closest(".chat-composer-lane")) {
-      refreshAppView();
-    }
-  });
-}
+const deliveredPaneStates = new Map<string, string>();
 
 export interface AppViewContext {
   readonly record: UnknownContextRecord;
@@ -55,20 +38,28 @@ export interface AppViewContext {
 }
 
 /** Null unless an app is showing beside the chat and its last read still belongs to that app. */
-export function appViewContextForSend(
+export async function appViewContextForSend(
   prompt: string,
   openingView?: WorkspaceAppView | null,
-): AppViewContext | null {
+  scope = "composer",
+): Promise<AppViewContext | null> {
   if (effectiveWorkspaceAppMode() !== "panel") return null;
-  const current = openingView ?? peekWorkspaceAppView();
-  if (!current) return null;
-  // The selection comes from the last read of this same page; a pane the agent or a shortcut changed
-  // since then still reports its app and address, just without a selection.
-  const view =
-    latest?.appKey === current.appKey && latest.url === current.url
-      ? { ...current, selection: latest.selection }
-      : current;
-  refreshAppView();
+  const view = (await readWorkspaceAppView()) ?? openingView ?? peekWorkspaceAppView();
+  if (!view) return null;
+  const state = view.liveState;
+  const key = `${scope}:${view.appKey}`;
+  const fingerprint = JSON.stringify([view.url, view.selection, state, view.revision]);
+  const changed = state !== undefined && deliveredPaneStates.get(key) !== fingerprint;
+  if (state !== undefined) {
+    deliveredPaneStates.set(key, fingerprint);
+    if (deliveredPaneStates.size > 100)
+      deliveredPaneStates.delete(deliveredPaneStates.keys().next().value!);
+  }
+  const bytes = new TextEncoder().encode(state ?? "");
+  const compact =
+    bytes.length <= 6000
+      ? state
+      : new TextDecoder().decode(bytes.slice(0, 5900)) + "\n[pane state truncated]";
   // A restored failed send already carries its reference; a second one would duplicate the app.
   if (prompt.includes(APP_VIEW_HREF_PREFIX)) return null;
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
@@ -85,6 +76,11 @@ export function appViewContextForSend(
         title: view.title,
         selection: view.selection,
         note: APP_VIEW_NOTE,
+        ...(changed
+          ? {
+              livePaneState: `Live pane state at the time of this message (${new Date().toISOString()}):\n${compact}`,
+            }
+          : {}),
       },
     },
     reference: formatComposerContextReference({

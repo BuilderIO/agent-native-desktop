@@ -34,6 +34,12 @@ import {
   resolveWorkspaceAppPath,
   workspaceAppLocationMatches,
 } from "@t3tools/contracts";
+import {
+  revealWorkspaceAppObject,
+  searchWorkspaceAppContent,
+  workspaceAppObjectUrl,
+} from "./workspaceAppReveal";
+import { readWorkspaceAppLiveState } from "./workspaceAppLiveState";
 import { workspaceAppScreen, WORKSPACE_APP_SCREEN_LIMIT } from "./workspaceAppScreen";
 import {
   MAIL_PANE_FALLBACK,
@@ -801,8 +807,14 @@ export interface WorkspaceAppView {
   readonly title: string;
   /** Highlighted text, else the item the app marks as selected or current. Empty when neither exists. */
   readonly selection: string;
+  readonly liveState?: string;
+  readonly revision?: number;
 }
 
+const liveViewReads = new WeakMap<
+  HTMLElement,
+  { fingerprint: string; state: string | undefined }
+>();
 const VIEW_SELECTION_LIMIT = 2000;
 // Runs in the app page. Text the person highlighted wins; otherwise the row or item the app itself
 // marks as selected, which is how list-based apps (mail, tasks) show what the person is on.
@@ -841,8 +853,40 @@ export async function readWorkspaceAppView(): Promise<WorkspaceAppView | null> {
   const view = peekWorkspaceAppView();
   if (!view) return null;
   try {
-    const selection = await selectedGuest()?.executeJavaScript?.(VIEW_SELECTION_SCRIPT);
-    return { ...view, selection: typeof selection === "string" ? selection : "" };
+    const guest = selectedGuest();
+    if (!guest?.executeJavaScript || !selected) return view;
+    const entry = selected;
+    await workspaceAppCapabilitySettled(guest, 1500);
+    const state = await guest.executeJavaScript(`(async () => {
+      (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
+      const snapshot = () => (${workspaceAppScreen.toString()})(${JSON.stringify(entry.url)}, 6000);
+      await (${waitForWorkspaceAppScreen.toString()})(snapshot, undefined, 1500, ${TYPED_SETTLE_QUIET_MS});
+      const dom = snapshot();
+      return { url: dom.url, title: dom.title, selection: ${VIEW_SELECTION_SCRIPT}, liveState: dom.screen, revision: dom.revision };
+    })()`);
+    if (selected !== entry || peekWorkspaceAppView()?.url !== (state as WorkspaceAppView)?.url)
+      return null;
+    const current = state as WorkspaceAppView;
+    const fingerprint = JSON.stringify([
+      current.url,
+      current.selection,
+      current.liveState,
+      current.revision,
+    ]);
+    const previous = liveViewReads.get(guest);
+    const appState =
+      previous?.fingerprint === fingerprint
+        ? previous.state
+        : ((await guest.executeJavaScript(
+            `(${readWorkspaceAppLiveState.toString()})(${JSON.stringify(entry.url)})`,
+          )) as string | undefined);
+    liveViewReads.set(guest, { fingerprint, state: appState });
+    if (selected !== entry || peekWorkspaceAppView()?.url !== current.url) return null;
+    return {
+      ...view,
+      ...current,
+      liveState: [appState, current.liveState].filter(Boolean).join("\n"),
+    };
   } catch {
     // Mid-navigation the page cannot run the read; the app and address are still worth sending.
     return view;
@@ -1171,9 +1215,19 @@ export function routeWorkspaceAppIntent(message: string, environmentId: Environm
   const entry = workspaceAppEntries().find((app) => app.appId === intent.appId);
   if (!entry) return null;
   const url = resolveWorkspaceAppPath(entry.url, intent.deepLink);
-  void showWorkspaceAppBesideChat(entry, url).catch(() => {
-    reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
-  });
+  void showWorkspaceAppBesideChat(entry, url)
+    .then(async (shown) => {
+      if (shown && intent.search)
+        await readWorkspaceAppPane({
+          app: entry.appId,
+          baseUrl: entry.url,
+          search: intent.search,
+          show: true,
+        });
+    })
+    .catch(() => {
+      reportWorkspaceAppError(`Could not open ${entry.displayName}.`);
+    });
   return {
     appKey: shellAppKey(entry),
     appId: entry.appId,
@@ -1553,6 +1607,14 @@ export async function readWorkspaceAppPane(
         if (account) target.searchParams.set("account", account);
         if (!sameAppView(current.href, target.href)) refreshTarget = target.href;
       }
+      const currentUrl = guest.getURL?.() || entry.url;
+      const objectUrl = workspaceAppObjectUrl(
+        refreshTarget ?? currentUrl,
+        input.app,
+        input.revealId,
+        input.removedId,
+      );
+      if (objectUrl !== currentUrl) refreshTarget = objectUrl;
       await workspaceAppCapabilitySettled(guest, 4000);
       return (await guest.executeJavaScript(`(async () => {
         (${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)});
@@ -1561,6 +1623,7 @@ export async function readWorkspaceAppPane(
         ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
         await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS});
+        (${revealWorkspaceAppObject.toString()})();
         const current = snapshot();
         return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(current.busy || current.pendingRequests ? { note: ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} } : {}) };
       })()`)) as WorkspaceAppPaneResult;
@@ -1622,6 +1685,14 @@ export async function readWorkspaceAppPane(
         current = await snapshot();
       }
     }
+    if (input.revealId && input.app === "calendar") {
+      target = workspaceAppObjectUrl(
+        input.path === undefined ? current.url : target,
+        input.app,
+        input.revealId,
+      );
+      input = { ...input, path: target };
+    }
     const account = new URL(current.url).searchParams.get("account");
     if (input.path !== undefined && account && !new URL(target).searchParams.has("account")) {
       const scoped = new URL(target);
@@ -1645,6 +1716,14 @@ export async function readWorkspaceAppPane(
           redirectNote = `The app routed ${input.path} to ${current.url}.`;
         target = current.url;
       }
+    }
+    if (input.search !== undefined) {
+      const searched = await guest.executeJavaScript(
+        `(${searchWorkspaceAppContent.toString()})(${JSON.stringify(input.search)}, ${JSON.stringify(entry.url)})`,
+      );
+      if (!searched) return fail("navigation_failed", "The app could not open its search view.");
+      await settle(undefined, undefined, TYPED_SETTLE_QUIET_MS);
+      current = await snapshot();
     }
     let interactionNote: string | null = null;
     if (input.click !== undefined || input.type !== undefined) {
@@ -1721,6 +1800,10 @@ export async function readWorkspaceAppPane(
         "navigation_failed",
         "The requested page did not render in the visible pane. Retry opening it.",
       );
+    }
+    if (input.toolDone) {
+      await guest.executeJavaScript(`(${revealWorkspaceAppObject.toString()})()`);
+      current = await snapshot();
     }
     clearWorkspaceAppPaneError();
     const notes = [

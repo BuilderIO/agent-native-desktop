@@ -127,6 +127,11 @@ it("reads only the owner's primary calendar id and rendered timezone without app
   });
   await screen.rerender(<button id="calendar-agenda-toggle-invalid">Unknown</button>);
   expect(workspaceAppContext()).toEqual({});
+  await screen.rerender(<div data-time-zone-role="primary" data-time-zone-track="UTC" />);
+  expect(workspaceAppContext()).toEqual({ timeZone: "UTC" });
+  expect(workspaceAppScreen(location.origin, WORKSPACE_APP_SCREEN_LIMIT).screen).toContain(
+    "Display timezone: UTC",
+  );
   const hydrated = waitForWorkspaceAppContext(workspaceAppContext, 1000);
   await screen.rerender(
     <button id={`calendar-agenda-toggle-${encoded("user@example.com")}`}>Mine</button>,

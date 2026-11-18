@@ -825,7 +825,7 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     void routing?.settled.then((record) => markTurnRoute(routeThreadKey, record));
     const routedView = routing?.view ?? null;
-    const appView = appViewContextForSend(promptForSend, routedView);
+    const appView = await appViewContextForSend(promptForSend, routedView, routeThreadKey);
     const sendSnapshot = snapshotComposerSend({
       prompt: appView ? `${promptForSend}\n\n${appView.reference}` : promptForSend,
       images: composerImages,

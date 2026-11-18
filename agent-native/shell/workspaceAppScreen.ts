@@ -123,7 +123,10 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         !!cell.querySelector("time[datetime], [data-day], [data-date]"),
     );
   let loading = false;
-  const lines: string[] = [];
+  const timeZone = document
+    .querySelector('[data-time-zone-role="primary"][data-time-zone-track]')
+    ?.getAttribute("data-time-zone-track");
+  const lines: string[] = timeZone ? [`Display timezone: ${timeZone}`] : [];
   // Rendered below a scroller's fold: kept when there is room, dropped first when there is not.
   const offscreen = new Set<number>();
   const events: number[] = [];
@@ -215,7 +218,12 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       /^h[1-6]$/.test(role) ||
       ["button", "a", "tab", "dialog", "alert", "status"].includes(role)
     ) {
-      const text = clean(el.getAttribute("aria-label") ?? (el as HTMLElement).innerText);
+      const label = clean(el.getAttribute("aria-label"));
+      const visibleText = clean((el as HTMLElement).innerText);
+      const text =
+        label && visibleText && label !== visibleText
+          ? `${label}: ${visibleText}`
+          : label || visibleText;
       if (["status", "alert"].includes(role) && /^(loading|connecting)\b/i.test(text))
         loading = true;
       const day = ["button", "a"].includes(role) ? dayTag(el, text) : null;
@@ -278,6 +286,9 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         !article.querySelector("[data-thread-message-focus]"),
     ),
     contentKey: eventLines.length ? eventLines.join("\n") : text,
+    revision:
+      (window as Window & { __agentNativePaneRequests?: { revision?: number } })
+        .__agentNativePaneRequests?.revision ?? 0,
     pendingRequests:
       (window as Window & { __agentNativePaneRequests?: { pending: number } })
         .__agentNativePaneRequests?.pending ?? 0,

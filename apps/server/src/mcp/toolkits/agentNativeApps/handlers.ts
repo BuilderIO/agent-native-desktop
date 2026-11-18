@@ -16,6 +16,7 @@ import {
   PANE_TAB_TOOLS,
   readFollowPath,
   schemaPropertyNames,
+  searchResultView,
   writeRemovesObject,
   writeResultId,
   writeResultPath,
@@ -144,6 +145,8 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   type?: string,
   toolDone?: string,
   mode: "show" | "read" = "show",
+  search?: string,
+  revealId?: string,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
@@ -162,6 +165,8 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
         ...(path === undefined ? {} : { path }),
         ...(click === undefined ? {} : { click }),
         ...(type === undefined ? {} : { type }),
+        ...(search === undefined ? {} : { search }),
+        ...(revealId === undefined ? {} : { revealId }),
       },
     })
     .pipe(
@@ -183,6 +188,7 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
   tool: string,
   args: unknown,
   navigated = false,
+  revealId?: string,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   if (!invocation.thread) return;
@@ -209,6 +215,14 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
       app: entry.app,
       baseUrl: entry.url,
       toolDone: tool,
+      ...(revealId === undefined ? {} : { revealId }),
+      ...(writeRemovesObject(tool, (args ?? {}) as Record<string, unknown>) &&
+      typeof args === "object" &&
+      args !== null &&
+      "eventId" in args &&
+      typeof args.eventId === "string"
+        ? { removedId: args.eventId }
+        : {}),
       ...(refreshPath ? { refreshPath } : {}),
     },
     updateCurrentTab: false,
@@ -245,7 +259,7 @@ const followRead = Effect.fn("AgentNativeAppsToolkit.followRead")(function* (
   return pane !== undefined && !("status" in pane) && pane.unchanged === true ? undefined : pane;
 });
 
-/** Whether the pane is on the page a path names; query and hash details are the app's own. */
+/** Object selection in the query is part of the requested view. */
 const paneOnPage = (
   entry: AgentNativeApps.AgentNativeAppEntry,
   path: string,
@@ -253,8 +267,7 @@ const paneOnPage = (
 ): boolean => {
   if ("status" in pane) return false;
   try {
-    const strip = (value: string) => new URL(value).pathname.replace(/\/$/, "");
-    return strip(resolveWorkspaceAppPath(entry.url, path)) === strip(pane.url);
+    return workspaceAppLocationMatches(resolveWorkspaceAppPath(entry.url, path), pane.url);
   } catch {
     return true;
   }
@@ -812,7 +825,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
           text: `Not called yet. Read ${tool}'s description and input schema below, follow them, then call it again.\n\n${definition.description ?? ""}`,
           structured: { tool, inputSchema: definition.inputSchema ?? null },
         };
-      if (PANE_TAB_TOOLS.has(tool)) yield* claimPaneTab(state.entry, false);
+      if (PANE_TAB_TOOLS.has(tool) || tool === "manage-gmail-draft")
+        yield* claimPaneTab(state.entry, tool === "manage-gmail-draft");
       const caller = state.caller;
       const call = state.apps.call(state.entry, state.connection, tool, args ?? {}, caller).pipe(
         Effect.catchTags({
@@ -894,6 +908,13 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 ? undefined
                 : writeResultPath(result.text, state.entry.url)
             : undefined;
+        const draftPath =
+          state.entry.app === "mail" &&
+          tool === "manage-gmail-draft" &&
+          id &&
+          !writeRemovesObject(tool, args ?? {})
+            ? `/home?draftId=${encodeURIComponent(id)}&compose=1${typeof args?.accountEmail === "string" ? `&account=${encodeURIComponent(args.accountEmail)}` : ""}`
+            : undefined;
         const showResult = Effect.gen(function* () {
           if (tool === "navigate" && show === undefined) {
             const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
@@ -904,6 +925,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               ? refreshed
               : yield* openInPane(state.entry, path);
           }
+          if (isWrite && writeRemovesObject(tool, args ?? {}))
+            return yield* notifyAppToolDone(state.entry, tool, args, true);
           // Every write shows its result: move the pane to the object it made, with no reload.
           if (isWrite) {
             // Mail and Calendar spell out their arguments; other apps are matched to their navigate schema.
@@ -934,9 +957,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 ? undefined
                 : yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false);
             if (moved?.navigated) {
-              const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+              const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true, id);
               // An app's navigate can report success while its pane stays on another page.
               if (refreshed === undefined) return refreshed;
+              if (
+                draftPath &&
+                !("status" in refreshed) &&
+                new URL(refreshed.url).searchParams.get("draftId") === id
+              )
+                return refreshed;
               const page =
                 moved.path !== undefined && !paneShows(state.entry, moved.path, refreshed)
                   ? moved.path
@@ -946,16 +975,30 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               return page === undefined ? refreshed : yield* openInPane(state.entry, page);
             }
           }
-          // No navigate fits: the receipt's own in-app link is the object the write made; show is the fallback.
+          if (draftPath)
+            return yield* openInPane(state.entry, draftPath, undefined, undefined, tool);
+          // A show on the receipt's page can refine its child selection.
           const linked =
             isWrite &&
             !EXPLICIT_NAVIGATE_APPS.has(state.entry.app) &&
             !writeRemovesObject(tool, args ?? {})
               ? writeResultPath(result.text, state.entry.url)
               : undefined;
-          if (linked !== undefined)
-            return yield* openInPane(state.entry, linked, undefined, undefined, tool);
-          if (show === undefined) return yield* notifyAppToolDone(state.entry, tool, args);
+          if (linked !== undefined) {
+            const requested =
+              show !== undefined && (!show.includes("{id}") || id)
+                ? show.replaceAll("{id}", encodeURIComponent(id ?? ""))
+                : undefined;
+            const path =
+              requested !== undefined &&
+              new URL(resolveWorkspaceAppPath(state.entry.url, requested)).pathname ===
+                new URL(resolveWorkspaceAppPath(state.entry.url, linked)).pathname
+                ? requested
+                : linked;
+            return yield* openInPane(state.entry, path, undefined, undefined, tool);
+          }
+          if (show === undefined)
+            return yield* notifyAppToolDone(state.entry, tool, args, false, id);
           if (show.includes("{id}") && !id)
             return {
               app: state.entry.app,
@@ -970,6 +1013,9 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             undefined,
             undefined,
             isWrite ? tool : undefined,
+            "show",
+            undefined,
+            isWrite ? id : undefined,
           );
         });
         pane = yield* showResult.pipe(
@@ -984,7 +1030,18 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         if (pane && !("status" in pane) && pane.context !== undefined)
           yield* state.apps.rememberPaneContext(state.entry, pane.context);
       } else if (!result.isError) {
-        const follow = readFollowPath(tool, result.text, state.entry.url);
+        const search = searchResultView(state.entry.app, tool, args ?? {});
+        if (search)
+          pane = yield* openInPane(
+            state.entry,
+            search.path,
+            undefined,
+            undefined,
+            undefined,
+            "read",
+            search.search,
+          ).pipe(Effect.orElseSucceed(() => undefined));
+        const follow = search ? undefined : readFollowPath(tool, result.text, state.entry.url);
         if (follow !== undefined) pane = yield* followRead(state.entry, follow.path);
       }
       const paneFinished = yield* Clock.currentTimeMillis;

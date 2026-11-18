@@ -3,9 +3,16 @@ import type { workspaceAppScreen } from "./workspaceAppScreen";
 
 // Serialized into the guest so cached route content cannot outrun its fresh read.
 export function trackWorkspaceAppRequests(baseUrl: string) {
-  const guest = window as Window & { __agentNativePaneRequests?: { pending: number } };
+  const guest = window as Window & {
+    __agentNativePaneRequests?: { pending: number; revision: number };
+  };
   if (guest.__agentNativePaneRequests) return;
-  const requests = { pending: 0 };
+  const requests = { pending: 0, revision: 0 };
+  const changed = () => {
+    requests.revision++;
+  };
+  for (const event of ["input", "change", "popstate", "agent-native:tool-done"])
+    window.addEventListener(event, changed, true);
   guest.__agentNativePaneRequests = requests;
   const originalFetch = window.fetch.bind(window);
   const base = new URL(baseUrl);
@@ -39,7 +46,7 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
 // loading markers show, and the DOM then stays quiet briefly; the deadline returns what is there.
 // Typed text waits longer: search boxes debounce before their first request.
 export function waitForWorkspaceAppScreen(
-  snapshot: () => ReturnType<typeof workspaceAppScreen>,
+  snapshot: () => Pick<ReturnType<typeof workspaceAppScreen>, "screen" | "contentKey" | "busy">,
   previousContent?: string,
   timeoutMs = 2500,
   quietMs = 150,
