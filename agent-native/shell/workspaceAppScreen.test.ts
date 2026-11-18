@@ -7,7 +7,7 @@ function pane(status: string, title: string, activity: string, hidden = false, l
     innerText = "";
     childNodes: unknown[] = [];
     attributes: Record<string, string> = {};
-    closest() {
+    closest(_selector?: string): Element | null {
       return null;
     }
     matches() {
@@ -15,6 +15,9 @@ function pane(status: string, title: string, activity: string, hidden = false, l
     }
     querySelectorAll() {
       return [];
+    }
+    querySelector() {
+      return null;
     }
     getAttribute(name: string) {
       return this.attributes[name] ?? null;
@@ -62,6 +65,7 @@ function pane(status: string, title: string, activity: string, hidden = false, l
     querySelector: () => null,
     querySelectorAll: () => [],
   });
+  return { Element, body };
 }
 
 it.each([
@@ -105,6 +109,45 @@ it.each([
       if (!pending) {
         expect(snapshot.screen).toContain("title" in expected ? title : status);
       }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it.each([true, false])(
+  "reads all-day events while their pane fades in (transition: %s)",
+  (transition) => {
+    const { Element, body } = pane("", "", "");
+    class Fade {
+      getKeyframes() {
+        return [{ opacity: 0 }, { opacity: 1 }];
+      }
+    }
+    const wrapper = new Element();
+    Object.defineProperty(wrapper, "getAnimations", {
+      value: () => (transition ? [{ playState: "running", effect: new Fade() }] : []),
+    });
+    const event = new Element();
+    event.tagName = "BUTTON";
+    event.innerText = "QA PTO fixture B";
+    event.attributes = { "data-event-id": "pto", "data-day": "2026-11-19", "data-all-day": "true" };
+    event.closest = (selector?: string) => (selector?.startsWith("[data-day]") ? event : null);
+    wrapper.childNodes = [event];
+    body.childNodes = [wrapper];
+    vi.stubGlobal("KeyframeEffect", Fade);
+    vi.stubGlobal("getComputedStyle", (el: unknown) => ({
+      display: "block",
+      visibility: "visible",
+      opacity: el === wrapper ? "0" : "1",
+    }));
+    try {
+      const result = workspaceAppScreen("https://example.invalid/calendar", 8000);
+      if (transition) {
+        expect(result.screen).toContain("[2026-11-19]");
+        expect(result.screen).toContain("All-day: QA PTO fixture B");
+        expect(result.contentKey).toContain("QA PTO fixture B");
+      } else expect(result.screen).not.toContain("QA PTO fixture B");
     } finally {
       vi.unstubAllGlobals();
     }

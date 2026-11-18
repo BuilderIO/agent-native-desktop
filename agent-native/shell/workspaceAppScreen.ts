@@ -16,7 +16,19 @@ export function workspaceAppScreen(
       return 0;
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
+    if (style.display === "none" || style.visibility === "hidden") return 0;
+    // Occluded Electron panes can pause a fade at zero after the content is ready.
+    if (
+      style.opacity === "0" &&
+      !el
+        .getAnimations?.()
+        .some(
+          (animation) =>
+            animation.playState === "running" &&
+            animation.effect instanceof KeyframeEffect &&
+            Number(animation.effect.getKeyframes().at(-1)?.opacity) > 0,
+        )
+    )
       return 0;
     // Positioned app roots can paint their children without giving body a layout height.
     if (el === document.body || style.display === "contents") return 1;
@@ -193,7 +205,8 @@ export function workspaceAppScreen(
         950,
       );
       const day = dayTag(el, text);
-      const line = `${prefix(day)}: ${text}${href}`;
+      const allDay = event && el.getAttribute("data-all-day") === "true";
+      const line = `${prefix(day)}: ${allDay ? "All-day: " : ""}${text}${href}`;
       // A multi-day event repeats its chip in every day it covers; read it once as a range.
       const key = event && day ? el.getAttribute("data-event-id")! : "";
       const span = spans.get(key);
@@ -327,6 +340,7 @@ export function workspaceAppScreen(
         .__agentNativePaneRequests?.pending ?? 0,
     busy:
       loading ||
+      !!document.querySelector('.calendar-shell[data-initialized="false"]') ||
       // Skeletons and spinners stand in for rows that have not arrived yet.
       [
         ...document.querySelectorAll(

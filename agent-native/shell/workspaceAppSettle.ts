@@ -126,6 +126,7 @@ export function waitForWorkspaceAppScreen(
       attributes: true,
       attributeFilter: [
         "aria-busy",
+        "data-initialized",
         "aria-hidden",
         "hidden",
         "aria-selected",
