@@ -143,8 +143,11 @@ describe("firm keyword routes", () => {
   it.each([
     ["open my design review notes", "design", "meeting-notes"],
     ["search my notes for pricing", "content-2", "meeting-notes"],
-    ["pull up my voice notes", "clips", "voice"],
+    ["pull up my voice notes", "voice", "clips"],
     ["dictionary add Kubernetes", "content-2", "voice"],
+    ["what meetings did i have", "calendar", "clips"],
+    ["show what i dictated", "voice", "clips"],
+    ["show my automations", "analytics", "automations"],
   ])("%s outranks the hosted pick %s", async (message, hosted, app) => {
     const { open, promise } = run(
       { status: "ok", app: hosted },
@@ -204,6 +207,9 @@ describe("follow-up context", () => {
     expect(open).not.toHaveBeenCalled();
   });
   it.each([
+    ["open Voice history", "clips", "voice"],
+    ["open Clips dictations", "voice", "clips"],
+    ["open Tasks", "crm", "tasks"],
     ["open my mail inbox", "social", "mail"],
     ["my tasks", "mail", "tasks"],
     ["the schedule", "crm", "calendar"],

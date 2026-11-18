@@ -136,6 +136,8 @@ describe("what a write shows", () => {
       searchResultView("content", "get-content-page", { query: "onboarding" }),
     ).toBeUndefined();
     expect(searchResultView("meeting-notes", "list-meeting-notes", {})).toBeUndefined();
+    expect(searchResultView("meeting-notes", "get-meeting-list", {})).toBeUndefined();
+    expect(searchResultView("crm", "get-meeting-list", { id: "folder-one" })).toBeUndefined();
   });
 
   it.each([
@@ -148,6 +150,10 @@ describe("what a write shows", () => {
     ],
     ["analytics", "get-project", { projectId: "p1" }, { path: "/project/p1" }],
     ["meeting-notes", "list-meeting-action-items", {}, { path: "/action-items" }],
+    ["meeting-notes", "get-meeting-list", { id: "folder one" }, { path: "/list/folder%20one" }],
+    ["clips", "list-meetings", { view: "past" }, { path: "/meetings?tab=past" }],
+    ["clips", "list-dictations", {}, { path: "/dictate" }],
+    ["crm", "list-tasks", {}, { path: "/tasks" }],
     ["brain", "get-indexing-overview", {}, { path: "/admin/indexing-status" }],
     ["brain", "get-indexing-status", {}, { path: "/admin/indexing-status" }],
     ["social", "list-drafts", { search: "pricing" }, { path: "/", search: "pricing" }],
