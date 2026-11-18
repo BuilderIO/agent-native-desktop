@@ -138,6 +138,24 @@ describe("what a write shows", () => {
     expect(searchResultView("meeting-notes", "list-meeting-notes", {})).toBeUndefined();
   });
 
+  it.each([
+    ["analytics", "search-workspace", { text: "churn" }, { path: "/home", search: "churn" }],
+    [
+      "analytics",
+      "list-connection-datasets",
+      { connectionId: "builtin-sample-data" },
+      { path: "/home/data/all/data-connection/builtin-sample-data" },
+    ],
+    ["analytics", "get-project", { projectId: "p1" }, { path: "/project/p1" }],
+    ["meeting-notes", "list-meeting-action-items", {}, { path: "/action-items" }],
+    ["brain", "get-indexing-overview", {}, { path: "/admin/indexing-status" }],
+    ["brain", "get-indexing-status", {}, { path: "/admin/indexing-status" }],
+    ["social", "list-drafts", { search: "pricing" }, { path: "/", search: "pricing" }],
+    ["slides", "list-decks", { search: "onboarding" }, { path: "/", search: "onboarding" }],
+  ])("shows %s %s in its matching view", (app, tool, args, expected) => {
+    expect(searchResultView(app, tool, args)).toEqual(expected);
+  });
+
   it("lists a tool schema's properties", () => {
     expect(schemaPropertyNames({ properties: { a: {}, b: {} } })).toEqual(["a", "b"]);
     expect(schemaPropertyNames(null)).toBeUndefined();

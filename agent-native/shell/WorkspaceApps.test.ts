@@ -1338,9 +1338,13 @@ it.each([false, true])(
   },
 );
 
-it.each([undefined, "/day/2026/11/16"])(
+it.each([
+  [undefined, undefined],
+  ["/day/2026/11/16", undefined],
+  [undefined, "/day/2026/11/15?account=user%40example.com"],
+])(
   "refreshes the Calendar in place after a write even in full-page mode (day: %s)",
-  async (refreshPath) => {
+  async (refreshPath, path) => {
     const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
     const entry = app.entries.find((entry) => entry.appId === "calendar")!;
     await app.openWorkspaceApp(entry, "fullPage");
@@ -1363,6 +1367,7 @@ it.each([undefined, "/day/2026/11/16"])(
         app: "calendar",
         baseUrl: entry.url,
         toolDone: "manage-event",
+        ...(path ? { path } : {}),
         refreshPath,
       }),
     ).toMatchObject({ screen: "Fresh Calendar" });
@@ -1486,7 +1491,7 @@ it.each([
   ).toMatchObject({ app: "mail", title: "Inbox", url: `${entry.url}${routed}` });
   expect(guest.loadURL).not.toHaveBeenCalled();
   expect(guest.executeJavaScript.mock.calls.some(([script]) => script.includes("pushState"))).toBe(
-    path !== "/",
+    true,
   );
 });
 

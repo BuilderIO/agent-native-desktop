@@ -77,7 +77,7 @@ export function planRouteResult(
  */
 function firmRoute(request: AppRouteRequest): string | null {
   if (isAppsListRequest(request.message)) return "none";
-  if (keepsWorkspaceAppContext(request.message, request.openApp)) return request.openApp!;
+  if (keepsWorkspaceAppContext(request.message, request.openApp)) return request.openApp ?? "none";
   const intent = classifyAppIntent(request.message, new Date(0), request.openApp);
   return intent?.firm ? intent.appId : null;
 }

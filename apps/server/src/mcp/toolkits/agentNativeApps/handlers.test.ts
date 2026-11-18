@@ -1885,6 +1885,47 @@ describe("app navigate contract", () => {
     );
   });
 
+  it.effect("refreshes a known result page without a redundant remote navigate", () => {
+    const entry = { ...calendar, app: "tasks", url: "https://apps.test/tasks" };
+    const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];
+    const calls: string[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "tasks",
+            tool: "update-issue",
+            arguments: { issueId: "issue1", status: "done" },
+            show: "/issue/issue1",
+          });
+          expect(calls).toEqual(["update-issue"]);
+          expect(requests).toHaveLength(1);
+          expect(requests[0]?.input).toMatchObject({
+            path: "/issue/issue1",
+            toolDone: "update-issue",
+          });
+        }),
+      requests,
+      undefined,
+      {
+        list: () => [entry],
+        describe: () =>
+          Effect.succeed({
+            instructions: "",
+            tools: [
+              { name: "update-issue" },
+              { name: "navigate", inputSchema: { properties: { issueId: {} } } },
+            ],
+          }),
+        call: (tool) => {
+          calls.push(tool);
+          return Effect.succeed({ isError: false, text: "Task (issue1) is ready." });
+        },
+      },
+    );
+  });
+
   it.effect("keeps a requested card selection when the receipt links only to its deck", () => {
     const entry = { ...calendar, app: "slides", url: "https://apps.test/decks" };
     const requests: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [];

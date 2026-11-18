@@ -22,7 +22,7 @@ import { randomUUID } from "./utils";
 export const APP_VIEW_CONTEXT_KIND = "app-view" as ComposerContextKind;
 
 const APP_VIEW_NOTE =
-  'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
+  'What the user has open in the app beside this chat. Use it to resolve words like "this" or "these". Keep current-screen questions in this app and unsent drafts open until the user changes subject. Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
 
 const APP_VIEW_HREF_PREFIX = formatComposerContextHref(
   APP_VIEW_CONTEXT_KIND,
@@ -48,7 +48,7 @@ export async function appViewContextForSend(
   if (!view) return null;
   const state = view.liveState;
   const key = `${scope}:${view.appKey}`;
-  const fingerprint = JSON.stringify([view.url, view.selection, state, view.revision]);
+  const fingerprint = JSON.stringify([view.url, view.selection, state]);
   const changed = state !== undefined && deliveredPaneStates.get(key) !== fingerprint;
   if (state !== undefined) {
     deliveredPaneStates.set(key, fingerprint);

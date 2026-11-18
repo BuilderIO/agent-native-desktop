@@ -193,6 +193,42 @@ export function searchResultView(
   tool: string,
   args: Args,
 ): { path?: string; search?: string } | undefined {
+  if (app === "analytics") {
+    if (tool === "search-workspace" && text(args.text))
+      return { path: "/home", search: String(args.text).slice(0, 1000) };
+    if (tool === "get-project" && text(args.projectId))
+      return { path: `/project/${encodeURIComponent(String(args.projectId))}` };
+    if (tool === "list-data-connections") return { path: "/home/data" };
+    if (
+      ["list-connection-datasets", "get-data-table-details"].includes(tool) &&
+      text(args.connectionId)
+    ) {
+      const resource = text(args.tableId) ?? text(args.parentId);
+      const kind = resource?.split(":")[0];
+      if (resource && (kind === "schema" || kind === "table" || kind === "database")) {
+        const scoped = `dsr1:${encodeURIComponent(JSON.stringify([args.connectionId, kind, resource]))}`;
+        return { path: `/home/data/all/${kind}/${encodeURIComponent(scoped)}` };
+      }
+      return {
+        path: `/home/data/all/data-connection/${encodeURIComponent(String(args.connectionId))}`,
+      };
+    }
+  }
+  if (app === "meeting-notes" && tool === "list-meeting-action-items")
+    return { path: "/action-items" };
+  if (
+    app === "brain" &&
+    ["get-indexing-overview", "get-indexing-status", "list-indexing-connector-details"].includes(
+      tool,
+    )
+  )
+    return { path: "/admin/indexing-status" };
+  if (app === "social" && tool === "list-drafts" && text(args.search))
+    return { path: "/", search: String(args.search).slice(0, 200) };
+  if (app === "slides" && ["list-decks", "search-decks"].includes(tool)) {
+    const query = text(args.search) ?? text(args.query);
+    return { path: "/", ...(query ? { search: query.slice(0, 1000) } : {}) };
+  }
   if (app === "meeting-notes" && tool === "list-meeting-notes" && text(args.search))
     return { path: `/search?q=${encodeURIComponent(String(args.search))}` };
   if (

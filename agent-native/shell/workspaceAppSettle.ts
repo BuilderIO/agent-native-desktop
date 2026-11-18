@@ -4,12 +4,17 @@ import type { workspaceAppScreen } from "./workspaceAppScreen";
 // Serialized into the guest so cached route content cannot outrun its fresh read.
 export function trackWorkspaceAppRequests(baseUrl: string) {
   const guest = window as Window & {
-    __agentNativePaneRequests?: { pending: number; revision: number };
+    __agentNativePaneRequests?: {
+      pending: number;
+      revision: number;
+      lastInputAt: number;
+    };
   };
   if (guest.__agentNativePaneRequests) return;
-  const requests = { pending: 0, revision: 0 };
-  const changed = () => {
+  const requests = { pending: 0, revision: 0, lastInputAt: -Infinity };
+  const changed = (event: Event) => {
     requests.revision++;
+    if (event.type === "input") requests.lastInputAt = performance.now();
   };
   for (const event of ["input", "change", "popstate", "agent-native:tool-done"])
     window.addEventListener(event, changed, true);
@@ -50,6 +55,7 @@ export function waitForWorkspaceAppScreen(
   previousContent?: string,
   timeoutMs = 2500,
   quietMs = 150,
+  confirmedWrite = false,
 ) {
   return new Promise<void>((resolve) => {
     let quiet: ReturnType<typeof setTimeout> | undefined;
@@ -69,8 +75,14 @@ export function waitForWorkspaceAppScreen(
       const current = snapshot();
       const requests = (window as Window & { __agentNativePaneRequests?: { pending: number } })
         .__agentNativePaneRequests;
+      const semanticContent = (value: string) =>
+        value.replace(/^(?:\d+[smhd] ago|this minute)$/gm, "");
+      const renderedWrite =
+        confirmedWrite &&
+        previousContent !== undefined &&
+        semanticContent(current.contentKey) !== semanticContent(previousContent);
       if (
-        (waitForRequests && requests?.pending) ||
+        (waitForRequests && requests?.pending && !renderedWrite) ||
         current.busy ||
         current.screen.length < 60 ||
         (waitForChange && current.contentKey === previousContent)

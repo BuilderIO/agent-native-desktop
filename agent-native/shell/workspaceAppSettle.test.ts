@@ -314,3 +314,45 @@ it("waits out a search box's debounce before reading typed results", async () =>
     vi.unstubAllGlobals();
   }
 });
+
+it.each([false, true])(
+  "keeps background metadata from delaying a rendered write (clock-only: %s)",
+  async (clockOnly) => {
+    vi.useFakeTimers();
+    const guestWindow = Object.assign(new EventTarget(), {
+      __agentNativePaneRequests: { pending: 1 },
+    });
+    vi.stubGlobal("window", guestWindow);
+    vi.stubGlobal("document", { documentElement: {} });
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const previous = "Properties Status Backlog\nthis minute\n".repeat(4);
+      const current = clockOnly
+        ? previous.replaceAll("this minute", "1m ago")
+        : previous.replaceAll("Backlog", "Done");
+      let finished = false;
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ screen: current, contentKey: current, busy: false }),
+        previous,
+        3000,
+        150,
+        true,
+      ).then(() => {
+        finished = true;
+      });
+      await vi.advanceTimersByTimeAsync(150);
+      expect(finished).toBe(!clockOnly);
+      await vi.runAllTimersAsync();
+      await pending;
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

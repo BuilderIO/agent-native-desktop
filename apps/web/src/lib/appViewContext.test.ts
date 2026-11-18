@@ -28,9 +28,9 @@ it("attaches current hand edits to the next turn, only when changed and within a
   const same = await appViewContextForSend("and now?", null, "test-thread");
   expect(same?.record.payload).not.toHaveProperty("livePaneState");
   vi.mocked(shell.readWorkspaceAppView).mockResolvedValue({ ...view, revision: 1 });
-  expect((await appViewContextForSend("now?", null, "test-thread"))?.record.payload).toHaveProperty(
-    "livePaneState",
-  );
+  expect(
+    (await appViewContextForSend("now?", null, "test-thread"))?.record.payload,
+  ).not.toHaveProperty("livePaneState");
   vi.mocked(shell.readWorkspaceAppView).mockResolvedValue({
     ...view,
     liveState: "Issue title: Hand edited again " + "界".repeat(8000),

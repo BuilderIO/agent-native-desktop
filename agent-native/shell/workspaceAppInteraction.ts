@@ -106,10 +106,13 @@ export async function workspaceAppInteract(baseUrl: string, click?: string, text
       `${action.innerText} ${action.getAttribute("aria-label") ?? ""} ${action.getAttribute("title") ?? ""}`,
     );
     if (
-      (!isRow &&
-        /\b(send|submit|invite|delete|share|unshare|post|publish|trash|archive|remove|destroy|purge|revoke|discard|save|confirm|approve|purchase|pay|accept|decline|rsvp|yes|no|maybe|going|unsubscribe|block|spam|forward)\b/i.test(
+      ((!isRow || element.getAttribute("role") === "option") &&
+        /\b(send|submit|invite|delete|share|unshare|post|publish|trash|archive|remove|destroy|purge|revoke|discard|save|confirm|approve|purchase|pay|accept|decline|rsvp|unsubscribe|block|spam|forward)\b/i.test(
           label,
         )) ||
+      /^(?:yes|no|maybe|going)$/i.test(
+        clean(action.getAttribute("aria-label") ?? action.innerText),
+      ) ||
       (action instanceof HTMLButtonElement && action.type === "submit" && action.form !== null) ||
       (action instanceof HTMLInputElement && ["submit", "image"].includes(action.type))
     )

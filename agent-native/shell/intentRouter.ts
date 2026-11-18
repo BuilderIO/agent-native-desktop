@@ -71,12 +71,38 @@ function calendarDate(text: string, now: Date): Date | null {
 export function keepsWorkspaceAppContext(message: string, currentApp?: string | null): boolean {
   const text = message.trim().toLowerCase().replace(/\s+/g, " ");
   if (text.length > 4000 || /https?:\/\/|```/.test(text)) return false;
+  const namedApps: ReadonlyArray<readonly [string, RegExp]> = [
+    ["mail", /\b(?:mail|gmail|e-?mail)\b/],
+    ["calendar", /\bcalend[ae]r\b/],
+    ["analytics", /\banalytics\b/],
+    ["meeting-notes", /\bmeeting notes\b/],
+    ["social", /\bsocial\b/],
+    ["crm", /\bcrm\b/],
+    ["content", /\b(?:docs|notion)\b/],
+    ["slides", /\b(?:decks|slides)\b/],
+    ["tasks", /\b(?:in|using|switch to|go to|open) tasks\b/],
+  ];
+  if (namedApps.some(([app, pattern]) => app !== currentApp && pattern.test(text))) return false;
   if (
-    /\b(?:open|switch to|go to)\b.*\b(?:mail|calendar|tasks|docs|social|crm|meeting notes)\b/.test(
+    /\b(?:this|that|these|those|here|it)\b|\bwhat(?:'s| is) (?:open|on (?:my |the )?screen)|\b(?:current|visible) (?:screen|view|app)\b/.test(
       text,
     )
   )
-    return false;
+    return true;
+  const concepts: Readonly<Record<string, RegExp>> = {
+    crm: /\b(?:tasks?|to-?dos?|task list|need to do|lists?|contacts?|companies|people)\b/,
+    social: /\b(?:schedule[d]?|queue|drafts?|posts?)\b/,
+    analytics: /\b(?:projects?|notebooks?|queries|charts?|data|tables?)\b/,
+    "meeting-notes": /\b(?:meetings?|action items?|to-?dos?|follow[ -]?ups?|folders?|lists?)\b/,
+    tasks: /\b(?:tasks?|issues?|projects?|inbox)\b/,
+  };
+  if (currentApp && concepts[currentApp]?.test(text)) return true;
+  if (
+    currentApp === "mail" &&
+    /\b(?:draft|e-?mail|reply|send|follow[ -]?up|followup)\b/.test(text) &&
+    !/\b(?:open|show|list|find|search|switch|go)\b.*\b(?:inbox|drafts|sent|trash)\b/.test(text)
+  )
+    return true;
   if (currentApp === "tasks")
     return /\b(?:task|issue)\b.*\b(?:called|named|title)\b|\b(?:rename|retitle) (?:it|this|that)\b/.test(
       text,
