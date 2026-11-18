@@ -219,7 +219,7 @@ export function WorkspaceNativeTabs(props: {
         <View
           testID="workspace-shell-header"
           className="flex-row items-center bg-screen px-4"
-          style={{ paddingTop: insets.top, height: insets.top + 44 }}
+          style={{ paddingTop: insets.top, height: insets.top + 44, zIndex: 20 }}
         >
           <CompactBrandTitle accessibilityLabel="Agent-Native, workspace" fit />
         </View>

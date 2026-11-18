@@ -111,6 +111,50 @@ export function hostedWorkspaceChecks(
       "app intersects header, tabs or prompt",
     ),
   ];
+  const nativeLabels = new Set(snapshot.nodes.filter(native).map((node) => node.label));
+  if (input.kind === "grid")
+    result.push(
+      check(
+        "Apps grid opened",
+        nativeLabels.has("Open Mail") &&
+          nativeLabels.has("Open Calendar") &&
+          nativeLabels.has("Open Content"),
+        "app catalog controls absent",
+      ),
+    );
+  if (input.kind === "settings")
+    result.push(
+      check(
+        "Settings list opened",
+        nativeLabels.has("General") &&
+          [...nativeLabels].some((label) => label?.includes("Environments")),
+        "Settings destination absent",
+      ),
+    );
+  if (input.kind === "chat")
+    result.push(
+      check(
+        "Chats screen opened",
+        nativeLabels.has("New chat") && nativeLabels.has("Show chats"),
+        "chat destination absent",
+      ),
+    );
+  const nativeInputs = snapshot.nodes.filter(
+    (node) =>
+      native(node) &&
+      node.rect &&
+      (node.type === "SearchField" || node.editable === true) &&
+      node.label !== "Ask anything",
+  );
+  result.push(
+    check(
+      "native fields clear of shell controls",
+      !nativeInputs.some((node) =>
+        [...composers, ...tabs].some((control) => overlaps(node.rect!, control.rect!)),
+      ),
+      "native search/input overlaps tabs or prompt",
+    ),
+  );
   if (input.kind === "grid" || input.kind === "settings")
     result.push(
       check(

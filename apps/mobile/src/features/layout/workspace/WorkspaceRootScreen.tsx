@@ -158,8 +158,12 @@ function WorkspaceRootContent() {
               ? { backgroundColor: "transparent" }
               : undefined,
             contentStyle: undefined,
-            ...(enabled.length === 0
-              ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
+            ...(bottomRow || enabled.length === 0
+              ? {
+                  headerSearchBarOptions: undefined,
+                  unstable_headerToolbarItems: () => [],
+                  unstable_headerRightItems: () => [],
+                }
               : {}),
             unstable_headerLeftItems: () => [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
@@ -177,7 +181,7 @@ function WorkspaceRootContent() {
         >
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
-            <WorkspaceSettingsList />
+            <WorkspaceSettingsList inlineSearch={bottomRow} />
           ) : enabled.length === 0 ? (
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
@@ -193,7 +197,7 @@ function WorkspaceRootContent() {
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceSidebarTabs />
         ) : null}
-        {hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
+        {bottomRow || hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
           state.selectedTab !== "usage" ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (

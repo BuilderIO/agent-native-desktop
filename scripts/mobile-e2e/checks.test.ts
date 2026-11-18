@@ -56,6 +56,24 @@ it("rejects load failures, blank apps, retained overlays and displaced chrome", 
     "nonblank hosted app",
   );
   expect(failures(snapshot, page, "grid")).toContain("hosted page hidden outside Chats");
+  expect(failures(snapshot, page, "grid")).toContain("Apps grid opened");
+  expect(
+    hostedWorkspaceChecks(snapshot, { kind: "settings" }).find(
+      (item) => item.name === "Settings list opened",
+    )?.pass,
+  ).toBe(false);
+  const nativeSearch = {
+    ...snapshot,
+    nodes: [
+      ...snapshot.nodes,
+      node(6, {
+        type: "SearchField",
+        label: "Search settings",
+        rect: { x: 114, y: 604, width: 240, height: 28 },
+      }),
+    ],
+  };
+  expect(failures(nativeSearch)).toContain("native fields clear of shell controls");
   const covered = {
     ...snapshot,
     nodes: snapshot.nodes.map((item) =>

@@ -63,7 +63,13 @@ async function tap(label, tab = false) {
     )
     .sort((a, b) => b.rect.y - a.rect.y)[0];
   if (!target) throw Error("No native navigation control: " + label);
-  await device("press", "@" + target.ref + "~s" + s.refsGeneration, "--settle");
+  // Native tab accessibility activation can select the previous item; tap its observed frame.
+  await device(
+    "press",
+    String(target.rect.x + target.rect.width / 2),
+    String(target.rect.y + target.rect.height / 2),
+    "--settle",
+  );
 }
 async function grid() {
   const s = await snapshot();
