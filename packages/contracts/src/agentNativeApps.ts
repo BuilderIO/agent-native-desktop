@@ -158,7 +158,11 @@ export const AppActionApprovalSummary = Schema.Struct({
 export type AppActionApprovalSummary = typeof AppActionApprovalSummary.Type;
 
 export const WorkspaceAppPaneInput = Schema.Struct({
-  operation: Schema.optional(Schema.Literals(["mintTurnGrant", "readContext", "claimTab"])),
+  operation: Schema.optional(
+    Schema.Literals(["mintTurnGrant", "readContext", "claimTab", "approveDevice"]),
+  ),
+  /** For `approveDevice`: the app's device page for an access request this desktop's server made. */
+  approvalUrl: Schema.optional(Schema.String),
   toolDone: Schema.optional(Schema.String),
   refreshPath: Schema.optional(Schema.String),
   app: Schema.String,
@@ -231,6 +235,30 @@ export const AppIntentRouteInput = Schema.Struct({
   previousTurn: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
 });
 export type AppIntentRouteInput = typeof AppIntentRouteInput.Type;
+
+/** One app of Dispatch's installed list, reduced to what the desktop catalog reads. */
+export const AppCatalogRow = Schema.Struct({
+  path: Schema.String.check(Schema.isMaxLength(32)),
+  name: Schema.String.check(Schema.isMaxLength(60)),
+  icon: Schema.optional(Schema.String.check(Schema.isMaxLength(40))),
+});
+export const AppCatalogSetInput = Schema.Struct({
+  apps: Schema.Array(AppCatalogRow).check(Schema.isMaxLength(200)),
+});
+export type AppCatalogSetInput = typeof AppCatalogSetInput.Type;
+
+export const AppConnectInput = Schema.Struct({
+  app: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type AppConnectInput = typeof AppConnectInput.Type;
+
+/** `needs_approval` carries the app's own device page, for the desktop to approve with the person's session. */
+export const AppConnectResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("connected") }),
+  Schema.Struct({ status: Schema.Literal("needs_approval"), approvalUrl: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("unavailable"), reason: Schema.String }),
+]);
+export type AppConnectResult = typeof AppConnectResult.Type;
 
 /** `app` is an installed app id, or "none" when the message needs no app. */
 export const AppIntentRouteResult = Schema.Union([

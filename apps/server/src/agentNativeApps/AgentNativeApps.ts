@@ -1,9 +1,15 @@
-import type { WorkspaceAppPaneContext } from "@t3tools/contracts";
+import {
+  AppCatalogSetInput,
+  type AppConnectResult,
+  type WorkspaceAppPaneContext,
+} from "@t3tools/contracts";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
   LABS_ORIGIN,
+  parseDispatchCatalog,
   resolveWorkspaceApps,
+  type WorkspaceDescriptor,
 } from "@agent-native/shell/appProfile";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
@@ -130,6 +136,8 @@ const MAX_APPROVALS = 1000;
 const MAX_APPROVAL_ARGUMENT_BYTES = 64 * 1024;
 const DESCRIPTION_TTL_MS = 5 * 60_000;
 const secretName = (app: string) => `agent-native-app-${app}`;
+// Not under `agent-native-app-`, so no app id can collide with it.
+const CATALOG_KEY = "agent-native-desktop-catalog";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -138,6 +146,9 @@ const StoredConnection = Schema.fromJsonString(
 );
 const decodeStoredConnection = Schema.decodeUnknownOption(StoredConnection);
 const encodeStoredConnection = Schema.encodeSync(StoredConnection);
+const StoredCatalog = Schema.fromJsonString(AppCatalogSetInput.fields.apps);
+const decodeStoredCatalog = Schema.decodeUnknownOption(StoredCatalog);
+const encodeStoredCatalog = Schema.encodeSync(StoredCatalog);
 
 interface DispatchResolution {
   readonly connection: Option.Option<AgentNativeAppConnection>;
@@ -172,6 +183,13 @@ export class AgentNativeApps extends Context.Service<
     ) => Effect.Effect<void>;
     readonly runtimeContext: (scope: string) => Effect.Effect<string>;
     readonly list: () => ReadonlyArray<AgentNativeAppEntry>;
+    /** Adopts the installed-app list the desktop read from Dispatch; an unusable list keeps the last one. */
+    readonly setCatalog: (input: AppCatalogSetInput) => Effect.Effect<void>;
+    /**
+     * Connects `app` without waiting: an existing or just-approved connection is `connected`, otherwise
+     * the app's device page comes back for the desktop to approve with the person's signed-in session.
+     */
+    readonly connectQuietly: (app: string) => Effect.Effect<AppConnectResult>;
     readonly find: (app: string) => AgentNativeAppEntry | undefined;
     readonly isConnected: (entry: AgentNativeAppEntry) => Effect.Effect<boolean>;
     /** Read an existing connection only; never start or wait for an approval flow. */
@@ -242,19 +260,34 @@ const make = Effect.gen(function* () {
   const overrides = parseOverrides(
     yield* Config.String("AGENT_NATIVE_APP_URL_OVERRIDES").pipe(Config.withDefault("")),
   );
-  const entries: ReadonlyArray<AgentNativeAppEntry> = resolveWorkspaceApps(
-    DESKTOP_WORKSPACES,
-    DESKTOP_ORIGIN_ALLOWLIST,
-  ).entries.map((entry) => {
-    const url = overrides.get(entry.appId) ?? entry.url;
-    return {
-      app: entry.appId,
-      name: entry.displayName,
-      url,
-      profileId: entry.profileId,
-      mcpUrl: mcpUrlFor(url),
-    };
-  });
+  const toEntries = (workspaces: ReadonlyArray<WorkspaceDescriptor>) =>
+    resolveWorkspaceApps(workspaces, DESKTOP_ORIGIN_ALLOWLIST).entries.map(
+      (entry): AgentNativeAppEntry => {
+        const url = overrides.get(entry.appId) ?? entry.url;
+        return {
+          app: entry.appId,
+          name: entry.displayName,
+          url,
+          profileId: entry.profileId,
+          mcpUrl: mcpUrlFor(url),
+        };
+      },
+    );
+  const savedCatalog = yield* store
+    .get(CATALOG_KEY)
+    .pipe(
+      Effect.map(
+        Option.flatMap((bytes) =>
+          decodeStoredCatalog(decoder.decode(bytes)).pipe(
+            Option.flatMap((rows) => Option.fromNullishOr(parseDispatchCatalog(rows))),
+          ),
+        ),
+      ),
+      Effect.orElseSucceed(Option.none),
+    );
+  let entries: ReadonlyArray<AgentNativeAppEntry> = toEntries(
+    Option.isSome(savedCatalog) ? [savedCatalog.value] : DESKTOP_WORKSPACES,
+  );
   const pending = new Map<string, PendingApproval>();
   const descriptions = new Map<
     string,
@@ -541,6 +574,39 @@ const make = Effect.gen(function* () {
     return Option.none();
   });
 
+  const connectQuietly = Effect.fn("AgentNativeApps.connectQuietly")(function* (
+    entry: AgentNativeAppEntry,
+  ) {
+    const existing = yield* stored(entry);
+    if (Option.isSome(existing)) return { status: "connected" } satisfies AppConnectResult;
+    const now = yield* Clock.currentTimeMillis;
+    const approval = pending.get(entry.app);
+    if (approval !== undefined && approval.expiresAt > now) {
+      const polled = yield* request(() =>
+        pollDeviceAuthorization(entry.mcpUrl, approval.deviceCode),
+      );
+      if (polled.status === "approved") {
+        pending.delete(entry.app);
+        yield* store
+          .set(secretName(entry.app), encoder.encode(encodeStoredConnection(polled.connection)))
+          .pipe(Effect.ignore);
+        return { status: "connected" } satisfies AppConnectResult;
+      }
+      if (polled.status === "pending")
+        return {
+          status: "needs_approval",
+          approvalUrl: approval.verificationUrl,
+        } satisfies AppConnectResult;
+      pending.delete(entry.app);
+    }
+    const authorization = yield* request(() => startDeviceAuthorization(entry.mcpUrl));
+    pending.set(entry.app, { ...authorization, expiresAt: now + authorization.expiresInMs });
+    return {
+      status: "needs_approval",
+      approvalUrl: authorization.verificationUrl,
+    } satisfies AppConnectResult;
+  });
+
   const connect = Effect.fn("AgentNativeApps.connect")(function* <E, R>(
     entry: AgentNativeAppEntry,
     openApproval: (url: string, profileId: string) => Effect.Effect<boolean, E, R>,
@@ -610,6 +676,27 @@ const make = Effect.gen(function* () {
       return guide;
     }),
     list: () => entries,
+    setCatalog: Effect.fn("AgentNativeApps.setCatalog")(function* (input) {
+      const workspace = parseDispatchCatalog(input.apps);
+      if (workspace === null) return;
+      entries = toEntries([workspace]);
+      yield* store
+        .set(CATALOG_KEY, encoder.encode(encodeStoredCatalog(input.apps)))
+        .pipe(Effect.ignore);
+    }),
+    connectQuietly: Effect.fn("AgentNativeApps.connectQuietly")(function* (app) {
+      const entry = entries.find((candidate) => candidate.app === app);
+      if (entry === undefined)
+        return { status: "unavailable", reason: "unknown_app" } satisfies AppConnectResult;
+      return yield* connectQuietly(entry).pipe(
+        Effect.catch((error) =>
+          Effect.succeed({
+            status: "unavailable",
+            reason: error.message.slice(0, 200),
+          } satisfies AppConnectResult),
+        ),
+      );
+    }),
     find: (app) => {
       const key = app.trim().toLowerCase();
       return entries.find((entry) => entry.app === key || entry.name.toLowerCase() === key);

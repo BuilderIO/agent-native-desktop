@@ -3,6 +3,9 @@ import { customAppsRpcs } from "./customAppsRpc.ts";
 import { PreviewAutomationStreamEvent, PreviewAutomationResponse } from "./previewAutomation.ts";
 import {
   AppActionApprovalListInput,
+  AppCatalogSetInput,
+  AppConnectInput,
+  AppConnectResult,
   AppIntentRouteInput,
   AppIntentRouteResult,
   PendingAppActionApproval,
@@ -561,6 +564,8 @@ export const WS_METHODS = {
   appActionApprovalsList: "appActionApproval.list",
   appActionApprovalDecide: "appActionApproval.decide",
   appIntentRoute: "appIntent.route",
+  appCatalogSet: "appCatalog.set",
+  appConnect: "appConnection.connect",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   peerLinksList: "peerLinks.list",
   peerLinksLink: "peerLinks.link",
@@ -921,6 +926,17 @@ const WsAppActionApprovalDecideRpc = Rpc.make(WS_METHODS.appActionApprovalDecide
 const WsAppIntentRouteRpc = Rpc.make(WS_METHODS.appIntentRoute, {
   payload: AppIntentRouteInput,
   success: AppIntentRouteResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppCatalogSetRpc = Rpc.make(WS_METHODS.appCatalogSet, {
+  payload: AppCatalogSetInput,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAppConnectRpc = Rpc.make(WS_METHODS.appConnect, {
+  payload: AppConnectInput,
+  success: AppConnectResult,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2358,6 +2374,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAppActionApprovalsListRpc,
   WsAppActionApprovalDecideRpc,
   WsAppIntentRouteRpc,
+  WsAppCatalogSetRpc,
+  WsAppConnectRpc,
   WsPeerLinksListRpc,
   WsPeerLinksLinkRpc,
   WsPeerLinksUnlinkRpc,

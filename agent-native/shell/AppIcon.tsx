@@ -12,6 +12,13 @@ import {
   IconPresentation,
   IconShare,
   IconVideo,
+  IconForms,
+  IconTable,
+  IconMessages,
+  IconCalendarTime,
+  IconBrain,
+  IconBolt,
+  IconChartLine,
 } from "@tabler/icons-react";
 import type { ShellAppEntry } from "./appProfile";
 const icons = {
@@ -27,6 +34,13 @@ const icons = {
   presentation: IconPresentation,
   share: IconShare,
   video: IconVideo,
+  forms: IconForms,
+  table: IconTable,
+  messages: IconMessages,
+  "calendar-time": IconCalendarTime,
+  brain: IconBrain,
+  bolt: IconBolt,
+  "chart-line": IconChartLine,
 };
 export function AppIcon({ entry }: { entry: ShellAppEntry }) {
   const Icon = icons[entry.icon as keyof typeof icons] ?? IconApps;

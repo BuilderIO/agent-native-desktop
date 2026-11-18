@@ -262,13 +262,7 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
-import {
-  AppsLauncher,
-  DESKTOP_ORIGIN_ALLOWLIST,
-  resolveWorkspaceApps,
-  openWorkspaceApp,
-  DESKTOP_WORKSPACES,
-} from "@agent-native/shell";
+import { AppsLauncher, openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useEnvironmentQueryRefresh } from "../state/query";
@@ -1048,10 +1042,8 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
-  const shellAppEntries =
-    isElectron && isPreviewSupportedInRuntime()
-      ? resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries
-      : [];
+  const workspaceAppEntryList = useWorkspaceAppEntries();
+  const shellAppEntries = isElectron && isPreviewSupportedInRuntime() ? workspaceAppEntryList : [];
 
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,

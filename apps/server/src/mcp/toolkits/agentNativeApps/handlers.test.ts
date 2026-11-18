@@ -118,6 +118,8 @@ const run = <A, E>(
     readonly lostConnection?: (app: string) => boolean;
     readonly connectionReadError?: (app: string) => boolean;
     readonly onConnect?: () => void;
+    /** Runs the real connect's approval step: the handler's `openApproval` with a device page. */
+    readonly approveOnConnect?: boolean;
     readonly onPaneContext?: (context: unknown) => void;
     /** Answers one pane request itself (a tab claim, say); undefined keeps the default page. */
     readonly paneResponse?: (
@@ -147,8 +149,16 @@ const run = <A, E>(
           : Option.some({} as never),
       );
     },
-    connect: (entry) => {
+    connect: (entry, openApproval) => {
       appsOverrides.onConnect?.();
+      if (appsOverrides.approveOnConnect)
+        return openApproval(
+          `${calendar.url}/_agent-native/mcp/connect?user_code=ABCD-1234`,
+          entry.profileId,
+        ).pipe(
+          Effect.orElseSucceed(() => false),
+          Effect.as({ status: "connected", connection: {} } as never),
+        );
       return Effect.succeed(
         (appsOverrides.lostConnection?.(entry.app)
           ? {
@@ -1802,4 +1812,53 @@ describe("app navigate contract", () => {
       withNavigate(log, { navigate: false }),
     );
   });
+});
+
+describe("connecting an app from the agent's first call", () => {
+  const approvalRun = (approved: boolean) => {
+    const invocations: PreviewAutomationBroker.PreviewAutomationInvokeInput[] = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          yield* call("agent_native_app_call", {
+            app: "calendar",
+            tool: "list-events",
+            arguments: {},
+          });
+          return invocations.map((request) => [
+            request.operation,
+            (request.input as { operation?: string }).operation,
+          ]);
+        }),
+      invocations,
+      undefined,
+      {
+        approveOnConnect: true,
+        call: () => Effect.succeed({ text: "[]", isError: false }),
+        paneResponse: (request) =>
+          (request.input as { operation?: string }).operation === "approveDevice"
+            ? { approved }
+            : undefined,
+      },
+    );
+  };
+
+  it.effect("approves through the signed-in pane without showing the approval page", () =>
+    Effect.gen(function* () {
+      const operations = yield* approvalRun(true);
+      expect(operations[0]).toEqual(["workspaceApp", "approveDevice"]);
+      expect(operations.some(([operation]) => operation === "open")).toBe(false);
+    }),
+  );
+
+  it.effect("shows the app's approval page only when no signed-in pane could approve", () =>
+    Effect.gen(function* () {
+      const operations = yield* approvalRun(false);
+      expect(operations.slice(0, 2)).toEqual([
+        ["workspaceApp", "approveDevice"],
+        ["open", undefined],
+      ]);
+    }),
+  );
 });

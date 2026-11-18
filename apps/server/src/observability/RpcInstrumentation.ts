@@ -76,6 +76,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.appActionApprovalsList]: "agentNativeApps",
   [WS_METHODS.appActionApprovalDecide]: "agentNativeApps",
   [WS_METHODS.appIntentRoute]: "agentNativeApps",
+  [WS_METHODS.appCatalogSet]: "agentNativeApps",
+  [WS_METHODS.appConnect]: "agentNativeApps",
   [WS_METHODS.serverReclaimDatabaseSpace]: "server",
   [WS_METHODS.peerLinksList]: "peerLinks",
   [WS_METHODS.peerLinksLink]: "peerLinks",

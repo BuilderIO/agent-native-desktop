@@ -1,9 +1,4 @@
-import {
-  DESKTOP_ORIGIN_ALLOWLIST,
-  DESKTOP_WORKSPACES,
-  resolveWorkspaceApps,
-  type ShellAppEntry,
-} from "@agent-native/shell";
+import { useWorkspaceAppEntries, type ShellAppEntry } from "@agent-native/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";
@@ -12,7 +7,6 @@ import { CustomAppMenu } from "./CustomAppMenu";
 import { customAppUrl } from "./customApp.logic";
 import { customAppsState } from "./customAppsState";
 
-const apps = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries;
 interface Props {
   environmentId: EnvironmentId;
   profileId: string;
@@ -23,7 +17,7 @@ interface Props {
 }
 
 export function CustomAppPreviewMenu(props: Props) {
-  const app = apps.find((entry) => entry.profileId === props.profileId);
+  const app = useWorkspaceAppEntries().find((entry) => entry.profileId === props.profileId);
   return app?.catalogId ? <AppPreviewMenu {...props} app={app} appId={app.catalogId} /> : null;
 }
 

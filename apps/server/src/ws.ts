@@ -2749,6 +2749,8 @@ export const layerWsRpc = (
             ),
           ),
         [WS_METHODS.appIntentRoute]: (input) => agentNativeApps.routeIntent(input),
+        [WS_METHODS.appCatalogSet]: (input) => agentNativeApps.setCatalog(input),
+        [WS_METHODS.appConnect]: ({ app }) => agentNativeApps.connectQuietly(app),
         [WS_METHODS.appActionApprovalDecide]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
             Effect.flatMap((environmentId) =>
