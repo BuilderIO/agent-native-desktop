@@ -31,13 +31,15 @@ export function isTurnGrantApp(app: string, baseUrl?: string): boolean {
   return URL.canParse(baseUrl) && new URL(baseUrl).pathname.endsWith(policy.basePath);
 }
 
-const userTurnKind = (tool: { readonly _meta?: unknown }): "read" | "approval" | undefined => {
+const userTurnKind = (tool: {
+  readonly _meta?: unknown;
+}): "read" | "approval" | "direct" | undefined => {
   const meta = tool._meta;
   const kind =
     typeof meta === "object" && meta !== null
       ? (meta as Record<string, unknown>)[USER_TURN_TOOL_META_KEY]
       : undefined;
-  return kind === "read" || kind === "approval" ? kind : undefined;
+  return kind === "read" || kind === "approval" || kind === "direct" ? kind : undefined;
 };
 
 /**

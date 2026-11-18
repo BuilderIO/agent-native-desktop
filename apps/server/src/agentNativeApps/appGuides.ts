@@ -56,7 +56,7 @@ export function buildAppGuideContext(
   if (apps.length === 0) return { text: "", deliveredTools: [] };
   const deliveredTools: { app: string; tools: ReadonlyArray<string> }[] = [];
   const sections = [
-    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Concepts:visible app must own it;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview. No code edits.`,
+    `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\napp_call {app,tool,arguments};app_tools {app,query}. Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Concepts:visible app must own it;named app switches. Keep unsent composers. Apps:agent_native_apps;all apps incl disconnected in chat. Automations:/overview.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
     sections.push(
