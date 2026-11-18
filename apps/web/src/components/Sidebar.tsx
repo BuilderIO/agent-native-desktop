@@ -3701,6 +3701,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               environmentId={primaryEnvironmentId}
               appId={entry.catalogId}
               appName={entry.displayName}
+              showRowStatus
             />
           ) : null
         }

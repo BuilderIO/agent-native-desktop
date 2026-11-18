@@ -20,6 +20,9 @@ describe("custom app selection", () => {
       expect(customAppUrl(prod, { ...current, mode: "prod" })).toBe(prod);
       expect(customAppMenuState(current).customDisabledReason === null).toBe(state === "success");
       expect(customAppMenuState(current).changesDisabledReason === null).toBe(state !== "pending");
+      expect(customAppMenuState(current).showSwitchToProduction).toBe(true);
+      expect(customAppMenuState({ ...current, mode: "prod" }).showSwitchToProduction).toBe(false);
+      expect(customAppMenuState(current).rowStatus).toBe(state === "pending" ? "Updating…" : null);
     },
   );
   it.each(["pending", "success", "failure", "none"] as const)(
@@ -45,6 +48,20 @@ describe("custom app selection", () => {
       }),
     ).toBe(custom);
   });
+  it("keeps conflicts visible while switching versions and updating", () => {
+    const current = {
+      ...record,
+      conflicts: ["templates/mail-2/app.tsx", "templates/mail-2/styles.css"],
+    };
+    for (const mode of ["prod", "custom"] as const) {
+      const state = customAppMenuState({ ...current, mode });
+      expect(state.conflicts).toEqual(current.conflicts);
+      expect(state.rowStatus).toBe("Conflicts");
+    }
+    expect(
+      customAppMenuState({ ...current, build: { ...record.build, state: "pending" } }).rowStatus,
+    ).toBe("Updating…");
+  });
   it.each([
     ["http://127.0.0.1:1234", true],
     ["http://localhost:1234", true],
@@ -56,7 +73,10 @@ describe("custom app selection", () => {
   it("uses prod and explains unavailable actions before a fork exists", () => {
     expect(customAppUrl(prod, undefined)).toBe(prod);
     const state = customAppMenuState(undefined);
-    expect(state.customDisabledReason).toBe("Ask the AI to change this app to create one");
+    expect(state.customDisabledReason).toBe("Ask the AI to change this app");
     expect(state.changesDisabledReason).toBe(state.customDisabledReason);
+    expect(state.showSwitchToProduction).toBe(false);
+    expect(state.rowStatus).toBeNull();
+    expect(state.conflicts).toEqual([]);
   });
 });

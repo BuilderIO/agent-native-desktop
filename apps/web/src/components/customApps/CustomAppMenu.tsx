@@ -8,6 +8,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
+import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -46,14 +48,44 @@ function reportFailure(result: AtomCommandResult<unknown, unknown>) {
   }
 }
 
+function ResolveConflictsItem({
+  environmentId,
+  appName,
+  disabled,
+}: {
+  environmentId: EnvironmentId;
+  appName: string;
+  disabled: boolean;
+}) {
+  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const projectRef = defaultProjectRef?.environmentId === environmentId ? defaultProjectRef : null;
+  return (
+    <MenuItem
+      disabled={disabled || !projectRef}
+      title={!projectRef ? "Open a project in this environment to resolve conflicts" : undefined}
+      onClick={() => {
+        if (projectRef) {
+          void handleNewThread(projectRef, {
+            prompt: `Resolve the merge conflicts in my version of ${appName}, keeping my changes, then publish.`,
+          });
+        }
+      }}
+    >
+      Resolve conflicts with AI
+    </MenuItem>
+  );
+}
+
 export function CustomAppMenu({
   environmentId,
   appId,
   appName,
+  showRowStatus = false,
 }: {
   environmentId: EnvironmentId;
   appId: string;
   appName: string;
+  showRowStatus?: boolean;
 }) {
   const state = useEnvironmentQuery(customAppsState({ environmentId, input: {} }));
   const record = state.data?.apps[appId];
@@ -96,7 +128,7 @@ export function CustomAppMenu({
       toastManager.add({
         type: "error",
         title: "Sync needs conflict resolution",
-        description: "Ask the AI to resolve conflicts in your custom app, then publish again.",
+        description: `Conflicting files: ${result.value.conflicts.join(", ")}. Ask the AI to resolve them, then publish again.`,
       });
     }
   };
@@ -124,83 +156,111 @@ export function CustomAppMenu({
   };
 
   return (
-    <Menu>
-      <MenuTrigger
-        render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
-      >
-        <MoreHorizontal />
-      </MenuTrigger>
-      <MenuPopup align="end">
-        <MenuGroup>
-          <MenuGroupLabel>
-            {state.error
-              ? "Custom version unavailable"
-              : !state.isSuccess
-                ? "Loading custom version…"
-                : menu.status}
-          </MenuGroupLabel>
-          <MenuRadioGroup
-            value={record?.mode ?? "prod"}
-            onValueChange={(value) => void changeMode(value)}
+    <>
+      {showRowStatus && menu.rowStatus ? (
+        <Badge size="sm" variant={menu.rowStatus === "Conflicts" ? "warning" : "secondary"}>
+          {menu.rowStatus}
+        </Badge>
+      ) : null}
+      <Menu>
+        <MenuTrigger
+          render={<Button variant="ghost" size="icon-xs" aria-label={`${appName} versions`} />}
+        >
+          <MoreHorizontal />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuGroup>
+            <MenuGroupLabel>
+              {state.error
+                ? "Custom version unavailable"
+                : !state.isSuccess
+                  ? "Loading custom version…"
+                  : menu.status}
+            </MenuGroupLabel>
+            <MenuRadioGroup
+              value={record?.mode ?? "prod"}
+              onValueChange={(value) => void changeMode(value)}
+            >
+              <MenuRadioItem
+                value="prod"
+                disabled={unavailable || !record || !canSelect}
+                title={
+                  !canSelect
+                    ? permissionReason
+                    : !record
+                      ? (menu.customDisabledReason ?? undefined)
+                      : undefined
+                }
+              >
+                Production
+              </MenuRadioItem>
+              <MenuRadioItem
+                value="custom"
+                disabled={unavailable || selectReason !== null}
+                title={selectReason ?? undefined}
+              >
+                My version
+              </MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuGroup>
+          <MenuSeparator />
+          {!record && state.isSuccess ? (
+            <MenuItem disabled>Ask the AI to change this app</MenuItem>
+          ) : null}
+          {menu.showSwitchToProduction ? (
+            <MenuItem disabled={unavailable || !canSelect} onClick={() => void changeMode("prod")}>
+              Switch to production app
+            </MenuItem>
+          ) : null}
+          <MenuItem
+            disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
+            title={
+              !allowLocal ? "Local editing requires this desktop’s primary environment" : undefined
+            }
+            onClick={() => void localEditing()}
           >
-            <MenuRadioItem
-              value="prod"
-              disabled={unavailable || !record || !canSelect}
-              title={
-                !canSelect
-                  ? permissionReason
-                  : !record
-                    ? (menu.customDisabledReason ?? undefined)
-                    : undefined
-              }
-            >
-              Production
-            </MenuRadioItem>
-            <MenuRadioItem
-              value="custom"
-              disabled={unavailable || selectReason !== null}
-              title={selectReason ?? undefined}
-            >
-              My version
-            </MenuRadioItem>
-          </MenuRadioGroup>
-        </MenuGroup>
-        <MenuSeparator />
-        <MenuItem
-          disabled={unavailable || !allowLocal || (record?.localPreview ? !canStop : !canPrepare)}
-          title={
-            !allowLocal ? "Local editing requires this desktop’s primary environment" : undefined
-          }
-          onClick={() => void localEditing()}
-        >
-          {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
-        </MenuItem>
-        <MenuItem
-          disabled={unavailable || resyncReason !== null}
-          title={resyncReason ?? undefined}
-          onClick={() => void sync()}
-        >
-          Sync latest from prod
-        </MenuItem>
-        <MenuItem
-          variant="destructive"
-          disabled={unavailable || revertReason !== null}
-          title={revertReason ?? undefined}
-          onClick={() => void reset()}
-        >
-          Revert to prod
-        </MenuItem>
-        {!record && state.isSuccess ? (
-          <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-            {menu.customDisabledReason}
-          </p>
-        ) : null}
-        {state.error ? (
-          <p role="alert" className="max-w-64 px-2 py-1.5 text-xs text-destructive">
-            {state.error}
-          </p>
-        ) : null}
-      </MenuPopup>
-    </Menu>
+            {record?.localPreview ? "Stop local editing" : "Prepare local editing"}
+          </MenuItem>
+          <MenuItem
+            disabled={unavailable || resyncReason !== null}
+            title={resyncReason ?? undefined}
+            onClick={() => void sync()}
+          >
+            Sync latest production updates
+          </MenuItem>
+          <MenuItem
+            variant="destructive"
+            disabled={unavailable || revertReason !== null}
+            title={revertReason ?? undefined}
+            onClick={() => void reset()}
+          >
+            Revert to prod
+          </MenuItem>
+          {menu.conflicts.length > 0 ? (
+            <MenuGroup>
+              <MenuSeparator />
+              <MenuGroupLabel>Conflicting files</MenuGroupLabel>
+              <ul className="max-w-72 px-2 py-1 text-xs text-muted-foreground">
+                {menu.conflicts.map((path) => (
+                  <li key={path} className="break-words">
+                    {path}
+                  </li>
+                ))}
+              </ul>
+              <ResolveConflictsItem
+                environmentId={environmentId}
+                appName={appName}
+                disabled={unavailable}
+              />
+            </MenuGroup>
+          ) : null}
+          {state.error ? (
+            <p role="alert" className="max-w-64 px-2 py-1.5 text-xs text-destructive">
+              {state.error}
+            </p>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    </>
   );
 }

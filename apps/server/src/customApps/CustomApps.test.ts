@@ -314,12 +314,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps", (i
         yield* apps.fork("mail-2");
         fixture.local.mergeConflict = true;
         expect(yield* apps.resync("mail-2")).toEqual({ conflicts: ["templates/mail-2/app.tsx"] });
+        expect((yield* apps.status()).apps["mail-2"]).toHaveProperty(
+          "conflicts",
+          fixture.local.conflicts,
+        );
+        expect(
+          decodeJson(yield* fixture.fs.readFileString(`${fixture.root}/state.json`)),
+        ).toMatchObject({
+          apps: { "mail-2": { conflicts: fixture.local.conflicts } },
+        });
+        expect(yield* apps.resync("mail-2")).toEqual({ conflicts: fixture.local.conflicts });
         expect(fixture.calls.filter((call) => call.args[0] === "push")).toHaveLength(0);
         expect((yield* apps.publish("mail-2", "Resolve merge").pipe(Effect.flip)).reason).toBe(
           "conflicts",
         );
         fixture.local.conflicts = [];
-        expect((yield* apps.publish("mail-2", "Resolve merge")).build.state).toBe("pending");
+        expect(yield* apps.publish("mail-2", "Resolve merge")).toMatchObject({
+          build: { state: "pending" },
+          conflicts: [],
+        });
+        expect((yield* apps.status()).apps["mail-2"]).toHaveProperty("conflicts", []);
         expect(fixture.local.merging).toBe(false);
         fixture.local.mergeConflict = false;
         expect(yield* apps.resync("mail-2")).toMatchObject({
