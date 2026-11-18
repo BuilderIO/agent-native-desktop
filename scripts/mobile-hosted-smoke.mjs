@@ -53,13 +53,16 @@ async function device(...commands) {
     throw Error(`AgentDevice ${commands[0]}: ${result.error?.code}: ${result.error?.message}`);
   return result.data;
 }
-const snapshot = () => device("snapshot", "-i");
+const snapshot = () => device("snapshot", "--force-full");
 async function tap(label, tab = false) {
   const s = await snapshot();
   const target = s.nodes
     .filter(
       (n) =>
-        n.label === label && n.type === "Button" && (!tab || n.rect?.y > s.viewport.height * 0.5),
+        n.label === label &&
+        n.type === "Button" &&
+        n.hittable !== false &&
+        (!tab || n.rect?.y > s.viewport.height * 0.5),
     )
     .sort((a, b) => b.rect.y - a.rect.y)[0];
   if (!target) throw Error("No native navigation control: " + label);

@@ -218,6 +218,9 @@ export function WorkspaceNativeTabs(props: {
       {bottomRow && !props.hidden ? (
         <View
           testID="workspace-shell-header"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel="Agent-Native, workspace"
           className="flex-row items-center bg-screen px-4"
           style={{ paddingTop: insets.top, height: insets.top + 44, zIndex: 20 }}
         >
