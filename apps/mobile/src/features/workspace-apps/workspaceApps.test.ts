@@ -105,7 +105,7 @@ describe("thread pane host", () => {
   const target = { app: "tasks", name: "Tasks", baseUrl: BASE, url: BASE, wholeApp: true };
 
   it("loads the app once, then keeps the page that is already inside it", async () => {
-    const href = vi.fn(async () => `${BASE}/home`);
+    const href = vi.fn(async (_script: string) => `${BASE}/home`);
     const host = createThreadPaneHost(key, 1000);
     const unregister = registerGuest(key, { evaluate: href });
     const first = host.show(target);
@@ -119,17 +119,20 @@ describe("thread pane host", () => {
     closeCompanion(key);
   });
 
-  it("loads again for a different page of the app", async () => {
+  it("navigates a different page in place while keeping the mounted app", async () => {
     const host = createThreadPaneHost(key, 1000);
-    const unregister = registerGuest(key, { evaluate: async () => `${BASE}/home` });
+    const evaluate = vi.fn(async (_script: string) => `${BASE}/home`);
+    const unregister = registerGuest(key, { evaluate });
     const first = host.show(target);
     reportLoaded(key, getCompanion(key)!.loadId);
     await first;
     const loadId = getCompanion(key)!.loadId;
     const second = host.show({ ...target, url: `${BASE}/issue/1`, wholeApp: false });
-    await vi.waitFor(() => expect(getCompanion(key)!.loadId).toBeGreaterThan(loadId));
-    reportLoaded(key, getCompanion(key)!.loadId);
     expect(await second).not.toBeNull();
+    expect(getCompanion(key)!.loadId).toBe(loadId);
+    expect(evaluate.mock.calls.some(([script]) => script?.includes("history.pushState"))).toBe(
+      true,
+    );
     unregister();
     closeCompanion(key);
   });

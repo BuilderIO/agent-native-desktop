@@ -16,9 +16,12 @@ export type WorkspaceTab = NavigationTab;
 export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
-/** Settings, Chats, pull requests and issues pair a list with a detail column; Usage is one page. */
-export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
-  return settingsOpen || tab !== "usage";
+/** Server chats, Settings, pull requests and issues pair a list with a detail column. */
+export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false, hostedChat = false) {
+  return (
+    settingsOpen ||
+    (tab !== "usage" && tab !== "builder" && tab !== "apps" && !(tab === "threads" && hostedChat))
+  );
 }
 
 export interface WorkspaceTabState {

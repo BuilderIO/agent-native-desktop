@@ -5,11 +5,13 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { Linking, Pressable, View } from "react-native";
+import { useState } from "react";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { connectionTone } from "../connection/connectionTone";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import {
@@ -28,10 +30,15 @@ import {
 import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
+import { CompanionWorkspace } from "../workspace-apps/CompanionWorkspace";
 import { companionKey } from "../workspace-apps/companionStore";
-import { AGENT_NATIVE_ENVIRONMENT_ID, setChatBackend } from "./chatBackend";
+import {
+  AGENT_NATIVE_ENVIRONMENT_ID,
+  setChatBackend,
+  useActiveAgentNativeThread,
+} from "./chatBackend";
 import { NewChatScreen } from "./NewChatScreen";
-import { AI_SETUP_URL } from "./session";
+import { AI_SETUP_URL, listThreads, type ChatThreadSummary } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 import { useEmptyChat } from "./useEmptyChat";
 
@@ -49,6 +56,8 @@ function ChatChips(props: {
   readonly top: number;
   readonly onNewChat?: () => void;
   readonly onConnectAi?: () => void;
+  readonly onToggleThreads?: () => void;
+  readonly threadsOpen?: boolean;
 }) {
   return (
     <View
@@ -84,6 +93,22 @@ function ChatChips(props: {
           <Text className="text-xs font-t3-bold text-foreground">New chat</Text>
         </Pressable>
       ) : null}
+      {props.onToggleThreads ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={props.threadsOpen ? "Hide chats" : "Show chats"}
+          accessibilityState={{ expanded: props.threadsOpen }}
+          onPress={props.onToggleThreads}
+          className="size-11 items-center justify-center rounded-full border border-border bg-sheet"
+        >
+          <SymbolView
+            name="sidebar.left"
+            size={18}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -91,7 +116,30 @@ const noopAsync = async () => {};
 
 /** The native chat on Agent Native's hosted backend: the same thread screen, no server needed. */
 export function AgentNativeChatScreen() {
+  const threadId = useActiveAgentNativeThread();
+  return (
+    <CompanionWorkspace companionKey={companionKey(ENVIRONMENT_ID, threadId)}>
+      <AgentNativeChatContent />
+    </CompanionWorkspace>
+  );
+}
+
+function AgentNativeChatContent() {
   const chat = useAgentNativeChat();
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
+  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const refreshThreads = async () => {
+    setLoadingThreads(true);
+    setThreadsError(null);
+    try {
+      setThreads(await listThreads());
+    } catch {
+      setThreadsError("Could not load chats. Try again.");
+    }
+    setLoadingThreads(false);
+  };
   const insets = useSafeAreaInsets();
   // The tab bar's clearance already grows with the keyboard, and the composer lifts by it too,
   // so it only applies while the keyboard is closed.
@@ -164,7 +212,52 @@ export function AgentNativeChatScreen() {
             top={insets.top + 8}
             onNewChat={chat.newChat}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
+            threadsOpen={threadsOpen}
+            onToggleThreads={() => {
+              setThreadsOpen(!threadsOpen);
+              if (!threadsOpen) void refreshThreads();
+            }}
           />
+          {threadsOpen ? (
+            <View
+              className="absolute inset-x-3 z-30 rounded-2xl border border-border bg-sheet-solid"
+              style={{ top: insets.top + 60, maxHeight: "60%" }}
+            >
+              <ScrollView>
+                {loadingThreads ? (
+                  <Text className="p-4 text-foreground-muted">Loading chats…</Text>
+                ) : null}
+                {threadsError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void refreshThreads()}
+                    className="min-h-11 justify-center p-4"
+                  >
+                    <Text className="text-foreground">{threadsError}</Text>
+                  </Pressable>
+                ) : null}
+                {!loadingThreads && !threadsError && threads.length === 0 ? (
+                  <Text className="p-4 text-foreground-muted">No chats yet</Text>
+                ) : null}
+                {threads.map((thread) => (
+                  <Pressable
+                    key={thread.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: thread.id === chat.threadId }}
+                    onPress={() => {
+                      chat.openThread(thread.id);
+                      setThreadsOpen(false);
+                    }}
+                    className="min-h-11 justify-center border-b border-border px-4 py-3"
+                  >
+                    <Text className="text-foreground" numberOfLines={2}>
+                      {thread.title}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
         </PagerChatOverlay>
         {newChatScreen ? (
           <NewChatScreen

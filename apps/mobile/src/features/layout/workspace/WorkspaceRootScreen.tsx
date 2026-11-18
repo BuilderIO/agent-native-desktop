@@ -25,6 +25,7 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
+import { useChatBackend } from "../../agent-native-chat/chatBackend";
 import { ChatsTab } from "../../agent-native-chat/ChatsTab";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
@@ -101,6 +102,10 @@ function WorkspaceRootContent() {
   const bottomRowHeight = useBottomRowHeight();
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
+  const hostedChat =
+    useChatBackend() === "agent-native" &&
+    !workspace.settingsOpen &&
+    workspace.state.selectedTab === "threads";
   const { state } = workspace;
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
@@ -184,7 +189,7 @@ function WorkspaceRootContent() {
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceSidebarTabs />
         ) : null}
-        {enabled.length === 0 && !settingsOpen ? null : settingsOpen ||
+        {hostedChat || (enabled.length === 0 && !settingsOpen) ? null : settingsOpen ||
           state.selectedTab !== "usage" ? (
           <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
         ) : (

@@ -19,6 +19,7 @@ import {
   transitionDirection,
   type NavMode,
 } from "./appNavigation";
+import { useCompanionSplit } from "./CompanionWorkspace";
 import { setCompanionMode, useCompanion } from "./companionStore";
 
 const SPRING = { damping: 32, stiffness: 320, mass: 1, overshootClamping: true } as const;
@@ -57,29 +58,31 @@ export function usePagerSync(key: string, chatShowing: boolean) {
 
 /** The app page slides right as the chat comes in from the left. */
 export function useAppPageStyle(key: string) {
+  const split = useCompanionSplit();
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
   }));
 }
 
 const noProgress = makeMutable(0);
 
 /** A hosted page's layer: it follows the pager while it is the shown app, and sits still otherwise. */
-export function useHostedLayerStyle(key: string | null) {
+export function useHostedLayerStyle(key: string | null, split = false) {
   const progress = key === null ? noProgress : pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("app", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("app", progress.value, width) }],
   }));
 }
 
 function useChatPageStyle(key: string) {
+  const split = useCompanionSplit();
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerOffset("chat", progress.value, width) }],
+    transform: [{ translateX: split ? 0 : pagerOffset("chat", progress.value, width) }],
   }));
 }
 
@@ -93,9 +96,10 @@ export function PagerChatPage(props: {
   const progress = pagerProgress(key);
   const { width } = useWindowDimensions();
   const hasApp = useCompanion(key) !== null;
+  const split = useCompanionSplit();
   const style = useChatPageStyle(key);
   const gesture = usePanGesture({
-    enabled: hasApp,
+    enabled: hasApp && !split,
     activeOffsetX: swipeActivation("chat", 16),
     failOffsetY: [-12, 12],
     onUpdate: (event) => {
