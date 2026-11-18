@@ -356,3 +356,71 @@ it.each([false, true])(
     }
   },
 );
+
+it.each(["delayed", "already rendered", "never rendered"])(
+  "waits for the written field despite earlier mutations (render: %s)",
+  async (render) => {
+    vi.useFakeTimers();
+    const requests = { pending: 1 };
+    const guestWindow = Object.assign(new EventTarget(), { __agentNativePaneRequests: requests });
+    vi.stubGlobal("window", guestWindow);
+    vi.stubGlobal("document", { documentElement: {} });
+    let onMutation = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: () => void) {
+          onMutation = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const previous = `Issue title: QA review\nStatus: ${render === "already rendered" ? "Done" : "Backlog"}\nActivity: Created this minute`;
+      let content = previous;
+      let writePending = render !== "already rendered";
+      let finished = false;
+      let settled: boolean | undefined;
+      const pending = waitForWorkspaceAppScreen(
+        () => ({ screen: content, contentKey: content, busy: false, writePending }),
+        previous,
+        3000,
+        150,
+        true,
+      ).then((ready) => {
+        settled = ready;
+        finished = true;
+      });
+      if (render === "already rendered") {
+        await vi.advanceTimersByTimeAsync(150);
+      } else {
+        content = previous.replace("Created this minute", "Updated 1m ago");
+        onMutation();
+        requests.pending = 0;
+        guestWindow.dispatchEvent(new Event("agent-native:pane-request-state"));
+        await vi.advanceTimersByTimeAsync(1700);
+        expect(finished).toBe(false);
+        if (render === "delayed") {
+          content = content.replace("Backlog", "Done");
+          writePending = false;
+          onMutation();
+          await vi.advanceTimersByTimeAsync(150);
+        } else {
+          await vi.advanceTimersByTimeAsync(1299);
+          expect(finished).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+        }
+      }
+      await pending;
+      expect(finished).toBe(true);
+      expect(settled).toBe(render !== "never rendered");
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);

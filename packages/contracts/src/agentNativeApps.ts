@@ -168,6 +168,7 @@ export const WorkspaceAppPaneInput = Schema.Struct({
   /** For `approveDevice`: the app's device page for an access request this desktop's server made. */
   approvalUrl: Schema.optional(Schema.String),
   toolDone: Schema.optional(Schema.String),
+  expectedFields: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   refreshPath: Schema.optional(Schema.String),
   removedId: Schema.optional(Schema.String),
   revealId: Schema.optional(Schema.String),

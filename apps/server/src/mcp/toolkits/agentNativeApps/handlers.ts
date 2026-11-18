@@ -147,6 +147,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
   mode: "show" | "read" = "show",
   search?: string,
   revealId?: string,
+  expectedFields?: Readonly<Record<string, string>>,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   const scope = yield* McpInvocationContext.requireThreadScope(invocation, "Opening an app pane");
@@ -162,6 +163,7 @@ const openInPane = Effect.fn("AgentNativeAppsToolkit.openInPane")(function* (
         baseUrl: entry.url,
         ...(mode === "show" ? { show: true } : {}),
         ...(toolDone === undefined ? {} : { toolDone }),
+        ...(expectedFields === undefined ? {} : { expectedFields }),
         ...(path === undefined ? {} : { path }),
         ...(click === undefined ? {} : { click }),
         ...(type === undefined ? {} : { type }),
@@ -189,6 +191,7 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
   args: unknown,
   navigated = false,
   revealId?: string,
+  expectedFields?: Readonly<Record<string, string>>,
 ) {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
   if (!invocation.thread) return;
@@ -215,6 +218,7 @@ const notifyAppToolDone = Effect.fn("AgentNativeAppsToolkit.notifyAppToolDone")(
       app: entry.app,
       baseUrl: entry.url,
       toolDone: tool,
+      ...(expectedFields === undefined ? {} : { expectedFields }),
       ...(revealId === undefined ? {} : { revealId }),
       ...(writeRemovesObject(tool, (args ?? {}) as Record<string, unknown>) &&
       typeof args === "object" &&
@@ -896,6 +900,16 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const writeFinished = yield* Clock.currentTimeMillis;
       let pane: WorkspaceAppPaneResult | undefined;
       const isWrite = definition?.annotations?.readOnlyHint !== true && !PANE_TAB_TOOLS.has(tool);
+      const expectedFields = isWrite
+        ? Object.fromEntries(
+            Object.entries(args ?? {}).flatMap(([field, value]) =>
+              /^(status|title|name|description|priority|estimate|subject)$/.test(field) &&
+              (typeof value === "string" || typeof value === "number")
+                ? [[field, String(value)]]
+                : [],
+            ),
+          )
+        : undefined;
       if (!result.isError && (show !== undefined || isWrite || tool === "navigate")) {
         const data = result.structured ?? parseJson(result.text);
         const id = writeResultId(data, result.text);
@@ -927,8 +941,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
             ? `/home?draftId=${encodeURIComponent(id)}&compose=1${typeof args?.accountEmail === "string" ? `&account=${encodeURIComponent(args.accountEmail)}` : ""}`
             : undefined;
         const showResult = Effect.gen(function* () {
+          const showWrite = (path: string | undefined, refresh = true) =>
+            openInPane(
+              state.entry,
+              path,
+              undefined,
+              undefined,
+              refresh ? tool : undefined,
+              "show",
+              undefined,
+              id,
+              expectedFields,
+            );
+          const notifyWrite = (navigated = false, revealId?: string) =>
+            notifyAppToolDone(state.entry, tool, args, navigated, revealId, expectedFields);
           if (tool === "navigate" && show === undefined) {
-            const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true);
+            const refreshed = yield* notifyWrite(true);
             const path = openedPath(state.entry, result);
             return path === undefined ||
               refreshed === undefined ||
@@ -936,8 +964,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               ? refreshed
               : yield* openInPane(state.entry, path);
           }
-          if (isWrite && writeRemovesObject(tool, args ?? {}))
-            return yield* notifyAppToolDone(state.entry, tool, args, true);
+          if (isWrite && writeRemovesObject(tool, args ?? {})) return yield* notifyWrite(true);
           if (
             isWrite &&
             id &&
@@ -947,7 +974,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               .split("/")
               .includes(encodeURIComponent(id))
           )
-            return yield* openInPane(state.entry, expectedPage, undefined, undefined, tool);
+            return yield* showWrite(expectedPage);
           // Every write shows its result: move the pane to the object it made, with no reload.
           if (isWrite) {
             // Mail and Calendar spell out their arguments; other apps are matched to their navigate schema.
@@ -978,7 +1005,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                 ? undefined
                 : yield* navigatePane(state.entry, state.connection, caller, navigateArgs, false);
             if (moved?.navigated) {
-              const refreshed = yield* notifyAppToolDone(state.entry, tool, args, true, id);
+              const refreshed = yield* notifyWrite(true, id);
               // An app's navigate can report success while its pane stays on another page.
               if (refreshed === undefined) return refreshed;
               if (
@@ -993,15 +1020,12 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
                   : moved.path !== undefined && !paneShows(state.entry, moved.path, refreshed)
                     ? moved.path
                     : undefined;
-              return page === undefined ? refreshed : yield* openInPane(state.entry, page);
+              return page === undefined ? refreshed : yield* showWrite(page, false);
             }
           }
-          if (draftPath)
-            return yield* openInPane(state.entry, draftPath, undefined, undefined, tool);
-          if (linked !== undefined)
-            return yield* openInPane(state.entry, expectedPage, undefined, undefined, tool);
-          if (show === undefined)
-            return yield* notifyAppToolDone(state.entry, tool, args, false, id);
+          if (draftPath) return yield* showWrite(draftPath);
+          if (linked !== undefined) return yield* showWrite(expectedPage);
+          if (show === undefined) return yield* notifyWrite(false, id);
           if (show.includes("{id}") && !id)
             return {
               app: state.entry.app,
@@ -1010,16 +1034,8 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               message:
                 "The write succeeded but its receipt has no result id for show. Do not repeat the write.",
             };
-          return yield* openInPane(
-            state.entry,
-            show.replaceAll("{id}", encodeURIComponent(id ?? "")),
-            undefined,
-            undefined,
-            isWrite ? tool : undefined,
-            "show",
-            undefined,
-            isWrite ? id : undefined,
-          );
+          const path = show.replaceAll("{id}", encodeURIComponent(id ?? ""));
+          return isWrite ? yield* showWrite(path) : yield* openInPane(state.entry, path);
         });
         pane = yield* showResult.pipe(
           Effect.orElseSucceed(() => ({

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { WORKSPACE_APP_STALE_WRITE_NOTE } from "./workspaceAppScreen";
 import {
   FIRST_PAINT_SCRIPT,
   FIRST_PAINT_TIMEOUT_MS,
@@ -1525,7 +1526,9 @@ describe("slow app pages", () => {
     );
   });
 
-  async function slowMail(screenAt: (elapsedMs: number) => { screen: string; busy: boolean }) {
+  async function slowMail(
+    screenAt: (elapsedMs: number) => { screen: string; busy: boolean; writePending?: boolean },
+  ) {
     vi.doMock("./workspaceAppUiCapability", async (importOriginal) => ({
       ...(await importOriginal<typeof import("./workspaceAppUiCapability")>()),
       workspaceAppCapabilitySettled: async () => {},
@@ -1588,6 +1591,25 @@ describe("slow app pages", () => {
     expect(app.useWorkspaceAppError()).toBeNull();
   });
 
+  it.each([true, false])(
+    "marks a snapshot that still predates its write at the cap (stale: %s)",
+    async (stale) => {
+      const { app, entry } = await slowMail((elapsed) => ({
+        screen: rows,
+        busy: false,
+        writePending: stale || elapsed === 0,
+      }));
+      const result = await app.readWorkspaceAppPane({
+        app: "mail",
+        baseUrl: entry.url,
+        expectedFields: { subject: "Weekly sync" },
+      });
+      expect(result).toMatchObject({ screen: rows });
+      if (stale) expect(result).toHaveProperty("note", WORKSPACE_APP_STALE_WRITE_NOTE);
+      else expect(result).not.toHaveProperty("note");
+    },
+  );
+
   it("bounds a read that never finishes to the read budget, and a show to the show budget", async () => {
     for (const [show, budget] of [
       [false, WORKSPACE_APP_LOAD_WAIT_MS],
@@ -1597,7 +1619,7 @@ describe("slow app pages", () => {
       const settles: number[] = [];
       const run = guest.executeJavaScript.getMockImplementation()!;
       guest.executeJavaScript.mockImplementation(async (script: string) => {
-        const timeout = script.match(/, (\d+)\)$/)?.[1];
+        const timeout = script.match(/, (\d+), \d+, (?:true|false)\)$/)?.[1];
         if (script.includes("function waitForWorkspaceAppScreen") && timeout !== undefined)
           settles.push(Number(timeout));
         return run(script);
