@@ -73,6 +73,8 @@ async function grid() {
 const pageExpression = (baseUrl) => `(async()=>{
   const r=await fetch(${JSON.stringify(new URL(baseUrl).pathname + "/_agent-native/auth/session")});
   const session=await r.json();
+  const identity=session.email??session.user?.email;
+  if(identity!=="qa-fleet@builder.io")return {identity:identity??null};
   const overlaps=[];
   for(const group of document.querySelectorAll('.meeting-upcoming-group')){
     const day=group.querySelector('.meeting-calendar-day-block');
@@ -84,7 +86,7 @@ const pageExpression = (baseUrl) => `(async()=>{
     }
   }
   const text=document.body.innerText;
-  return {identity:session.email??session.user?.email,width:innerWidth,height:innerHeight,textLength:text.trim().length,controls:document.querySelectorAll('button,a,input,[role="button"]').length,loadError:/couldn.t be loaded|failed to load|could not load|could not be fully loaded|error loading/i.test(text),login:/Sign in with Google|Sign in to continue/.test(text),overlaps};
+  return {identity,width:innerWidth,height:innerHeight,textLength:text.trim().length,controls:document.querySelectorAll('button,a,input,[role="button"]').length,loadError:/couldn.t be loaded|failed to load|could not load|could not be fully loaded|error loading/i.test(text),login:/Sign in with Google|Sign in to continue/.test(text),overlaps};
 })()`;
 async function capture(pose, screen, kind, page, issue) {
   const s = await snapshot();
@@ -171,7 +173,7 @@ try {
         } catch {
           page = undefined;
         }
-        if (page?.identity && page.identity !== "qa-fleet@builder.io")
+        if (page && page.identity !== "qa-fleet@builder.io")
           throw Error("QA WebView identity mismatch");
         if (
           page &&
