@@ -27,7 +27,6 @@ import {
   useBottomRowHeight,
   useBottomRowMetrics,
 } from "../bottom-row/bottomRow";
-import { SettingsCogOverlay } from "../bottom-row/SettingsCog";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { CompanionWorkspace } from "../workspace-apps/CompanionWorkspace";
@@ -173,7 +172,6 @@ function AgentNativeChatContent() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
-          {bottomRow ? <SettingsCogOverlay /> : null}
           <ChatChips top={insets.top + 8} />
           <Text
             className="text-center font-t3-medium text-foreground"
@@ -207,7 +205,6 @@ function AgentNativeChatContent() {
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
         <PagerChatOverlay companionKey={companionKey(ENVIRONMENT_ID, chat.threadId)}>
-          {bottomRow ? <SettingsCogOverlay /> : null}
           <ChatChips
             top={insets.top + 8}
             onNewChat={chat.newChat}

@@ -3,13 +3,13 @@ import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useDeviceType } from "../../native/native-layout-metrics";
+import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { useChatBackend } from "../agent-native-chat/chatBackend";
-import { useFloatingWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 
 /** Height of the tab pill and of the chat bar beside it when it holds one line. */
 export const BOTTOM_ROW_HEIGHT = 62;
-/** The tab pill's width (its two icons); UIKit insets the pill inside its host. */
-export const BOTTOM_ROW_TABS_WIDTH = 120;
+/** The tab pill's width; UIKit insets its three icons inside the host. */
+export const BOTTOM_ROW_TABS_WIDTH = 164;
 export const BOTTOM_ROW_SIDE_GAP = 16;
 export const BOTTOM_ROW_ITEM_GAP = 8;
 /** Space between the row and the keyboard while the chat bar is focused. */
@@ -20,12 +20,11 @@ export const AGENT_NATIVE_DRAFT_KEY = "agent-native:chat";
 /** The one-row bottom bar replaces the tab pill's floating layout on phones using the hosted chat. */
 export function useBottomRowEnabled() {
   const deviceType = useDeviceType();
-  const floatingTabs = useFloatingWorkspaceTabs();
   const chatBackend = useChatBackend();
   return (
     Platform.OS === "ios" &&
-    deviceType === "phone" &&
-    floatingTabs &&
+    NATIVE_LIQUID_GLASS_SUPPORTED &&
+    deviceType !== "pad" &&
     chatBackend === "agent-native"
   );
 }

@@ -64,7 +64,8 @@
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist apps/*/dist-electron packages/*/dist .vite-plus apps/*/.vite-plus packages/*/.vite-plus",
     "sync:repos": "node scripts/sync-reference-repos.ts",
     "verify:native-inventory": "node agent-native/native/inventory-check.ts --assert",
-    "verify:outside-agent-citations": "node agent-native/outside-agents/verify-citations.ts"
+    "verify:outside-agent-citations": "node agent-native/outside-agents/verify-citations.ts",
+    "mobile:hosted-smoke": "node scripts/mobile-hosted-smoke.mjs"
   },
   "devDependencies": {
     "@coderabbitai/config": "1.2.0",

@@ -134,7 +134,6 @@ export function AgentNativeBottomRow() {
         <WorkspaceSidebarTabs
           compact
           reserveComposeSpace={false}
-          omitSettings
           selectedTab={workspace.settingsOpen ? undefined : navigation.selectedTab}
           onSelectTab={(tab) =>
             navigation.dispatch({ type: "tab", tab: tab === "threads" ? "chats" : "apps" })
