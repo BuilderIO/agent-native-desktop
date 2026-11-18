@@ -11,7 +11,6 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { connectionTone } from "../connection/connectionTone";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import {
@@ -29,7 +28,8 @@ import {
 } from "../bottom-row/bottomRow";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
-import { CompanionWorkspace } from "../workspace-apps/CompanionWorkspace";
+import { CompanionWorkspace, useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
+import { FloatingIconButton, WorkspaceRail } from "../bottom-row/ShellControls";
 import { companionKey } from "../workspace-apps/companionStore";
 import {
   AGENT_NATIVE_ENVIRONMENT_ID,
@@ -51,64 +51,61 @@ const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const noop = () => {};
 
 /** Switches the Chats tab to your own servers. */
-function ChatChips(props: {
-  readonly top: number;
-  readonly onNewChat?: () => void;
-  readonly onConnectAi?: () => void;
-  readonly onToggleThreads?: () => void;
-  readonly threadsOpen?: boolean;
-}) {
+function YourServersChip() {
   return (
-    <View
-      pointerEvents="box-none"
-      className="absolute right-3 z-20 flex-row gap-2"
-      style={{ top: props.top }}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Use your own servers"
+      onPress={() => setChatBackend("servers")}
+      className="h-9 flex-row items-center self-start rounded-full border border-border bg-sheet px-3.5"
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Use your own servers"
-        onPress={() => setChatBackend("servers")}
-        className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
+      <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * The chat's floating top controls, over the conversation: the chat list on the left, a new chat
+ * on the right. Beside a full-height app the workspace rail joins them, since the bottom of the
+ * chat column holds only the chat bar.
+ */
+function ChatTopBar(props: {
+  readonly top: number;
+  readonly onNewChat: () => void;
+  readonly onConnectAi?: () => void;
+  readonly onToggleThreads: () => void;
+  readonly threadsOpen: boolean;
+}) {
+  const split = useCompanionSplit();
+  return (
+    <>
+      <View
+        pointerEvents="box-none"
+        className="absolute inset-x-3 z-20 flex-row items-center gap-2"
+        style={{ top: props.top }}
       >
-        <Text className="text-xs font-t3-bold text-foreground">Your servers ›</Text>
-      </Pressable>
+        <FloatingIconButton
+          label={props.threadsOpen ? "Hide chats" : "Show chats"}
+          symbol="sidebar.left"
+          expanded={props.threadsOpen}
+          onPress={props.onToggleThreads}
+        />
+        {split ? <WorkspaceRail /> : null}
+        <View pointerEvents="none" className="flex-1" />
+        <FloatingIconButton label="New chat" symbol="square.and.pencil" onPress={props.onNewChat} />
+      </View>
       {props.onConnectAi ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Connect Builder.io"
           onPress={props.onConnectAi}
-          className="h-9 flex-row items-center rounded-full bg-primary px-3.5"
+          className="absolute right-3 z-20 h-9 flex-row items-center rounded-full bg-primary px-3.5"
+          style={{ top: props.top + 52 }}
         >
           <Text className="text-xs font-t3-bold text-white">Connect Builder.io</Text>
         </Pressable>
       ) : null}
-      {props.onNewChat ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New chat"
-          onPress={props.onNewChat}
-          className="h-9 flex-row items-center rounded-full border border-border bg-sheet px-3.5"
-        >
-          <Text className="text-xs font-t3-bold text-foreground">New chat</Text>
-        </Pressable>
-      ) : null}
-      {props.onToggleThreads ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={props.threadsOpen ? "Hide chats" : "Show chats"}
-          accessibilityState={{ expanded: props.threadsOpen }}
-          onPress={props.onToggleThreads}
-          className="size-11 items-center justify-center rounded-full border border-border bg-sheet"
-        >
-          <SymbolView
-            name="sidebar.left"
-            size={18}
-            tintColorClassName="accent-icon"
-            type="monochrome"
-          />
-        </Pressable>
-      ) : null}
-    </View>
+    </>
   );
 }
 const noopAsync = async () => {};
@@ -172,7 +169,9 @@ function AgentNativeChatContent() {
           className="flex-1 items-center justify-center gap-4 px-8"
           style={{ paddingTop: insets.top, paddingBottom: bottomClearance }}
         >
-          <ChatChips top={insets.top + 8} />
+          <View className="absolute left-3 z-20" style={{ top: insets.top + 8 }}>
+            <YourServersChip />
+          </View>
           <Text
             className="text-center font-t3-medium text-foreground"
             style={{ fontSize: 28, lineHeight: 34 }}
@@ -205,7 +204,7 @@ function AgentNativeChatContent() {
       <NativeStackScreenOptions options={{ headerShown: false }} />
       <View className="flex-1" style={{ paddingBottom: bottomRow ? 0 : bottomClearance }}>
         <PagerChatOverlay companionKey={companionKey(ENVIRONMENT_ID, chat.threadId)}>
-          <ChatChips
+          <ChatTopBar
             top={insets.top + 8}
             onNewChat={chat.newChat}
             onConnectAi={chat.needsAiSetup ? () => void Linking.openURL(AI_SETUP_URL) : undefined}
@@ -221,6 +220,9 @@ function AgentNativeChatContent() {
               style={{ top: insets.top + 60, maxHeight: "60%" }}
             >
               <ScrollView>
+                <View className="border-b border-border p-3">
+                  <YourServersChip />
+                </View>
                 {loadingThreads ? (
                   <Text className="p-4 text-foreground-muted">Loading chats…</Text>
                 ) : null}

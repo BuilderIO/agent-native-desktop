@@ -10,8 +10,13 @@ export interface AppSurface {
   /** False while the chat is showing: the page is slid away and takes no touches. */
   readonly interactive: boolean;
   readonly split?: boolean;
+  /** While split, the chat column's right edge in window points: the chat's controls stay left of it. */
+  readonly chatRight?: number;
   readonly latestReply: string | null;
   readonly onBack: () => void;
+  readonly onReload: () => void;
+  /** Slides the app away for the chat; only meaningful while it is not split. */
+  readonly onChat: () => void;
 }
 
 export interface SurfaceFrame {

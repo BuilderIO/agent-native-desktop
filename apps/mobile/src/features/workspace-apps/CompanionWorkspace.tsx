@@ -7,7 +7,11 @@ import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { companionLayout, COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
 import { useCompanion } from "./companionStore";
 
-const SplitContext = createContext<ReturnType<typeof companionLayout>>(null);
+type CompanionSplit = NonNullable<ReturnType<typeof companionLayout>> & {
+  /** The chat column's left edge in the window. */
+  readonly originX: number;
+};
+const SplitContext = createContext<CompanionSplit | null>(null);
 export const useCompanionSplit = () => use(SplitContext);
 
 export function CompanionWorkspace(props: {
@@ -21,7 +25,7 @@ export function CompanionWorkspace(props: {
   const [bounds, setBounds] = useState({ width: 0, x: 0 });
   const [preferredWidth, setPreferredWidth] = useState(380);
   const startWidth = useSharedValue(preferredWidth);
-  const split = companion
+  const layout = companion
     ? companionLayout({
         width: bounds.width,
         height: window.height,
@@ -30,6 +34,7 @@ export function CompanionWorkspace(props: {
         reservedRegions: metrics?.reservedRegions ?? [],
       })
     : null;
+  const split = layout ? { ...layout, originX: bounds.x } : null;
   const resize = (width: number) =>
     setPreferredWidth(Math.max(COMPANION_CHAT_MIN_WIDTH, Math.min(width, bounds.width - 332)));
   const gesture = usePanGesture({
