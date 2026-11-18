@@ -1,5 +1,12 @@
 // @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
-export type IntentAppId = "tasks" | "calendar" | "mail" | "analytics" | "slides" | "meeting-notes";
+export type IntentAppId =
+  | "tasks"
+  | "calendar"
+  | "mail"
+  | "analytics"
+  | "slides"
+  | "meeting-notes"
+  | "content";
 
 export interface AppIntent {
   readonly appId: IntentAppId;
@@ -88,11 +95,29 @@ export function classifyAppIntent(
   )
     return intent("analytics", "dashboard", "/home");
   if (
+    /\b(?:tasks?|issues?) inbox\b|\binbox\b.*\b(?:tasks?|issues?)\b/.test(text) ||
+    (currentApp === "tasks" && /\bnotifications\b/.test(text))
+  )
+    return intent("tasks", "inbox", "/inbox");
+  if (
     (/\b(?:todo|to-do|to do list|tasks?|my issues|on my plate)\b/.test(text) ||
       /\bwhat do i (?:need to do|have to get done)\b/.test(text)) &&
     !/\b(?:task runner|event loop|multitask)\b/.test(text)
   )
     return intent("tasks", "my-list", "/my-issues");
+
+  const doc = String.raw`(?:docs?|documents?|pages?)`;
+  if (
+    !/\b(?:readme|docstrings?|jsdoc|changelog|doc ?comments?|landing pages?|web ?pages?)\b/.test(
+      text,
+    ) &&
+    (new RegExp(String.raw`\b(?:my|recent|latest) (?:[\w-]+ ){0,3}${doc}\b`).test(text) ||
+      /\b(?:open|pull up|find|search|draft|write up|new|create)\b(?: (?:me|a|an|the|for))* (?:[\w-]+ ){0,3}docs?\b/.test(
+        text,
+      ) ||
+      /\bpages? about\b|\bnotion (?:pages?|specs?|docs?)\b|\b(?:from|in) notion\b/.test(text))
+  )
+    return intent("content", "home", "/home");
 
   const mail =
     /\b(?:e-?mails?|inbox|in box|mail|gmail|compose|reply)\b/.test(text) ||
@@ -124,6 +149,27 @@ export function classifyAppIntent(
       return intent("mail", "search", `/search/${encodeURIComponent(query)}`);
     }
     return intent("mail", "inbox", "/home");
+  }
+
+  // Calendar's month route has no day segment: /month/YYYY/MM.
+  const monthName = text.match(
+    /\b(?:in |for )(jan(?:uary)?|feb(?:ruary)?|march|apr(?:il)?|june|july|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b(?! \d)/,
+  )?.[1];
+  const relativeMonth = text.match(/\b(next|last|this) month\b/)?.[1];
+  if (
+    (/\b(?:calendar|calender|schedule|agenda|meetings?)\b/.test(text) ||
+      currentApp === "calendar") &&
+    (relativeMonth || monthName || /\bmonth(?:ly)? view\b/.test(text))
+  ) {
+    const month = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+    if (relativeMonth === "next") month.setMonth(month.getMonth() + 1);
+    else if (relativeMonth === "last") month.setMonth(month.getMonth() - 1);
+    else if (monthName) {
+      const index = months.indexOf(monthName.slice(0, 3));
+      month.setMonth(index < month.getMonth() ? index + 12 : index);
+    }
+    const path = `${month.getFullYear()}/${String(month.getMonth() + 1).padStart(2, "0")}`;
+    return intent("calendar", "month", `/month/${path}`);
   }
 
   const calendar =

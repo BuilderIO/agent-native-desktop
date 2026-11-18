@@ -22,12 +22,12 @@ get/update-mail-split-config;keep revision.`,
     ],
   },
   calendar: {
-    text: `calendar: navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId}. truncated → list-events {from,to}. Own: omit calendarId or "workspace-own-calendar"(never email). manage-event {operation:"create",calendarId?,title,startAt,endAt,attendees:[],sendUpdates:"none"};ISO offsets. {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
+    text: `calendar: navigate {view:"calendar",calendarViewMode:day|week|month,date:YYYY-MM-DD,eventId|searchQuery}; month=/month/YYYY/MM. truncated → list-events {from,to}. New: create-event {title,startAt,endAt} own cal. manage-event {operation:"update",eventId,...changes,sendUpdates:"none"}: SAME id;edit both times.
 update-calendar-view-settings;keep prefs;no saved filters.`,
-    tools: ["list-events", "manage-event", "navigate", "view-screen"],
+    tools: ["list-events", "create-event", "manage-event", "navigate", "view-screen"],
   },
   tasks: {
-    text: `tasks: todo/plate:/my-issues;No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}. Ids? list-workspace-data {} once;no guesses/other assignees.
+    text: `tasks: todo/plate:/my-issues;inbox:/inbox;reviews:/reviews. No sort? Chat priority;relist new. New/remind: create-issue {teamId,title,assigneeId:currentMemberId}. Ids? list-workspace-data {} once;no guesses/other assignees.
 update-issue {issueId,title?|description?|priority?|status?}. High=2;status in_progress|done. this/it: last id. Show: navigate else /issue/<id>.
 manage-saved-view(filters+sort),manage-label,manage-custom-field;own only.`,
     tools: ["create-issue", "update-issue", "list-workspace-data", "navigate", "view-screen"],
@@ -63,7 +63,9 @@ export function buildAppGuideContext(
     `<workspace_apps>\n${apps.map(({ app, name }) => `${app} (${name})`).join(",")}.\nagent_native_app_call({app,tool,arguments,suggest?}). agent_native_app_tools({app,query}). Read via list-*, not the pane (never mention it loading); show with app_open {navigate:{…}}; check with view-screen. Writes show their result. No code edits.`,
   ];
   if (apps.some(({ app }) => !Object.hasOwn(guides, app)))
-    sections.push("Others: agent_native_app_open reads; discover writes.");
+    sections.push(
+      "Others: agent_native_app_open reads; create decks/designs/posts in-app (app_tools), not chat.",
+    );
   const identities: string[] = [];
   for (const { app, context } of apps) {
     const guide = Object.hasOwn(guides, app) ? guides[app as keyof typeof guides] : undefined;

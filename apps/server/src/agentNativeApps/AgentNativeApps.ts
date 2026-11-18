@@ -845,6 +845,16 @@ const make = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         prune(now);
         let resolvedArgs = args;
+        // create-event puts an event without calendarId on the account's primary calendar itself.
+        if (
+          entry.app === "calendar" &&
+          tool === "create-event" &&
+          Predicate.isObject(args) &&
+          args.calendarId === WORKSPACE_OWN_CALENDAR
+        ) {
+          const { calendarId: _own, ...rest } = args;
+          resolvedArgs = rest;
+        }
         if (entry.app === "calendar" && tool === "manage-event" && Predicate.isObject(args)) {
           const ownTarget =
             args.calendarId === WORKSPACE_OWN_CALENDAR ||
@@ -862,7 +872,8 @@ const make = Effect.gen(function* () {
             if (!calendarId)
               return yield* new AgentNativeAppError({
                 kind: "unavailable",
-                message: "The signed-in Calendar guest could not resolve your own calendar.",
+                message:
+                  "The signed-in Calendar guest could not resolve your own calendar. To add an event, call create-event without calendarId; it uses your primary calendar.",
               });
             resolvedArgs = { ...args, calendarId };
           }

@@ -176,6 +176,28 @@ describe("injected app schemas", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("creates on the primary calendar without reading the guest's identity", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      const sent: unknown[] = [];
+      using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)).params.arguments);
+        return response(success);
+      });
+      const event = { title: "QA sweep", startAt: "2026-11-18T14:00", endAt: "2026-11-18T14:30" };
+      const lookup = { ...caller, resolveCalendarContext: Effect.die("no identity lookup") };
+      yield* apps.call(
+        entry,
+        connection,
+        "create-event",
+        { ...event, calendarId: "workspace-own-calendar" },
+        lookup,
+      );
+      yield* apps.call(entry, connection, "create-event", event, lookup);
+      expect(sent).toEqual([event, event]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("bounds a stalled identity lookup and retries it on the next call", () =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

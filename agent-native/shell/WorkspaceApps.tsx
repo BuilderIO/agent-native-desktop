@@ -1091,6 +1091,16 @@ export async function decideWorkspaceAppApproval(
 const initialAppUrls = new Map<string, string>();
 
 /** A saved page of an app, moved onto the deployment its entry now points at (prod or a custom build). */
+// These apps answer their bare base URL with a redirect, a second full document; start at home.
+const COLD_START_PATHS: Readonly<Record<string, string>> = { mail: "/home", content: "/home" };
+
+export function coldStartUrl(entry: Pick<ShellAppEntry, "appId" | "url">): string {
+  const path = Object.hasOwn(COLD_START_PATHS, entry.appId)
+    ? COLD_START_PATHS[entry.appId]
+    : undefined;
+  return path ? resolveWorkspaceAppPath(entry.url, path) : entry.url;
+}
+
 export function urlOnDeployment(saved: string | undefined, entryUrl: string): string {
   if (!saved) return entryUrl;
   try {
@@ -1208,7 +1218,9 @@ export function beginWorkspaceAppRouting(
     call: withDispatchApproval(route.call, authorizeDispatchDevice),
     keywordApp: () => view?.appId ?? null,
     shownApp: () => selected?.appId ?? null,
-    isInstalled: (app) => workspaceAppEntries().some((entry) => entry.appId === app),
+    installedApp: (app) =>
+      workspaceAppEntries().find((entry) => entry.appId === app || entry.catalogId === app)
+        ?.appId ?? null,
     isCurrent: () =>
       generation === appRouteGeneration &&
       cacheEnvironment === environmentId &&
@@ -1529,9 +1541,9 @@ export async function readWorkspaceAppPane(
         const previous = snapshot().contentKey;
         ${refreshTarget ? inDocumentNavigation(refreshTarget) : ""}
         window.dispatchEvent(new CustomEvent("agent-native:tool-done", { detail: { tool: ${JSON.stringify(input.toolDone)}, completedSideEffect: true, isError: false } }));
-        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_SHOW_SETTLE_MS});
+        await (${waitForWorkspaceAppScreen.toString()})(snapshot, previous, ${WORKSPACE_APP_LOAD_WAIT_MS});
         const current = snapshot();
-        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen };
+        return { app: ${JSON.stringify(input.app)}, url: current.url, title: current.title, screen: current.screen, ...(current.busy || current.pendingRequests ? { note: ${JSON.stringify(WORKSPACE_APP_PARTIAL_NOTE)} } : {}) };
       })()`)) as WorkspaceAppPaneResult;
     } catch {
       return fail(
@@ -2180,6 +2192,12 @@ export function WorkspaceAppSurface({
     const ready = () => {
       documentLoaded = true;
       startProbe();
+      // Count reads from the first one, so a view the app navigates to itself is waited for.
+      void (guest as PaneErrorGuest)
+        .executeJavaScript?.(
+          `(${trackWorkspaceAppRequests.toString()})(${JSON.stringify(entry.url)})`,
+        )
+        .catch(() => {});
       void clearWorkspaceAppPaneErrorIfRendered(guest as PaneErrorGuest, entry.url);
     };
     resumePaintProbe.current = () => {
@@ -2300,7 +2318,10 @@ export function WorkspaceAppSurface({
         return undefined;
       }
     };
-    const initialUrl = urlOnDeployment(initialAppUrls.get(appKey), entry.url);
+    const initialUrl = urlOnDeployment(
+      initialAppUrls.get(appKey) ?? coldStartUrl({ appId: entry.appId, url: entry.url }),
+      entry.url,
+    );
     initialAppUrls.delete(appKey);
     let moveWhenReady: (() => void) | undefined;
     if (!guest.getAttribute("src")) guest.setAttribute("src", initialUrl);
@@ -2327,7 +2348,7 @@ export function WorkspaceAppSurface({
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
-  }, [key, appKey, current?.partition, entry.displayName, entry.url]);
+  }, [key, appKey, current?.partition, entry.appId, entry.displayName, entry.url]);
   // Returning means loading the app's own entry again: the provider page is not a
   // document the app can navigate back through on its own. Prefer the webview's own
   // loadURL, because setting src to the value it already holds need not navigate.

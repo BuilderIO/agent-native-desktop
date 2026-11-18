@@ -11,7 +11,7 @@ const USER_TURN_TOOL_META_KEY = "agent-native/userTurn";
 
 // Only for apps whose tool listing carries no userTurn metadata; remove one release after every app ships it.
 const LEGACY_TURN_GRANT_TOOLS: Record<string, ReadonlyArray<string>> = {
-  calendar: ["list-events", "manage-event"],
+  calendar: ["list-events", "manage-event", "create-event"],
   mail: [
     "manage-gmail-draft",
     "manage-gmail-thread",
@@ -62,7 +62,11 @@ export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): b
     const review = new URL(reviewUrl);
     // Compare the raw path too: URL parsing removes dot segments and converts backslashes.
     const rawPath = /^https?:\/\/[^/?#\\@]+(\/[^?#\\]*)$/.exec(reviewUrl)?.[1];
-    const prefix = `${base.pathname.replace(/\/$/, "")}/mcp/approvals/`;
+    const root = base.pathname.replace(/\/$/, "");
+    // Turn-grant reviews open on the app's page route; every other hold uses the framework route.
+    const prefix = [`${root}/mcp/approvals/`, `${root}/_agent-native/mcp/approvals/`].find((path) =>
+      review.pathname.startsWith(path),
+    );
     return (
       (base.protocol === "https:" || base.protocol === "http:") &&
       review.origin === base.origin &&
@@ -72,7 +76,7 @@ export function isWorkspaceAppApprovalUrl(baseUrl: string, reviewUrl: string): b
       !base.password &&
       !/[\x00-\x20\x7f%?#]/.test(reviewUrl) &&
       rawPath === review.pathname &&
-      review.pathname.startsWith(prefix) &&
+      prefix !== undefined &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         review.pathname.slice(prefix.length),
       )

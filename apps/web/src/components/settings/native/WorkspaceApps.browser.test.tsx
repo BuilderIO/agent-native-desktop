@@ -16,6 +16,7 @@ import {
   forgetWorkspaceAppGuest,
   selectedWorkspaceAppKey,
   resolveWorkspaceApps,
+  coldStartUrl,
 } from "@agent-native/shell";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -342,7 +343,7 @@ it("keeps the loading status through DOM readiness and hides it only after first
         : Promise.resolve(true),
   });
   // The native guest keeps its real source; readiness never comes from the attribute alone.
-  expect(guest.getAttribute("src")).toBe(entry.url);
+  expect(guest.getAttribute("src")).toBe(coldStartUrl(entry));
   expect(
     appSurface(screen.container, entry).querySelector('[role="status"]')?.textContent,
   ).toContain(`Loading ${entry.displayName}`);

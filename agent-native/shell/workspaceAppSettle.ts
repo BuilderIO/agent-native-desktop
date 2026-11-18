@@ -15,7 +15,13 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
     const method = (
       args[1]?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
-    if (method !== "GET" || url.origin !== base.origin || !url.pathname.startsWith(base.pathname))
+    const path = url.pathname.slice(base.pathname.replace(/\/$/, "").length);
+    // Action reads go out batched as one POST; polls and the app's own agent never finish a page.
+    const read =
+      method === "GET"
+        ? !/^\/_agent-native\/(?:poll|events|agent-chat|agent-engine)(?:\/|$)/.test(path)
+        : method === "POST" && path === "/_agent-native/actions/get-actions-batch";
+    if (!read || url.origin !== base.origin || !url.pathname.startsWith(base.pathname))
       return originalFetch(...args);
     requests.pending++;
     window.dispatchEvent(new Event("agent-native:pane-request-state"));
@@ -29,6 +35,8 @@ export function trackWorkspaceAppRequests(baseUrl: string) {
 }
 
 // Serialized into the guest; animation attributes must not delay a semantically ready page.
+// Ready means the content changed (when a previous key is given), no reads are pending, no
+// loading markers show, and the DOM then stays quiet briefly; the deadline returns what is there.
 export function waitForWorkspaceAppScreen(
   snapshot: () => ReturnType<typeof workspaceAppScreen>,
   previousContent?: string,
@@ -38,10 +46,12 @@ export function waitForWorkspaceAppScreen(
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let readyContent: string | undefined;
     let waitForRequests = true;
+    let waitForChange = previousContent !== undefined;
     const finish = () => {
       clearTimeout(quiet);
       clearTimeout(deadline);
       clearTimeout(requestDeadline);
+      clearTimeout(changeDeadline);
       observer.disconnect();
       window.removeEventListener("agent-native:pane-request-state", ready);
       resolve();
@@ -54,7 +64,7 @@ export function waitForWorkspaceAppScreen(
         (waitForRequests && requests?.pending) ||
         current.busy ||
         current.screen.length < 60 ||
-        (previousContent !== undefined && current.contentKey === previousContent)
+        (waitForChange && current.contentKey === previousContent)
       ) {
         clearTimeout(quiet);
         quiet = undefined;
@@ -63,17 +73,25 @@ export function waitForWorkspaceAppScreen(
       if (quiet !== undefined && current.contentKey === readyContent) return;
       clearTimeout(quiet);
       readyContent = current.contentKey;
-      quiet = setTimeout(finish, 80);
+      quiet = setTimeout(finish, 150);
     };
     const observer = new MutationObserver(ready);
     const deadline = setTimeout(finish, timeoutMs);
-    // Polling and streaming reads cannot monopolize a rendered pane's settle window.
+    // A stuck read cannot monopolize a rendered pane's settle window.
     const requestDeadline = setTimeout(
       () => {
         waitForRequests = false;
         ready();
       },
-      Math.min(500, timeoutMs),
+      Math.min(1500, timeoutMs),
+    );
+    // Showing the view that is already up changes nothing; stop expecting a change.
+    const changeDeadline = setTimeout(
+      () => {
+        waitForChange = false;
+        ready();
+      },
+      Math.min(1000, timeoutMs),
     );
     window.addEventListener("agent-native:pane-request-state", ready);
     observer.observe(document.documentElement, {

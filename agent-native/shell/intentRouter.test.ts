@@ -7,6 +7,17 @@ const now = new Date(2026, 10, 14, 23, 45);
 describe("classifyAppIntent", () => {
   it.each([
     ["what do I need to do?", "tasks", "my-list", "/my-issues"],
+    ["show my recent docs", "content", "home", "/home"],
+    ["whats in my docs", "content", "home", "/home"],
+    ["recent pages", "content", "home", "/home"],
+    ["open my Q4 planning doc", "content", "home", "/home"],
+    ["search my docs for onboarding", "content", "home", "/home"],
+    ["find onboarding docs", "content", "home", "/home"],
+    ["any pages about onboarding", "content", "home", "/home"],
+    ["draft a doc about our launch plan", "content", "home", "/home"],
+    ["write up a launch plan doc", "content", "home", "/home"],
+    ["new doc: launch plan", "content", "home", "/home"],
+    ["pull up the notion spec", "content", "home", "/home"],
     ["what do I have to get done today?", "tasks", "my-list", "/my-issues"],
     ["what does my day look like?", "calendar", "day", "/day/2026/11/14"],
     ["show calendar December 2", "calendar", "day", "/day/2026/12/02"],
@@ -33,6 +44,9 @@ describe("classifyAppIntent", () => {
     ["calendar last week", "calendar", "week", "/week/2026/11/01"],
     ["calendar yesterday", "calendar", "day", "/day/2026/11/13"],
     ["schedule 2026-12-31", "calendar", "day", "/day/2026/12/31"],
+    ["calendar next month", "calendar", "month", "/month/2026/12"],
+    ["my schedule last month", "calendar", "month", "/month/2026/10"],
+    ["whats in my tasks inbox", "tasks", "inbox", "/inbox"],
     ["what's in my inbox", "mail", "inbox", "/home"],
     ["check my in box", "mail", "inbox", "/home"],
     [
@@ -104,6 +118,10 @@ describe("classifyAppIntent", () => {
     "test the analytics function",
     "don't open my calendar",
     "do not switch to mail",
+    "update the README docs",
+    "add jsdoc to my helpers",
+    "build a landing page for my site",
+    "the notion of time",
     "/calendar",
     "```tasks```",
     "https://example.com/mail",
@@ -126,6 +144,13 @@ describe("classifyAppIntent", () => {
     ["draft a reply to this email saying thanks, I'll look tomorrow", "mail", null],
     ["reply to it: sounds good", "mail", null],
     ["draft a reply to Sarah", "mail", "/home?folder=drafts"],
+    ["show me next month", "calendar", "/month/2026/12"],
+    ["month view", "calendar", "/month/2026/11"],
+    ["what's coming up in december", "calendar", "/month/2026/12"],
+    ["what's coming up in february", "calendar", "/month/2027/02"],
+    ["show me next month", "mail", null],
+    ["what's in my inbox", "tasks", "/home"],
+    ["any new notifications?", "tasks", "/inbox"],
   ])("scopes follow-up %s to %s", (message, current, path) => {
     expect(classifyAppIntent(message, now, current)?.deepLink ?? null).toBe(path);
   });

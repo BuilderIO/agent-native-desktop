@@ -104,7 +104,11 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
       if (node instanceof Element) walk(node, depth + (role === "dialog" ? 1 : 0));
       else if (node.nodeType === Node.TEXT_NODE) {
         const text = clean(node.textContent);
-        if (/^(connecting|loading)(?:…|\.\.\.)?$|^checking Gmail connection$/i.test(text))
+        if (
+          /^(?:connecting|loading)\b[^.!?]{0,40}(?:…|\.\.\.)?$|^checking Gmail connection$/i.test(
+            text,
+          )
+        )
           loading = true;
         add(text);
       }
@@ -142,7 +146,12 @@ export function workspaceAppScreen(baseUrl: string, limit: number) {
         .__agentNativePaneRequests?.pending ?? 0,
     busy:
       loading ||
-      !!document.querySelector('[aria-busy="true"]') ||
+      // Skeletons and spinners stand in for rows that have not arrived yet.
+      [
+        ...document.querySelectorAll(
+          '[aria-busy="true"], [role="progressbar"], [data-loading="true"], [class*="skeleton" i], [class*="spinner" i], .animate-pulse, .animate-spin',
+        ),
+      ].some(visible) ||
       (!!document.querySelector("[data-inbox-shell]") &&
         ![
           ...document.querySelectorAll(
